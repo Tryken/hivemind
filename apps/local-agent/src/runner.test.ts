@@ -187,12 +187,14 @@ describe('RunManager', () => {
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'failed', error: 'Kein Abo' });
 
+    // eslint-disable-next-line require-yield -- a session that crashes before its first message
     s = setup(async function* () {
       throw 'kaputt';
     });
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'failed', error: 'kaputt' });
 
+    // eslint-disable-next-line require-yield -- same, with a long message
     s = setup(async function* () {
       throw new Error('x'.repeat(3000));
     });
