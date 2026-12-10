@@ -149,6 +149,17 @@ describe('board api', () => {
     expect(events.map((e) => e.name)).toContain('comment.created');
   });
 
+  it('pages comments: newest page in detail, older ones by cursor', async () => {
+    await json('POST', '/projects/COZY/tickets', { title: 'A' });
+    for (let i = 1; i <= 25; i++) await json('POST', '/tickets/COZY-1/comments', { body: `k${i}` });
+    const detail = await json<{ ticket: Ticket; comments: { id: string; body: string }[] }>('GET', '/tickets/COZY-1');
+    expect(detail.ticket.commentCount).toBe(25);
+    expect(detail.comments).toHaveLength(20);
+    expect(detail.comments[0]!.body).toBe('k6');
+    const older = await json<{ body: string }[]>('GET', `/tickets/COZY-1/comments?before=${detail.comments[0]!.id}`);
+    expect(older.map((c) => c.body)).toEqual(['k1', 'k2', 'k3', 'k4', 'k5']);
+  });
+
   it('manages columns: add, rename, reorder, delete', async () => {
     const added = await json<{ id: string; position: number }>('POST', '/projects/COZY/columns', { name: 'Review' });
     expect(added.position).toBe(6);

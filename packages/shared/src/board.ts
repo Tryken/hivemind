@@ -113,6 +113,8 @@ export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 
 /** Tickets per column in the first board response; the rest loads on demand (M3b). */
 export const BOARD_PAGE_SIZE = 100;
+/** Comments per page in the ticket panel: the newest page comes with the detail, older ones on demand. */
+export const COMMENT_PAGE_SIZE = 20;
 export const BoardSchema = z.object({
   project: ProjectSchema,
   columns: z.array(ColumnSchema),
