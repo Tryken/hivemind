@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { mockApi, renderAt, status } from '../test-utils';
+import { DocsPage } from './DocsPage';
+
+const route = '/p/:projectKey/docs';
+const open = () => renderAt(<DocsPage />, '/p/CBS/docs', route);
+afterEach(() => vi.unstubAllGlobals());
+
+describe('DocsPage', () => {
+  it('shows skeletons while loading, then doc and decisions', async () => {
+    mockApi({
+      'GET /projects/CBS/docs': () => ({ projectDoc: '# Titel\n\nText <script>alert(1)</script>' }),
+      'GET /projects/CBS/docs/decisions': () => [
+        {
+          id: 'dec:1',
+          title: 'Neo4j nutzen',
+          summary: 'Graph',
+          ticketKey: 'CBS-9',
+          symbols: [{ path: 'a.ts', symbol: 'foo' }, { path: 'b.ts' }],
+        },
+      ],
+    });
+    open();
+    expect(screen.getByRole('status', { name: 'Projektdokument lädt' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Titel' })).toBeTruthy();
+    expect(document.querySelector('script')).toBeNull();
+    expect(await screen.findByText('Neo4j nutzen')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'CBS-9' }).getAttribute('href')).toBe('/p/CBS/t/CBS-9');
+    expect(screen.getByText('a.ts · foo')).toBeTruthy();
+    expect(screen.getByText('b.ts')).toBeTruthy();
+  });
+
+  it('shows empty states', async () => {
+    mockApi({
+      'GET /projects/CBS/docs': () => ({ projectDoc: '  ' }),
+      'GET /projects/CBS/docs/decisions': () => [],
+    });
+    open();
+    expect(await screen.findByText('Noch keine Projektdokumentation')).toBeTruthy();
+    expect(await screen.findByText('Noch keine Entscheidungen')).toBeTruthy();
+  });
+
+  it('shows error states with retry', async () => {
+    let fail = true;
+    mockApi({
+      'GET /projects/CBS/docs': () => (fail ? status(500, 'Kaputt') : { projectDoc: 'ok' }),
+      'GET /projects/CBS/docs/decisions': () => status(500, 'Graph weg'),
+    });
+    open();
+    expect(await screen.findByText('Kaputt')).toBeTruthy();
+    expect(await screen.findByText('Graph weg')).toBeTruthy();
+    fail = false;
+    await userEvent.click(screen.getAllByRole('button', { name: 'Erneut versuchen' })[0]!);
+    expect(await screen.findByText('ok')).toBeTruthy();
+  });
+
+  it('search stub: placeholder note and empty state, no fake hits', async () => {
+    const calls = mockApi({
+      'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/decisions': () => [],
+      'GET /projects/CBS/docs/search': () => ({ hits: [], stub: true }),
+    });
+    open();
+    expect((screen.getByRole('button', { name: 'Suchen' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText('Dokumentation durchsuchen'), 'auth & co{enter}');
+    expect(await screen.findByText(/Platzhalter/)).toBeTruthy();
+    expect(screen.getByText('Keine Treffer')).toBeTruthy();
+    expect(calls.some((c) => c.path === '/projects/CBS/docs/search?q=auth%20%26%20co')).toBe(true);
+  });
+
+  it('search hits load details on selection; search errors can be retried', async () => {
+    let failSearch = true;
+    mockApi({
+      'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/decisions': () => [],
+      'GET /projects/CBS/docs/search': () =>
+        failSearch
+          ? status(500, 'Suche kaputt')
+          : { stub: false, hits: [{ id: 'n1', kind: 'Decision', title: 'Treffer eins', summary: 'Auszug', score: 0.9 }] },
+      'GET /projects/CBS/docs/nodes/n1': () => ({
+        node: { id: 'n1', kind: 'Decision', title: 'Treffer eins', summary: 'Auszug', text: 'Volltext', path: '' },
+        related: [{ id: 'n2', kind: 'Ticket', title: 'CBS-1', summary: '', relation: 'BELONGS_TO', direction: 'out' }],
+      }),
+    });
+    open();
+    await userEvent.type(screen.getByLabelText('Dokumentation durchsuchen'), 'x{enter}');
+    expect(await screen.findByText('Suche kaputt')).toBeTruthy();
+    failSearch = false;
+    const retry = screen.getAllByRole('button', { name: 'Erneut versuchen' });
+    await userEvent.click(retry[retry.length - 1]!);
+    await userEvent.click(await screen.findByRole('button', { name: /Treffer eins/ }));
+    await waitFor(() => expect(screen.getByText('Volltext')).toBeTruthy());
+    expect(screen.getByText(/BELONGS_TO · CBS-1/)).toBeTruthy();
+  });
+});

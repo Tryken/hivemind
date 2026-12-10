@@ -1,4 +1,4 @@
-import type { DocEdgeKind, DocNodeKind } from '@ab/shared';
+import type { DecisionItem, DocEdgeKind, DocNodeKind } from '@ab/shared';
 
 export type Row = Record<string, unknown>;
 
@@ -145,6 +145,32 @@ export class DocGraphRepository {
       { uid: `${projectId}:${id}`, limit },
     );
     return rows.map((r) => ({ ...toNode(r), relation: str(r.relation), direction: r.out ? 'out' : 'in' }));
+  }
+
+  /** Decision nodes with their ticket key and referenced code symbols (F-22). */
+  async decisions(projectId: string): Promise<DecisionItem[]> {
+    const rows = await this.exec(
+      projectId,
+      `MATCH (d:Decision {projectId: $projectId}) ` +
+        `OPTIONAL MATCH (d)-[:BELONGS_TO {projectId: $projectId}]->(t:Ticket {projectId: $projectId}) ` +
+        `OPTIONAL MATCH (d)-[c:REFERS_TO_CODE {projectId: $projectId}]->(s:CodeSymbol {projectId: $projectId}) ` +
+        `RETURN d.id AS id, d.title AS title, d.summary AS summary, t.title AS ticket, ` +
+        `collect(DISTINCT c.path + '#' + coalesce(c.symbol, '')) AS symbols ORDER BY d.title LIMIT $limit`,
+      { limit: 200 },
+    );
+    return rows.map((r) => ({
+      id: str(r.id),
+      title: str(r.title),
+      summary: str(r.summary),
+      ticketKey: str(r.ticket) || null,
+      symbols: (Array.isArray(r.symbols) ? (r.symbols as unknown[]) : [])
+        .filter((x): x is string => typeof x === 'string' && x.length > 1)
+        .map((x) => {
+          const i = x.indexOf('#');
+          const symbol = x.slice(i + 1);
+          return { path: x.slice(0, i), ...(symbol ? { symbol } : {}) };
+        }),
+    }));
   }
 
   /** All searchable nodes of the project with their vectors; ranking happens in the service. */

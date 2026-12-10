@@ -60,6 +60,18 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
+## Docs
+
+Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Projekts. Die Seite zeigt:
+
+- **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
+- **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
+- **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole.
+
+Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
+
+> **Hinweis:** Die Suche ist vorerst ein Platzhalter. Sie liefert noch keine Treffer und zeigt dazu einen Hinweis. Sie wird angebunden, sobald der Wissensgraph mit lokalen Embeddings fertig ist (F-21).
+
 ## Orchestrator
 
 Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestrator“). Du schreibst, was du vorhast, er erledigt die Board-Arbeit:
