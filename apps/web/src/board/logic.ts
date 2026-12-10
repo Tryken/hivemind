@@ -21,6 +21,8 @@ export function applyMove(board: Board, ticketId: string, columnId: string, posi
 
 export function upsertTicket(board: Board, ticket: Ticket): Board {
   if (ticket.projectId !== board.project.id) return board;
+  // HIVE-3: archived tickets leave every column
+  if (ticket.archivedAt) return { ...board, tickets: board.tickets.filter((t) => t.id !== ticket.id) };
   const exists = board.tickets.some((t) => t.id === ticket.id);
   return {
     ...board,

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, desc, eq, gt, gte, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
   BOARD_PAGE_SIZE,
   COMMENT_PAGE_SIZE,
@@ -8,6 +8,7 @@ import {
   type Answers,
   type StoredQuestion,
   DEFAULT_COLUMNS,
+  isDoneColumn,
   parseTicketKey,
   ticketKey,
   type Board,
@@ -44,6 +45,7 @@ export const toProject = (p: ProjectRow): Project => ({
   machineId: p.machineId,
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
+  archiveAfterDays: p.archiveAfterDays,
   createdAt: p.createdAt.toISOString(),
 });
 const toColumn = (c: ColumnRow): Column => ({
@@ -68,6 +70,8 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   commentCount,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
+  doneAt: t.doneAt?.toISOString() ?? null,
+  archivedAt: t.archivedAt?.toISOString() ?? null,
 });
 export const toComment = (c: CommentRow): Comment => ({
   id: c.id,
@@ -150,12 +154,12 @@ export class BoardService {
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.projectId, p.id), lt(tickets.position, BOARD_PAGE_SIZE)))
+      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt), lt(tickets.position, BOARD_PAGE_SIZE)))
       .orderBy(asc(tickets.position));
     const totals = await this.db
       .select({ columnId: tickets.columnId, n: count() })
       .from(tickets)
-      .where(eq(tickets.projectId, p.id))
+      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt)))
       .groupBy(tickets.columnId);
     const hidden: Record<string, number> = {};
     for (const t of totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
@@ -175,7 +179,7 @@ export class BoardService {
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.columnId, columnId), gte(tickets.position, offset)))
+      .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset)))
       .orderBy(asc(tickets.position))
       .limit(limit);
     return rows.map((r) => toTicket(r.t, p!.key, r.n));
@@ -256,12 +260,14 @@ export class BoardService {
         .set({ ticketCounter: sql`${projects.ticketCounter} + 1` })
         .where(eq(projects.id, p.id))
         .returning({ n: projects.ticketCounter });
-      const [{ n }] = (await tx.select({ n: count() }).from(tickets).where(eq(tickets.columnId, columnId))) as [
-        { n: number },
-      ];
+      const [{ n }] = (await tx
+        .select({ n: count() })
+        .from(tickets)
+        .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt)))) as [{ n: number }];
       const [t] = await tx
         .insert(tickets)
         .values({
+          doneAt: isDoneColumn(col.name) ? new Date() : null,
           projectId: p.id,
           number: counter!.n,
           columnId,
@@ -341,23 +347,39 @@ export class BoardService {
     const { ticket, project } = await this.ticketByKey(key);
     const target = await this.column(input.columnId);
     if (target.projectId !== project.id) throw new NotFoundException('Spalte gehört nicht zu diesem Projekt');
+    if (ticket.archivedAt) throw new ConflictException('Das Ticket ist archiviert. Stelle es zuerst wieder her');
+    const [fromCol] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket.columnId));
+    const wasDone = !!fromCol && isDoneColumn(fromCol.name);
+    const toDone = isDoneColumn(target.name);
+    const doneAt = toDone ? (wasDone ? (ticket.doneAt ?? new Date()) : new Date()) : null;
     const moved = await this.db.transaction(async (tx) => {
       await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} - 1` })
-        .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
+        .where(
+          and(eq(tickets.columnId, ticket.columnId), isNull(tickets.archivedAt), gt(tickets.position, ticket.position)),
+        );
       const [{ n }] = (await tx
         .select({ n: count() })
         .from(tickets)
-        .where(and(eq(tickets.columnId, target.id), ne(tickets.id, ticket.id)))) as [{ n: number }];
+        .where(and(eq(tickets.columnId, target.id), isNull(tickets.archivedAt), ne(tickets.id, ticket.id)))) as [
+        { n: number },
+      ];
       const position = Math.min(input.position, Number(n));
       await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} + 1` })
-        .where(and(eq(tickets.columnId, target.id), gte(tickets.position, position), ne(tickets.id, ticket.id)));
+        .where(
+          and(
+            eq(tickets.columnId, target.id),
+            isNull(tickets.archivedAt),
+            gte(tickets.position, position),
+            ne(tickets.id, ticket.id),
+          ),
+        );
       const [row] = await tx
         .update(tickets)
-        .set({ columnId: target.id, position, updatedAt: new Date() })
+        .set({ columnId: target.id, position, doneAt, updatedAt: new Date() })
         .where(eq(tickets.id, ticket.id))
         .returning();
       return row!;
@@ -365,7 +387,7 @@ export class BoardService {
     const affected = await this.db
       .select({ id: tickets.id, columnId: tickets.columnId, position: tickets.position })
       .from(tickets)
-      .where(and(eq(tickets.projectId, project.id), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
+      .where(and(eq(tickets.projectId, project.id), isNull(tickets.archivedAt), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
     this.events.emit({ name: 'tickets.reordered', data: { projectId: project.id, positions: affected } });
     const dto = this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
     if (ticket.columnId !== target.id)
@@ -387,7 +409,8 @@ export class BoardService {
     if (cancel.length) this.events.emit({ name: 'runs.cancel', data: { runs: cancel } });
     await this.db.transaction(async (tx) => {
       await tx.delete(tickets).where(eq(tickets.id, ticket.id));
-      await tx
+      if (!ticket.archivedAt)
+        await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} - 1` })
         .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
@@ -496,7 +519,7 @@ export class BoardService {
     return { ticket, project };
   }
 
-  private async countComments(ticketId: string): Promise<number> {
+  async countComments(ticketId: string): Promise<number> {
     const [{ n }] = (await this.db.select({ n: count() }).from(comments).where(eq(comments.ticketId, ticketId))) as [
       { n: number },
     ];

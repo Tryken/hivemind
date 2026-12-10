@@ -26,6 +26,9 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /projects/:key/tickets`                                              | Ticket anlegen                                             |
 | `GET /tickets/:key`, `PATCH /tickets/:key`, `DELETE /tickets/:key`         | Ticket mit Kommentaren und Anhängen                        |
 | `POST /tickets/:key/move`                                                  | `{ columnId, position }`                                   |
+| `GET /projects/:key/tickets/search`                                        | `?q=&scope=archived\|active\|all`, Suche inkl. Archiv      |
+| `POST /tickets/:key/restore`                                               | Archiviertes Ticket zurück nach Fertig                     |
+| `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |
 | `POST /tickets/:key/comments`                                              | Kommentar                                                  |
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |

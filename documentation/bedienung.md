@@ -26,6 +26,7 @@ Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus 
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
 - **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.
+- **Archiv:** Tickets, die länger als N Tage (Standard 14) in „Fertig“ liegen, archiviert der Server automatisch (stündliche Prüfung). Sie verschwinden vom Board. Tickets mit laufendem Agenten bleiben vorerst liegen. Über „Archiv“ oben rechts durchsuchst du sie, der Filter „Alle inklusive archiviert“ sucht zusätzlich im Board. „Wiederherstellen“ legt das Ticket oben in „Fertig“ zurück, die Frist beginnt neu.
 
 ## Ticket-Panel
 
@@ -58,6 +59,8 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Rechner:** auf welchem verbundenen Rechner die Entwickler-Agenten dieses Projekts arbeiten.
 - **Projektordner auf dem Rechner:** wo das Repo auf diesem Rechner liegt.
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
+- **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
+- **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
 ## Orchestrator

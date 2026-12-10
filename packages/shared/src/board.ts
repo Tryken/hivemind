@@ -5,6 +5,20 @@ import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 
 const iso = z.string();
 
+/** HIVE-3: tickets rest this many days in "Fertig" before they are archived (whole number ≥ 1). */
+export const DEFAULT_ARCHIVE_AFTER_DAYS = 14;
+export const ArchiveAfterDaysSchema = z.number().int('Ganze Zahl eingeben').min(1, 'Mindestens 1 Tag').max(3650);
+export const GlobalSettingsSchema = z.object({ archiveAfterDays: ArchiveAfterDaysSchema });
+export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;
+export const UpdateGlobalSettingsInputSchema = GlobalSettingsSchema.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  'Nichts zu ändern',
+);
+export type UpdateGlobalSettingsInput = z.infer<typeof UpdateGlobalSettingsInputSchema>;
+/** Name of the done column; tickets get `doneAt` when they enter it. */
+export const DONE_COLUMN_NAME = 'Fertig';
+export const isDoneColumn = (name: string): boolean => name.trim().toLowerCase() === DONE_COLUMN_NAME.toLowerCase();
+
 /** F-01 */
 export const ProjectKeySchema = z
   .string()
@@ -19,6 +33,8 @@ export const ProjectSchema = z.object({
   machineId: z.string().nullable(),
   repoPath: z.string().nullable(),
   maxParallelAgents: z.number().int(),
+  /** HIVE-3: project override of the archive delay in days; null = global value */
+  archiveAfterDays: z.number().int().min(1).nullable().optional(),
   createdAt: iso,
 });
 export type Project = z.infer<typeof ProjectSchema>;
@@ -69,6 +85,10 @@ export const TicketSchema = z.object({
   commentCount: z.number().int(),
   createdAt: iso,
   updatedAt: iso,
+  /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */
+  doneAt: iso.nullable().optional(),
+  /** HIVE-3: set by the archive job; archived tickets are hidden from the board */
+  archivedAt: iso.nullable().optional(),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
 
@@ -161,6 +181,7 @@ export type BoardEvent =
   | { name: 'column.deleted'; data: { id: string; projectId: string } }
   | { name: 'ticket.upserted'; data: Ticket }
   | { name: 'ticket.deleted'; data: { id: string; projectId: string } }
+  | { name: 'settings.changed'; data: GlobalSettings }
   | {
       name: 'tickets.reordered';
       data: { projectId: string; positions: { id: string; columnId: string; position: number }[] };
@@ -206,6 +227,7 @@ export const UpdateProjectInputSchema = z
     repoPath: z.string().trim().max(500).nullable(),
     projectDoc: z.string().max(40_000),
     maxParallelAgents: z.number().int().min(1).max(8),
+    archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');

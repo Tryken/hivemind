@@ -10,6 +10,7 @@ import { SecurityPage } from './auth/SecurityPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { BoardPage } from './pages/BoardPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
+import { ArchivePage } from './pages/ArchivePage';
 import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
 import { NotificationBell } from './components/NotificationBell';
@@ -119,6 +120,7 @@ export function App() {
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/settings" element={<ProjectSettingsPage />} />
+          <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

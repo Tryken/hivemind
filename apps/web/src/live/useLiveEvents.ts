@@ -25,6 +25,8 @@ export function applyEvent(qc: QueryClient, event: BoardEvent): void {
   const bell = qc.getQueryData<Notification[]>(keys.notifications);
   if (bell) qc.setQueryData(keys.notifications, patchNotifications(bell, event));
   if (event.name === 'project.upserted') void qc.invalidateQueries({ queryKey: keys.projects });
+  if (event.name === 'ticket.upserted') void qc.invalidateQueries({ queryKey: ['archive'] });
+  if (event.name === 'settings.changed') qc.setQueryData(keys.globalSettings, event.data);
   const machines = qc.getQueryData<Machine[]>(machineKeys.all);
   if (machines) qc.setQueryData(machineKeys.all, patchMachines(machines, event));
   applyRunEvent(qc, event);
