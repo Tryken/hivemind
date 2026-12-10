@@ -1,0 +1,188 @@
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import {
+  RunnableRoleSchema,
+  RunStartSchema,
+  ticketBranch,
+  type BoardEvent,
+  type QueueState,
+  type RunStart,
+} from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { boardColumns, projects, tickets } from '../db/schema';
+import { EventsService } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { BoardService } from '../board/board.service';
+import { MachinesService } from '../machines/machines.service';
+import { MachineRpcError } from '../machines/machine-hub';
+import { RunsService, type RunRow } from './runs.service';
+import { systemPrompt, taskPrompt } from './context';
+
+export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
+export type Clock = () => number;
+
+/**
+ * F-13 queue. One pass ("tick") hands queued runs to their project's machine while the project is not
+ * paused, its machine is online and its parallel limit allows. A 5h-limit report pauses all dispatching
+ * until the reset time; then it resumes by itself.
+ */
+@Injectable()
+export class QueueService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger('Queue');
+  private pausedUntil: number | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private ticking: Promise<void> | null = null;
+  private again = false;
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(QUEUE_CLOCK) private readonly now: Clock,
+    private readonly runs: RunsService,
+    private readonly machines: MachinesService,
+    private readonly board: BoardService,
+    private readonly events: EventsService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  onModuleInit(): void {
+    this.unsubscribe = this.events.subscribe((e) => void this.onEvent(e));
+    this.timer = setInterval(() => void this.tick(), 10_000);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribe?.();
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async state(): Promise<QueueState> {
+    const queued = await this.runs.queued();
+    let running = 0;
+    for (const id of new Set(queued.map((r) => r.projectId))) running += await this.runs.countRunning(id);
+    return { pausedUntil: this.pausedIso(), running, queued: queued.length };
+  }
+
+  /** 5h window used up: stop handing out work until `resetsAt` (epoch ms). */
+  async pause(resetsAt: number): Promise<void> {
+    const until = Math.max(resetsAt, this.now() + 60_000);
+    if (this.pausedUntil && this.pausedUntil >= until) return;
+    this.pausedUntil = until;
+    const at = new Date(until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    await this.notifications.create('limit', `5-Stunden-Limit erreicht, Warteschlange pausiert bis ${at}`, null);
+    await this.publishState();
+  }
+
+  /** Runs one scheduling pass; concurrent calls are folded into one follow-up pass. */
+  tick(): Promise<void> {
+    if (this.ticking) {
+      this.again = true;
+      return this.ticking;
+    }
+    this.ticking = (async () => {
+      do {
+        this.again = false;
+        await this.pass();
+      } while (this.again);
+    })().finally(() => (this.ticking = null));
+    return this.ticking;
+  }
+
+  private async pass(): Promise<void> {
+    if (this.pausedUntil !== null) {
+      if (this.now() < this.pausedUntil) return;
+      this.pausedUntil = null;
+      await this.publishState();
+    }
+    const running = new Map<string, number>();
+    for (const run of await this.runs.queued()) {
+      const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
+      if (!project || project.paused || !project.machineId || !project.repoPath) continue;
+      if (!this.machines.hub.isOnline(project.machineId)) continue;
+      const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
+      if (busy >= project.maxParallelAgents) continue;
+      if (await this.dispatch(run, project)) running.set(project.id, busy + 1);
+    }
+  }
+
+  private async dispatch(run: RunRow, project: typeof projects.$inferSelect): Promise<boolean> {
+    const payload = await this.payload(run, project);
+    const claimed = await this.runs.claim(run.id, project.machineId!);
+    if (!claimed) return false;
+    try {
+      await this.machines.hub.call(project.machineId!, 'run.start', payload, 15_000);
+      return true;
+    } catch (e) {
+      const rpc = e instanceof MachineRpcError ? e : null;
+      if (rpc && rpc.code !== 'remote_error') {
+        await this.runs.setStatus(run.id, 'queued'); // machine flaky: try again later
+        return false;
+      }
+      const message = e instanceof Error ? e.message : String(e);
+      this.log.warn(`run ${run.id} could not start: ${message}`);
+      await this.runs.setStatus(run.id, 'failed', message);
+      await this.notifications.create('failed', `Agent konnte nicht starten: ${message}`, run.ticketId);
+      return false;
+    }
+  }
+
+  private async payload(run: RunRow, project: typeof projects.$inferSelect): Promise<RunStart> {
+    const role = RunnableRoleSchema.parse(run.role);
+    const key = await this.runs.ticketKeyOf(run);
+    const detail = await this.board.ticketDetail(key);
+    const config = await this.runs.configFor(project.id);
+    return RunStartSchema.parse({
+      runId: run.id,
+      role,
+      ticketKey: key,
+      config: config[role],
+      baseBranch: config.baseBranch,
+      branch: ticketBranch(key, detail.ticket.title),
+      repoPath: project.repoPath,
+      systemPrompt: systemPrompt(role, config[role].prompt),
+      prompt: taskPrompt({
+        projectName: project.name,
+        projectDoc: project.projectDoc,
+        ticketKey: key,
+        title: detail.ticket.title,
+        description: detail.ticket.description,
+        storyPoints: detail.ticket.storyPoints,
+        comments: detail.comments,
+      }),
+    });
+  }
+
+  /**
+   * A finished run may have moved its ticket into another role's column while it was still running
+   * (consultant → "Bereit"); the trigger was skipped then, so queue the next role now.
+   */
+  async handOver(run: RunRow): Promise<void> {
+    if (!run.ticketId) return;
+    const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, run.ticketId));
+    const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket!.columnId));
+    const role = RunnableRoleSchema.safeParse(col?.triggerRole);
+    if (role.success && role.data !== run.role) await this.runs.enqueue(run.ticketId, role.data);
+  }
+
+  private async onEvent(e: BoardEvent): Promise<void> {
+    if (e.name === 'ticket.entered') {
+      const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
+      const role = RunnableRoleSchema.safeParse(col?.triggerRole);
+      if (!role.success) return;
+      if (await this.runs.enqueue(e.data.ticketId, role.data)) await this.tick();
+    } else if (e.name === 'machine.upserted') {
+      if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
+      await this.tick();
+    } else if (e.name === 'project.upserted') {
+      await this.tick();
+    }
+  }
+
+  private pausedIso(): string | null {
+    return this.pausedUntil === null ? null : new Date(this.pausedUntil).toISOString();
+  }
+
+  private async publishState(): Promise<void> {
+    this.events.emit({ name: 'queue.changed', data: await this.state() });
+  }
+}

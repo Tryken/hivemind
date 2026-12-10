@@ -1,0 +1,195 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  DEFAULT_AGENT_CONFIG,
+  mergeAgentConfig,
+  type AgentRun,
+  type RunFinished,
+  type RunnableRole,
+  type RunStatus,
+} from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { agentRuns, projects, tickets } from '../db/schema';
+import { EventsService } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { BoardService } from '../board/board.service';
+
+export type RunRow = typeof agentRuns.$inferSelect;
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+export const toRun = (r: RunRow): AgentRun => ({
+  id: r.id,
+  ticketId: r.ticketId,
+  projectId: r.projectId,
+  role: r.role as RunnableRole,
+  model: r.model,
+  status: r.status,
+  inputTokens: r.inputTokens,
+  outputTokens: r.outputTokens,
+  cacheTokens: r.cacheTokens,
+  error: r.error,
+  startedAt: iso(r.startedAt),
+  finishedAt: iso(r.finishedAt),
+  createdAt: r.createdAt.toISOString(),
+});
+
+/** F-14 run records. Status changes always go through here so the board sees them live. */
+@Injectable()
+export class RunsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly events: EventsService,
+    private readonly notifications: NotificationsService,
+    private readonly board: BoardService,
+  ) {}
+
+  async configFor(projectId: string) {
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, projectId));
+    return mergeAgentConfig(DEFAULT_AGENT_CONFIG, p?.agentConfig);
+  }
+
+  /** Queues a run unless the ticket already has one queued, running or waiting for an answer. */
+  async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
+    const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
+    const [open] = await this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
+    if (open) return null;
+    // a run that waited for an answer is over once the ticket comes back
+    const answered = await this.db
+      .update(agentRuns)
+      .set({ status: 'done', finishedAt: new Date() })
+      .where(and(eq(agentRuns.ticketId, ticketId), eq(agentRuns.status, 'waiting')))
+      .returning();
+    for (const r of answered) this.publish(r);
+    const config = await this.configFor(ticket.projectId);
+    const [row] = await this.db
+      .insert(agentRuns)
+      .values({ ticketId, projectId: ticket.projectId, role, model: config[role].model, status: 'queued' })
+      .returning();
+    await this.db.update(tickets).set({ assignedRole: role }).where(eq(tickets.id, ticketId));
+    return toRun(this.publish(row!));
+  }
+
+  async forTicket(ticketKey: string): Promise<AgentRun[]> {
+    const { ticket } = await this.board.ticketByKey(ticketKey);
+    const rows = await this.db
+      .select()
+      .from(agentRuns)
+      .where(eq(agentRuns.ticketId, ticket.id))
+      .orderBy(desc(agentRuns.createdAt));
+    return rows.map(toRun);
+  }
+
+  /** Latest run per ticket that still matters for the board (queued, running, waiting). */
+  async activeForProject(projectId: string): Promise<AgentRun[]> {
+    const rows = await this.db
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), inArray(agentRuns.status, ['queued', 'running', 'waiting'])))
+      .orderBy(asc(agentRuns.createdAt));
+    const latest = new Map<string, RunRow>();
+    for (const r of rows) if (r.ticketId) latest.set(r.ticketId, r);
+    return [...latest.values()].map(toRun);
+  }
+
+  async get(id: string): Promise<RunRow> {
+    const [row] = await this.db.select().from(agentRuns).where(eq(agentRuns.id, id));
+    if (!row) throw new NotFoundException('Lauf nicht gefunden');
+    return row;
+  }
+
+  async queued(): Promise<RunRow[]> {
+    return this.db.select().from(agentRuns).where(eq(agentRuns.status, 'queued')).orderBy(asc(agentRuns.createdAt));
+  }
+
+  async countRunning(projectId: string): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running')));
+    return r!.n;
+  }
+
+  /** Atomic claim: only one scheduler pass can move a queued run to running. */
+  async claim(id: string, machineId: string): Promise<RunRow | null> {
+    const [row] = await this.db
+      .update(agentRuns)
+      .set({ status: 'running', machineId, startedAt: new Date(), error: null })
+      .where(and(eq(agentRuns.id, id), eq(agentRuns.status, 'queued')))
+      .returning();
+    if (row) this.publish(row);
+    return row ?? null;
+  }
+
+  async setStatus(id: string, status: RunStatus, error: string | null = null): Promise<RunRow> {
+    const done = status === 'queued' || status === 'running' ? null : new Date();
+    const [row] = await this.db
+      .update(agentRuns)
+      .set({ status, error, finishedAt: done, ...(status === 'queued' ? { startedAt: null, machineId: null } : {}) })
+      .where(eq(agentRuns.id, id))
+      .returning();
+    return this.publish(row!);
+  }
+
+  /** Machine went away: its running runs go back to the queue (F-33). */
+  async requeueMachine(machineId: string): Promise<number> {
+    const rows = await this.db
+      .update(agentRuns)
+      .set({ status: 'queued', startedAt: null, machineId: null })
+      .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running')))
+      .returning();
+    for (const r of rows) this.publish(r);
+    return rows.length;
+  }
+
+  /** The run must be running on exactly this machine; anything else is refused. */
+  async runningOn(machineId: string, runId: string): Promise<RunRow> {
+    const row = await this.get(runId);
+    if (row.machineId !== machineId || row.status !== 'running') throw new ConflictException('Lauf ist nicht aktiv');
+    return row;
+  }
+
+  /** F-13/F-14: store usage, set final status, tell the user what needs attention. Returns the run. */
+  async finish(machineId: string, result: RunFinished): Promise<RunRow> {
+    const run = await this.runningOn(machineId, result.runId);
+    const status: RunStatus = result.status === 'limited' ? 'queued' : result.status;
+    const [row] = await this.db
+      .update(agentRuns)
+      .set({
+        status,
+        error: result.error ?? null,
+        inputTokens: run.inputTokens + result.usage.inputTokens,
+        outputTokens: run.outputTokens + result.usage.outputTokens,
+        cacheTokens: run.cacheTokens + result.usage.cacheTokens,
+        finishedAt: status === 'queued' ? null : new Date(),
+        ...(status === 'queued' ? { startedAt: null, machineId: null } : {}),
+      })
+      .where(eq(agentRuns.id, run.id))
+      .returning();
+    if (result.status === 'failed')
+      await this.notifications.create(
+        'failed',
+        `Agent fehlgeschlagen: ${result.error ?? 'unbekannter Fehler'}`,
+        run.ticketId,
+      );
+    return this.publish(row!);
+  }
+
+  async ticketKeyOf(run: RunRow): Promise<string> {
+    const [t] = await this.db
+      .select({ n: tickets.number, key: projects.key })
+      .from(tickets)
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(eq(tickets.id, run.ticketId!));
+    if (!t) throw new NotFoundException('Ticket nicht gefunden');
+    return `${t.key}-${t.n}`;
+  }
+
+  private publish(row: RunRow): RunRow {
+    this.events.emit({ name: 'run.upserted', data: toRun(row) });
+    return row;
+  }
+}

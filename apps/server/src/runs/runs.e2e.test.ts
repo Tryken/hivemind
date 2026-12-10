@@ -1,0 +1,292 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+  MACHINE_TOKEN_PREFIX,
+  type AgentRun,
+  type Board,
+  type Notification,
+  type QueueState,
+  type RunStart,
+  type TicketDetail,
+} from '@ab/shared';
+import { createTestApp, signIn } from '../test-utils';
+import { QueueService } from './queue.service';
+import { AgentToolsService } from './tools.service';
+import { MachinesService } from '../machines/machines.service';
+
+const token = MACHINE_TOKEN_PREFIX + 'r'.repeat(43);
+
+/** Stand-in for the tray app: records run.start, can call board tools. */
+class FakeMachine {
+  starts: RunStart[] = [];
+  stops: string[] = [];
+  startReply: 'ok' | 'error' | 'silent' = 'ok';
+  private pending = new Map<string, (v: { ok: boolean; result?: unknown; error?: { message: string } }) => void>();
+  private n = 0;
+  constructor(readonly ws: WebSocket) {
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === 'response') this.pending.get(msg.id)?.(msg.payload);
+      if (msg.type !== 'request') return;
+      if (msg.payload.method === 'run.start') {
+        this.starts.push(msg.payload.params);
+        if (this.startReply === 'silent') return;
+        const payload =
+          this.startReply === 'ok' ? { ok: true } : { ok: false, error: { code: 'x', message: 'Ordner fehlt' } };
+        ws.send(JSON.stringify({ id: msg.id, type: 'response', payload }));
+      }
+      if (msg.payload.method === 'run.stop') {
+        this.stops.push(msg.payload.params.runId);
+        ws.send(JSON.stringify({ id: msg.id, type: 'response', payload: { ok: true } }));
+      }
+    });
+  }
+  call(method: string, params: unknown) {
+    const id = `m${this.n++}`;
+    return new Promise<{ ok: boolean; result?: unknown; error?: { message: string } }>((resolve) => {
+      this.pending.set(id, resolve);
+      this.ws.send(JSON.stringify({ id, type: 'request', payload: { method, params } }));
+    });
+  }
+}
+
+const until = async (check: () => Promise<boolean> | boolean, what = 'condition') => {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`timed out: ${what}`);
+};
+
+describe('agent runs, queue and board tools', () => {
+  let app: NestFastifyApplication;
+  let cookies: Record<string, string>;
+  let machine: FakeMachine;
+  let machineId: string;
+  let b: Board;
+
+  const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
+    app.inject({ method, url: '/api' + path, cookies, payload });
+  const col = (name: string) => b.columns.find((c) => c.name === name)!;
+  const detail = async (key: string) => (await req('GET', `/tickets/${key}`)).json() as TicketDetail;
+  const runs = async (key: string) => (await req('GET', `/tickets/${key}/runs`)).json() as AgentRun[];
+  const finish = (runId: string, status: string, extra: object = {}) =>
+    machine.call('run.finished', {
+      runId,
+      status,
+      usage: { inputTokens: 100, outputTokens: 20, cacheTokens: 5 },
+      ...extra,
+    });
+  const connect = async () => {
+    const ws = new WebSocket((await app.getUrl()).replace('http', 'ws') + '/api/machines/ws', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    await new Promise((r) => ws.once('open', r));
+    machine = new FakeMachine(ws);
+    await until(() => app.get(MachinesService).hub.isOnline(machineId), 'machine online');
+  };
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    await app.listen(0, '127.0.0.1');
+    cookies = await signIn(app);
+    await req('POST', '/projects', { name: 'Hivemind', key: 'HM' });
+    machineId = (await req('POST', '/machines', { name: 'PC', token })).json().id;
+    await req('PATCH', '/projects/HM', { machineId, repoPath: 'D:\\dev\\hivemind', projectDoc: '# Hivemind' });
+    b = (await req('GET', '/projects/HM/board')).json();
+    await connect();
+  });
+  afterAll(async () => {
+    machine.ws.terminate();
+    await app.close();
+  });
+
+  it('consultant refines via board tools, then hands over to the developer', async () => {
+    await req('POST', '/projects/HM/tickets', { title: 'Token pro Story', columnId: col('Neu').id });
+    await until(() => machine.starts.length === 1, 'consultant start');
+    const start = machine.starts[0]!;
+    expect(start).toMatchObject({ role: 'consultant', ticketKey: 'HM-1', branch: 'HM-1-token-pro-story' });
+    expect(start.prompt).toContain('# Hivemind');
+    expect(start.systemPrompt).toContain('Consultant');
+    expect((await runs('HM-1'))[0]!.status).toBe('running');
+
+    const id = start.runId;
+    expect((await machine.call('board.get_ticket', { runId: id })).result).toMatchObject({ key: 'HM-1' });
+    expect((await machine.call('board.update_ticket', { runId: id, description: '- [ ] zählen' })).ok).toBe(true);
+    expect((await machine.call('board.set_points', { runId: id, points: 5 })).ok).toBe(true);
+    expect((await machine.call('board.comment', { runId: id, body: 'Verfeinert' })).ok).toBe(true);
+    expect((await machine.call('board.move_status', { runId: id, column: 'gibt es nicht' })).error!.message).toMatch(
+      /gibt es nicht/,
+    );
+    expect((await machine.call('board.move_status', { runId: id, column: 'bereit' })).ok).toBe(true);
+    const d = await detail('HM-1');
+    expect(d.ticket).toMatchObject({ storyPoints: 5, description: '- [ ] zählen', columnId: col('Bereit').id });
+    expect(d.comments.at(-1)).toMatchObject({ authorName: 'Consultant', authorRole: 'consultant' });
+
+    await finish(id, 'done');
+    await until(() => machine.starts.length === 2, 'developer start');
+    expect(machine.starts[1]).toMatchObject({ role: 'developer', ticketKey: 'HM-1' });
+    const r = await runs('HM-1');
+    expect(r.map((x) => [x.role, x.status])).toEqual([
+      ['developer', 'running'],
+      ['consultant', 'done'],
+    ]);
+    expect(r[1]).toMatchObject({ inputTokens: 100, outputTokens: 20, cacheTokens: 5 });
+  });
+
+  it('developer attaches, asks, gets an answer and continues', async () => {
+    const id = machine.starts[1]!.runId;
+    const png = Buffer.from('fake').toString('base64');
+    expect(
+      (
+        await machine.call('board.attach_file', {
+          runId: id,
+          fileName: 'shot.png',
+          mimeType: 'image/png',
+          dataBase64: png,
+        })
+      ).result,
+    ).toMatchObject({ fileName: 'shot.png' });
+    const ask = await machine.call('board.ask_user', {
+      runId: id,
+      title: 'Wie summieren?',
+      questions: [{ id: 'scope', type: 'single', label: 'Worauf?', options: [{ value: 't', label: 'Ticket' }] }],
+    });
+    expect(ask.ok).toBe(true);
+    await finish(id, 'waiting');
+    let d = await detail('HM-1');
+    expect(d.ticket.columnId).toBe(col('Rückfrage').id);
+    const q = d.comments.find((c) => c.question)!;
+    expect(q.question).toMatchObject({ title: 'Wie summieren?', returnColumnId: col('Bereit').id });
+    const bell = (await req('GET', '/notifications')).json() as Notification[];
+    expect(bell.map((n) => n.kind)).toContain('question');
+
+    const answer = await req('POST', `/tickets/HM-1/comments/${q.id}/answers`, { answers: { scope: 't' } });
+    expect(answer.json().answers).toEqual({ scope: 't' });
+    expect((await req('POST', `/tickets/HM-1/comments/${q.id}/answers`, { answers: {} })).statusCode).toBe(409);
+    d = await detail('HM-1');
+    expect(d.ticket.columnId).toBe(col('Bereit').id);
+    expect(d.comments.at(-1)!.body).toContain('Worauf?: Ticket');
+    await until(() => machine.starts.length === 3, 'developer again');
+    const r = await runs('HM-1');
+    expect(r.map((x) => x.status)).toEqual(['running', 'done', 'done']);
+    expect(r[1]!.finishedAt).not.toBeNull();
+
+    // finishing to "Bereit zum Testen" notifies, and no new run follows (no trigger there)
+    await machine.call('board.move_status', { runId: machine.starts[2]!.runId, column: 'Bereit zum Testen' });
+    await finish(machine.starts[2]!.runId, 'done');
+    const kinds = ((await req('GET', '/notifications')).json() as Notification[]).map((n) => n.kind);
+    expect(kinds).toContain('ready');
+    expect(machine.starts).toHaveLength(3);
+  });
+
+  it('refuses tool calls that are malformed, unknown or for runs it does not own', async () => {
+    expect((await machine.call('board.hack', {})).error!.message).toMatch(/Unbekannte Methode/);
+    expect((await machine.call('board.comment', { runId: 'x' })).ok).toBe(false);
+    const done = machine.starts[0]!.runId;
+    expect((await machine.call('board.comment', { runId: done, body: 'zu spät' })).error!.message).toBe(
+      'Lauf ist nicht aktiv',
+    );
+    expect(
+      (await req('POST', '/tickets/HM-1/comments/00000000-0000-4000-8000-000000000000/answers', { answers: {} }))
+        .statusCode,
+    ).toBe(404);
+  });
+
+  it('respects the parallel limit and the project pause; manual start and stop', async () => {
+    await req('POST', '/projects/HM/tickets', { title: 'Eins', columnId: col('Bereit').id });
+    await req('POST', '/projects/HM/tickets', { title: 'Zwei', columnId: col('Bereit').id });
+    await until(() => machine.starts.length === 4, 'one start');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(machine.starts).toHaveLength(4); // limit 1
+    const state = (await req('GET', '/queue')).json() as QueueState;
+    expect(state).toMatchObject({ pausedUntil: null, queued: 1, running: 1 });
+    expect(((await req('GET', '/projects/HM/runs')).json() as AgentRun[]).length).toBe(2);
+
+    await req('PATCH', '/projects/HM', { paused: true });
+    await finish(machine.starts[3]!.runId, 'failed', { error: 'Tests rot' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(machine.starts).toHaveLength(4); // paused project
+    const kinds = ((await req('GET', '/notifications')).json() as Notification[]).map((n) => n.kind);
+    expect(kinds).toContain('failed');
+
+    // stop the queued one, then start manually again
+    const queued = (await runs('HM-3'))[0]!;
+    expect((await req('POST', `/runs/${queued.id}/stop`)).json().status).toBe('stopped');
+    expect((await req('POST', `/runs/${queued.id}/stop`)).json().status).toBe('stopped');
+    expect((await req('POST', '/tickets/HM-3/runs', { role: 'developer' })).json()).toEqual({ queued: true });
+    expect((await req('POST', '/tickets/HM-3/runs', { role: 'developer' })).json()).toEqual({ queued: false });
+    await req('PATCH', '/projects/HM', { paused: false });
+    await until(() => machine.starts.length === 5, 'after unpause');
+    const running = machine.starts[4]!.runId;
+    expect((await req('POST', `/runs/${running}/stop`)).json().status).toBe('stopped');
+    await until(() => machine.stops.includes(running), 'stop sent');
+  });
+
+  it('pauses on the 5h limit and resumes after the reset', async () => {
+    const queue = app.get(QueueService);
+    await req('POST', '/tickets/HM-2/runs', { role: 'developer' });
+    await until(() => machine.starts.length === 6, 'start');
+    const id = machine.starts[5]!.runId;
+    const resetsAt = Date.now() + 2 * 60 * 60_000;
+    await finish(id, 'limited', { resetsAt });
+    const state = (await req('GET', '/queue')).json() as QueueState;
+    expect(state.pausedUntil).toBe(new Date(resetsAt).toISOString());
+    expect((await runs('HM-2'))[0]!.status).toBe('queued');
+    await queue.pause(resetsAt - 1000); // earlier reset does not shorten the pause
+    expect((await queue.state()).pausedUntil).toBe(new Date(resetsAt).toISOString());
+    await queue.tick();
+    expect(machine.starts).toHaveLength(6);
+    const kinds = ((await req('GET', '/notifications')).json() as Notification[]).map((n) => n.kind);
+    expect(kinds).toContain('limit');
+
+    (queue as unknown as { now: () => number }).now = () => resetsAt + 1;
+    await queue.tick();
+    await until(() => machine.starts.length === 7, 'resumed');
+    expect((await queue.state()).pausedUntil).toBeNull();
+    // limited without reset time: default pause of an hour
+    await finish(machine.starts[6]!.runId, 'limited');
+    expect((await queue.state()).pausedUntil).not.toBeNull();
+    (queue as unknown as { now: () => number }).now = () => Date.now() + 10 * 60 * 60_000;
+    await queue.tick();
+    await until(() => machine.starts.length === 8, 'resumed again');
+  });
+
+  it('requeues runs of a machine that goes offline and handles start failures', async () => {
+    const queue = app.get(QueueService);
+    const id = machine.starts[7]!.runId;
+    machine.ws.close();
+    await until(async () => (await runs('HM-2'))[0]!.status === 'queued', 'requeued');
+    expect((await runs('HM-2'))[0]!.id).toBe(id);
+
+    await connect();
+    machine.startReply = 'error';
+    await queue.tick();
+    await until(async () => (await runs('HM-2'))[0]!.status === 'failed', 'failed start');
+    expect((await runs('HM-2'))[0]!.error).toBe('Ordner fehlt');
+
+    machine.startReply = 'silent';
+    const hub = app.get(MachinesService).hub;
+    const original = hub.call.bind(hub);
+    hub.call = (m, method, params) => original(m, method, params, 20);
+    const before = machine.starts.length;
+    await req('POST', '/tickets/HM-2/runs', { role: 'developer' });
+    await until(() => machine.starts.length > before, 'start sent');
+    await until(async () => (await runs('HM-2'))[0]!.status === 'queued', 'back in queue after timeout');
+    hub.call = original;
+    machine.startReply = 'ok';
+    await queue.tick();
+    await until(async () => (await runs('HM-2'))[0]!.status === 'running', 'running after retry');
+  });
+
+  it('ignores triggers without a role and tools before the module wired', async () => {
+    const tools = app.get(AgentToolsService);
+    await req('POST', '/projects/HM/tickets', { title: 'Ohne Agent', columnId: col('Fertig').id });
+    expect(await runs('HM-4')).toEqual([]);
+    await expect(
+      tools.handle('nope', 'board.comment', { runId: '00000000-0000-4000-8000-000000000000', body: 'x' }),
+    ).rejects.toThrow('Lauf nicht gefunden');
+    expect((await req('GET', '/tickets/HM-99/runs')).statusCode).toBe(404);
+  });
+});

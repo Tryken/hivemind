@@ -1,0 +1,234 @@
+import { z } from 'zod';
+import { STORY_POINTS } from './tickets';
+
+/** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
+export const RunnableRoleSchema = z.enum(['consultant', 'developer']);
+export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
+
+export const RoleConfigSchema = z.object({
+  model: z.string().min(1),
+  /** Extra instructions appended to the built-in role prompt. Keep short: every run pays for it. */
+  prompt: z.string().max(4000).default(''),
+  /** Claude Code tools besides the board tools, e.g. Read, Grep, Edit, Bash */
+  tools: z.array(z.string()).default([]),
+  maxTurns: z.number().int().min(1).max(500).default(40),
+  /** Soft budget: the run is stopped when a ticket used more (0 = no limit). */
+  maxTokensPerTicket: z.number().int().min(0).default(0),
+  /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
+  commands: z.array(z.string()).default([]),
+});
+export type RoleConfig = z.infer<typeof RoleConfigSchema>;
+
+export const AgentConfigSchema = z.object({
+  consultant: RoleConfigSchema,
+  developer: RoleConfigSchema,
+  /** Base branch for ticket branches */
+  baseBranch: z.string().min(1).default('dev'),
+});
+export type AgentConfig = z.infer<typeof AgentConfigSchema>;
+
+export const DEFAULT_AGENT_CONFIG: AgentConfig = {
+  consultant: {
+    model: 'haiku',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep'],
+    maxTurns: 25,
+    maxTokensPerTicket: 0,
+    commands: [],
+  },
+  developer: {
+    model: 'sonnet',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
+    maxTurns: 80,
+    maxTokensPerTicket: 0,
+    commands: [
+      'pnpm test',
+      'pnpm lint',
+      'pnpm typecheck',
+      'pnpm --filter',
+      'git status',
+      'git diff',
+      'git add',
+      'git commit',
+    ],
+  },
+  baseBranch: 'dev',
+};
+
+/** Partial override (project settings, agents.yaml) over defaults; unknown keys are ignored. */
+export const AgentConfigOverrideSchema = z
+  .object({
+    consultant: RoleConfigSchema.partial(),
+    developer: RoleConfigSchema.partial(),
+    baseBranch: z.string().min(1),
+  })
+  .partial();
+export type AgentConfigOverride = z.infer<typeof AgentConfigOverrideSchema>;
+
+export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): AgentConfig {
+  let out = base;
+  for (const raw of overrides) {
+    const o = AgentConfigOverrideSchema.safeParse(raw ?? {});
+    if (!o.success) continue;
+    out = {
+      consultant: { ...out.consultant, ...o.data.consultant },
+      developer: { ...out.developer, ...o.data.developer },
+      baseBranch: o.data.baseBranch ?? out.baseBranch,
+    };
+  }
+  return out;
+}
+
+/** F-06: `<KEY>-<n>-<slug>`, ASCII, max ~60 chars */
+export function ticketBranch(ticketKey: string, title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return slug ? `${ticketKey}-${slug}` : ticketKey;
+}
+
+// ---------- runs (F-11, F-14) ----------
+export const RunStatusSchema = z.enum(['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
+export type RunStatus = z.infer<typeof RunStatusSchema>;
+export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'running'];
+
+export const AgentRunSchema = z.object({
+  id: z.string(),
+  ticketId: z.string().nullable(),
+  projectId: z.string(),
+  role: RunnableRoleSchema,
+  model: z.string(),
+  status: RunStatusSchema,
+  inputTokens: z.number().int(),
+  outputTokens: z.number().int(),
+  cacheTokens: z.number().int(),
+  error: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AgentRun = z.infer<typeof AgentRunSchema>;
+
+/** server → machine `run.start` */
+export const RunStartSchema = z.object({
+  runId: z.string(),
+  role: RunnableRoleSchema,
+  ticketKey: z.string(),
+  config: RoleConfigSchema,
+  baseBranch: z.string(),
+  branch: z.string(),
+  repoPath: z.string().min(1),
+  systemPrompt: z.string(),
+  prompt: z.string(),
+});
+export type RunStart = z.infer<typeof RunStartSchema>;
+
+export const RunUsageSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  cacheTokens: z.number().int().nonnegative(),
+});
+export type RunUsage = z.infer<typeof RunUsageSchema>;
+
+/** machine → server `run.finished` */
+export const RunFinishedSchema = z.object({
+  runId: z.string(),
+  status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited']),
+  usage: RunUsageSchema,
+  error: z.string().max(2000).optional(),
+  /** epoch ms when the 5h window reopens (status limited) */
+  resetsAt: z.number().int().optional(),
+});
+export type RunFinished = z.infer<typeof RunFinishedSchema>;
+
+export const QueueStateSchema = z.object({
+  pausedUntil: z.string().nullable(),
+  running: z.number().int(),
+  queued: z.number().int(),
+});
+export type QueueState = z.infer<typeof QueueStateSchema>;
+
+// ---------- question form (F-08) ----------
+export const QuestionSchema = z.object({
+  id: z.string().min(1).max(40),
+  type: z.enum(['single', 'multi', 'select', 'text']),
+  label: z.string().min(1).max(300),
+  options: z
+    .array(
+      z.object({
+        value: z.string().min(1).max(80),
+        label: z.string().min(1).max(200),
+        description: z.string().max(300).optional(),
+      }),
+    )
+    .max(12)
+    .optional(),
+  recommended: z.string().optional(),
+  placeholder: z.string().max(200).optional(),
+  allowOther: z.boolean().optional(),
+});
+export type Question = z.infer<typeof QuestionSchema>;
+
+export const AskUserInputSchema = z.object({
+  title: z.string().min(1).max(200),
+  questions: z.array(QuestionSchema).min(1).max(8),
+});
+export type AskUserInput = z.infer<typeof AskUserInputSchema>;
+
+/** Stored on the comment; `returnColumnId` is where the ticket goes after the answer. */
+export const StoredQuestionSchema = AskUserInputSchema.extend({ returnColumnId: z.string().nullable() });
+export type StoredQuestion = z.infer<typeof StoredQuestionSchema>;
+
+export const AnswersSchema = z.record(
+  z.string(),
+  z.union([z.string().max(4000), z.array(z.string().max(200)).max(12)]),
+);
+export type Answers = z.infer<typeof AnswersSchema>;
+
+/** Plain-text version of the answers for the agent's next run. */
+export function answersAsText(q: AskUserInput, answers: Answers): string {
+  return q.questions
+    .map((question) => {
+      const a = answers[question.id];
+      const other = answers[`${question.id}_other`];
+      const label = (v: string) => question.options?.find((o) => o.value === v)?.label ?? v;
+      const value = Array.isArray(a) ? a.map(label).join(', ') : a ? label(a) : '';
+      const parts = [value, typeof other === 'string' ? other : ''].filter(Boolean);
+      return `- ${question.label}: ${parts.join(' / ') || '(keine Angabe)'}`;
+    })
+    .join('\n');
+}
+
+// ---------- board tools (F-12), machine → server requests ----------
+export const BoardToolSchemas = {
+  'board.get_ticket': z.object({ runId: z.string() }),
+  'board.comment': z.object({ runId: z.string(), body: z.string().min(1).max(20_000) }),
+  'board.update_ticket': z.object({
+    runId: z.string(),
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().max(40_000).optional(),
+  }),
+  'board.set_points': z.object({
+    runId: z.string(),
+    points: z.number().refine((n) => (STORY_POINTS as readonly number[]).includes(n)),
+  }),
+  'board.move_status': z.object({ runId: z.string(), column: z.string().min(1).max(40) }),
+  'board.attach_file': z.object({
+    runId: z.string(),
+    fileName: z.string().min(1).max(200),
+    mimeType: z.string().min(1).max(100),
+    dataBase64: z.string().max(28_000_000),
+  }),
+  'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
+  'run.finished': RunFinishedSchema,
+} as const;
+export type BoardToolMethod = keyof typeof BoardToolSchemas;

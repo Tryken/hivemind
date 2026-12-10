@@ -163,6 +163,8 @@ export const agentRuns = pgTable(
     model: text('model').notNull(),
     status: runStatus('status').notNull().default('queued'),
     location: text('location').notNull().default('local'),
+    machineId: uuid('machine_id').references(() => machines.id, { onDelete: 'set null' }),
+    error: text('error'),
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     cacheTokens: integer('cache_tokens').notNull().default(0),

@@ -17,6 +17,22 @@ export class MachinesGateway implements OnGatewayConnection {
 
   constructor(private readonly machines: MachinesService) {}
 
+  /** machine → server request (board tools, run results); errors go back as a failed response */
+  private async answer(
+    client: WebSocket,
+    machineId: string,
+    id: string,
+    payload: { method: string; params?: unknown },
+  ): Promise<void> {
+    let reply: Extract<WsMessage, { type: 'response' }>['payload'];
+    try {
+      reply = { ok: true, result: await this.machines.handleRequest(machineId, payload.method, payload.params) };
+    } catch (e) {
+      reply = { ok: false, error: { code: 'request_failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+    if (client.readyState === client.OPEN) client.send(serializeWsMessage({ id, type: 'response', payload: reply }));
+  }
+
   async handleConnection(client: WebSocket, req: IncomingMessage): Promise<void> {
     // The app says hello right after open, before the token lookup below finishes: queue until then.
     const early: WsMessage[] = [];
@@ -38,6 +54,7 @@ export class MachinesGateway implements OnGatewayConnection {
       if (msg.type === 'ping') client.send(serializeWsMessage({ id: msg.id, type: 'pong', payload: msg.payload }));
       else if (msg.type === 'response') hub.handleResponse(machine.id, msg.id, msg.payload);
       else if (msg.type === 'hello') void this.machines.touch(machine.id, msg.payload.appVersion);
+      else if (msg.type === 'request') void this.answer(client, machine.id, msg.id, msg.payload);
     };
     for (const msg of early.splice(0)) handle(msg);
     client.on('close', () => {

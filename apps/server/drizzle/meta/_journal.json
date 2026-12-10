@@ -22,6 +22,13 @@
       "when": 1796925335578,
       "tag": "0002_machines_app_version",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796929563662,
+      "tag": "0003_agent_runs_machine",
+      "breakpoints": true
     }
   ]
 }

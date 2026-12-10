@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { BoardModule } from './board/board.module';
 import { EventsModule } from './events/events.module';
 import { MachinesModule } from './machines/machines.module';
+import { RunsModule } from './runs/runs.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CONFIG, type AppConfig } from './config';
 import { DB, type Db } from './db/db';
@@ -38,6 +39,7 @@ export class AppModule {
         NotificationsModule,
         BoardModule,
         MachinesModule,
+        RunsModule,
       ],
       controllers: [HealthController],
       providers: [HealthService],

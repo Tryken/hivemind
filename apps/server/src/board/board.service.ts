@@ -2,6 +2,10 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, count, eq, gt, gte, lt, ne, sql } from 'drizzle-orm';
 import {
   BOARD_PAGE_SIZE,
+  answersAsText,
+  type AgentRole,
+  type Answers,
+  type StoredQuestion,
   DEFAULT_COLUMNS,
   parseTicketKey,
   ticketKey,
@@ -70,6 +74,8 @@ export const toComment = (c: CommentRow): Comment => ({
   authorRole: c.authorRole,
   authorName: c.authorName,
   body: c.body,
+  question: (c.question as StoredQuestion | null) ?? null,
+  answers: (c.answers as Answers | null) ?? null,
   createdAt: c.createdAt.toISOString(),
 });
 
@@ -267,7 +273,9 @@ export class BoardService {
         .returning();
       return t!;
     });
-    return this.emitTicket(toTicket(row, p.key, 0));
+    const dto = this.emitTicket(toTicket(row, p.key, 0));
+    this.events.emit({ name: 'ticket.entered', data: { ticketId: row.id, projectId: p.id, columnId } });
+    return dto;
   }
 
   async ticketDetail(key: string): Promise<TicketDetail> {
@@ -330,7 +338,13 @@ export class BoardService {
       .from(tickets)
       .where(and(eq(tickets.projectId, project.id), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
     this.events.emit({ name: 'tickets.reordered', data: { projectId: project.id, positions: affected } });
-    return this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+    const dto = this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+    if (ticket.columnId !== target.id)
+      this.events.emit({
+        name: 'ticket.entered',
+        data: { ticketId: ticket.id, projectId: project.id, columnId: target.id },
+      });
+    return dto;
   }
 
   async deleteTicket(key: string): Promise<void> {
@@ -347,11 +361,27 @@ export class BoardService {
 
   // ---------- comments ----------
   async addHumanComment(key: string, userId: string, input: CreateCommentInput): Promise<Comment> {
-    const { ticket, project } = await this.ticketByKey(key);
     const [user] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+    return this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, input.body);
+  }
+
+  /** Comment from a person or an agent; `question` turns it into a question form (F-08). */
+  async addComment(
+    key: string,
+    author: { role: AgentRole; name: string },
+    body: string,
+    question?: StoredQuestion,
+  ): Promise<Comment> {
+    const { ticket, project } = await this.ticketByKey(key);
     const [row] = await this.db
       .insert(comments)
-      .values({ ticketId: ticket.id, authorRole: 'human', authorName: user?.username ?? 'Du', body: input.body })
+      .values({
+        ticketId: ticket.id,
+        authorRole: author.role,
+        authorName: author.name,
+        body,
+        question: question ?? null,
+      })
       .returning();
     const comment = toComment(row!);
     this.events.emit({ name: 'comment.created', data: { ...comment, projectId: project.id } });
@@ -359,8 +389,38 @@ export class BoardService {
     return comment;
   }
 
+  /** F-08: answers are stored on the question, echoed as a comment, and the ticket goes back to the agent. */
+  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers): Promise<Comment> {
+    const { ticket } = await this.ticketByKey(key);
+    const [row] = await this.db
+      .select()
+      .from(comments)
+      .where(and(eq(comments.id, commentId), eq(comments.ticketId, ticket.id)));
+    if (!row?.question) throw new NotFoundException('Rückfrage nicht gefunden');
+    if (row.answers) throw new ConflictException('Diese Rückfrage ist schon beantwortet');
+    const question = row.question as StoredQuestion;
+    const [updated] = await this.db.update(comments).set({ answers }).where(eq(comments.id, commentId)).returning();
+    const [user] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+    await this.addComment(
+      key,
+      { role: 'human', name: user?.username ?? 'Du' },
+      `Antworten:\n${answersAsText(question, answers)}`,
+    );
+    if (question.returnColumnId) {
+      const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));
+      if (col) await this.moveTicket(key, { columnId: col.id, position: 0 });
+    }
+    return toComment(updated!);
+  }
+
+  /** Column of a project by name, case-insensitive (agents move tickets by status name). */
+  async columnByName(projectId: string, name: string): Promise<ColumnRow | null> {
+    const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
+    return cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
+  }
+
   // ---------- helpers ----------
-  private async projectByKey(key: string): Promise<ProjectRow> {
+  async projectByKey(key: string): Promise<ProjectRow> {
     const [p] = await this.db.select().from(projects).where(eq(projects.key, key.toUpperCase()));
     if (!p) throw new NotFoundException('Projekt nicht gefunden');
     return p;

@@ -10,9 +10,22 @@ import { MachineHub } from './machine-hub';
 type Row = typeof machines.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
+/** Handles a request the machine sends to the server (board tools, run results). Registered by the runs module. */
+export type MachineRequestHandler = (machineId: string, method: string, params: unknown) => Promise<unknown>;
+
 @Injectable()
 export class MachinesService {
   readonly hub = new MachineHub();
+  private requestHandler: MachineRequestHandler | null = null;
+
+  onRequest(handler: MachineRequestHandler): void {
+    this.requestHandler = handler;
+  }
+
+  handleRequest(machineId: string, method: string, params: unknown): Promise<unknown> {
+    if (!this.requestHandler) return Promise.reject(new Error('Server nimmt noch keine Anfragen an'));
+    return this.requestHandler(machineId, method, params);
+  }
 
   constructor(
     @Inject(DB) private readonly db: Db,

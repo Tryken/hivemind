@@ -15,6 +15,7 @@ export default defineConfig({
         ...coverage.thresholds,
         'src/auth/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
         'src/machines/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
+        'src/runs/queue.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
       },
     },
   },

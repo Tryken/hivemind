@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 import { MachineHub } from './machine-hub';
 import { MachinesGateway } from './machines.gateway';
-import type { MachinesService } from './machines.service';
+import { MachinesService } from './machines.service';
 
 class FakeClient extends EventEmitter {
   readonly OPEN = 1;
@@ -52,5 +52,39 @@ describe('MachinesGateway (timing)', () => {
     await done;
     expect(service.hub.isOnline('m1')).toBe(false);
     expect(service.touch).not.toHaveBeenCalled();
+  });
+
+  it('answers machine requests and drops the answer if the socket closed meanwhile', async () => {
+    const { service, client, done, release } = setup();
+    let finish!: (v: unknown) => void;
+    (service as unknown as { handleRequest: unknown }).handleRequest = vi.fn((_m: string, method: string) =>
+      method === 'slow'
+        ? new Promise((r) => (finish = r))
+        : method === 'bad'
+          ? Promise.reject('nein')
+          : Promise.resolve(42),
+    );
+    release({ id: 'm1', name: 'PC' });
+    await done;
+    client.emit('message', JSON.stringify({ id: 'a', type: 'request', payload: { method: 'ok' } }));
+    client.emit('message', JSON.stringify({ id: 'b', type: 'request', payload: { method: 'bad' } }));
+    await new Promise((r) => setTimeout(r, 0));
+    const replies = client.sent.map((d) => JSON.parse(d)).filter((m) => m.type === 'response');
+    expect(replies.map((r) => r.payload)).toEqual([
+      { ok: true, result: 42 },
+      { ok: false, error: { code: 'request_failed', message: 'nein' } },
+    ]);
+    client.emit('message', JSON.stringify({ id: 'c', type: 'request', payload: { method: 'slow' } }));
+    client.readyState = 3;
+    finish(1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(client.sent.map((d) => JSON.parse(d)).filter((m) => m.id === 'c')).toHaveLength(0);
+  });
+
+  it('refuses machine requests until a handler is registered', async () => {
+    const svc = new MachinesService({} as never, {} as never);
+    await expect(svc.handleRequest('m', 'x', {})).rejects.toThrow('Server nimmt noch keine Anfragen an');
+    svc.onRequest(async () => 'ok');
+    await expect(svc.handleRequest('m', 'x', {})).resolves.toBe('ok');
   });
 });

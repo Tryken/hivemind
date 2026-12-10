@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { MachineEvent } from './machines';
+import { AnswersSchema, StoredQuestionSchema, type AgentRun, type QueueState } from './agents';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 
 const iso = z.string();
@@ -101,6 +102,9 @@ export const CommentSchema = z.object({
   authorRole: AgentRoleSchema,
   authorName: z.string(),
   body: z.string(),
+  /** F-08: present when an agent asked via the question form */
+  question: StoredQuestionSchema.nullable().optional(),
+  answers: AnswersSchema.nullable().optional(),
   createdAt: iso,
 });
 export type Comment = z.infer<typeof CommentSchema>;
@@ -152,7 +156,11 @@ export type BoardEvent =
   | { name: 'attachment.created'; data: Attachment & { projectId: string } }
   | { name: 'notification.created'; data: Notification }
   | { name: 'notifications.read'; data: { ids: string[] | 'all' } }
-  | MachineEvent;
+  | MachineEvent
+  | { name: 'run.upserted'; data: AgentRun }
+  | { name: 'queue.changed'; data: QueueState }
+  /** internal: a ticket was created in or moved into a column (queue trigger); browsers ignore it */
+  | { name: 'ticket.entered'; data: { ticketId: string; projectId: string; columnId: string } };
 
 export const ticketKey = (projectKey: string, n: number): string => `${projectKey}-${n}`;
 export function parseTicketKey(key: string): { projectKey: string; number: number } | null {
