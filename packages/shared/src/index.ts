@@ -4,5 +4,6 @@ export * from './board';
 export * from './docs';
 export * from './health';
 export * from './machines';
+export * from './server-settings';
 export * from './tickets';
 export * from './ws';

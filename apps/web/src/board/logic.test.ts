@@ -40,6 +40,7 @@ export const board = (): Board => ({
     machineId: null,
     repoPath: null,
     maxParallelAgents: 1,
+    runLocation: 'local',
     createdAt: '',
   },
   columns: [

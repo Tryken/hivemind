@@ -16,6 +16,9 @@ export default defineConfig({
         'src/auth/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
         'src/machines/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
         'src/runs/queue.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
+        // F-16: Claude token storage/decryption and the server runner
+        'src/runner/token.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
+        'src/runs/server-runner.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
       },
     },
   },

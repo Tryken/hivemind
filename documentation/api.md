@@ -60,6 +60,17 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 
 Über den Tunnel: Der Server schickt `run.start` (Ticket-Kontext, Rolle, Modell, Branch) und `run.stop`. Die App ruft `board.get_ticket`, `board.comment`, `board.update_ticket`, `board.set_points`, `board.move_status`, `board.attach_file`, `board.ask_user` und am Ende `run.finished` (`done`, `failed`, `waiting`, `stopped`, `limited` mit `resetsAt`) auf. Jeder Aufruf nennt seinen Lauf; nur ein laufender Lauf dieses Rechners darf sein eigenes Ticket ändern.
 
+## Server-Token und Run-Location
+
+| Endpunkt                    | Zweck                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `GET /server/claude-token`  | `{ present, updatedAt }`, nie der Token selbst                               |
+| `PUT /server/claude-token`  | `{ token }` setzen oder ersetzen (Ausgabe von `claude setup-token`)          |
+| `DELETE /server/claude-token` | Token löschen, Projekte mit `runLocation: "server"` fallen auf `local` zurück |
+| `PATCH /projects/:key`      | `{ runLocation: "local" \| "server" }`, `server` nur mit hinterlegtem Token (sonst 400) |
+
+Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der Tabelle `server_settings`. Läufe von Orchestrator und Consultant in Projekten mit `runLocation: "server"` starten im Serverprozess (`location: "server"` im Lauf, ohne Rechner); Entwickler-Läufe gehen weiter an den Rechner. Die Board-Werkzeuge sind dieselben wie im Tunnel, nur ohne Tunnel.
+
 ## Orchestrator-Chat
 
 | Endpunkt                   | Zweck                                       |

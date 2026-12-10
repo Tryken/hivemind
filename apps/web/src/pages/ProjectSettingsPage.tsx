@@ -2,12 +2,100 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { ArchiveAfterDaysSchema, UpdateProjectInputSchema, type ProjectSettings } from '@ab/shared';
+import {
+  ArchiveAfterDaysSchema,
+  SetClaudeTokenInputSchema,
+  UpdateProjectInputSchema,
+  type ClaudeTokenStatus,
+  type ProjectSettings,
+} from '@ab/shared';
 import { boardApi, keys, useGlobalSettings, useProjectSettings } from '../api/board';
 import { useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
+import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
+
+/** F-16: write-only Claude token for server runs. Shows only "stored yes/no" and when. */
+function ServerTokenCard() {
+  const status = useServerToken();
+  const setStatus = useSetTokenStatus();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const run = async (fn: () => Promise<ClaudeTokenStatus>, done: string) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setStatus(await fn());
+      setValue('');
+      toast.success(done);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Server nicht erreichbar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = SetClaudeTokenInputSchema.safeParse({ token: value });
+    if (!parsed.success) return setError(parsed.error.issues[0]!.message);
+    void run(() => serverTokenApi.set(parsed.data.token), 'Token gespeichert');
+  };
+
+  return (
+    <section className="flex flex-col gap-3 border-t border-line pt-6" aria-labelledby="server-token-title">
+      <h2 id="server-token-title" className="m-0 text-[15px] font-semibold text-ink">
+        Claude-Token für den Server
+      </h2>
+      {status.isPending ? (
+        <Skeleton className="h-8 w-2/3" />
+      ) : status.isError ? (
+        <ErrorState message={(status.error as Error).message} onRetry={() => void status.refetch()} />
+      ) : (
+        <>
+          <p className="m-0 text-[13px] text-ink-muted" data-testid="token-status">
+            {status.data.present
+              ? `Token vorhanden · gespeichert am ${new Date(status.data.updatedAt!).toLocaleString('de-DE')}`
+              : 'Noch kein Token hinterlegt. Erzeuge ihn mit „claude setup-token“ und füge ihn hier ein.'}
+          </p>
+          <form onSubmit={save} className="flex flex-col gap-3" noValidate>
+            <Field
+              label={status.data.present ? 'Neuer Token' : 'Token'}
+              hint="Wird verschlüsselt gespeichert und nie wieder angezeigt."
+              error={error}
+            >
+              <Input
+                name="token"
+                type="password"
+                autoComplete="off"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                className="mono"
+              />
+            </Field>
+            <div className="flex gap-2">
+              <Button type="submit" variant="primary" loading={busy}>
+                {status.data.present ? 'Token ersetzen' : 'Token speichern'}
+              </Button>
+              {status.data.present && (
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => void run(serverTokenApi.clear, 'Token gelöscht')}
+                >
+                  Token löschen
+                </Button>
+              )}
+            </div>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
 
 /** HIVE-3: global default for all projects; saved on its own, since it is not part of the project form. */
 function GlobalArchiveSetting() {
@@ -56,6 +144,8 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
   const machines = useMachines();
   const globalDays = useGlobalSettings().data?.archiveAfterDays;
   const choices = (machines.data ?? []).filter((m) => !m.revokedAt || m.id === settings.machineId);
+  const token = useServerToken();
+  const hasToken = token.data?.present === true;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -65,6 +155,7 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
       machineId: String(f.get('machineId') ?? '') || null,
       repoPath: String(f.get('repoPath')).trim() || null,
       maxParallelAgents: Number(f.get('maxParallelAgents')),
+      runLocation: String(f.get('runLocation') ?? 'local'),
       paused: f.get('paused') === 'on',
       projectDoc: String(f.get('projectDoc')),
       archiveAfterDays: String(f.get('archiveAfterDays')).trim() ? Number(f.get('archiveAfterDays')) : null,
@@ -112,6 +203,25 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
       </Field>
       <Field label="Projektordner auf dem Rechner" hint="z. B. C:\Projekte\cozy">
         <Input name="repoPath" defaultValue={settings.repoPath ?? ''} className="mono" />
+      </Field>
+      <Field
+        label="Orchestrator und Consultant laufen auf"
+        hint={
+          hasToken
+            ? 'Entwickler-Agenten laufen immer auf dem Rechner.'
+            : 'Server ist erst wählbar, wenn unten ein Claude-Token hinterlegt ist.'
+        }
+      >
+        <select
+          name="runLocation"
+          defaultValue={settings.runLocation}
+          className="h-8 rounded-md border border-control-border bg-surface px-2 text-[14px] text-ink"
+        >
+          <option value="local">Rechner des Projekts</option>
+          <option value="server" disabled={!hasToken}>
+            Server
+          </option>
+        </select>
       </Field>
       <label className="flex items-center gap-[10px]">
         <input name="paused" type="checkbox" defaultChecked={settings.paused} className="h-4 w-4 accent-accent" />
@@ -169,7 +279,10 @@ export function ProjectSettingsPage() {
       ) : settings.isError ? (
         <ErrorState message={(settings.error as Error).message} onRetry={() => void settings.refetch()} />
       ) : (
-        <SettingsForm settings={settings.data} />
+        <>
+          <SettingsForm settings={settings.data} />
+          <ServerTokenCard />
+        </>
       )}
     </div>
   );

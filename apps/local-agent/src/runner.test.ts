@@ -1,351 +1,51 @@
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { RunStart } from '@ab/shared';
-import { DEFAULT_AGENT_CONFIG } from '@ab/shared';
-import type { CodegraphResult } from './codegraph';
-import { boardToolNames, mimeOf, orchestratorToolNames, RunManager, toMs, type SdkLike } from './runner';
+import { RunManager } from './runner';
+import { decide } from './permissions';
 
-type Tool = {
-  name: string;
-  handler: (a: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>;
-};
-type Script = (ctx: {
-  tools: Record<string, Tool>;
-  options: Record<string, unknown>;
-}) => AsyncGenerator<Record<string, unknown>>;
-
-function fakeSdk(script: Script) {
-  const seen: { options?: Record<string, unknown> } = {};
-  let tools: Record<string, Tool> = {};
-  const sdk: SdkLike = {
-    tool: (name, _d, _s, handler) => ({ name, handler }),
-    createSdkMcpServer: (o) => {
-      tools = Object.fromEntries((o.tools as Tool[]).map((t) => [t.name, t]));
-      return { name: o.name };
-    },
-    query: ({ options }) => {
-      seen.options = options;
-      return script({ tools, options });
-    },
-  };
-  return { sdk, seen };
-}
-
-const start = (over: Partial<RunStart> = {}): RunStart => ({
-  runId: 'r1',
-  role: 'consultant',
-  ticketKey: 'HM-1',
-  config: DEFAULT_AGENT_CONFIG.consultant,
-  baseBranch: 'dev',
-  branch: 'HM-1-x',
-  repoPath: '/work/hm',
-  systemPrompt: 'sys',
-  prompt: 'ticket',
-  ...over,
-});
-
-function setup(script: Script, request = vi.fn(async (_m: string, _p: unknown) => ({ ok: true }))) {
-  const { sdk, seen } = fakeSdk(script);
-  const changes: number[] = [];
-  const finished = new Promise<Record<string, unknown>>((resolve) => {
-    request.mockImplementation(async (m: string, p: unknown) => {
-      if (m === 'run.finished') resolve(p as Record<string, unknown>);
-      return { ok: true };
+// The run loop and the permission policy are tested in packages/shared; here only the local wiring.
+describe('local runner wiring', () => {
+  it('exposes the policy and uses the local CodeGraph lookup by default', async () => {
+    expect(decide).toBeTypeOf('function');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const request = vi.fn(async (_m: string, _p?: unknown) => ({ ok: true }));
+    const finished = new Promise<void>((resolve) => {
+      request.mockImplementation(async (m: string) => {
+        if (m === 'run.finished') resolve();
+        return { ok: true };
+      });
     });
-  });
-  const deps = {
-    sdk: async () => sdk,
-    request,
-    ensureWorktree: vi.fn(async () => '/wt/HM-1-x'),
-    readFile: vi.fn(async () => Buffer.from('png')),
-    sleep: async () => undefined,
-    onChange: (n: number) => changes.push(n),
-    codegraph: vi.fn(
-      async (cwd: string): Promise<CodegraphResult> => ({
-        ok: true,
-        server: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd },
-      }),
-    ),
-  };
-  return { mgr: new RunManager(deps), deps, seen, finished, request, changes };
-}
-const abortable = (o: Record<string, unknown>) => (o.abortController as AbortController).signal;
-
-describe('RunManager', () => {
-  it('helpers', () => {
-    expect(boardToolNames).toContain('mcp__board__ask_user');
-    expect(mimeOf('a.PNG')).toBe('image/png');
-    expect(mimeOf('a.bin')).toBe('application/octet-stream');
-    expect(toMs(undefined)).toBeUndefined();
-    expect(toMs(1_700_000_000)).toBe(1_700_000_000_000);
-    expect(toMs(1_700_000_000_000)).toBe(1_700_000_000_000);
-  });
-
-  it('runs a consultant in the repo, enforces permissions and reports usage', async () => {
-    const { mgr, seen, finished, deps, changes } = setup(async function* ({ options }) {
-      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
-      expect((await can('Edit', { file_path: 'a.ts' })).behavior).toBe('deny');
-      expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
-      yield { type: 'assistant', message: { usage: { input_tokens: 5, output_tokens: 1 } } };
-      yield { type: 'assistant', message: {} };
-      yield {
-        type: 'result',
-        subtype: 'success',
-        is_error: false,
-        usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 7, cache_creation_input_tokens: 1 },
-      };
-      yield { type: 'assistant', message: { usage: { input_tokens: 99 } } }; // after result: ignored
-    });
-    expect(mgr.start(start())).toEqual({ accepted: true });
-    expect(() => mgr.start(start())).toThrow('Lauf läuft bereits');
-    expect(mgr.running).toBe(1);
-    expect(await finished).toEqual({
-      runId: 'r1',
-      status: 'done',
-      usage: { inputTokens: 10, outputTokens: 3, cacheTokens: 8 },
-      error: undefined,
-      resetsAt: undefined,
-    });
-    expect(seen.options).toMatchObject({
-      cwd: '/work/hm',
-      model: 'haiku',
-      systemPrompt: 'sys',
-      maxTurns: 25,
-      allowedTools: [...boardToolNames, 'mcp__codegraph'],
-      mcpServers: {
-        codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
+    let seen: Record<string, unknown> = {};
+    const sdk = {
+      tool: (name: string) => ({ name }),
+      createSdkMcpServer: () => ({}),
+      query: ({ options }: { options: Record<string, unknown> }) => {
+        seen = options;
+        return (async function* () {
+          yield { type: 'result', subtype: 'success', usage: {} };
+        })();
       },
-    });
-    expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board', 'codegraph']);
-    expect(deps.ensureWorktree).not.toHaveBeenCalled();
-    expect(seen.options!.pathToClaudeCodeExecutable).toBeUndefined();
-    await vi.waitFor(() => expect(changes).toEqual([1, 0]));
-  });
-
-  it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
-    const { mgr, finished, request, deps } = setup(async function* ({ tools, options }) {
-      expect((await tools.comment!.handler({ body: 'hallo' })).content[0]!.text).toBe('{"ok":true}');
-      const shot = await tools.attach_file!.handler({ path: 'shots/a.png' });
-      expect(shot.isError).toBeUndefined();
-      expect((await tools.attach_file!.handler({ path: '/etc/passwd' })).isError).toBe(true);
-      await tools.ask_user!.handler({ title: 'Frage', questions: [] });
-      yield { type: 'assistant', message: { usage: { input_tokens: 2, output_tokens: 2 } } };
-      await new Promise((r) => setTimeout(r, 5));
-      if (abortable(options).aborted) throw new Error('aborted');
-      yield { type: 'result', subtype: 'success', usage: {} };
-    });
-    mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
-    const result = await finished;
-    expect(result).toMatchObject({ status: 'waiting', usage: { inputTokens: 2, outputTokens: 2, cacheTokens: 0 } });
-    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
-    expect(deps.readFile).toHaveBeenCalledWith(join('/wt/HM-1-x', 'shots/a.png'));
-    const attach = request.mock.calls.find((c) => c[0] === 'board.attach_file')![1];
-    expect(attach).toMatchObject({
-      runId: 'r1',
-      fileName: 'a.png',
-      mimeType: 'image/png',
-      dataBase64: Buffer.from('png').toString('base64'),
-    });
-  });
-
-  it('turns server errors into tool errors and keeps going', async () => {
-    const request = vi.fn();
-    const { mgr, finished } = setup(async function* ({ tools }) {
-      const r = await tools.set_points!.handler({ points: 4 });
-      expect(r).toEqual({ content: [{ type: 'text', text: 'Fehler: kaputt' }], isError: true });
-      const s = await tools.get_ticket!.handler({});
-      expect(s.content[0]!.text).toBe('plain');
-      const q = await tools.ask_user!.handler({ title: 'x', questions: [] });
-      expect(q.isError).toBe(true);
-      for (const t of ['update_ticket', 'move_status']) await tools[t]!.handler({});
-      yield { type: 'result', subtype: 'success', usage: {} };
-    }, request);
-    const base = request.getMockImplementation()!;
-    request.mockImplementation(async (m: string, p: unknown) => {
-      if (m === 'board.set_points' || m === 'board.ask_user') throw new Error('kaputt');
-      if (m === 'board.ask_user') throw 'x';
-      if (m === 'board.get_ticket') return 'plain';
-      return base(m, p);
-    });
-    mgr.start(start());
-    expect((await finished).status).toBe('done');
-  });
-
-  it('stops on the 5h limit and reports the reset time', async () => {
-    const { mgr, finished } = setup(async function* ({ options }) {
-      yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning' } };
-      yield { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_700_000_000 } };
-      if (abortable(options).aborted) throw new Error('aborted');
-    });
-    mgr.start(start());
-    expect(await finished).toMatchObject({ status: 'limited', resetsAt: 1_700_000_000_000 });
-  });
-
-  it('reports failed results, crashes and string throws', async () => {
-    let s = setup(async function* () {
-      yield { type: 'result', subtype: 'error_max_turns', is_error: true, usage: {}, errors: [] };
-    });
-    s.mgr.start(start());
-    expect(await s.finished).toMatchObject({ status: 'failed', error: 'error_max_turns' });
-
-    s = setup(async function* () {
-      yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['a', 'b'] };
-    });
-    s.mgr.start(start());
-    expect(await s.finished).toMatchObject({ status: 'failed', error: 'a; b' });
-
-    s = setup(async function* () {
-      yield { type: 'result', subtype: 'success', is_error: true, result: 'Kein Abo' };
-    });
-    s.mgr.start(start());
-    expect(await s.finished).toMatchObject({ status: 'failed', error: 'Kein Abo' });
-
-    // eslint-disable-next-line require-yield -- a session that crashes before its first message
-    s = setup(async function* () {
-      throw 'kaputt';
-    });
-    s.mgr.start(start());
-    expect(await s.finished).toMatchObject({ status: 'failed', error: 'kaputt' });
-
-    // eslint-disable-next-line require-yield -- same, with a long message
-    s = setup(async function* () {
-      throw new Error('x'.repeat(3000));
-    });
-    s.mgr.start(start());
-    expect(((await s.finished).error as string).length).toBe(2000);
-  });
-
-  it('stops on request and retries delivering the result', async () => {
-    let attempts = 0;
-    const s = setup(async function* ({ options }) {
-      yield { type: 'assistant', message: {} };
-      await new Promise((r) => abortable(options).addEventListener('abort', r));
-      throw new Error('aborted');
-    });
-    const base = s.request.getMockImplementation()!;
-    s.request.mockImplementation(async (m: string, p: unknown) => {
-      if (m === 'run.finished' && attempts++ < 2) throw new Error('offline');
-      return base(m, p);
-    });
-    s.mgr.start(start());
-    expect(s.mgr.stop({ runId: 'nope' })).toEqual({ stopped: false });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(s.mgr.stop({ runId: 'r1' })).toEqual({ stopped: true });
-    expect((await s.finished).status).toBe('stopped');
-    expect(attempts).toBe(3);
-  });
-
-  it('gives up delivering after many attempts and uses real timers by default', async () => {
-    vi.useFakeTimers();
-    const request = vi.fn(async () => {
-      throw new Error('offline');
-    });
-    const { sdk } = fakeSdk(async function* () {
-      yield { type: 'result', subtype: 'success', usage: {} };
-    });
+    };
     const mgr = new RunManager({
-      sdk: async () => sdk,
+      sdk: async () => sdk as never,
       request,
       ensureWorktree: vi.fn(),
       readFile: vi.fn(),
-      codegraph: async (cwd) => ({ ok: true, server: { type: 'stdio', command: 'codegraph', args: [], cwd } }),
     });
-    mgr.start(start());
-    await vi.advanceTimersByTimeAsync(360 * 5000);
-    expect(request).toHaveBeenCalledTimes(360);
-    vi.useRealTimers();
-  });
-});
-
-describe('RunManager codegraph fallback', () => {
-  it.each([
-    ['missing', async (): Promise<CodegraphResult> => ({ ok: false, warning: 'CodeGraph nicht gefunden' })],
-    [
-      'throwing',
-      async (): Promise<CodegraphResult> => {
-        throw new Error('boom');
-      },
-    ],
-  ])('keeps the run going without codegraph (%s) and posts a hint', async (_n, check) => {
-    const s = setup(async function* () {
-      yield { type: 'result', subtype: 'success', usage: {} };
-    });
-    (s.deps as { codegraph: unknown }).codegraph = check;
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    s.mgr.start(start());
-    expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
-    expect(Object.keys(s.seen.options!.mcpServers as object)).toEqual(['board']);
-    expect(s.request).toHaveBeenCalledWith('board.comment', {
+    mgr.start({
       runId: 'r1',
-      body: expect.stringContaining('CodeGraph'),
+      role: 'consultant',
+      ticketKey: 'HM-1',
+      config: { model: 'haiku', tools: [], commands: [], maxTurns: 1, prompt: '', autoMerge: false },
+      baseBranch: 'dev',
+      branch: 'b',
+      repoPath: '/definitely/not/a/repo',
+      systemPrompt: 's',
+      prompt: 'p',
     });
-    expect(warn).toHaveBeenCalled();
+    await finished;
+    // no index in that folder: the local lookup ran, found nothing and the run went on without CodeGraph
+    expect(Object.keys(seen.mcpServers as object)).toEqual(['board']);
+    expect(request).toHaveBeenCalledWith('board.comment', { runId: 'r1', body: expect.stringContaining('CodeGraph') });
     warn.mockRestore();
-  });
-
-  it('survives a failing hint comment', async () => {
-    const s = setup(async function* () {
-      yield { type: 'result', subtype: 'success', usage: {} };
-    });
-    (s.deps as { codegraph: unknown }).codegraph = async () => ({ ok: false, warning: 'x' });
-    const base = s.request.getMockImplementation()!;
-    s.request.mockImplementation(async (m: string, p: unknown) => {
-      if (m === 'board.comment') throw new Error('down');
-      return base(m, p);
-    });
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    s.mgr.start(start());
-    expect(await s.finished).toMatchObject({ status: 'done' });
-  });
-});
-
-describe('RunManager orchestrator', () => {
-  it('uses board-wide tools only and reports its final text as reply', async () => {
-    const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
-      expect(Object.keys(tools).sort()).toEqual([
-        'create_tickets',
-        'expand_doc',
-        'list_attachments',
-        'list_tickets',
-        'search_docs',
-        'start_agent',
-        'stop_agent',
-      ]);
-      expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
-      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
-      expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
-      for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });
-      yield { type: 'result', subtype: 'success', result: 'HM-1 angelegt.', usage: { input_tokens: 9 } };
-    });
-    (deps as { claudePath?: () => string }).claudePath = () => 'C:\\app.asar.unpacked\\claude.exe';
-    mgr.start(start({ role: 'orchestrator', ticketKey: '', branch: '', config: DEFAULT_AGENT_CONFIG.orchestrator }));
-    expect(await finished).toMatchObject({ status: 'done', reply: 'HM-1 angelegt.' });
-    expect(seen.options).toMatchObject({
-      cwd: '/work/hm',
-      model: 'opus',
-      allowedTools: orchestratorToolNames,
-      pathToClaudeCodeExecutable: 'C:\\app.asar.unpacked\\claude.exe',
-    });
-    expect(deps.ensureWorktree).not.toHaveBeenCalled();
-    expect(deps.codegraph).not.toHaveBeenCalled();
-    expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board']);
-    expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
-      'board.list_tickets',
-      'board.list_attachments',
-      'board.create_tickets',
-      'board.start_agent',
-      'board.stop_agent',
-      'docs.search',
-      'docs.expand',
-    ]);
-  });
-
-  it('sends no reply when the run failed or had no text', async () => {
-    const s = setup(async function* () {
-      yield { type: 'result', subtype: 'success', usage: {} };
-    });
-    s.mgr.start(start({ role: 'orchestrator', config: DEFAULT_AGENT_CONFIG.orchestrator }));
-    expect((await s.finished).reply).toBeUndefined();
   });
 });

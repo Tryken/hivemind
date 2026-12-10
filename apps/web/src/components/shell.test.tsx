@@ -127,6 +127,7 @@ describe('ProjectSettingsPage', () => {
     const calls = mockApi({
       'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '# Ziel' }),
       'PATCH /projects/CBS': (b) => ({ ...board().project, ...(b as object) }),
+      'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
     });
     renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
     const name = await screen.findByLabelText('Projektname');
@@ -143,7 +144,59 @@ describe('ProjectSettingsPage', () => {
       repoPath: null,
       paused: false,
       projectDoc: '# Ziel',
+      runLocation: 'local',
     });
+    // no token yet: the server option stays disabled
+    expect((screen.getByRole('option', { name: 'Server' }) as HTMLOptionElement).disabled).toBe(true);
+  });
+
+  it('sets, replaces and deletes the server token without ever showing it', async () => {
+    let present: { present: boolean; updatedAt: string | null } = { present: false, updatedAt: null };
+    const calls = mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /server/claude-token': () => present,
+      'PUT /server/claude-token': () => (present = { present: true, updatedAt: '2026-01-02T10:00:00Z' }),
+      'DELETE /server/claude-token': () => (present = { present: false, updatedAt: null }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    expect((await screen.findByTestId('token-status')).textContent).toMatch(/Noch kein Token/);
+    fireEvent.click(screen.getByRole('button', { name: 'Token speichern' }));
+    expect(await screen.findByText('Token ist zu kurz')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Token'), { target: { value: 'sk-ant-oat01-geheim-geheim-geheim' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Token speichern' }));
+    await waitFor(() => expect(screen.getByTestId('token-status').textContent).toMatch(/Token vorhanden/));
+    expect(document.body.textContent).not.toContain('geheim');
+    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ token: 'sk-ant-oat01-geheim-geheim-geheim' });
+    expect((screen.getByRole('option', { name: 'Server' }) as HTMLOptionElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Token löschen' }));
+    await waitFor(() => expect(screen.getByTestId('token-status').textContent).toMatch(/Noch kein Token/));
+  });
+
+  it('shows token errors', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
+      'PUT /server/claude-token': () => status(400, 'nein'),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    fireEvent.change(await screen.findByLabelText('Token'), { target: { value: 'x'.repeat(30) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Token speichern' }));
+    expect(await screen.findByText('nein')).toBeTruthy();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('offline'))),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Token speichern' }));
+    expect(await screen.findByText('Server nicht erreichbar')).toBeTruthy();
+  });
+
+  it('shows an error state when the token status cannot be loaded', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /server/claude-token': () => status(500, 'Token-Status kaputt'),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    expect(await screen.findByText('Token-Status kaputt')).toBeTruthy();
   });
 
   it('shows server errors and load errors', async () => {

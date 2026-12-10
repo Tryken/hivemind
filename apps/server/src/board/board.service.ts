@@ -29,7 +29,7 @@ import {
   type Attachment,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, attachments, boardColumns, comments, machines, projects, tickets, users } from '../db/schema';
+import { agentRuns, attachments, boardColumns, comments, machines, projects, serverSettings, tickets, users } from '../db/schema';
 import { EventsService } from '../events/events.service';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -45,6 +45,7 @@ export const toProject = (p: ProjectRow): Project => ({
   machineId: p.machineId,
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
+  runLocation: p.runLocation === 'server' ? 'server' : 'local',
   archiveAfterDays: p.archiveAfterDays,
   createdAt: p.createdAt.toISOString(),
 });
@@ -157,6 +158,10 @@ export class BoardService {
     if (input.machineId && input.machineId !== p.machineId) {
       const [m] = await this.db.select().from(machines).where(eq(machines.id, input.machineId));
       if (!m || m.revokedAt) throw new BadRequestException('Rechner nicht gefunden oder gesperrt');
+    }
+    if (input.runLocation === 'server') {
+      const [s] = await this.db.select({ enc: serverSettings.claudeTokenEnc }).from(serverSettings);
+      if (!s?.enc) throw new BadRequestException('Server-Runner braucht zuerst einen hinterlegten Claude-Token');
     }
     const [row] = await this.db.update(projects).set(input).where(eq(projects.id, p.id)).returning();
     const dto = toProject(row!);

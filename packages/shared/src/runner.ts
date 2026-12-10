@@ -1,0 +1,396 @@
+import { isAbsolute, join } from 'node:path';
+import { z } from 'zod';
+import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
+import { decide } from './permissions';
+
+/** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
+export const CODEGRAPH_SERVER = 'codegraph';
+/** `mcp__<server>` allows every tool of that server */
+export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}`];
+export type CodegraphResult =
+  | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string } }
+  | { ok: false; warning: string };
+
+/**
+ * The Agent SDK run loop. Used by the local agent (all roles) and by the server for orchestrator and
+ * consultant runs (F-16), so both run with the same tool set and permission policy (F-11).
+ * Node-only: import via `@ab/shared/runner`, not from the browser-facing index.
+ */
+
+/** The parts of the Agent SDK the runner uses; injected so tests run without Claude. */
+export interface SdkLike {
+  query(params: { prompt: string; options: Record<string, unknown> }): AsyncIterable<Record<string, unknown>>;
+  tool(
+    name: string,
+    description: string,
+    shape: z.ZodRawShape,
+    handler: (
+      args: Record<string, unknown>,
+    ) => Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }>,
+  ): unknown;
+  createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
+}
+
+export interface RunnerDeps {
+  sdk: () => Promise<SdkLike>;
+  /** machine → server request through the tunnel */
+  request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
+  ensureWorktree: (repoPath: string, branch: string, base: string) => Promise<string>;
+  readFile: (path: string) => Promise<Buffer>;
+  /** waits between delivery attempts of the final result */
+  sleep?: (ms: number) => Promise<void>;
+  onChange?: (running: number) => void;
+  /** native Claude Code binary to use (packaged app: app.asar.unpacked) */
+  claudePath?: () => string | undefined;
+  /** CodeGraph availability check; without it no CodeGraph server is offered (server runs have no repo) */
+  codegraph?: (cwd: string) => Promise<CodegraphResult>;
+}
+
+const BOARD_TOOLS = [
+  'get_ticket',
+  'comment',
+  'update_ticket',
+  'set_points',
+  'move_status',
+  'attach_file',
+  'ask_user',
+  'search_docs',
+  'expand_doc',
+  'record_decision',
+];
+export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
+const ORCHESTRATOR_TOOLS = [
+  'list_tickets',
+  'list_attachments',
+  'create_tickets',
+  'start_agent',
+  'stop_agent',
+  'search_docs',
+  'expand_doc',
+];
+export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
+
+const MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  txt: 'text/plain',
+  log: 'text/plain',
+  pdf: 'application/pdf',
+};
+export const mimeOf = (file: string): string =>
+  MIME[file.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream';
+
+/** rate limit resets come as epoch seconds; accept ms too */
+export const toMs = (t: number | undefined): number | undefined =>
+  t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
+
+type Stop = 'stopped' | 'waiting' | 'limited';
+
+/** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
+export class RunManager {
+  private readonly active = new Map<string, { abort: AbortController; reason: Stop | null }>();
+
+  constructor(private readonly deps: RunnerDeps) {}
+
+  get running(): number {
+    return this.active.size;
+  }
+
+  /** `run.start` handler: accepts at once, works in the background. */
+  start(params: unknown): { accepted: true } {
+    const p = RunStartSchema.parse(params);
+    if (this.active.has(p.runId)) throw new Error('Lauf läuft bereits');
+    const entry = { abort: new AbortController(), reason: null as Stop | null };
+    this.active.set(p.runId, entry);
+    this.deps.onChange?.(this.active.size);
+    void this.execute(p, entry).finally(() => {
+      this.active.delete(p.runId);
+      this.deps.onChange?.(this.active.size);
+    });
+    return { accepted: true };
+  }
+
+  /** `run.stop` handler */
+  stop(params: unknown): { stopped: boolean } {
+    const { runId } = z.object({ runId: z.string() }).parse(params);
+    const entry = this.active.get(runId);
+    if (!entry) return { stopped: false };
+    entry.reason = 'stopped';
+    entry.abort.abort();
+    return { stopped: true };
+  }
+
+  private async execute(p: RunStart, entry: { abort: AbortController; reason: Stop | null }): Promise<void> {
+    const usage: RunUsage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+    let status: RunFinished['status'] = 'done';
+    let error: string | undefined;
+    let resetsAt: number | undefined;
+    let resultSeen = false;
+    let reply: string | undefined;
+    try {
+      const sdk = await this.deps.sdk();
+      const cwd =
+        p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
+      const orchestrator = p.role === 'orchestrator';
+      const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
+      const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
+      let codegraph: CodegraphResult = { ok: false, warning: '' };
+      if (!orchestrator && this.deps.codegraph) {
+        codegraph = await this.deps.codegraph(cwd).catch(
+          (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
+        );
+        if (!codegraph.ok) await this.warn(p, codegraph.warning);
+      }
+      const ctx = {
+        root: cwd,
+        role: p.role,
+        tools: p.config.tools,
+        commands: p.config.commands,
+        pushTarget: p.role === 'developer' && p.config.autoMerge ? p.baseBranch : undefined,
+      };
+      const messages = sdk.query({
+        prompt: p.prompt,
+        options: {
+          cwd,
+          model: p.config.model,
+          systemPrompt: p.systemPrompt,
+          tools: p.config.tools,
+          allowedTools: orchestrator
+            ? orchestratorToolNames
+            : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
+          mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
+          canUseTool: async (name: string, input: Record<string, unknown>) => decide(ctx, name, input),
+          permissionMode: 'default',
+          maxTurns: p.config.maxTurns,
+          abortController: entry.abort,
+          settingSources: ['project'],
+          ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
+        },
+      });
+      for await (const m of messages) {
+        if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
+        if (m.type === 'rate_limit_event') {
+          const info = m.rate_limit_info as { status: string; resetsAt?: number };
+          if (info.status === 'rejected') {
+            entry.reason = 'limited';
+            resetsAt = toMs(info.resetsAt);
+            entry.abort.abort();
+          }
+        }
+        if (m.type === 'result') {
+          resultSeen = true;
+          if (typeof m.result === 'string') reply = m.result;
+          setUsage(usage, m.usage as RawUsage);
+          if (m.subtype !== 'success' || m.is_error) {
+            status = 'failed';
+            error = errorOf(m);
+          }
+        }
+      }
+    } catch (e) {
+      if (!entry.reason) {
+        status = 'failed';
+        error = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (entry.reason) status = entry.reason;
+    await this.deliver({
+      runId: p.runId,
+      status,
+      usage,
+      error: error?.slice(0, 2000),
+      resetsAt,
+      reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
+    });
+  }
+
+  /** CodeGraph hint: log + ticket comment, best effort, never fails the run. */
+  private async warn(p: RunStart, body: string): Promise<void> {
+    console.warn(`[runner ${p.runId}] ${body}`);
+    await this.deps.request('board.comment', { runId: p.runId, body }).catch(() => undefined);
+  }
+
+  /** The result must reach the server; retry while the tunnel is down (up to ~30 min). */
+  private async deliver(result: RunFinished): Promise<void> {
+    const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    for (let attempt = 0; attempt < 360; attempt++) {
+      try {
+        await this.deps.request('run.finished', result);
+        return;
+      } catch {
+        await sleep(5000);
+      }
+    }
+  }
+
+  /** F-15: board-wide tools for the chat; no file access at all. */
+  private orchestratorTools(sdk: SdkLike, p: RunStart) {
+    const call = this.caller(p);
+    const s = z.string();
+    const ticket = z.object({
+      title: s,
+      description: s.optional(),
+      column: s.optional().describe('Spalte, z. B. Neu, Bereit, Fertig'),
+      points: z.number().optional(),
+    });
+    return [
+      sdk.tool('list_tickets', 'List tickets, optionally of one column.', { column: s.optional() }, (a) =>
+        call('board.list_tickets', a),
+      ),
+      sdk.tool(
+        'list_attachments',
+        'List attachment metadata (id, file name, type, ref) of a ticket. Never returns bytes.',
+        { ticket: s },
+        (a) => call('board.list_attachments', a),
+      ),
+      sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
+        call('board.create_tickets', a),
+      ),
+      sdk.tool(
+        'start_agent',
+        'Start an agent on a ticket.',
+        { ticket: s, role: z.enum(['consultant', 'developer']) },
+        (a) => call('board.start_agent', a),
+      ),
+      sdk.tool('stop_agent', 'Stop the agent working on a ticket.', { ticket: s }, (a) => call('board.stop_agent', a)),
+      sdk.tool(
+        'search_docs',
+        'Search project docs, decisions and features (read-only, up to 8 entry points with id and summary); use expand_doc for details.',
+        { query: s, limit: z.number().optional() },
+        (a) => call('docs.search', a),
+      ),
+      sdk.tool(
+        'expand_doc',
+        'Load one entry from search_docs: its text and direct neighbours (features, tickets, code symbols, decisions).',
+        { id: s },
+        (a) => call('docs.expand', a),
+      ),
+    ];
+  }
+
+  private caller(p: RunStart) {
+    return async (method: string, args: Record<string, unknown> = {}) => {
+      try {
+        const result = await this.deps.request(method, { runId: p.runId, ...args });
+        return {
+          content: [{ type: 'text' as const, text: typeof result === 'string' ? result : JSON.stringify(result) }],
+        };
+      } catch (e) {
+        return {
+          content: [{ type: 'text' as const, text: `Fehler: ${e instanceof Error ? e.message : String(e)}` }],
+          isError: true,
+        };
+      }
+    };
+  }
+
+  private tools(sdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
+    const call = this.caller(p);
+    const s = z.string();
+    return [
+      sdk.tool('get_ticket', 'Read the current ticket with comments.', {}, () => call('board.get_ticket')),
+      sdk.tool('comment', 'Add a short German comment for the user.', { body: s }, (a) => call('board.comment', a)),
+      sdk.tool(
+        'update_ticket',
+        'Replace title and/or description (Markdown).',
+        { title: s.optional(), description: s.optional() },
+        (a) => call('board.update_ticket', a),
+      ),
+      sdk.tool('set_points', 'Story points: 1, 2, 3, 5, 8 or 13.', { points: z.number() }, (a) =>
+        call('board.set_points', a),
+      ),
+      sdk.tool('move_status', 'Move the ticket to a board column by name.', { column: s }, (a) =>
+        call('board.move_status', a),
+      ),
+      sdk.tool(
+        'attach_file',
+        'Attach a file from the working folder (screenshot, log) to the ticket. Never read images yourself.',
+        { path: s },
+        async (a) => {
+          const path = String(a.path);
+          const full = isAbsolute(path) ? path : join(cwd, path);
+          if (
+            decide({ root: cwd, role: p.role, tools: ['Read'], commands: [] }, 'Read', { file_path: full }).behavior ===
+            'deny'
+          )
+            return {
+              content: [{ type: 'text' as const, text: 'Fehler: Datei liegt außerhalb des Projekts' }],
+              isError: true,
+            };
+          const data = await this.deps.readFile(full);
+          const fileName = full.split(/[\\/]/).pop()!;
+          return call('board.attach_file', {
+            fileName,
+            mimeType: mimeOf(fileName),
+            dataBase64: data.toString('base64'),
+          });
+        },
+      ),
+      sdk.tool(
+        'search_docs',
+        'Search project docs, decisions and features (vector search). Returns up to 8 entry points with id and summary; use expand_doc for details.',
+        { query: s, limit: z.number().optional() },
+        (a) => call('docs.search', a),
+      ),
+      sdk.tool(
+        'expand_doc',
+        'Load one entry from search_docs: its text and direct neighbours (affected features, tickets, code symbols, superseded decisions).',
+        { id: s },
+        (a) => call('docs.expand', a),
+      ),
+      sdk.tool(
+        'record_decision',
+        'Developer, after finishing a ticket: record a decision (what and why) linked to the ticket, code symbols and affected features. fundamental=true also writes it into the project document.',
+        {
+          title: s,
+          summary: s,
+          symbols: z.array(z.object({ path: s, symbol: s.optional() })).optional(),
+          affects: z.array(s).optional(),
+          supersedes: s.optional(),
+          fundamental: z.boolean().optional(),
+        },
+        (a) => call('docs.record_decision', a),
+      ),
+      sdk.tool(
+        'ask_user',
+        'Ask the user structured questions. The run ends after this call; you continue in a new run with the answers.',
+        AskUserInputSchema.shape,
+        async (a) => {
+          const r = await call('board.ask_user', a);
+          if (!r.isError) {
+            entry.reason = 'waiting';
+            setTimeout(() => entry.abort.abort(), 0);
+          }
+          return r;
+        },
+      ),
+    ];
+  }
+}
+
+type RawUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+};
+function addUsage(u: RunUsage, raw: RawUsage | undefined): void {
+  if (!raw) return;
+  u.inputTokens += raw.input_tokens ?? 0;
+  u.outputTokens += raw.output_tokens ?? 0;
+  u.cacheTokens += (raw.cache_read_input_tokens ?? 0) + (raw.cache_creation_input_tokens ?? 0);
+}
+function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
+  if (!raw) return;
+  u.inputTokens = 0;
+  u.outputTokens = 0;
+  u.cacheTokens = 0;
+  addUsage(u, raw);
+}
+function errorOf(m: Record<string, unknown>): string {
+  const errs = m.errors as string[] | undefined;
+  return errs?.length ? errs.join('; ') : String(m.result ?? m.subtype);
+}

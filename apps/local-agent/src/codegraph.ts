@@ -1,10 +1,10 @@
 import { access } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 
-/** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP. */
-export const CODEGRAPH_SERVER = 'codegraph';
-/** `mcp__<server>` allows every tool of that server */
-export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}`];
+import { CODEGRAPH_SERVER, codegraphToolNames, type CodegraphResult } from '@ab/shared/runner';
+
+/** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (constants live in shared). */
+export { CODEGRAPH_SERVER, codegraphToolNames, type CodegraphResult };
 
 export interface CodegraphConfig {
   command: string;
@@ -18,10 +18,6 @@ export function codegraphConfig(env: NodeJS.ProcessEnv = process.env, platform =
     args: env.CODEGRAPH_ARGS ? env.CODEGRAPH_ARGS.split(/\s+/).filter(Boolean) : ['serve', '--mcp'],
   };
 }
-
-export type CodegraphResult =
-  | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string } }
-  | { ok: false; warning: string };
 
 export interface CodegraphDeps {
   exists?: (path: string) => Promise<boolean>;

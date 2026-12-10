@@ -58,6 +58,13 @@ export const machines = pgTable('machines', {
   createdAt: createdAt(),
 });
 
+/** F-16: one row per instance (id = 1). The Claude token is stored AES-GCM encrypted, never in clear. */
+export const serverSettings = pgTable('server_settings', {
+  id: integer('id').primaryKey().default(1),
+  claudeTokenEnc: text('claude_token_enc'),
+  claudeTokenUpdatedAt: timestamp('claude_token_updated_at', { withTimezone: true }),
+});
+
 /** F-01, F-02 */
 export const projects = pgTable('projects', {
   id: id(),
@@ -70,6 +77,8 @@ export const projects = pgTable('projects', {
   agentConfig: jsonb('agent_config').notNull().default({}),
   maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
   paused: boolean('paused').notNull().default(false),
+  /** F-16: where orchestrator and consultant run (local | server); developers always run locally */
+  runLocation: text('run_location').notNull().default('local'),
   /** HIVE-3: project override for the global archive delay (days); null = use global */
   archiveAfterDays: integer('archive_after_days'),
   ticketCounter: integer('ticket_counter').notNull().default(0),
