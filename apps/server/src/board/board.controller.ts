@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { z } from 'zod';
 import {
   CreateColumnInputSchema,
   CreateCommentInputSchema,
@@ -45,6 +46,12 @@ export class BoardController {
   @Post('projects/:key/columns')
   createColumn(@Param('key') key: string, @Body() body: unknown) {
     return this.board.createColumn(key, parseBody(CreateColumnInputSchema, body));
+  }
+
+  @Get('columns/:id/tickets')
+  columnTickets(@Param('id', ParseUUIDPipe) id: string, @Query('offset') offset?: string) {
+    const n = z.coerce.number().int().min(0).max(1_000_000).catch(0).parse(offset);
+    return this.board.columnTickets(id, n);
   }
 
   @Patch('columns/:id')

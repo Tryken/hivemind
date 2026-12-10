@@ -14,7 +14,7 @@ import type {
   UpdateTicketInput,
 } from '@ab/shared';
 import { api, ApiError } from './client';
-import { applyMove, upsertTicket } from '../board/logic';
+import { appendPage, applyMove, upsertTicket } from '../board/logic';
 import { toast } from '../ui/toast';
 
 export const keys = {
@@ -43,6 +43,7 @@ export const boardApi = {
   updateColumn: (id: string, input: { name?: string; position?: number }) =>
     api<Column[]>(`/columns/${id}`, { method: 'PATCH', body: input }),
   deleteColumn: (id: string) => api<void>(`/columns/${id}`, { method: 'DELETE' }),
+  columnTickets: (id: string, offset: number) => api<Ticket[]>(`/columns/${id}/tickets?offset=${offset}`),
   notifications: () => api<Notification[]>('/notifications'),
   markRead: (ids: string[] | 'all') => api<void>('/notifications/read', { method: 'POST', body: { ids } }),
   settings: (projectKey: string) => api<ProjectSettings>(`/projects/${projectKey}/settings`),
@@ -71,6 +72,18 @@ export const useTicket = (ticketKey: string | undefined) =>
     queryFn: () => boardApi.ticket(ticketKey!),
     enabled: !!ticketKey,
   });
+
+/** M3b: next page of a long column, merged into the cached board. */
+export function useLoadMore(projectKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ columnId, offset }: { columnId: string; offset: number }) =>
+      boardApi.columnTickets(columnId, offset),
+    onSuccess: (page, { columnId }) =>
+      qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? appendPage(b, columnId, page) : b)),
+    onError: (err) => toast.error('Weitere Tickets nicht geladen', err instanceof Error ? err.message : undefined),
+  });
+}
 
 /** F-41: the card moves immediately; on failure the board snaps back and a toast explains why. */
 export function useMoveTicket(projectKey: string) {

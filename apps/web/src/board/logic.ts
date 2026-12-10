@@ -74,6 +74,16 @@ export function patchTicketDetail(detail: TicketDetail, event: BoardEvent): Tick
   return detail;
 }
 
+/** Merges a loaded page of a long column and lowers its hidden counter. */
+export function appendPage(board: Board, columnId: string, page: Ticket[]): Board {
+  const known = new Set(board.tickets.map((t) => t.id));
+  const fresh = page.filter((t) => !known.has(t.id));
+  const left = Math.max(0, (board.hidden?.[columnId] ?? 0) - page.length);
+  return { ...board, tickets: [...board.tickets, ...fresh], hidden: { ...board.hidden, [columnId]: left } };
+}
+
+export const hiddenIn = (board: Board, columnId: string): number => board.hidden?.[columnId] ?? 0;
+
 /** Where a dragged card lands: over a card → that card's slot; over a column → its end. */
 export function dropTarget(board: Board, overId: string): { columnId: string; position: number } | null {
   const overTicket = board.tickets.find((t) => t.id === overId);

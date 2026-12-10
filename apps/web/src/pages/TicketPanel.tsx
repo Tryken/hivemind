@@ -64,7 +64,13 @@ function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[
             >
               <span className="grid h-10 w-10 flex-none place-items-center overflow-hidden rounded-sm bg-surface-sunken text-ink-muted">
                 {isImage(a) ? (
-                  <img src={attachmentUrl(a)} alt="" className="h-full w-full object-cover" />
+                  <img
+                    src={attachmentUrl(a)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
                   <FileText size={18} />
                 )}

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, eq, gt, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, lt, ne, sql } from 'drizzle-orm';
 import {
+  BOARD_PAGE_SIZE,
   DEFAULT_COLUMNS,
   parseTicketKey,
   ticketKey,
@@ -138,12 +139,39 @@ export class BoardService {
       .from(boardColumns)
       .where(eq(boardColumns.projectId, p.id))
       .orderBy(asc(boardColumns.position));
+    // positions are dense per column, so "position < page" is the first page of every column
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(eq(tickets.projectId, p.id))
+      .where(and(eq(tickets.projectId, p.id), lt(tickets.position, BOARD_PAGE_SIZE)))
       .orderBy(asc(tickets.position));
-    return { project: toProject(p), columns: cols.map(toColumn), tickets: rows.map((r) => toTicket(r.t, p.key, r.n)) };
+    const totals = await this.db
+      .select({ columnId: tickets.columnId, n: count() })
+      .from(tickets)
+      .where(eq(tickets.projectId, p.id))
+      .groupBy(tickets.columnId);
+    const hidden: Record<string, number> = {};
+    for (const t of totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
+    return {
+      project: toProject(p),
+      columns: cols.map(toColumn),
+      tickets: rows.map((r) => toTicket(r.t, p.key, r.n)),
+      hidden,
+    };
+  }
+
+  /** Next page of a long column ("Mehr laden"). */
+  async columnTickets(columnId: string, offset: number, limit = BOARD_PAGE_SIZE): Promise<Ticket[]> {
+    const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, columnId));
+    if (!col) throw new NotFoundException('Spalte nicht gefunden');
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, col.projectId));
+    const rows = await this.db
+      .select({ t: tickets, n: commentCount })
+      .from(tickets)
+      .where(and(eq(tickets.columnId, columnId), gte(tickets.position, offset)))
+      .orderBy(asc(tickets.position))
+      .limit(limit);
+    return rows.map((r) => toTicket(r.t, p!.key, r.n));
   }
 
   // ---------- columns ----------

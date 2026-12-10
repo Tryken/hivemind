@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { Board, BoardEvent, Ticket } from '@ab/shared';
+import { BOARD_PAGE_SIZE, type Board, type BoardEvent, type Ticket } from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { tickets } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { EventsService } from '../events/events.service';
 
@@ -36,6 +38,30 @@ describe('board api', () => {
     await json('POST', '/projects', { name: 'Cozy Business', key: 'cozy' });
   });
   afterEach(() => app.close());
+
+  it('pages long columns: first page in the board, rest via "Mehr laden"', async () => {
+    const b = await board();
+    const done = b.columns.at(-1)!;
+    const db = app.get<Db>(DB);
+    await db.insert(tickets).values(
+      Array.from({ length: BOARD_PAGE_SIZE + 5 }, (_, i) => ({
+        projectId: b.project.id,
+        columnId: done.id,
+        number: 1000 + i,
+        title: `Alt ${i}`,
+        position: i,
+      })),
+    );
+    const big = await board();
+    expect(big.tickets.filter((t) => t.columnId === done.id)).toHaveLength(BOARD_PAGE_SIZE);
+    expect(big.hidden).toEqual({ [done.id]: 5 });
+    const more = await json<Ticket[]>('GET', `/columns/${done.id}/tickets?offset=${BOARD_PAGE_SIZE}`);
+    expect(more.map((t) => t.position)).toEqual([100, 101, 102, 103, 104]);
+    expect(more[0]!.key).toBe('COZY-1100');
+    expect(await json<Ticket[]>('GET', `/columns/${done.id}/tickets?offset=abc`)).toHaveLength(BOARD_PAGE_SIZE);
+    expect((await call('GET', '/columns/00000000-0000-4000-8000-000000000000/tickets')).statusCode).toBe(404);
+    expect((await call('GET', '/columns/nope/tickets')).statusCode).toBe(400);
+  });
 
   it('requires a session', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/projects' })).statusCode).toBe(401);

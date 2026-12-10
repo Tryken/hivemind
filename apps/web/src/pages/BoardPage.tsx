@@ -25,8 +25,8 @@ import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
 import type { Board, Column, Ticket } from '@ab/shared';
-import { boardApi, keys, useBoard, useCreateTicket, useMoveTicket } from '../api/board';
-import { dropTarget, ticketsIn } from '../board/logic';
+import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
+import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
 import {
   AgentAvatar,
   Button,
@@ -208,6 +208,8 @@ function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; 
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const [adding, setAdding] = useState(false);
   const list = ticketsIn(board, column.id);
+  const hidden = hiddenIn(board, column.id);
+  const more = useLoadMore(board.project.key);
   return (
     <section
       ref={setNodeRef}
@@ -218,7 +220,7 @@ function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; 
     >
       <header className="flex items-center gap-2 px-3 pb-[6px] pt-[10px]">
         <ColumnTitle column={column} empty={list.length === 0} />
-        <span className="text-[12px] text-ink-muted">{list.length}</span>
+        <span className="text-[12px] text-ink-muted">{list.length + hidden}</span>
         <span className="flex-1" />
         <IconButton
           label={`Ticket in ${column.name} anlegen`}
@@ -232,6 +234,16 @@ function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; 
             <SortableCard key={t.id} ticket={t} onOpen={() => onOpen(t)} />
           ))}
         </SortableContext>
+        {hidden > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={more.isPending}
+            onClick={() => more.mutate({ columnId: column.id, offset: list.length })}
+          >
+            Mehr laden ({hidden})
+          </Button>
+        )}
         {adding && <NewTicket projectKey={board.project.key} columnId={column.id} onClose={() => setAdding(false)} />}
       </div>
     </section>

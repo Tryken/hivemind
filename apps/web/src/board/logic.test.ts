@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, Ticket } from '@ab/shared';
-import { applyMove, dropTarget, patchBoard, patchTicketDetail, suggestKey, ticketsIn, upsertTicket } from './logic';
+import {
+  appendPage,
+  applyMove,
+  dropTarget,
+  hiddenIn,
+  patchBoard,
+  patchTicketDetail,
+  suggestKey,
+  ticketsIn,
+  upsertTicket,
+} from './logic';
 
 const t = (id: string, columnId: string, position: number, extra: Partial<Ticket> = {}): Ticket => ({
   id,
@@ -37,6 +47,17 @@ export const board = (): Board => ({
   tickets: [t('1', 'a', 0), t('2', 'a', 1), t('3', 'a', 2), t('4', 'b', 0)],
 });
 const keys = (b: Board, col: string) => ticketsIn(b, col).map((x) => x.id);
+
+describe('appendPage', () => {
+  it('merges a page without duplicates and lowers the hidden count', () => {
+    const b = { ...board(), hidden: { b: 3 } };
+    expect(hiddenIn(board(), 'b')).toBe(0);
+    const next = appendPage(b, 'b', [t('5', 'b', 1), t('4', 'b', 0)]);
+    expect(keys(next, 'b')).toEqual(['4', '5']);
+    expect(hiddenIn(next, 'b')).toBe(1);
+    expect(hiddenIn(appendPage(next, 'b', [t('6', 'b', 2), t('7', 'b', 3)]), 'b')).toBe(0);
+  });
+});
 
 describe('applyMove', () => {
   it('reorders within a column', () => {

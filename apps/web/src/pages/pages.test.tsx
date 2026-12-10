@@ -111,6 +111,26 @@ describe('BoardPage', () => {
     fireEvent.click(screen.getByText('CBS-1'));
   });
 
+  it('loads more tickets of a long column', async () => {
+    const b = { ...makeBoard(), hidden: { b: 2 } };
+    let fail = true;
+    const calls = mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /columns/:id/tickets.*': () =>
+        fail ? status(500, 'kaputt') : [{ ...b.tickets[3]!, id: '8', key: 'CBS-8', title: 'Spät', position: 1 }],
+    });
+    render(<Toaster />);
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    const button = await screen.findByRole('button', { name: 'Mehr laden (2)' });
+    fireEvent.click(button);
+    expect(await screen.findByText('Weitere Tickets nicht geladen')).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Mehr laden (2)' }));
+    expect(await screen.findByText('Spät')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mehr laden (1)' })).toBeTruthy();
+    expect(calls.filter((c) => c.path.startsWith('/columns/b/tickets?offset=1'))).toHaveLength(2);
+  });
+
   it('shows the ticket panel with markdown, edits and comments', async () => {
     const b = makeBoard();
     const calls = mockApi({

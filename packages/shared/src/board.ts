@@ -107,10 +107,14 @@ export type Comment = z.infer<typeof CommentSchema>;
 export const CreateCommentInputSchema = z.object({ body: z.string().trim().min(1).max(20_000) });
 export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 
+/** Tickets per column in the first board response; the rest loads on demand (M3b). */
+export const BOARD_PAGE_SIZE = 100;
 export const BoardSchema = z.object({
   project: ProjectSchema,
   columns: z.array(ColumnSchema),
   tickets: z.array(TicketSchema),
+  /** columnId → tickets not yet loaded (below the first page) */
+  hidden: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 export type Board = z.infer<typeof BoardSchema>;
 /** Attachments (F-04): screenshots from agents or uploads from the UI. */
