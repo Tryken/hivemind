@@ -1,16 +1,16 @@
 # Progress (≤30 lines, overwrite each session)
 
-Milestone: M3 done → M3b (board scale) next, then M4 (agent runner)
-Done M3:
+Milestone: M4 done (agents) → next M5 (orchestrator chat), M3b leftovers after
+Done M4:
 
-- shared: machine schemas, token format `hm_mt_…`, tunnel messages (request/response/hello), close codes
-- server: machines module (register by pasted token, rename, revoke + kick, ping, info), MachineHub relay (100% cov), gateway `/api/machines/ws` with Bearer auth, early-message queue, migration 0002 (app_version), project ↔ machine validation
-- local-agent: token generate/store (safeStorage), TunnelClient (backoff, 15 s retry while unregistered, keep-alive, RPC handlers; 100% cov), settings window shows/copies/regenerates token
-- web: P-10 machines page (live status, add, test, rename, revoke), machine select in project settings, palette entry
-- docs: installation (connect a machine), bedienung, api, architektur
-- Verified in a real browser + real tunnel client against Postgres 16 (register → online → ping → assign)
-- Design canvas "Hivemind Seiten" (P-01..P-13): https://claude.ai/artifact/E4ie9QJtYEEkNdPFWjj4dm
-  Next: M3b first item (virtualized columns), see roadmap
+- shared: agent config, runs, run.start/run.finished, question form schemas, board tool schemas
+- server: runs module (RunsService, QueueService 100% cov: parallel limit, 5h pause, offline requeue, hand-over consultant → developer), board tools over the tunnel, answers endpoint, runs API, migration 0003
+- local-agent: RunManager (Agent SDK 0.3.326, board MCP tools, ask_user ends run waiting, limit → limited), permissions policy (100%), git worktree per ticket, tunnel requests; version + update button; pre-release aware updates
+- web: run status on cards, Agenten section (start/stop, tokens), question form, 5h pause badge
+- Verified end-to-end in a real browser with a scripted SDK (consultant → question → answer → developer → screenshot → Bereit zum Testen)
+- Earlier: M3 machines/tunnel, M3b paging, design canvas https://claude.ai/artifact/E4ie9QJtYEEkNdPFWjj4dm
+  Next: tag a pre-release, first real run on Windows with Claude Code login; then M5
   Open issues:
+- Real Agent SDK run not yet executed (no Claude login here); packaging of SDK in the exe unverified until CI + Windows test
+- agents.yaml in repo not read yet (config comes from defaults/project)
 - Web shell still uses the header; canvas proposes a sidebar (waiting for user OK)
-- Electron main (tray wiring) only smoke-tested via build, not run on Windows yet

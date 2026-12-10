@@ -59,6 +59,17 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
+## Agenten
+
+Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
+
+- **Consultant** (Standard: Haiku) liest das Ticket und den nötigen Code, schreibt Ziel und Akzeptanzkriterien in die Beschreibung, schätzt Storypunkte und schiebt das Ticket nach „Bereit“. Ist etwas unklar, stellt er eine Rückfrage.
+- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet, committet (pusht nie), hängt Screenshots ans Ticket und schiebt es nach „Bereit zum Testen“.
+- **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
+- Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
+- **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
+- Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
+
 ## Rechner
 
 Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit Status (Online, Offline, Gesperrt), App-Version und wann er zuletzt da war. Der Status wechselt live.

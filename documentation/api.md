@@ -44,10 +44,23 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 
 Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Server schickt `request` (`{ method, params }`), die App antwortet mit `response` (`{ ok, result }` oder `{ ok: false, error }`). Die App meldet sich mit `hello` (`{ appVersion }`) und hält die Verbindung mit `ping` offen. Schließcodes: 4401 Token unbekannt, 4403 gesperrt, 4409 durch neue Verbindung ersetzt.
 
+## Agenten
+
+| Endpunkt                                  | Zweck                                                    |
+| ----------------------------------------- | -------------------------------------------------------- |
+| `GET /queue`                              | `{ pausedUntil, running, queued }`                       |
+| `GET /projects/:key/runs`                 | aktive Läufe (wartend, laufend, Rückfrage) je Ticket     |
+| `GET /tickets/:key/runs`                  | alle Läufe eines Tickets mit Tokens                      |
+| `POST /tickets/:key/runs`                 | `{ role: "consultant" \| "developer" }` von Hand starten |
+| `POST /runs/:id/stop`                     | Lauf stoppen                                             |
+| `POST /tickets/:key/comments/:id/answers` | `{ answers }` auf eine Rückfrage, Ticket geht zurück     |
+
+Über den Tunnel: Der Server schickt `run.start` (Ticket-Kontext, Rolle, Modell, Branch) und `run.stop`. Die App ruft `board.get_ticket`, `board.comment`, `board.update_ticket`, `board.set_points`, `board.move_status`, `board.attach_file`, `board.ask_user` und am Ende `run.finished` (`done`, `failed`, `waiting`, `stopped`, `limited` mit `resetsAt`) auf. Jeder Aufruf nennt seinen Lauf; nur ein laufender Lauf dieses Rechners darf sein eigenes Ticket ändern.
+
 ## Live-Events
 
 WebSocket `/api/events`, gleiche Sitzung wie die API. Nachrichten haben die Form `{ id, type: "event", payload: { name, data } }`:
 
-`project.upserted`, `column.upserted`, `column.deleted`, `ticket.upserted`, `ticket.deleted`, `tickets.reordered`, `comment.created`, `attachment.created`, `notification.created`, `notifications.read`, `machine.upserted`.
+`project.upserted`, `column.upserted`, `column.deleted`, `ticket.upserted`, `ticket.deleted`, `tickets.reordered`, `comment.created`, `attachment.created`, `notification.created`, `notifications.read`, `machine.upserted`, `run.upserted`, `queue.changed`.
 
 Die Oberfläche antwortet auf `ping` mit `pong` (Keep-alive).

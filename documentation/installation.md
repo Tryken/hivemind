@@ -36,7 +36,6 @@ server {
 
 Hivemind immer über die https-Adresse aufrufen. `COOKIE_SECURE=auto` (Standard) setzt das Sitzungs-Cookie über https als sicher und lässt reine http-Tests im Heimnetz trotzdem zu. Ruft man mit `COOKIE_SECURE=true` die http-Adresse auf, verwirft der Browser das Cookie und die Anmeldung scheint nichts zu tun; die Oberfläche sagt das jetzt ausdrücklich.
 
-
 Beim ersten Aufruf im Browser legst du dein Konto an. Danach führt Hivemind dich direkt zur Zwei-Faktor-Einrichtung. Ein zweites Konto lässt sich nicht anlegen.
 
 ## Lokale App (Windows)
@@ -50,6 +49,8 @@ Rechner verbinden:
 3. In Hivemind oben rechts auf das Bildschirm-Symbol (Rechner), „Rechner hinzufügen“, Namen eingeben und das Token einfügen.
 4. Innerhalb von etwa 15 Sekunden springt der Rechner auf Online. Mit „Verbindung testen“ siehst du die Antwortzeit.
 5. In den Projekteinstellungen den Rechner und den Projektordner wählen.
+
+Damit Agenten auf dem Rechner laufen, muss dort einmal Claude Code angemeldet sein: im Terminal `claude` starten und mit `/login` dein Claude-Abo verbinden. Die App nutzt diese Anmeldung, der Zugang verlässt den Rechner nicht.
 
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
 

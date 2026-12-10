@@ -43,12 +43,12 @@ M3b Board scale (P-01, P-02)
 
 M4 Agent runner (F-02, F-06, F-10..F-14, F-17, F-08)
 
-- [ ] agents.yaml schema + loader + template
-- [ ] Runner: Agent SDK, per-ticket process, scoped tools/dirs, branch per ticket
-- [ ] Board-tools MCP server in local app
-- [ ] Queue: parallel limit, limit detection, pause/resume (100% cov)
-- [ ] Token logging; ask_user + question form UI (P-03); auto-return on answer
-- [ ] Consultant + Developer roles end-to-end on a sample repo
+- [x] Agent config schema + defaults + project override (repo agents.yaml loader: later)
+- [x] Runner: Agent SDK session per run, permission policy, worktree + branch per ticket
+- [x] Board-tools MCP server in local app (proxied over the tunnel)
+- [x] Queue: parallel limit, 5h limit pause/resume, offline requeue (100% cov)
+- [x] Token logging; ask_user + question form UI (P-03); auto-return on answer
+- [x] Consultant + Developer end-to-end (scripted SDK, real tunnel/worktree/browser); real Claude run: on Windows
       DoD: ticket goes new → refined → done with screenshot attachment and token log.
 
 M5 Orchestrator (F-15, F-16, P-04)
