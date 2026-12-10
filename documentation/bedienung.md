@@ -8,7 +8,14 @@ Nach fünf falschen Passwörtern oder Codes ist die Anmeldung für 15 Minuten ge
 
 ## Projekte
 
-Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus dem Namen vorgeschlagen und taucht in jeder Ticket-ID auf (`CBS-12`). Jedes neue Projekt bekommt die Spalten:
+Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schritte, mit **Zurück** kommst du ohne Datenverlust zu früheren Schritten:
+
+1. **Basis:** Name und **Kürzel** (z. B. `CBS`). Das Kürzel wird aus dem Namen vorgeschlagen, muss eindeutig sein und taucht in jeder Ticket-ID auf (`CBS-12`).
+2. **Maschine:** optional ein verbundener, nicht gesperrter Rechner. Ohne Maschine hat das Projekt noch keinen Lauf-Ort. Du kannst ihn später in den Projekteinstellungen setzen.
+3. **Repository und Limits:** optional Pfad auf der Maschine und Repo-URL, dazu wie viele Agenten gleichzeitig laufen dürfen (1 bis 8, Standard 1).
+4. **Zusammenfassung:** Angaben prüfen und **Projekt anlegen**. Danach öffnet sich das Board.
+
+Jedes neue Projekt bekommt die Spalten:
 
 | Spalte            | Bedeutung                                                   |
 | ----------------- | ----------------------------------------------------------- |
@@ -24,7 +31,9 @@ Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus 
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
+- **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.
+- **Archiv:** Tickets, die länger als N Tage (Standard 14) in „Fertig“ liegen, archiviert der Server automatisch (stündliche Prüfung). Sie verschwinden vom Board. Tickets mit laufendem Agenten bleiben vorerst liegen. Über „Archiv“ oben rechts durchsuchst du sie, der Filter „Alle inklusive archiviert“ sucht zusätzlich im Board. „Wiederherstellen“ legt das Ticket oben in „Fertig“ zurück, die Frist beginnt neu.
 
 ## Ticket-Panel
 
@@ -58,6 +67,8 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projektordner auf dem Rechner:** wo das Repo auf diesem Rechner liegt.
 - **Orchestrator und Consultant laufen auf:** „Rechner des Projekts“ (Standard) oder „Server“. Entwickler-Agenten laufen immer auf dem Rechner. „Server“ lässt sich erst wählen, wenn unter „Claude-Token für den Server“ ein Token hinterlegt ist. Siehe [Server-Läufe](#server-läufe).
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
+- **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
+- **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
 ## Server-Läufe
@@ -77,6 +88,18 @@ Gut zu wissen:
 - **Wichtig bei `APP_SECRET`:** Ändert sich der Wert, kann der gespeicherte Token nicht mehr entschlüsselt werden. Der Lauf bricht dann mit „Der gespeicherte Claude-Token ist nicht lesbar“ ab. Lösung: Token in den Projekteinstellungen neu hinterlegen.
 - Startet der Server neu, während ein Server-Lauf aktiv war, geht dieser Lauf zurück in die Warteschlange.
 
+## Docs
+
+Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Projekts. Die Seite zeigt:
+
+- **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
+- **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
+- **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole.
+
+Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
+
+> **Hinweis:** Die Suche ist vorerst ein Platzhalter. Sie liefert noch keine Treffer und zeigt dazu einen Hinweis. Sie wird angebunden, sobald der Wissensgraph mit lokalen Embeddings fertig ist (F-21).
+
 ## Orchestrator
 
 Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestrator“). Du schreibst, was du vorhast, er erledigt die Board-Arbeit:
@@ -86,6 +109,8 @@ Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestra
 - **Agenten starten oder stoppen**, wenn du ihn darum bittest.
 
 Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort, oder auf dem Server, wenn du das in den Projekteinstellungen gewählt hast. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
+
+**Bilder im Chat:** Schreib `attachment:<Ticket>/<ID>` (z. B. `attachment:HM-12/123e4567-…`), dann zeigt der Chat den Anhang als Bild. Der Orchestrator kennt nur diesen Text, nie die Bilddaten. Er kann die Anhänge eines Tickets des eigenen Projekts auflisten und Referenzen in seiner Antwort unverändert übernehmen. Ist die Referenz ungültig oder der Anhang gelöscht, steht dort „Bild nicht gefunden“. Während des Ladens siehst du einen Platzhalter.
 
 Tipp: Vor einer großen Liste das Projekt pausieren, die Tickets durchsehen und dann die Pause wieder aufheben.
 
@@ -98,7 +123,7 @@ Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage w
 Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
 
 - **Consultant** (Standard: Haiku) liest das Ticket und den nötigen Code, schreibt Ziel und Akzeptanzkriterien in die Beschreibung, schätzt Storypunkte und schiebt das Ticket nach „Bereit“. Ist etwas unklar, stellt er eine Rückfrage.
-- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet, committet (pusht nie), hängt Screenshots ans Ticket und schiebt es nach „Bereit zum Testen“.
+- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet und committet. Danach holt er den aktuellen Stand von `dev`, merged ihn in seinen Branch, löst Konflikte, testet erneut und pusht das Ergebnis mit `git push origin HEAD:dev` direkt nach `dev`. Andere Pushes sind gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Bereit zum Testen“. Abschalten kannst du das in der Agenten-Konfiguration mit `developer.autoMerge: false`; dann pusht er nie und du merged selbst.
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.

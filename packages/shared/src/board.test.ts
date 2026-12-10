@@ -1,12 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ArchiveAfterDaysSchema,
+  DEFAULT_ARCHIVE_AFTER_DAYS,
+  isDoneColumn,
+  UpdateGlobalSettingsInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  formatAttachmentRef,
+  parseAttachmentRef,
   parseTicketKey,
   ticketKey,
   UpdateColumnInputSchema,
   UpdateTicketInputSchema,
 } from './board';
+
+describe('archive settings (HIVE-3)', () => {
+  it('accepts whole numbers >= 1 only', () => {
+    expect(DEFAULT_ARCHIVE_AFTER_DAYS).toBe(14);
+    expect(ArchiveAfterDaysSchema.safeParse(1).success).toBe(true);
+    for (const bad of [0, -3, 1.5, '7']) expect(ArchiveAfterDaysSchema.safeParse(bad).success).toBe(false);
+    expect(UpdateGlobalSettingsInputSchema.safeParse({}).success).toBe(false);
+    expect(UpdateGlobalSettingsInputSchema.safeParse({ archiveAfterDays: 30 }).success).toBe(true);
+  });
+  it('recognises the done column by name', () => {
+    expect(isDoneColumn(' fertig ')).toBe(true);
+    expect(isDoneColumn('Bereit')).toBe(false);
+  });
+});
 
 describe('board schemas', () => {
   it('normalises project keys', () => {
@@ -33,5 +53,13 @@ describe('board schemas', () => {
     expect(ticketKey('COZY', 12)).toBe('COZY-12');
     expect(parseTicketKey('COZY-12')).toEqual({ projectKey: 'COZY', number: 12 });
     expect(parseTicketKey('cozy-12')).toBeNull();
+  });
+
+  it('formats and parses attachment references', () => {
+    const id = '0F8FAD5B-d9cb-469f-a165-70867728950e';
+    expect(formatAttachmentRef('HM-12', id)).toBe(`attachment:HM-12/${id}`);
+    expect(parseAttachmentRef(` attachment:hm-12/${id} `)).toEqual({ ticketKey: 'HM-12', id: id.toLowerCase() });
+    expect(parseAttachmentRef('attachment:HM-12/nope')).toBeNull();
+    expect(parseAttachmentRef(`see attachment:HM-12/${id}`)).toBeNull();
   });
 });

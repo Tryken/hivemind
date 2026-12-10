@@ -75,6 +75,8 @@ export const projects = pgTable('projects', {
   paused: boolean('paused').notNull().default(false),
   /** F-16: where orchestrator and consultant run (local | server); developers always run locally */
   runLocation: text('run_location').notNull().default('local'),
+  /** HIVE-3: project override for the global archive delay (days); null = use global */
+  archiveAfterDays: integer('archive_after_days'),
   ticketCounter: integer('ticket_counter').notNull().default(0),
   createdAt: createdAt(),
 });
@@ -118,12 +120,21 @@ export const tickets = pgTable(
     tokensUsed: integer('tokens_used').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** HIVE-3: set while the ticket sits in "Fertig"; archivedAt set by the archive job */
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),
     index('tickets_column_idx').on(t.columnId),
   ],
 );
+
+/** HIVE-3: global key/value settings (e.g. archiveAfterDays) */
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+});
 
 export const comments = pgTable(
   'comments',

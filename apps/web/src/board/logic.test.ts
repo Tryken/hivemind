@@ -4,9 +4,11 @@ import {
   appendPage,
   applyMove,
   dropTarget,
+  hasOlderComments,
   hiddenIn,
   patchBoard,
   patchTicketDetail,
+  prependComments,
   suggestKey,
   ticketsIn,
   upsertTicket,
@@ -94,6 +96,8 @@ describe('live patches', () => {
       patchBoard(board(), { name: 'ticket.upserted', data: t('1', 'a', 0, { title: 'neu' }) }).tickets[0]!.title,
     ).toBe('neu');
     expect(upsertTicket(board(), t('9', 'a', 0, { projectId: 'other' })).tickets).toHaveLength(4);
+    // HIVE-3: archived tickets leave the board
+    expect(upsertTicket(board(), t('1', 'a', 0, { archivedAt: '2026-01-01T00:00:00Z' })).tickets).toHaveLength(3);
     expect(patchBoard(board(), { name: 'ticket.deleted', data: { id: '1', projectId: 'p' } }).tickets).toHaveLength(3);
     expect(patchBoard(board(), { name: 'ticket.deleted', data: { id: '1', projectId: 'x' } }).tickets).toHaveLength(4);
   });
@@ -154,6 +158,24 @@ describe('live patches', () => {
     ]);
     expect(patchTicketDetail(withComment, { name: 'comment.created', data: c })).toBe(withComment);
     expect(patchTicketDetail(d, { name: 'ticket.upserted', data: t('2', 'a', 0) })).toBe(d);
+  });
+});
+
+describe('comment pages', () => {
+  const mk = (id: string) => ({
+    id,
+    ticketId: '1',
+    authorRole: 'human' as const,
+    authorName: 'a',
+    body: id,
+    createdAt: '',
+  });
+  it('prepends older comments without duplicates and knows when more exist', () => {
+    const d = { ticket: { ...t('1', 'a', 0), commentCount: 3 }, comments: [mk('c')], attachments: [] };
+    expect(hasOlderComments(d)).toBe(true);
+    const next = prependComments(d, [mk('a'), mk('b'), mk('c')]);
+    expect(next.comments.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(hasOlderComments(next)).toBe(false);
   });
 });
 

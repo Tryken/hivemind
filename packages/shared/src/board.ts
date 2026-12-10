@@ -6,6 +6,20 @@ import { RunLocationSchema } from './server-settings';
 
 const iso = z.string();
 
+/** HIVE-3: tickets rest this many days in "Fertig" before they are archived (whole number ≥ 1). */
+export const DEFAULT_ARCHIVE_AFTER_DAYS = 14;
+export const ArchiveAfterDaysSchema = z.number().int('Ganze Zahl eingeben').min(1, 'Mindestens 1 Tag').max(3650);
+export const GlobalSettingsSchema = z.object({ archiveAfterDays: ArchiveAfterDaysSchema });
+export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;
+export const UpdateGlobalSettingsInputSchema = GlobalSettingsSchema.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  'Nichts zu ändern',
+);
+export type UpdateGlobalSettingsInput = z.infer<typeof UpdateGlobalSettingsInputSchema>;
+/** Name of the done column; tickets get `doneAt` when they enter it. */
+export const DONE_COLUMN_NAME = 'Fertig';
+export const isDoneColumn = (name: string): boolean => name.trim().toLowerCase() === DONE_COLUMN_NAME.toLowerCase();
+
 /** F-01 */
 export const ProjectKeySchema = z
   .string()
@@ -21,10 +35,25 @@ export const ProjectSchema = z.object({
   repoPath: z.string().nullable(),
   maxParallelAgents: z.number().int(),
   runLocation: RunLocationSchema,
+  /** HIVE-3: project override of the archive delay in days; null = global value */
+  archiveAfterDays: z.number().int().min(1).nullable().optional(),
   createdAt: iso,
 });
 export type Project = z.infer<typeof ProjectSchema>;
-export const CreateProjectInputSchema = z.object({ name: z.string().trim().min(1).max(80), key: ProjectKeySchema });
+/** P-08: the wizard sends everything in one request; machine, repo and limits are optional. */
+export const CreateProjectInputSchema = z.object({
+  name: z.string().trim().min(1, 'Gib einen Projektnamen ein').max(80, 'Der Name darf höchstens 80 Zeichen haben'),
+  key: ProjectKeySchema,
+  machineId: z.string().uuid('Ungültige Rechner-ID').nullish(),
+  repoPath: z.string().trim().max(500, 'Der Pfad ist zu lang').nullish(),
+  repoUrl: z.string().trim().max(500, 'Die URL ist zu lang').nullish(),
+  maxParallelAgents: z
+    .number({ invalid_type_error: 'Gib eine Zahl ein' })
+    .int('Gib eine ganze Zahl ein')
+    .min(1, 'Mindestens 1 Agent')
+    .max(8, 'Höchstens 8 Agenten')
+    .optional(),
+});
 export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 
 /** F-03 */
@@ -71,6 +100,10 @@ export const TicketSchema = z.object({
   commentCount: z.number().int(),
   createdAt: iso,
   updatedAt: iso,
+  /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */
+  doneAt: iso.nullable().optional(),
+  /** HIVE-3: set by the archive job; archived tickets are hidden from the board */
+  archivedAt: iso.nullable().optional(),
 });
 export type Ticket = z.infer<typeof TicketSchema>;
 
@@ -115,6 +148,8 @@ export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 
 /** Tickets per column in the first board response; the rest loads on demand (M3b). */
 export const BOARD_PAGE_SIZE = 100;
+/** Comments per page in the ticket panel: the newest page comes with the detail, older ones on demand. */
+export const COMMENT_PAGE_SIZE = 20;
 export const BoardSchema = z.object({
   project: ProjectSchema,
   columns: z.array(ColumnSchema),
@@ -134,7 +169,18 @@ export const AttachmentSchema = z.object({
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 export const attachmentUrl = (a: Pick<Attachment, 'id'>): string => `/api/attachments/${a.id}`;
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** Chat image reference `attachment:<ticket>/<id>` (F-15); the model only ever sees this text. */
+export const ATTACHMENT_REF_RE = /attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})/g;
+export interface AttachmentRef {
+  ticketKey: string;
+  id: string;
+}
+export const parseAttachmentRef = (text: string): AttachmentRef | null => {
+  const m = /^attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})$/.exec(text.trim());
+  return m ? { ticketKey: m[1]!.toUpperCase(), id: m[2]!.toLowerCase() } : null;
+};
+export const formatAttachmentRef = (ticketKey: string, id: string): string => `attachment:${ticketKey}/${id}`;
+export const MAX_ATTACHMENT_BYTES =20 * 1024 * 1024;
 
 export const TicketDetailSchema = z.object({
   ticket: TicketSchema,
@@ -150,6 +196,7 @@ export type BoardEvent =
   | { name: 'column.deleted'; data: { id: string; projectId: string } }
   | { name: 'ticket.upserted'; data: Ticket }
   | { name: 'ticket.deleted'; data: { id: string; projectId: string } }
+  | { name: 'settings.changed'; data: GlobalSettings }
   | {
       name: 'tickets.reordered';
       data: { projectId: string; positions: { id: string; columnId: string; position: number }[] };
@@ -196,6 +243,7 @@ export const UpdateProjectInputSchema = z
     projectDoc: z.string().max(40_000),
     maxParallelAgents: z.number().int().min(1).max(8),
     runLocation: RunLocationSchema,
+    archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');

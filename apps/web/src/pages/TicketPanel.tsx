@@ -4,7 +4,15 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
-import { useAddComment, useDeleteTicket, useTicket, useUpdateTicket, useUpload } from '../api/board';
+import {
+  useAddComment,
+  useDeleteTicket,
+  useLoadOlderComments,
+  useTicket,
+  useUpdateTicket,
+  useUpload,
+} from '../api/board';
+import { hasOlderComments } from '../board/logic';
 import { AgentRuns } from '../components/AgentRuns';
 import { QuestionForm } from '../components/QuestionForm';
 import { useAnswer } from '../api/runs';
@@ -107,6 +115,7 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
   const answer = useAnswer(ticketKey);
+  const older = useLoadOlderComments(ticketKey);
   const remove = useDeleteTicket(board.project.key);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -288,6 +297,23 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
           <section className="flex flex-col gap-3">
             <h2 className="heading m-0">Verlauf</h2>
             {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
+            {hasOlderComments(detail.data) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="self-start"
+                loading={older.isPending}
+                onClick={() => older.mutate(detail.data.comments[0]!.id)}
+              >
+                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.length})
+              </Button>
+            )}
+            {older.isPending && (
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            )}
             {detail.data.comments.map((c) => (
               <motion.div
                 key={c.id}

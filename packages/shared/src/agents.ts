@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { STORY_POINTS } from './tickets';
+import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
@@ -20,6 +21,8 @@ export const RoleConfigSchema = z.object({
   maxTokensPerTicket: z.number().int().min(0).default(0),
   /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
   commands: z.array(z.string()).default([]),
+  /** Developer only: after green tests, merge the base branch in and push the result to it (git push origin HEAD:<base>). */
+  autoMerge: z.boolean().default(false),
 });
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
 
@@ -40,6 +43,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTurns: 20,
     maxTokensPerTicket: 0,
     commands: [],
+    autoMerge: false,
   },
   consultant: {
     model: 'haiku',
@@ -48,6 +52,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTurns: 25,
     maxTokensPerTicket: 0,
     commands: [],
+    autoMerge: false,
   },
   developer: {
     model: 'sonnet',
@@ -64,7 +69,10 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git diff',
       'git add',
       'git commit',
+      'git fetch',
+      'git merge',
     ],
+    autoMerge: true,
   },
   baseBranch: 'dev',
 };
@@ -267,8 +275,10 @@ export const BoardToolSchemas = {
       .min(1)
       .max(40),
   }),
+  'board.list_attachments': z.object({ runId: z.string(), ticket: z.string().max(40) }),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
+  ...DocToolSchemas,
 } as const;
 export type BoardToolMethod = keyof typeof BoardToolSchemas;
 

@@ -174,7 +174,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       baseBranch: config.baseBranch,
       branch: ticketBranch(key, detail.ticket.title),
       repoPath,
-      systemPrompt: systemPrompt(role, config[role].prompt),
+      systemPrompt: systemPrompt(role, config[role].prompt, {
+        baseBranch: config.baseBranch,
+        autoMerge: role === 'developer' && config[role].autoMerge,
+      }),
       prompt: taskPrompt({
         projectName: project.name,
         projectDoc: project.projectDoc,

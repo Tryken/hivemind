@@ -1,5 +1,5 @@
 {
-  "id": "5253efa3-9954-4af8-ac57-aeb1a2b9ed40",
+  "id": "40ab86f7-ed32-480a-b3be-0700d9aa334a",
   "prevId": "b06fb57a-2004-4a00-af66-0eb953621233",
   "version": "7",
   "dialect": "postgresql",
@@ -166,6 +166,31 @@
           "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.app_settings": {
+      "name": "app_settings",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -743,12 +768,11 @@
           "notNull": true,
           "default": false
         },
-        "run_location": {
-          "name": "run_location",
-          "type": "text",
+        "archive_after_days": {
+          "name": "archive_after_days",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'local'"
+          "notNull": false
         },
         "ticket_counter": {
           "name": "ticket_counter",
@@ -791,38 +815,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.server_settings": {
-      "name": "server_settings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "default": 1
-        },
-        "claude_token_enc": {
-          "name": "claude_token_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claude_token_updated_at": {
-          "name": "claude_token_updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1011,6 +1003,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

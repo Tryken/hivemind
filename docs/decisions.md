@@ -1,6 +1,7 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-10 · web · @tanstack/react-virtual 3.11.2 virtualizes columns with >50 loaded cards · renders only visible cards, headless, works with dnd-kit SortableContext
 2026-12-10 · server · NestJS on Fastify · structure + guards/gateways, fast
 2026-12-10 · db · Postgres + Drizzle; Neo4j Community for doc graph with projectId · typed SQL; graph+vector in one
 2026-12-10 · code index · CodeGraph MCP (not own Tree-sitter) · 25+ languages solved, local, auto-sync
@@ -32,3 +33,11 @@
 2026-12-10 · server runner (F-16) · Claude setup-token stored once per instance in table server_settings, AES-256-GCM via common/crypto (key from APP_SECRET), write-only API (present + updatedAt), clear text only in memory for one run and handed to the SDK via env CLAUDE_CODE_OAUTH_TOKEN, scrubbed from everything the run reports · token belongs to the server setup; changing APP_SECRET makes it unreadable, the run aborts with a token-free message
 2026-12-10 · server runner (F-16) · run loop (RunManager) and permission policy moved to packages/shared (subpath exports @ab/shared/runner and /permissions, node-only); server runs orchestrator and consultant in-process, developer always local; projects.run_location local|server · one implementation means same tools and policy (F-11); no worktree on the server
 2026-12-10 · deps · @anthropic-ai/claude-agent-sdk 0.3.326 added to apps/server (same version as local-agent, dynamic import, external in the bundle) · the server runner executes the Agent SDK itself
+2026-12-10 · agents · developer auto-merges: fetch + merge origin/<base>, retest, then only `git push origin HEAD:<base>` allowed (autoMerge, default on) · ticket branches piled up locally unmerged; interim until a review/PR flow exists
+2026-12-10 · doc-graph · Neo4j via its HTTP transaction API (fetch), no neo4j-driver dependency; projectId enforced centrally in DocGraphRepository (guard rejects unscoped Cypher) · Community has one database only; no new dep to install/audit
+2026-12-10 · archive · Fertig tickets are archived after N days (global in app_settings, project override archive_after_days, default 14); restore allowed (back to Fertig, doneAt reset); hourly setInterval job with one conditional UPDATE, tickets with an active run are skipped · no new dependency, idempotent across instances (HIVE-3)
+2026-12-10 · agents · record_decision only for developer/consultant; orchestrator gets read-only search_docs/expand_doc · decisions need ticket and code context, orchestrator writes would fill the graph with unreviewed entries
+2026-12-10 · embeddings · built-in local hashing embedder (word + char-trigram, 384 dims) behind `Embedder`, cosine ranking in the server per project · runs offline with zero install size; a neural model (e.g. ONNX) can replace it later, decision pending
+2026-12-10 · docs-view · Markdown via react-markdown without rehype-raw plus skipHtml instead of the new dependency rehype-sanitize; search behind port DOC_SEARCH as stub (stub:true, no hits) · raw HTML is never rendered, F-21 only swaps the provider
+2026-12-10 · perf-test · Playwright (@playwright/test, Chromium) as dev dependency in apps/web, own run `pnpm perf:test`, not part of `pnpm test` · real browser frames (rAF) and navigation timing are not measurable in jsdom
+2026-12-10 · perf-seed · `pnpm perf:seed` aborts unless DATABASE_URL is localhost/127.0.0.1 with a DB name containing dev/test AND PERF_SEED_CONFIRM=1 is set; message never contains the URL · seed deletes project PERF and must never hit a production DB

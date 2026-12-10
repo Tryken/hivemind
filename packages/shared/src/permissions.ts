@@ -15,6 +15,8 @@ export interface PermissionContext {
   tools: string[];
   /** allowed Bash command prefixes, e.g. "pnpm test" */
   commands: string[];
+  /** base branch the developer may push to (only `git push origin HEAD:<pushTarget>`); unset = no push */
+  pushTarget?: string;
   /** path module to use; tests pass posix or win32 */
   path?: { isAbsolute: typeof isAbsolute; relative: typeof relative; resolve: typeof resolve; sep: string };
 }
@@ -51,7 +53,10 @@ export function checkPath(ctx: PermissionContext, p: string, write: boolean): De
 export function checkCommand(ctx: PermissionContext, command: string): Decision {
   const c = command.trim();
   if (SHELL_META.test(c)) return deny('Verkettung, Umleitung und Unterbefehle sind nicht erlaubt');
-  if (/\bgit\s+push\b/.test(c)) return deny('git push macht der Mensch');
+  if (/\bgit\s+push\b/.test(c)) {
+    if (ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
+    return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
+  }
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);
 }

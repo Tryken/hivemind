@@ -36,7 +36,7 @@ M3b Board scale (P-01, P-02)
 
 - [x] Columns load the first 100 tickets, rest via "Mehr laden" (offset paging on dense positions); images lazy
 - [ ] Virtualized columns (@tanstack/react-virtual) above ~50 cards; dnd keeps working (after M4)
-- [ ] Archive "Fertig" after N days (after M4)
+- [x] Archive "Fertig" after N days (HIVE-3)
 - [ ] Ticket panel: comments paged (after M4)
 - [ ] Perf test: board with 2,000 tickets / 500 comments stays at 60 fps and < 300 ms first paint from cache
       DoD: seeded big project scrolls and drags without jank.
@@ -60,7 +60,7 @@ M5 Orchestrator (F-15, F-16, P-04)
 
 M6 Knowledge (F-01 doc, F-20..F-22, P-12)
 
-- [ ] CodeGraph MCP wired into runner
+- [x] CodeGraph MCP wired into runner
 - [ ] Neo4j schema, local embeddings, search_docs/expand_doc, record_decision
 - [ ] Docs view
       DoD: agent answers "which decisions affect X" with ≤2 tool calls.

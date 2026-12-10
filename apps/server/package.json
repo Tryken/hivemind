@@ -10,7 +10,8 @@
     "db:generate": "drizzle-kit generate",
     "build": "node scripts/build.mjs",
     "start": "node dist/main.js",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "perf:seed": "node -r @swc-node/register scripts/perf/seed.ts"
   },
   "dependencies": {
     "@ab/shared": "workspace:*",

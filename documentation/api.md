@@ -26,6 +26,9 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /projects/:key/tickets`                                              | Ticket anlegen                                             |
 | `GET /tickets/:key`, `PATCH /tickets/:key`, `DELETE /tickets/:key`         | Ticket mit Kommentaren und Anhängen                        |
 | `POST /tickets/:key/move`                                                  | `{ columnId, position }`                                   |
+| `GET /projects/:key/tickets/search`                                        | `?q=&scope=archived\|active\|all`, Suche inkl. Archiv      |
+| `POST /tickets/:key/restore`                                               | Archiviertes Ticket zurück nach Fertig                     |
+| `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |
 | `POST /tickets/:key/comments`                                              | Kommentar                                                  |
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
@@ -74,8 +77,12 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 | -------------------------- | ------------------------------------------- |
 | `GET /projects/:key/chat`  | `{ messages, busy }`                        |
 | `POST /projects/:key/chat` | `{ body }`, startet einen Orchestrator-Lauf |
+| `GET /projects/:key/docs` | `{ projectDoc }` |
+| `GET /projects/:key/docs/decisions` | Entscheidungen mit `ticketKey` und `symbols` |
+| `GET /projects/:key/docs/search?q=` | `{ hits, stub }`. **Platzhalter:** `hits` ist leer und `stub` true, bis F-21 angebunden ist |
+| `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt |
 
-Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
+Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
 
 ## Live-Events
 

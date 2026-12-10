@@ -3,25 +3,36 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   type OnModuleInit,
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { MachinesService } from '../machines/machines.service';
-import { BoardToolSchemas, type BoardToolMethod, type RunFinished, type RunnableRole } from '@ab/shared';
+import {
+  BoardToolSchemas,
+  type BoardToolMethod,
+  type RecordDecisionInput,
+  type RunFinished,
+  type RunnableRole,
+} from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RunsService, type RunRow } from './runs.service';
 import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
+import { DocsService } from '../docs/docs.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',
+  'board.list_attachments',
   'board.create_tickets',
   'board.start_agent',
   'board.stop_agent',
 ]);
+/** read-only doc tools: allowed for every role (the orchestrator gets no record_decision) */
+const DOC_READ_TOOLS = new Set<string>(['docs.search', 'docs.expand']);
 const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSchemas, m);
 
 /**
@@ -39,6 +50,7 @@ export class AgentToolsService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly chat: ChatService,
     private readonly serverRunner: ServerRunnerService,
+    private readonly docs: DocsService,
   ) {}
 
   onModuleInit(): void {
@@ -55,7 +67,10 @@ export class AgentToolsService implements OnModuleInit {
     const run = await this.runs.runningOn(machineId, input.runId);
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
     const orchestrator = run.role === 'orchestrator';
-    if (orchestrator !== ORCHESTRATOR_TOOLS.has(method))
+    const allowed = orchestrator
+      ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
+      : !ORCHESTRATOR_TOOLS.has(method);
+    if (!allowed)
       throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
     if (orchestrator) return this.orchestrate(method, parsed.data, run);
     const key = await this.runs.ticketKeyOf(run);
@@ -83,6 +98,7 @@ export class AgentToolsService implements OnModuleInit {
 
   /** F-15: the orchestrator works on the whole board of its project, never on files. */
   private async orchestrate(method: BoardToolMethod, input: unknown, run: RunRow): Promise<unknown> {
+    if (DOC_READ_TOOLS.has(method)) return this.readDocs(method, input, run.projectId);
     const project = await this.board.projectById(run.projectId);
     const board = await this.board.board(project.key);
     const colByName = (name: string | undefined) =>
@@ -100,6 +116,10 @@ export class AgentToolsService implements OnModuleInit {
             column: board.columns.find((c) => c.id === t.columnId)?.name,
             points: t.storyPoints,
           }));
+      }
+      case 'board.list_attachments': {
+        const { ticket } = input as { ticket: string };
+        return this.attachments.listForProject(run.projectId, ticket);
       }
       case 'board.create_tickets': {
         const { tickets: list } = input as {
@@ -133,9 +153,50 @@ export class AgentToolsService implements OnModuleInit {
     }
   }
 
+  /** Doc lookups for the orchestrator: project from the run, no board load, graph errors reported in German. */
+  private async readDocs(method: BoardToolMethod, input: unknown, projectId: string): Promise<unknown> {
+    try {
+      if (method === 'docs.search') {
+        const { query, limit } = input as { query: string; limit?: number };
+        return await this.docs.search(projectId, query, limit);
+      }
+      const r = await this.docs.expand(projectId, (input as { id: string }).id);
+      if (!r) throw new NotFoundException('Eintrag nicht gefunden');
+      return r;
+    } catch (e) {
+      if (e instanceof NotFoundException) throw e;
+      throw new ServiceUnavailableException(
+        'Die Dokumentation ist gerade nicht erreichbar (Graph-Datenbank). Versuche es später erneut.',
+      );
+    }
+  }
+
   private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {
     const author = { role: run.role as RunnableRole, name: ROLE_NAME[run.role as RunnableRole] };
+    // doc graph (F-21/F-22): always scoped to the project of the run, never to anything the agent passes in
     switch (method) {
+      case 'docs.search': {
+        const { query, limit } = input as { query: string; limit?: number };
+        return this.docs.search(run.projectId, query, limit);
+      }
+      case 'docs.expand': {
+        const r = await this.docs.expand(run.projectId, (input as { id: string }).id);
+        if (!r) throw new NotFoundException('Eintrag nicht gefunden');
+        return r;
+      }
+      case 'docs.index':
+        return this.docs.index(run.projectId, (input as { files: { path: string; content: string }[] }).files);
+      case 'docs.record_decision': {
+        if (run.role !== 'developer') throw new ForbiddenException('Entscheidungen hält der Entwickler fest');
+        const { runId: _r, ...decision } = input as RecordDecisionInput & { runId: string };
+        const saved = await this.docs.recordDecision(run.projectId, key, decision);
+        if (decision.fundamental) {
+          const project = await this.board.projectById(run.projectId);
+          const entry = `\n\n## Entscheidung (${key}): ${decision.title}\n${decision.summary}`;
+          await this.board.updateProject(project.key, { projectDoc: (project.projectDoc + entry).slice(-40_000) });
+        }
+        return saved;
+      }
       case 'board.get_ticket': {
         const d = await this.board.ticketDetail(key);
         return {

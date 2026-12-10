@@ -1,12 +1,14 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, eq, gt, gte, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
   BOARD_PAGE_SIZE,
+  COMMENT_PAGE_SIZE,
   answersAsText,
   type AgentRole,
   type Answers,
   type StoredQuestion,
   DEFAULT_COLUMNS,
+  isDoneColumn,
   parseTicketKey,
   ticketKey,
   type Board,
@@ -44,6 +46,7 @@ export const toProject = (p: ProjectRow): Project => ({
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
   runLocation: p.runLocation === 'server' ? 'server' : 'local',
+  archiveAfterDays: p.archiveAfterDays,
   createdAt: p.createdAt.toISOString(),
 });
 const toColumn = (c: ColumnRow): Column => ({
@@ -68,6 +71,8 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   commentCount,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
+  doneAt: t.doneAt?.toISOString() ?? null,
+  archivedAt: t.archivedAt?.toISOString() ?? null,
 });
 export const toComment = (c: CommentRow): Comment => ({
   id: c.id,
@@ -107,9 +112,30 @@ export class BoardService {
 
   async createProject(input: CreateProjectInput): Promise<Project> {
     const project = await this.db.transaction(async (tx) => {
+      if (input.machineId) {
+        const [m] = await tx.select().from(machines).where(eq(machines.id, input.machineId));
+        if (!m || m.revokedAt) throw new BadRequestException('Rechner nicht gefunden oder gesperrt');
+      }
       const [taken] = await tx.select({ id: projects.id }).from(projects).where(eq(projects.key, input.key));
       if (taken) throw new ConflictException(`Das Kürzel ${input.key} ist schon vergeben`);
-      const [p] = await tx.insert(projects).values({ name: input.name, key: input.key }).returning();
+      const [p] = await tx
+        .insert(projects)
+        .values({
+          name: input.name,
+          key: input.key,
+          machineId: input.machineId || null,
+          repoPath: input.repoPath || null,
+          repoUrl: input.repoUrl || null,
+          ...(input.maxParallelAgents ? { maxParallelAgents: input.maxParallelAgents } : {}),
+        })
+        .returning()
+        .catch((err: unknown) => {
+          // concurrent create: the unique constraint wins over the pre-check
+          if ((err as { code?: string }).code === '23505') {
+            throw new ConflictException(`Das Kürzel ${input.key} ist schon vergeben`);
+          }
+          throw err;
+        });
       await tx
         .insert(boardColumns)
         .values(
@@ -154,12 +180,12 @@ export class BoardService {
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.projectId, p.id), lt(tickets.position, BOARD_PAGE_SIZE)))
+      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt), lt(tickets.position, BOARD_PAGE_SIZE)))
       .orderBy(asc(tickets.position));
     const totals = await this.db
       .select({ columnId: tickets.columnId, n: count() })
       .from(tickets)
-      .where(eq(tickets.projectId, p.id))
+      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt)))
       .groupBy(tickets.columnId);
     const hidden: Record<string, number> = {};
     for (const t of totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
@@ -179,7 +205,7 @@ export class BoardService {
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.columnId, columnId), gte(tickets.position, offset)))
+      .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset)))
       .orderBy(asc(tickets.position))
       .limit(limit);
     return rows.map((r) => toTicket(r.t, p!.key, r.n));
@@ -260,12 +286,14 @@ export class BoardService {
         .set({ ticketCounter: sql`${projects.ticketCounter} + 1` })
         .where(eq(projects.id, p.id))
         .returning({ n: projects.ticketCounter });
-      const [{ n }] = (await tx.select({ n: count() }).from(tickets).where(eq(tickets.columnId, columnId))) as [
-        { n: number },
-      ];
+      const [{ n }] = (await tx
+        .select({ n: count() })
+        .from(tickets)
+        .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt)))) as [{ n: number }];
       const [t] = await tx
         .insert(tickets)
         .values({
+          doneAt: isDoneColumn(col.name) ? new Date() : null,
           projectId: p.id,
           number: counter!.n,
           columnId,
@@ -285,21 +313,49 @@ export class BoardService {
 
   async ticketDetail(key: string): Promise<TicketDetail> {
     const { ticket, project } = await this.ticketByKey(key);
-    const list = await this.db
-      .select()
-      .from(comments)
-      .where(eq(comments.ticketId, ticket.id))
-      .orderBy(asc(comments.createdAt));
+    const list = (
+      await this.db
+        .select()
+        .from(comments)
+        .where(eq(comments.ticketId, ticket.id))
+        .orderBy(desc(comments.createdAt), desc(comments.id))
+        .limit(COMMENT_PAGE_SIZE)
+    ).reverse();
     const files = await this.db
       .select()
       .from(attachments)
       .where(eq(attachments.ticketId, ticket.id))
       .orderBy(asc(attachments.createdAt));
     return {
-      ticket: toTicket(ticket, project.key, list.length),
+      ticket: toTicket(ticket, project.key, await this.countComments(ticket.id)),
       comments: list.map(toComment),
       attachments: files.map(toAttachment),
     };
+  }
+
+  /** Older comments (ascending) before the comment `beforeId`; cursor is stable while new ones arrive. */
+  async commentsBefore(key: string, beforeId: string, limit = COMMENT_PAGE_SIZE): Promise<Comment[]> {
+    const { ticket } = await this.ticketByKey(key);
+    const [cursor] = await this.db
+      .select()
+      .from(comments)
+      .where(and(eq(comments.id, beforeId), eq(comments.ticketId, ticket.id)));
+    if (!cursor) throw new NotFoundException('Kommentar nicht gefunden');
+    const older = await this.db
+      .select()
+      .from(comments)
+      .where(
+        and(
+          eq(comments.ticketId, ticket.id),
+          or(
+            lt(comments.createdAt, cursor.createdAt),
+            and(eq(comments.createdAt, cursor.createdAt), lt(comments.id, cursor.id)),
+          ),
+        ),
+      )
+      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .limit(limit);
+    return older.reverse().map(toComment);
   }
 
   async updateTicket(key: string, input: UpdateTicketInput): Promise<Ticket> {
@@ -317,23 +373,39 @@ export class BoardService {
     const { ticket, project } = await this.ticketByKey(key);
     const target = await this.column(input.columnId);
     if (target.projectId !== project.id) throw new NotFoundException('Spalte gehört nicht zu diesem Projekt');
+    if (ticket.archivedAt) throw new ConflictException('Das Ticket ist archiviert. Stelle es zuerst wieder her');
+    const [fromCol] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket.columnId));
+    const wasDone = !!fromCol && isDoneColumn(fromCol.name);
+    const toDone = isDoneColumn(target.name);
+    const doneAt = toDone ? (wasDone ? (ticket.doneAt ?? new Date()) : new Date()) : null;
     const moved = await this.db.transaction(async (tx) => {
       await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} - 1` })
-        .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
+        .where(
+          and(eq(tickets.columnId, ticket.columnId), isNull(tickets.archivedAt), gt(tickets.position, ticket.position)),
+        );
       const [{ n }] = (await tx
         .select({ n: count() })
         .from(tickets)
-        .where(and(eq(tickets.columnId, target.id), ne(tickets.id, ticket.id)))) as [{ n: number }];
+        .where(and(eq(tickets.columnId, target.id), isNull(tickets.archivedAt), ne(tickets.id, ticket.id)))) as [
+        { n: number },
+      ];
       const position = Math.min(input.position, Number(n));
       await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} + 1` })
-        .where(and(eq(tickets.columnId, target.id), gte(tickets.position, position), ne(tickets.id, ticket.id)));
+        .where(
+          and(
+            eq(tickets.columnId, target.id),
+            isNull(tickets.archivedAt),
+            gte(tickets.position, position),
+            ne(tickets.id, ticket.id),
+          ),
+        );
       const [row] = await tx
         .update(tickets)
-        .set({ columnId: target.id, position, updatedAt: new Date() })
+        .set({ columnId: target.id, position, doneAt, updatedAt: new Date() })
         .where(eq(tickets.id, ticket.id))
         .returning();
       return row!;
@@ -341,7 +413,7 @@ export class BoardService {
     const affected = await this.db
       .select({ id: tickets.id, columnId: tickets.columnId, position: tickets.position })
       .from(tickets)
-      .where(and(eq(tickets.projectId, project.id), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
+      .where(and(eq(tickets.projectId, project.id), isNull(tickets.archivedAt), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
     this.events.emit({ name: 'tickets.reordered', data: { projectId: project.id, positions: affected } });
     const dto = this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
     if (ticket.columnId !== target.id)
@@ -363,7 +435,8 @@ export class BoardService {
     if (cancel.length) this.events.emit({ name: 'runs.cancel', data: { runs: cancel } });
     await this.db.transaction(async (tx) => {
       await tx.delete(tickets).where(eq(tickets.id, ticket.id));
-      await tx
+      if (!ticket.archivedAt)
+        await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} - 1` })
         .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
@@ -472,7 +545,7 @@ export class BoardService {
     return { ticket, project };
   }
 
-  private async countComments(ticketId: string): Promise<number> {
+  async countComments(ticketId: string): Promise<number> {
     const [{ n }] = (await this.db.select({ n: count() }).from(comments).where(eq(comments.ticketId, ticketId))) as [
       { n: number },
     ];

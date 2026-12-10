@@ -52,6 +52,8 @@ Rechner verbinden:
 
 Damit Agenten auf dem Rechner laufen, muss dort einmal Claude Code angemeldet sein: im Terminal `claude` starten und mit `/login` dein Claude-Abo verbinden. Die App nutzt diese Anmeldung, der Zugang verlässt den Rechner nicht.
 
+Optional, aber empfohlen: CodeGraph für die Code-Suche der Agenten. Einmal `npm i -g @colbymchenry/codegraph` ausführen und im Projektordner `codegraph init`. Developer und Consultant nutzen CodeGraph dann automatisch. Fehlt CodeGraph oder ist der Ordner nicht initialisiert, läuft der Agent trotzdem weiter und schreibt einen Hinweis als Kommentar ins Ticket.
+
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
 
 ## Neue Version veröffentlichen

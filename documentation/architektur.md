@@ -39,9 +39,23 @@ Alles liegt in einem Monorepo (pnpm, Turborepo): `apps/web`, `apps/server`, `app
 | ------------ | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | Consultant   | Ticket in „Neu“    | Story verfeinern, Storypoints schätzen, betroffene Dateien nennen, bei Unklarheit Rückfrage-Formular |
 | Entwickler   | Ticket in „Bereit“ | Im eigenen Git-Branch umsetzen, testen, Screenshots anhängen, Entscheidungen festhalten              |
-| Orchestrator | Chat               | Tickets anlegen, starten, stoppen; sieht nur Zusammenfassungen                                       |
+| Orchestrator | Chat               | Tickets anlegen, starten, stoppen, Doku lesen; sieht nur Zusammenfassungen                           |
 
 Eine Warteschlange pro Projekt achtet auf die Zahl paralleler Agenten und auf das Fünf-Stunden-Limit des Claude-Abos. Ist es erreicht, pausiert sie und läuft nach dem Zurücksetzen von selbst weiter.
+
+## Doku-Graph (Neo4j)
+
+Der Graph hilft Agenten, Doku und frühere Entscheidungen gezielt zu finden, statt alles zu lesen.
+
+- **Knoten:** `Feature`, `Decision`, `Ticket`, `DocSection` (dazu `CodeSymbol` als Ziel der Code-Verweise). **Kanten:** `AFFECTS`, `SUPERSEDES`, `BELONGS_TO`, `REFERS_TO_CODE` (mit Pfad und Symbol).
+- **Mandantentrennung:** Neo4j Community kennt nur eine Datenbank. Jeder Knoten und jede Kante trägt deshalb `projectId`. Die Repository-Schicht (`apps/server/src/docs`) erzwingt den Filter zentral: Sie setzt `projectId` selbst in jede Abfrage und lehnt jede Abfrage ab, in der ein Knoten- oder Kantenmuster ihn nicht enthält. Das Projekt kommt immer aus dem Lauf, nie vom Agenten.
+- **Embeddings:** laufen lokal im Server (eingebauter Hash-Embedder), ohne externen Dienst und ohne Modelldatei. Die Vektoren liegen als Knoteneigenschaft, die Ähnlichkeit wird pro Projekt berechnet.
+- **Werkzeuge der Agenten:**
+  - `search_docs`: Vektorsuche, höchstens 8 Einstiegspunkte mit Titel und gekürzter Zusammenfassung.
+  - `expand_doc`: eine Ebene tiefer, also Text (gekürzt) und direkte Nachbarn.
+  - `record_decision`: legt nach dem Ticket eine Entscheidung an, verknüpft mit Ticket, Features und Code-Symbolen. Bei `fundamental` landet sie zusätzlich im Projektdokument.
+- „Welche Entscheidungen betreffen X?“ geht in zwei Aufrufen: `search_docs` mit X, dann `expand_doc` auf dem Feature.
+- **Betrieb:** Neo4j läuft im Stack (`NEO4J_PASSWORD`), der Server spricht es über HTTP (Port 7474) an. Ohne Passwort melden die Werkzeuge einen Fehler, alles andere läuft weiter.
 
 ## Agenten (M4)
 

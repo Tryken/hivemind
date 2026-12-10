@@ -7,6 +7,7 @@ export default defineConfig({
   server: { port: 5173, proxy: { '/api': { target: 'http://localhost:3000', ws: true } } },
   test: {
     environment: 'jsdom',
+    exclude: ['**/node_modules/**', '**/dist/**', 'perf/**'],
     setupFiles: ['src/test-setup.ts'],
     coverage: { ...coverage, exclude: [...coverage.exclude, 'src/test-setup.ts', 'src/test-utils.tsx'] },
   },
