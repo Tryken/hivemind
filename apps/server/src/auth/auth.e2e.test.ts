@@ -38,7 +38,11 @@ describe('auth flow', () => {
   it('creates the owner once, then refuses another setup', async () => {
     expect((await req('GET', '/auth/status')).json()).toEqual({ setupRequired: true });
     const cookies = await setupOwner();
-    expect((await req('GET', '/auth/me', { cookies })).json()).toEqual({ username: 'sven', totpEnabled: false });
+    expect((await req('GET', '/auth/me', { cookies })).json()).toEqual({
+      username: 'sven',
+      totpEnabled: false,
+      role: 'admin',
+    });
     expect((await req('GET', '/auth/status')).json()).toEqual({ setupRequired: false });
     expect((await req('POST', '/auth/setup', { body: { ...owner, username: 'other' } })).statusCode).toBe(409);
   });
@@ -85,7 +89,7 @@ describe('auth flow', () => {
     const first = await setupOwner();
     const { secret, cookies: fresh } = await enable2fa(first);
     expect((await req('GET', '/auth/me', { cookies: first })).statusCode).toBe(401); // old sessions revoked
-    expect((await req('GET', '/auth/me', { cookies: fresh })).json()).toEqual({ username: 'sven', totpEnabled: true });
+    expect((await req('GET', '/auth/me', { cookies: fresh })).json()).toEqual({ username: 'sven', totpEnabled: true, role: 'admin' });
 
     const login = await req('POST', '/auth/login', { body: owner });
     expect(login.json()).toEqual({ mfaRequired: true });

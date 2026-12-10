@@ -40,7 +40,7 @@ export class AuthService {
     if (!(await this.setupRequired())) throw new ConflictException('Es gibt bereits ein Konto');
     const [user] = await this.db
       .insert(users)
-      .values({ username: input.username, passwordHash: await hashPassword(input.password) })
+      .values({ username: input.username, passwordHash: await hashPassword(input.password), role: 'admin' })
       .returning({ id: users.id });
     return this.sessions.create(user!.id, true);
   }
@@ -99,7 +99,7 @@ export class AuthService {
 
   async me(userId: string): Promise<MeResponse> {
     const user = await this.user(userId);
-    return { username: user.username, totpEnabled: user.totpEnabled };
+    return { username: user.username, totpEnabled: user.totpEnabled, role: user.role };
   }
 
   private async user(userId: string) {

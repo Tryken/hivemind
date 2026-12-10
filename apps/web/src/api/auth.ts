@@ -16,5 +16,7 @@ export const authApi = {
 };
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: authApi.me, retry: false, staleTime: 60_000 });
+/** Convenience only (hides admin UI); the server AdminGuard is the security boundary. */
+export const useIsAdmin = () => useMe().data?.role === 'admin';
 export const useAuthStatus = (enabled: boolean) =>
   useQuery({ queryKey: ['auth-status'], queryFn: authApi.status, enabled, retry: false });

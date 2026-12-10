@@ -24,7 +24,19 @@ export type TotpInput = z.infer<typeof TotpInputSchema>;
 export const LoginResponseSchema = z.object({ mfaRequired: z.boolean() });
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
 
-export const MeResponseSchema = z.object({ username: z.string(), totpEnabled: z.boolean() });
+export const USER_ROLES = ['admin', 'member'] as const;
+export const UserRoleSchema = z.enum(USER_ROLES);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+export const DEFAULT_USER_ROLE: UserRole = 'member';
+
+/** Server message when a signed-in user lacks the admin role. */
+export const ADMIN_REQUIRED = 'Nur für Administratoren';
+
+export const MeResponseSchema = z.object({
+  username: z.string(),
+  totpEnabled: z.boolean(),
+  role: UserRoleSchema,
+});
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
 export const TotpSetupResponseSchema = z.object({ otpauthUri: z.string(), qrDataUrl: z.string() });

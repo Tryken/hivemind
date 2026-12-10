@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { USER_ROLES } from '@ab/shared';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -17,9 +18,12 @@ const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull(
 export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human']);
 export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
+export const userRole = pgEnum('user_role', USER_ROLES);
+
 /** F-32 */
 export const users = pgTable('users', {
   id: id(),
+  role: userRole('role').notNull().default('member'),
   username: text('username').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
   totpSecret: text('totp_secret'), // AES-GCM encrypted
