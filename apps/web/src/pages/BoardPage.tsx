@@ -24,7 +24,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
+import { BookOpen, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
 import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
@@ -418,6 +418,12 @@ export function BoardPage() {
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
           >
             <MessageSquare size={14} /> Orchestrator
+          </Link>
+          <Link
+            to={`/p/${data.project.key}/docs`}
+            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
+          >
+            <BookOpen size={14} /> Docs
           </Link>
           <Link
             to={`/p/${data.project.key}/settings`}

@@ -8,7 +8,14 @@ Nach fünf falschen Passwörtern oder Codes ist die Anmeldung für 15 Minuten ge
 
 ## Projekte
 
-Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus dem Namen vorgeschlagen und taucht in jeder Ticket-ID auf (`CBS-12`). Jedes neue Projekt bekommt die Spalten:
+Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schritte, mit **Zurück** kommst du ohne Datenverlust zu früheren Schritten:
+
+1. **Basis:** Name und **Kürzel** (z. B. `CBS`). Das Kürzel wird aus dem Namen vorgeschlagen, muss eindeutig sein und taucht in jeder Ticket-ID auf (`CBS-12`).
+2. **Maschine:** optional ein verbundener, nicht gesperrter Rechner. Ohne Maschine hat das Projekt noch keinen Lauf-Ort. Du kannst ihn später in den Projekteinstellungen setzen.
+3. **Repository und Limits:** optional Pfad auf der Maschine und Repo-URL, dazu wie viele Agenten gleichzeitig laufen dürfen (1 bis 8, Standard 1).
+4. **Zusammenfassung:** Angaben prüfen und **Projekt anlegen**. Danach öffnet sich das Board.
+
+Jedes neue Projekt bekommt die Spalten:
 
 | Spalte            | Bedeutung                                                   |
 | ----------------- | ----------------------------------------------------------- |
@@ -59,6 +66,18 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projektordner auf dem Rechner:** wo das Repo auf diesem Rechner liegt.
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
+
+## Docs
+
+Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Projekts. Die Seite zeigt:
+
+- **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
+- **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
+- **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole.
+
+Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
+
+> **Hinweis:** Die Suche ist vorerst ein Platzhalter. Sie liefert noch keine Treffer und zeigt dazu einen Hinweis. Sie wird angebunden, sobald der Wissensgraph mit lokalen Embeddings fertig ist (F-21).
 
 ## Orchestrator
 

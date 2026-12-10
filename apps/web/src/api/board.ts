@@ -4,6 +4,7 @@ import type {
   Board,
   Column,
   Comment,
+  CreateProjectInput,
   CreateTicketInput,
   Notification,
   Project,
@@ -27,7 +28,7 @@ export const keys = {
 
 export const boardApi = {
   projects: () => api<Project[]>('/projects'),
-  createProject: (name: string, key: string) => api<Project>('/projects', { method: 'POST', body: { name, key } }),
+  createProject: (input: CreateProjectInput) => api<Project>('/projects', { method: 'POST', body: input }),
   board: (projectKey: string) => api<Board>(`/projects/${projectKey}/board`),
   ticket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}`),
   createTicket: (projectKey: string, input: CreateTicketInput) =>

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
+  BookOpen,
   FolderKanban,
   MessageSquare,
   Monitor,
@@ -68,6 +69,13 @@ export function CommandPalette() {
         hint: p.key,
         icon: MessageSquare,
         run: go(`/p/${p.key}/chat`),
+      });
+      list.push({
+        group: 'Projekte',
+        label: `${p.name}: Docs`,
+        hint: p.key,
+        icon: BookOpen,
+        run: go(`/p/${p.key}/docs`),
       });
       list.push({
         group: 'Projekte',

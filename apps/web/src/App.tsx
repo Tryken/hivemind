@@ -12,6 +12,7 @@ import { BoardPage } from './pages/BoardPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
+import { DocsPage } from './pages/DocsPage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
 import { useUi } from './stores/ui';
@@ -120,6 +121,7 @@ export function App() {
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/settings" element={<ProjectSettingsPage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
+          <Route path="/p/:projectKey/docs" element={<DocsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
