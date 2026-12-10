@@ -13,6 +13,7 @@ import { AttachmentsService } from '../board/attachments.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RunsService, type RunRow } from './runs.service';
 import { QueueService } from './queue.service';
+import { ServerRunnerService } from './server-runner.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
 const ORCHESTRATOR_TOOLS = new Set<string>([
@@ -37,13 +38,16 @@ export class AgentToolsService implements OnModuleInit {
     private readonly attachments: AttachmentsService,
     private readonly notifications: NotificationsService,
     private readonly chat: ChatService,
+    private readonly serverRunner: ServerRunnerService,
   ) {}
 
   onModuleInit(): void {
     this.machines.onRequest((machineId, method, params) => this.handle(machineId, method, params));
+    // F-16: server runs use the same tools and checks, in-process (machine = null)
+    this.serverRunner.onRequest((_runId, method, params) => this.handle(null, method, params));
   }
 
-  async handle(machineId: string, method: string, params: unknown): Promise<unknown> {
+  async handle(machineId: string | null, method: string, params: unknown): Promise<unknown> {
     if (!isMethod(method)) throw new NotFoundException(`Unbekannte Methode ${method}`);
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
@@ -58,7 +62,7 @@ export class AgentToolsService implements OnModuleInit {
     return this.dispatch(method, parsed.data, run, key);
   }
 
-  private async finish(machineId: string, run: RunRow, result: RunFinished) {
+  private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
     if (run.role === 'orchestrator') {
       const text =

@@ -56,8 +56,26 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Agenten gleichzeitig:** wie viele Agenten in diesem Projekt parallel laufen dürfen (1 bis 8).
 - **Rechner:** auf welchem verbundenen Rechner die Entwickler-Agenten dieses Projekts arbeiten.
 - **Projektordner auf dem Rechner:** wo das Repo auf diesem Rechner liegt.
+- **Orchestrator und Consultant laufen auf:** „Rechner des Projekts“ (Standard) oder „Server“. Entwickler-Agenten laufen immer auf dem Rechner. „Server“ lässt sich erst wählen, wenn unter „Claude-Token für den Server“ ein Token hinterlegt ist. Siehe [Server-Läufe](#server-läufe).
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
+
+## Server-Läufe
+
+Orchestrator und Consultant können statt auf deinem Rechner auf dem Server laufen. Das ist praktisch, wenn kein Rechner online sein soll, damit der Chat antwortet. Entwickler-Agenten bleiben immer lokal, denn nur dort liegen Repo und Git.
+
+1. Auf deinem Rechner `claude setup-token` ausführen und den Token kopieren.
+2. In den Projekteinstellungen unter „Claude-Token für den Server“ einfügen und „Token speichern“ klicken. Der Token gilt für den ganzen Server, nicht für ein einzelnes Projekt. Mit „Token ersetzen“ tauschst du ihn aus, mit „Token löschen“ entfernst du ihn.
+3. Bei „Orchestrator und Consultant laufen auf“ den Eintrag „Server“ wählen und speichern.
+
+Gut zu wissen:
+
+- Der Token wird verschlüsselt gespeichert (AES-256-GCM, Schlüssel aus `APP_SECRET`) und nie wieder angezeigt, auch nicht in Logs, Fehlermeldungen oder der API. Die Seite zeigt nur „Token vorhanden“ und wann er gespeichert wurde.
+- Server-Läufe haben dieselben Werkzeuge und Regeln wie lokale Läufe. Sie arbeiten ohne Repo und ohne Git-Worktree, der Consultant sieht also nur das Ticket und das Projektdokument, nicht den Code. Tokens werden wie bei lokalen Läufen gezählt.
+- Warteschlange, Projekt-Pause und das 5-Stunden-Limit gelten auch für Server-Läufe.
+- Löschst du den Token, stellen sich alle Projekte automatisch auf „Rechner des Projekts“ zurück.
+- **Wichtig bei `APP_SECRET`:** Ändert sich der Wert, kann der gespeicherte Token nicht mehr entschlüsselt werden. Der Lauf bricht dann mit „Der gespeicherte Claude-Token ist nicht lesbar“ ab. Lösung: Token in den Projekteinstellungen neu hinterlegen.
+- Startet der Server neu, während ein Server-Lauf aktiv war, geht dieser Lauf zurück in die Warteschlange.
 
 ## Orchestrator
 
@@ -67,7 +85,7 @@ Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestra
 - **Stand abfragen**, z. B. „Was liegt in Bereit?“.
 - **Agenten starten oder stoppen**, wenn du ihn darum bittest.
 
-Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
+Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort, oder auf dem Server, wenn du das in den Projekteinstellungen gewählt hast. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
 
 Tipp: Vor einer großen Liste das Projekt pausieren, die Tickets durchsehen und dann die Pause wieder aufheben.
 

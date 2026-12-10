@@ -139,10 +139,16 @@ export class RunsService {
   }
 
   /** Atomic claim: only one scheduler pass can move a queued run to running. */
-  async claim(id: string, machineId: string): Promise<RunRow | null> {
+  async claim(id: string, machineId: string | null): Promise<RunRow | null> {
     const [row] = await this.db
       .update(agentRuns)
-      .set({ status: 'running', machineId, startedAt: new Date(), error: null })
+      .set({
+        status: 'running',
+        machineId,
+        location: machineId ? 'local' : 'server',
+        startedAt: new Date(),
+        error: null,
+      })
       .where(and(eq(agentRuns.id, id), eq(agentRuns.status, 'queued')))
       .returning();
     if (row) this.publish(row);
@@ -166,7 +172,7 @@ export class RunsService {
       .from(agentRuns)
       .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
     if (!run) return false;
-    if (run.status === 'running' && run.machineId)
+    if (run.status === 'running')
       this.events.emit({ name: 'runs.cancel', data: { runs: [{ id: run.id, machineId: run.machineId }] } });
     await this.setStatus(run.id, 'stopped');
     return true;
@@ -183,15 +189,26 @@ export class RunsService {
     return rows.length;
   }
 
-  /** The run must be running on exactly this machine; anything else is refused. */
-  async runningOn(machineId: string, runId: string): Promise<RunRow> {
+  /** After a server restart no server run is alive any more: they go back to the queue (F-16). */
+  async requeueServerRuns(): Promise<number> {
+    const rows = await this.db
+      .update(agentRuns)
+      .set({ status: 'queued', startedAt: null })
+      .where(and(eq(agentRuns.location, 'server'), eq(agentRuns.status, 'running')))
+      .returning();
+    for (const r of rows) this.publish(r);
+    return rows.length;
+  }
+
+  /** The run must be running on exactly this machine (`null` = the server itself); anything else is refused. */
+  async runningOn(machineId: string | null, runId: string): Promise<RunRow> {
     const row = await this.get(runId);
     if (row.machineId !== machineId || row.status !== 'running') throw new ConflictException('Lauf ist nicht aktiv');
     return row;
   }
 
   /** F-13/F-14: store usage, set final status, tell the user what needs attention. Returns the run. */
-  async finish(machineId: string, result: RunFinished): Promise<RunRow> {
+  async finish(machineId: string | null, result: RunFinished): Promise<RunRow> {
     const run = await this.runningOn(machineId, result.runId);
     const status: RunStatus = result.status === 'limited' ? 'queued' : result.status;
     const [row] = await this.db
@@ -203,7 +220,7 @@ export class RunsService {
         outputTokens: run.outputTokens + result.usage.outputTokens,
         cacheTokens: run.cacheTokens + result.usage.cacheTokens,
         finishedAt: status === 'queued' ? null : new Date(),
-        ...(status === 'queued' ? { startedAt: null, machineId: null } : {}),
+        ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),
       })
       .where(eq(agentRuns.id, run.id))
       .returning();

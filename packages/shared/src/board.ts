@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { MachineEvent } from './machines';
 import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
+import { RunLocationSchema } from './server-settings';
 
 const iso = z.string();
 
@@ -19,6 +20,7 @@ export const ProjectSchema = z.object({
   machineId: z.string().nullable(),
   repoPath: z.string().nullable(),
   maxParallelAgents: z.number().int(),
+  runLocation: RunLocationSchema,
   createdAt: iso,
 });
 export type Project = z.infer<typeof ProjectSchema>;
@@ -161,7 +163,7 @@ export type BoardEvent =
   | { name: 'queue.changed'; data: QueueState }
   | { name: 'chat.message'; data: ChatMessage }
   /** internal: agents of a deleted ticket must stop on their machines; browsers ignore it */
-  | { name: 'runs.cancel'; data: { runs: { id: string; machineId: string }[] } }
+  | { name: 'runs.cancel'; data: { runs: { id: string; machineId: string | null }[] } }
   /** internal: a ticket was created in or moved into a column (queue trigger); browsers ignore it */
   | { name: 'ticket.entered'; data: { ticketId: string; projectId: string; columnId: string } };
 
@@ -193,6 +195,7 @@ export const UpdateProjectInputSchema = z
     repoPath: z.string().trim().max(500).nullable(),
     projectDoc: z.string().max(40_000),
     maxParallelAgents: z.number().int().min(1).max(8),
+    runLocation: RunLocationSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');

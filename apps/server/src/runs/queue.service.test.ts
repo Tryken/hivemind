@@ -6,6 +6,7 @@ function make(call: () => Promise<unknown>, claim: unknown = { id: 'r' }) {
   const runs = { claim: vi.fn(async () => claim), setStatus: vi.fn(async () => ({})) };
   const notifications = { create: vi.fn(async () => ({})) };
   const machines = { hub: { call: vi.fn(call) } };
+  const serverRunner = { workDir: '/srv/runs', start: vi.fn(async () => undefined), stop: vi.fn() };
   const q = new QueueService(
     {} as never,
     () => 0,
@@ -15,10 +16,13 @@ function make(call: () => Promise<unknown>, claim: unknown = { id: 'r' }) {
     { emit: vi.fn(), subscribe: vi.fn() } as never,
     notifications as never,
     {} as never,
+    serverRunner as never,
   );
   (q as unknown as { payload: () => Promise<object> }).payload = async () => ({});
-  const dispatch = (q as unknown as { dispatch: (r: object, p: object) => Promise<boolean> }).dispatch.bind(q);
-  return { q, runs, notifications, dispatch };
+  const dispatch = (
+    q as unknown as { dispatch: (r: object, p: object, onServer?: boolean) => Promise<boolean> }
+  ).dispatch.bind(q);
+  return { q, runs, notifications, dispatch, serverRunner };
 }
 const run = { id: 'r', ticketId: 't' };
 const project = { machineId: 'm' };
@@ -35,6 +39,41 @@ describe('QueueService edge cases', () => {
     expect(await dispatch(run, project)).toBe(false);
     expect(runs.setStatus).toHaveBeenCalledWith('r', 'failed', 'kaputt');
     expect(notifications.create).toHaveBeenCalledWith('failed', 'Agent konnte nicht starten: kaputt', 't');
+  });
+
+  it('starts a server run in-process, claims it without a machine and fails it when the token is unusable', async () => {
+    const { dispatch, runs, serverRunner, notifications } = make(async () => ({}));
+    expect(await dispatch(run, project, true)).toBe(true);
+    expect(runs.claim).toHaveBeenCalledWith('r', null);
+    expect(serverRunner.start).toHaveBeenCalled();
+
+    serverRunner.start.mockRejectedValueOnce(new Error('Kein Claude-Token auf dem Server hinterlegt'));
+    expect(await dispatch(run, project, true)).toBe(false);
+    expect(runs.setStatus).toHaveBeenCalledWith('r', 'failed', 'Kein Claude-Token auf dem Server hinterlegt');
+    expect(notifications.create).toHaveBeenCalledWith(
+      'failed',
+      'Agent konnte nicht starten: Kein Claude-Token auf dem Server hinterlegt',
+      't',
+    );
+  });
+
+  it('stops server runs in-process and machine runs through the tunnel', async () => {
+    const { q, serverRunner } = make(async () => ({}));
+    const hubCall = (q as unknown as { machines: { hub: { call: ReturnType<typeof vi.fn> } } }).machines.hub.call;
+    await (q as unknown as { onEvent: (e: object) => Promise<void> }).onEvent({
+      name: 'runs.cancel',
+      data: { runs: [{ id: 's1', machineId: null }, { id: 'l1', machineId: 'm' }] },
+    });
+    expect(serverRunner.stop).toHaveBeenCalledWith('s1');
+    expect(hubCall).toHaveBeenCalledWith('m', 'run.stop', { runId: 'l1' }, 5_000);
+  });
+
+  it('skips queued runs whose project is gone', async () => {
+    const { q, runs } = make(async () => ({}));
+    (runs as unknown as { queued: () => Promise<object[]> }).queued = async () => [{ projectId: 'weg' }];
+    (q as unknown as { db: object }).db = { select: () => ({ from: () => ({ where: async () => [] }) }) };
+    await q.tick();
+    expect(runs.claim).not.toHaveBeenCalled();
   });
 
   it('hands over nothing for runs without a ticket', async () => {

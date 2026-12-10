@@ -1,0 +1,76 @@
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import type { RunRole } from './agents';
+
+/**
+ * Agent permissions (critical, 100% tests). Every tool call of a run goes through `decide`.
+ * Default is deny: only listed tools, only inside the run's folder, Bash only for allowed command prefixes.
+ * Shared by the local agent and the server runner (F-16) so both apply the same policy (F-11).
+ * Node-only: import via `@ab/shared/permissions`, not from the browser-facing index.
+ */
+export interface PermissionContext {
+  /** the run's working folder (worktree for developers, repo for consultants) */
+  root: string;
+  role: RunRole;
+  /** built-in tools enabled for this role (from the agent config) */
+  tools: string[];
+  /** allowed Bash command prefixes, e.g. "pnpm test" */
+  commands: string[];
+  /** path module to use; tests pass posix or win32 */
+  path?: { isAbsolute: typeof isAbsolute; relative: typeof relative; resolve: typeof resolve; sep: string };
+}
+
+export type Decision = { behavior: 'allow' } | { behavior: 'deny'; message: string };
+
+const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
+const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+/** Folders agents never touch: dependencies, git internals, Unity caches. */
+const BLOCKED_DIRS = ['node_modules', '.git', 'Library', 'Temp', 'Logs', 'obj'];
+/** Shell features that could chain or redirect around the allowlist. */
+const SHELL_META = /[;&|`<>\n\r]|\$\(/;
+
+const deny = (message: string): Decision => ({ behavior: 'deny', message });
+const allow: Decision = { behavior: 'allow' };
+
+function pathOf(input: Record<string, unknown>): string | undefined {
+  for (const k of ['file_path', 'path', 'notebook_path']) if (typeof input[k] === 'string') return input[k] as string;
+  return undefined;
+}
+
+/** Inside root, not in a blocked folder, not a Unity .meta file (when writing). */
+export function checkPath(ctx: PermissionContext, p: string, write: boolean): Decision {
+  const path = ctx.path ?? { isAbsolute, relative, resolve, sep };
+  const full = path.resolve(ctx.root, p);
+  const rel = path.relative(ctx.root, full);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return deny(`Pfad außerhalb des Projekts: ${p}`);
+  const parts = rel.split(path.sep);
+  if (parts.some((part) => BLOCKED_DIRS.includes(part))) return deny(`Ordner gesperrt: ${p}`);
+  if (write && rel.endsWith('.meta')) return deny('Unity-.meta-Dateien werden nicht von Agenten geändert');
+  return allow;
+}
+
+export function checkCommand(ctx: PermissionContext, command: string): Decision {
+  const c = command.trim();
+  if (SHELL_META.test(c)) return deny('Verkettung, Umleitung und Unterbefehle sind nicht erlaubt');
+  if (/\bgit\s+push\b/.test(c)) return deny('git push macht der Mensch');
+  const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
+  return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);
+}
+
+export function decide(ctx: PermissionContext, tool: string, input: Record<string, unknown>): Decision {
+  if (tool.startsWith('mcp__board__')) return allow;
+  if (!ctx.tools.includes(tool)) return deny(`Werkzeug ${tool} ist für diese Rolle nicht freigegeben`);
+  if (READ_TOOLS.has(tool)) {
+    const p = pathOf(input);
+    return p ? checkPath(ctx, p, false) : allow; // no path = search in root
+  }
+  if (WRITE_TOOLS.has(tool)) {
+    if (ctx.role !== 'developer') return deny('Nur der Entwickler darf Dateien ändern');
+    const p = pathOf(input);
+    return p ? checkPath(ctx, p, true) : deny('Pfad fehlt');
+  }
+  if (tool === 'Bash') {
+    if (ctx.role !== 'developer') return deny('Nur der Entwickler darf Befehle ausführen');
+    return typeof input.command === 'string' ? checkCommand(ctx, input.command) : deny('Befehl fehlt');
+  }
+  return deny(`Werkzeug ${tool} wird nicht unterstützt`);
+}

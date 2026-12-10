@@ -18,6 +18,7 @@ import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
 import { chatPrompt, systemPrompt, taskPrompt } from './context';
 import { ChatService } from './chat.service';
+import { ServerRunnerService } from './server-runner.service';
 
 export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
@@ -45,6 +46,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     private readonly events: EventsService,
     private readonly notifications: NotificationsService,
     private readonly chat: ChatService,
+    private readonly serverRunner: ServerRunnerService,
   ) {}
 
   onModuleInit(): void {
@@ -99,26 +101,32 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const running = new Map<string, number>();
     for (const run of await this.runs.queued()) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
-      if (!project || !project.machineId || !project.repoPath) continue;
-      if (!this.machines.hub.isOnline(project.machineId)) continue;
+      if (!project) continue;
+      // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
+      const onServer = project.runLocation === 'server' && run.role !== 'developer';
+      if (!onServer) {
+        if (!project.machineId || !project.repoPath) continue;
+        if (!this.machines.hub.isOnline(project.machineId)) continue;
+      }
       // the chat answers right away: the orchestrator ignores the limit and the project pause
       if (run.role === 'orchestrator') {
-        await this.dispatch(run, project);
+        await this.dispatch(run, project, onServer);
         continue;
       }
       if (project.paused) continue; // a paused project still answers in the chat
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       if (busy >= project.maxParallelAgents) continue;
-      if (await this.dispatch(run, project)) running.set(project.id, busy + 1);
+      if (await this.dispatch(run, project, onServer)) running.set(project.id, busy + 1);
     }
   }
 
-  private async dispatch(run: RunRow, project: typeof projects.$inferSelect): Promise<boolean> {
-    const payload = await this.payload(run, project);
-    const claimed = await this.runs.claim(run.id, project.machineId!);
+  private async dispatch(run: RunRow, project: typeof projects.$inferSelect, onServer = false): Promise<boolean> {
+    const payload = await this.payload(run, project, onServer ? this.serverRunner.workDir : project.repoPath);
+    const claimed = await this.runs.claim(run.id, onServer ? null : project.machineId!);
     if (!claimed) return false;
     try {
-      await this.machines.hub.call(project.machineId!, 'run.start', payload, 15_000);
+      if (onServer) await this.serverRunner.start(payload);
+      else await this.machines.hub.call(project.machineId!, 'run.start', payload, 15_000);
       return true;
     } catch (e) {
       const rpc = e instanceof MachineRpcError ? e : null;
@@ -134,7 +142,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async payload(run: RunRow, project: typeof projects.$inferSelect): Promise<RunStart> {
+  private async payload(run: RunRow, project: typeof projects.$inferSelect, repoPath: string | null): Promise<RunStart> {
     if (run.role === 'orchestrator') {
       const config = await this.runs.configFor(project.id);
       return RunStartSchema.parse({
@@ -144,7 +152,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         config: config.orchestrator,
         baseBranch: config.baseBranch,
         branch: '',
-        repoPath: project.repoPath,
+        repoPath,
         systemPrompt: systemPrompt('orchestrator', config.orchestrator.prompt),
         prompt: chatPrompt({
           projectName: project.name,
@@ -165,7 +173,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       config: config[role],
       baseBranch: config.baseBranch,
       branch: ticketBranch(key, detail.ticket.title),
-      repoPath: project.repoPath,
+      repoPath,
       systemPrompt: systemPrompt(role, config[role].prompt),
       prompt: taskPrompt({
         projectName: project.name,
@@ -201,8 +209,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
       await this.tick();
     } else if (e.name === 'runs.cancel') {
-      for (const r of e.data.runs)
-        await this.machines.hub.call(r.machineId, 'run.stop', { runId: r.id }, 5_000).catch(() => undefined);
+      for (const r of e.data.runs) {
+        if (r.machineId === null) this.serverRunner.stop(r.id);
+        else await this.machines.hub.call(r.machineId, 'run.stop', { runId: r.id }, 5_000).catch(() => undefined);
+      }
     } else if (e.name === 'project.upserted') {
       await this.tick();
     }
