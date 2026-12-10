@@ -79,6 +79,24 @@ describe('attachments', () => {
     expect(a.mimeType).toBe('application/octet-stream');
   });
 
+  it('lists metadata only for tickets of the own project', async () => {
+    const a = (await upload('s.png', 'image/png')).json<Attachment>();
+    const project = (await app.inject({ method: 'GET', url: '/api/projects/CBS/board', cookies })).json<{
+      project: { id: string };
+    }>().project;
+    const svc = app.get(AttachmentsService);
+    const list = await svc.listForProject(project.id, 'cbs-1');
+    expect(list).toEqual([
+      { id: a.id, ticket: 'CBS-1', fileName: 's.png', mimeType: 'image/png', ref: `attachment:CBS-1/${a.id}` },
+    ]);
+    await app.inject({ method: 'POST', url: '/api/projects', payload: { name: 'Other', key: 'OTH' }, cookies });
+    const other = (await app.inject({ method: 'GET', url: '/api/projects/OTH/board', cookies })).json<{
+      project: { id: string };
+    }>().project;
+    await expect(svc.listForProject(other.id, 'CBS-1')).rejects.toMatchObject({ status: 404 });
+    await expect(svc.listForProject(project.id, 'CBS-99')).rejects.toMatchObject({ status: 404 });
+  });
+
   it('sanitises file names', () => {
     expect(safeFileName('../../etc/passwd')).toBe('__.._etc_passwd');
     expect(safeFileName('Größe ok.png')).toBe('Größe ok.png');

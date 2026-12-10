@@ -132,7 +132,18 @@ export const AttachmentSchema = z.object({
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 export const attachmentUrl = (a: Pick<Attachment, 'id'>): string => `/api/attachments/${a.id}`;
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** Chat image reference `attachment:<ticket>/<id>` (F-15); the model only ever sees this text. */
+export const ATTACHMENT_REF_RE = /attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})/g;
+export interface AttachmentRef {
+  ticketKey: string;
+  id: string;
+}
+export const parseAttachmentRef = (text: string): AttachmentRef | null => {
+  const m = /^attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})$/.exec(text.trim());
+  return m ? { ticketKey: m[1]!.toUpperCase(), id: m[2]!.toLowerCase() } : null;
+};
+export const formatAttachmentRef = (ticketKey: string, id: string): string => `attachment:${ticketKey}/${id}`;
+export const MAX_ATTACHMENT_BYTES =20 * 1024 * 1024;
 
 export const TicketDetailSchema = z.object({
   ticket: TicketSchema,

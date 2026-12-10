@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { BoardEvent, ChatMessage, ChatState } from '@ab/shared';
+import {
+  ATTACHMENT_REF_RE,
+  parseAttachmentRef,
+  type AttachmentRef,
+  type BoardEvent,
+  type ChatMessage,
+  type ChatState,
+} from '@ab/shared';
 import { api } from './client';
 import { toast } from '../ui/toast';
 
@@ -46,6 +53,21 @@ export function useSendChat(projectId: string, projectKey: string) {
       ),
     onError: (e) => toast.error('Nachricht nicht gesendet', e instanceof Error ? e.message : undefined),
   });
+}
+
+/** Splits a message into markdown text and image references (`attachment:<ticket>/<id>`), caught before link rendering. */
+export function splitAttachmentRefs(text: string): (string | AttachmentRef)[] {
+  const out: (string | AttachmentRef)[] = [];
+  let last = 0;
+  for (const m of text.matchAll(new RegExp(ATTACHMENT_REF_RE.source, 'g'))) {
+    const ref = parseAttachmentRef(m[0]);
+    if (!ref) continue;
+    if (m.index! > last) out.push(text.slice(last, m.index));
+    out.push(ref);
+    last = m.index! + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
 }
 
 /** Splits text into plain parts and ticket keys (HM-12) so the chat can link them. */

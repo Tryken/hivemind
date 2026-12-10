@@ -267,6 +267,7 @@ export const BoardToolSchemas = {
       .min(1)
       .max(40),
   }),
+  'board.list_attachments': z.object({ runId: z.string(), ticket: z.string().max(40) }),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
 } as const;

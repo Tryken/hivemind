@@ -17,6 +17,7 @@ import { QueueService } from './queue.service';
 const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',
+  'board.list_attachments',
   'board.create_tickets',
   'board.start_agent',
   'board.stop_agent',
@@ -96,6 +97,10 @@ export class AgentToolsService implements OnModuleInit {
             column: board.columns.find((c) => c.id === t.columnId)?.name,
             points: t.storyPoints,
           }));
+      }
+      case 'board.list_attachments': {
+        const { ticket } = input as { ticket: string };
+        return this.attachments.listForProject(run.projectId, ticket);
       }
       case 'board.create_tickets': {
         const { tickets: list } = input as {
