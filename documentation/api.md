@@ -31,10 +31,23 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
 | `GET /notifications`, `POST /notifications/read`                           | Benachrichtigungen, `{ ids: [...] }` oder `{ ids: "all" }` |
 
+## Rechner
+
+| Endpunkt                  | Zweck                                                                       |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `GET /machines`           | Alle Rechner mit `online`, `appVersion`, `lastSeenAt`                       |
+| `POST /machines`          | `{ name, token }`, Token aus der App (`hm_mt_…`), nur Hash wird gespeichert |
+| `PATCH /machines/:id`     | `{ name }`                                                                  |
+| `DELETE /machines/:id`    | Sperren, trennt sofort                                                      |
+| `POST /machines/:id/ping` | `{ roundTripMs }`, 503 offline, 504 keine Antwort                           |
+| `GET /machines/:id/info`  | `{ appVersion, platform, hostname }` vom Rechner                            |
+
+Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Server schickt `request` (`{ method, params }`), die App antwortet mit `response` (`{ ok, result }` oder `{ ok: false, error }`). Die App meldet sich mit `hello` (`{ appVersion }`) und hält die Verbindung mit `ping` offen. Schließcodes: 4401 Token unbekannt, 4403 gesperrt, 4409 durch neue Verbindung ersetzt.
+
 ## Live-Events
 
 WebSocket `/api/events`, gleiche Sitzung wie die API. Nachrichten haben die Form `{ id, type: "event", payload: { name, data } }`:
 
-`project.upserted`, `column.upserted`, `column.deleted`, `ticket.upserted`, `ticket.deleted`, `tickets.reordered`, `comment.created`, `attachment.created`, `notification.created`, `notifications.read`.
+`project.upserted`, `column.upserted`, `column.deleted`, `ticket.upserted`, `ticket.deleted`, `tickets.reordered`, `comment.created`, `attachment.created`, `notification.created`, `notifications.read`, `machine.upserted`.
 
 Die Oberfläche antwortet auf `ping` mit `pong` (Keep-alive).

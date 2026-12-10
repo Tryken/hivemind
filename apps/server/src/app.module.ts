@@ -4,6 +4,7 @@ import { HealthService } from './health/health.service';
 import { AuthModule } from './auth/auth.module';
 import { BoardModule } from './board/board.module';
 import { EventsModule } from './events/events.module';
+import { MachinesModule } from './machines/machines.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CONFIG, type AppConfig } from './config';
 import { DB, type Db } from './db/db';
@@ -30,7 +31,14 @@ export class AppModule {
   static register(config: AppConfig, db: Db): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.register(config, db), AuthModule, EventsModule, NotificationsModule, BoardModule],
+      imports: [
+        CoreModule.register(config, db),
+        AuthModule,
+        EventsModule,
+        NotificationsModule,
+        BoardModule,
+        MachinesModule,
+      ],
       controllers: [HealthController],
       providers: [HealthService],
     };

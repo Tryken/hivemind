@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { UpdateProjectInputSchema, type ProjectSettings } from '@ab/shared';
 import { boardApi, keys, useProjectSettings } from '../api/board';
+import { useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
@@ -12,12 +13,15 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const machines = useMachines();
+  const choices = (machines.data ?? []).filter((m) => !m.revokedAt || m.id === settings.machineId);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const parsed = UpdateProjectInputSchema.safeParse({
       name: String(f.get('name')),
+      machineId: String(f.get('machineId') ?? '') || null,
       repoPath: String(f.get('repoPath')).trim() || null,
       maxParallelAgents: Number(f.get('maxParallelAgents')),
       paused: f.get('paused') === 'on',
@@ -48,7 +52,23 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
           <Input name="maxParallelAgents" type="number" min={1} max={8} defaultValue={settings.maxParallelAgents} />
         </Field>
       </div>
-      <Field label="Projektordner auf dem Rechner" hint="z. B. C:\Projekte\cozy. Der Rechner wird in M3 verbunden.">
+      <Field label="Rechner" hint="Hier laufen die Entwickler-Agenten dieses Projekts.">
+        <select
+          key={machines.data ? 'loaded' : 'loading'}
+          name="machineId"
+          defaultValue={settings.machineId ?? ''}
+          className="h-8 rounded-md border border-control-border bg-surface px-2 text-[14px] text-ink"
+        >
+          <option value="">Kein Rechner</option>
+          {choices.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+              {m.revokedAt ? ' (gesperrt)' : m.online ? ' · online' : ' · offline'}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Projektordner auf dem Rechner" hint="z. B. C:\Projekte\cozy">
         <Input name="repoPath" defaultValue={settings.repoPath ?? ''} className="mono" />
       </Field>
       <label className="flex items-center gap-[10px]">

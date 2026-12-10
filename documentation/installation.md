@@ -40,6 +40,16 @@ Beim ersten Aufruf im Browser legst du dein Konto an. Danach führt Hivemind dic
 
 Installer `Hivemind-Setup-<version>.exe` vom GitHub-Release laden und starten. Ohne Code-Signing-Zertifikat zeigt Windows beim ersten Start eine SmartScreen-Warnung („Weitere Informationen“ → „Trotzdem ausführen“). Die App fragt vor jedem Update nach.
 
+Rechner verbinden:
+
+1. Die App öffnet beim ersten Start ihr Fenster (sonst Klick aufs Tray-Symbol). Dort die Server-Adresse eintragen, z. B. `https://hivemind.example.de`, und „Speichern und verbinden“.
+2. Im selben Fenster beim Rechner-Token auf „Kopieren“ klicken. Die App hat das Token selbst erzeugt und speichert es mit der Windows-Verschlüsselung (DPAPI).
+3. In Hivemind oben rechts auf das Bildschirm-Symbol (Rechner), „Rechner hinzufügen“, Namen eingeben und das Token einfügen.
+4. Innerhalb von etwa 15 Sekunden springt der Rechner auf Online. Mit „Verbindung testen“ siehst du die Antwortzeit.
+5. In den Projekteinstellungen den Rechner und den Projektordner wählen.
+
+Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
+
 ## Neue Version veröffentlichen
 
 ```

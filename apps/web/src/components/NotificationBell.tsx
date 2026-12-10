@@ -5,6 +5,7 @@ import type { Notification, NotificationKind } from '@ab/shared';
 import { boardApi, useNotifications } from '../api/board';
 import { useUi } from '../stores/ui';
 import { Button, Skeleton } from '../ui/components';
+import { ago } from '../ui/time';
 
 const KIND: Record<NotificationKind, [typeof Bell, string]> = {
   question: [HelpCircle, 'bg-wait-soft text-wait'],
@@ -12,14 +13,6 @@ const KIND: Record<NotificationKind, [typeof Bell, string]> = {
   ready: [Check, 'bg-done-soft text-done'],
   failed: [AlertTriangle, 'bg-error-soft text-error'],
   limit: [Clock, 'bg-wait-soft text-wait'],
-};
-
-const ago = (iso: string, now = Date.now()) => {
-  const m = Math.round((now - new Date(iso).getTime()) / 60_000);
-  if (m < 1) return 'gerade eben';
-  if (m < 60) return `vor ${m} Min.`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `vor ${h} Std.` : new Date(iso).toLocaleDateString('de-DE');
 };
 
 /** F-07: bell with unread counter; entries jump to their ticket and get marked read. */

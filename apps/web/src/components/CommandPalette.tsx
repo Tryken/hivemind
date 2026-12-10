@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, FolderKanban, Plus, Search, Settings, ShieldCheck, SquareKanban } from 'lucide-react';
+import { ArrowRight, FolderKanban, Monitor, Plus, Search, Settings, ShieldCheck, SquareKanban } from 'lucide-react';
 import type { Board } from '@ab/shared';
 import { useProjects } from '../api/board';
 import { useUi } from '../stores/ui';
@@ -48,6 +48,7 @@ export function CommandPalette() {
     const list: Item[] = [
       { group: 'Aktionen', label: 'Projekt anlegen', icon: Plus, run: go('/?neu=1') },
       { group: 'Aktionen', label: 'Sicherheit und Zwei-Faktor', icon: ShieldCheck, run: go('/settings/security') },
+      { group: 'Aktionen', label: 'Rechner verwalten', icon: Monitor, run: go('/machines') },
     ];
     for (const p of projects.data ?? []) {
       list.push({ group: 'Projekte', label: p.name, hint: p.key, icon: FolderKanban, run: go(`/p/${p.key}`) });

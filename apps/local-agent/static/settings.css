@@ -126,3 +126,64 @@ button:active {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+.token {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.token h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  flex: 1;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.token code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    12px/18px 'Geist Mono',
+    ui-monospace,
+    monospace;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: var(--bg);
+}
+.state {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.state[data-state='online'] {
+  color: #4fd19a;
+}
+.state[data-state='unauthorized'],
+.state[data-state='offline'] {
+  color: #f3bd4a;
+}
+button.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--control-border);
+}
+button.link {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}

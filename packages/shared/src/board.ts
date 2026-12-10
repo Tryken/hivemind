@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MachineEvent } from './machines';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 
 const iso = z.string();
@@ -146,7 +147,8 @@ export type BoardEvent =
   | { name: 'comment.created'; data: Comment & { projectId: string } }
   | { name: 'attachment.created'; data: Attachment & { projectId: string } }
   | { name: 'notification.created'; data: Notification }
-  | { name: 'notifications.read'; data: { ids: string[] | 'all' } };
+  | { name: 'notifications.read'; data: { ids: string[] | 'all' } }
+  | MachineEvent;
 
 export const ticketKey = (projectKey: string, n: number): string => `${projectKey}-${n}`;
 export function parseTicketKey(key: string): { projectKey: string; number: number } | null {

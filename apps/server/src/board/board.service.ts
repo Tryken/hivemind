@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, count, eq, gt, gte, ne, sql } from 'drizzle-orm';
 import {
   DEFAULT_COLUMNS,
@@ -22,7 +22,7 @@ import {
   type Attachment,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { attachments, boardColumns, comments, projects, tickets, users } from '../db/schema';
+import { attachments, boardColumns, comments, machines, projects, tickets, users } from '../db/schema';
 import { EventsService } from '../events/events.service';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -121,6 +121,10 @@ export class BoardService {
 
   async updateProject(key: string, input: UpdateProjectInput): Promise<Project> {
     const p = await this.projectByKey(key);
+    if (input.machineId && input.machineId !== p.machineId) {
+      const [m] = await this.db.select().from(machines).where(eq(machines.id, input.machineId));
+      if (!m || m.revokedAt) throw new BadRequestException('Rechner nicht gefunden oder gesperrt');
+    }
     const [row] = await this.db.update(projects).set(input).where(eq(projects.id, p.id)).returning();
     const dto = toProject(row!);
     this.events.emit({ name: 'project.upserted', data: dto });

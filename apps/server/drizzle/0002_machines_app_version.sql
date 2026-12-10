@@ -1,0 +1,1 @@
+ALTER TABLE "machines" ADD COLUMN "app_version" text;

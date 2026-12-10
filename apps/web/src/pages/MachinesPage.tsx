@@ -1,0 +1,236 @@
+import { useState, type FormEvent } from 'react';
+import { Check, Monitor, Plus, Radio, Ban, Pencil } from 'lucide-react';
+import { RegisterMachineInputSchema, type Machine } from '@ab/shared';
+import { machinesApi, sortMachines, useMachineMutation, useMachines } from '../api/machines';
+import { ApiError } from '../api/client';
+import { Button, EmptyState, ErrorState, Field, IconButton, Input, Skeleton } from '../ui/components';
+import { toast } from '../ui/toast';
+import { ago } from '../ui/time';
+
+const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
+
+function StatusBadge({ m }: { m: Machine }) {
+  const [label, cls] = m.revokedAt
+    ? ['Gesperrt', 'bg-error-soft text-error']
+    : m.online
+      ? ['Online', 'bg-done-soft text-done']
+      : ['Offline', 'bg-surface-hover text-ink-muted'];
+  return (
+    <span className={`caption inline-flex items-center gap-1 rounded-pill px-2 py-[2px] ${cls}`}>
+      <span aria-hidden className="h-[6px] w-[6px] rounded-pill bg-current" />
+      {label}
+    </span>
+  );
+}
+
+function AddMachine({ onDone }: { onDone: () => void }) {
+  const register = useMachineMutation(machinesApi.register);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const parsed = RegisterMachineInputSchema.safeParse({ name: f.get('name'), token: f.get('token') });
+    if (!parsed.success) {
+      const next: Record<string, string> = {};
+      for (const i of parsed.error.issues) next[String(i.path[0])] ??= i.message;
+      return setErrors(next);
+    }
+    setErrors({});
+    register.mutate([parsed.data.name, parsed.data.token], {
+      onSuccess: (m) => {
+        toast.success(`${m.name} hinzugefügt`, 'Sobald die App verbunden ist, steht der Rechner auf Online.');
+        onDone();
+      },
+      onError: (err) => setErrors({ token: message(err) }),
+    });
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      noValidate
+      aria-label="Rechner hinzufügen"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5"
+    >
+      <p className="small m-0 text-ink-muted">
+        Öffne die Hivemind-App im Tray des Rechners, kopiere dort das Rechner-Token und füge es hier ein. Der Server
+        speichert nur einen Hash davon.
+      </p>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4 max-sm:grid-cols-1">
+        <Field label="Name" error={errors.name}>
+          <Input name="name" placeholder="Werkstatt-PC" autoFocus />
+        </Field>
+        <Field label="Rechner-Token" error={errors.token}>
+          <Input name="token" placeholder="hm_mt_…" className="mono" autoComplete="off" spellCheck={false} />
+        </Field>
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" loading={register.isPending} icon={<Check size={14} />}>
+          Rechner hinzufügen
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Abbrechen
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function MachineRow({ m }: { m: Machine }) {
+  const [editing, setEditing] = useState(false);
+  const [pinging, setPinging] = useState(false);
+  const rename = useMachineMutation(machinesApi.rename);
+  const revoke = useMachineMutation(machinesApi.revoke);
+
+  const ping = async () => {
+    setPinging(true);
+    try {
+      const r = await machinesApi.ping(m.id);
+      toast.success(`${m.name} antwortet`, `Antwortzeit ${r.roundTripMs} ms`);
+    } catch (e) {
+      toast.error(`${m.name} antwortet nicht`, message(e));
+    } finally {
+      setPinging(false);
+    }
+  };
+
+  const submitName = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const name = String(new FormData(e.currentTarget).get('name')).trim();
+    if (!name || name === m.name) return setEditing(false);
+    rename.mutate([m.id, name], { onSuccess: () => setEditing(false), onError: (err) => toast.error(message(err)) });
+  };
+
+  const doRevoke = () => {
+    if (!window.confirm(`${m.name} sperren? Laufende Agenten auf diesem Rechner werden getrennt.`)) return;
+    revoke.mutate([m.id], { onError: (err) => toast.error(message(err)) });
+  };
+
+  const revoked = !!m.revokedAt;
+  return (
+    <tr className={revoked ? 'opacity-60' : undefined}>
+      <th scope="row" className="border-b border-line px-4 py-3 text-left font-medium">
+        {editing ? (
+          <form onSubmit={submitName} className="flex items-center gap-2">
+            <Input name="name" defaultValue={m.name} aria-label="Neuer Name" autoFocus className="h-8" />
+            <Button type="submit" size="sm" loading={rename.isPending}>
+              Speichern
+            </Button>
+          </form>
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <Monitor size={16} className="text-ink-muted" />
+            {m.name}
+          </span>
+        )}
+      </th>
+      <td className="border-b border-line px-4 py-3">
+        <StatusBadge m={m} />
+      </td>
+      <td className="mono border-b border-line px-4 py-3">{m.appVersion ?? '–'}</td>
+      <td className="small border-b border-line px-4 py-3 text-ink-muted">
+        {m.online ? 'jetzt' : m.lastSeenAt ? ago(m.lastSeenAt) : 'noch nie'}
+      </td>
+      <td className="border-b border-line px-4 py-3">
+        {!revoked && (
+          <div className="flex justify-end gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Radio size={14} />}
+              loading={pinging}
+              disabled={!m.online}
+              onClick={() => void ping()}
+            >
+              Verbindung testen
+            </Button>
+            <IconButton label="Umbenennen" icon={<Pencil size={14} />} onClick={() => setEditing(true)} />
+            <IconButton label="Sperren" icon={<Ban size={14} />} onClick={doRevoke} />
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** P-10 (F-31, F-33): machines connected through the tray app. */
+export function MachinesPage() {
+  const machines = useMachines();
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-6 py-8">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1">
+          <h1 className="title m-0">Rechner</h1>
+          <p className="small m-0 mt-1 text-ink-muted">
+            Die Hivemind-App baut von deinem Rechner aus eine verschlüsselte Verbindung zum Server auf. Dort arbeiten
+            später die Entwickler-Agenten.
+          </p>
+        </div>
+        {!adding && (
+          <Button variant="primary" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
+            Rechner hinzufügen
+          </Button>
+        )}
+      </div>
+
+      {adding && <AddMachine onDone={() => setAdding(false)} />}
+
+      {machines.isPending ? (
+        <div className="flex flex-col gap-3" aria-label="Lädt">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ) : machines.isError ? (
+        <ErrorState message={message(machines.error)} onRetry={() => void machines.refetch()} />
+      ) : machines.data.length === 0 ? (
+        !adding && (
+          <EmptyState
+            icon={<Monitor size={20} />}
+            title="Noch kein Rechner verbunden"
+            description="Installiere die Hivemind-App auf dem Rechner mit deinen Projekten und füge sein Token hier ein."
+            action={
+              <Button variant="primary" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
+                Rechner hinzufügen
+              </Button>
+            }
+          />
+        )
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+          <table className="w-full border-separate border-spacing-0 text-[14px]">
+            <thead>
+              <tr className="caption text-left text-ink-muted">
+                <th scope="col" className="w-[32%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
+                  Rechner
+                </th>
+                <th scope="col" className="w-[14%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
+                  Status
+                </th>
+                <th scope="col" className="w-[12%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
+                  App
+                </th>
+                <th scope="col" className="w-[14%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
+                  Zuletzt gesehen
+                </th>
+                <th scope="col" className="border-b border-line bg-surface-sunken px-4 py-2">
+                  <span className="sr-only">Aktionen</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortMachines(machines.data).map((m) => (
+                <MachineRow key={m.id} m={m} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="small m-0 text-ink-muted">
+        Geht ein Rechner offline, warten seine Tickets. Sie laufen weiter, sobald die App wieder verbunden ist.
+      </p>
+    </div>
+  );
+}

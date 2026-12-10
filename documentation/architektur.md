@@ -30,7 +30,7 @@ Alles liegt in einem Monorepo (pnpm, Turborepo): `apps/web`, `apps/server`, `app
 - **Sitzung:** zufälliges Token im Cookie (`httpOnly`, `SameSite=Strict`, `Secure` in Produktion). In der Datenbank liegt nur der SHA-256-Hash.
 - **Zwei-Faktor-Geheimnis:** mit AES-256-GCM verschlüsselt, Schlüssel aus `APP_SECRET`.
 - **Anhänge:** nur angemeldet abrufbar. Nur ungefährliche Typen (PNG, JPEG, GIF, WebP, Text, PDF) werden im Browser angezeigt, alles andere wird heruntergeladen.
-- **Rechner (ab M3):** Die lokale App baut die Verbindung von sich aus auf, zu Hause muss kein Port offen sein. Jeder Rechner hat ein eigenes, sperrbares Token.
+- **Rechner:** Die lokale App baut die Verbindung (wss) von sich aus auf, zu Hause muss kein Port offen sein. Sie erzeugt ihr Token selbst und speichert es mit der Verschlüsselung des Betriebssystems. Der Server kennt nur den SHA-256-Hash. Jeder Rechner ist einzeln sperrbar, gesperrte Verbindungen werden sofort getrennt.
 - **Claude-Zugang:** bleibt auf deinem Rechner. Optional kann der Server Orchestrator und Consultant mit einem eigenen, verschlüsselt gespeicherten Token ausführen.
 
 ## Agenten (ab M4)

@@ -19,6 +19,25 @@ export const WsMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('error'),
     payload: z.object({ code: z.string(), message: z.string() }),
   }),
+  // machine tunnel (F-31): server → machine request, machine → server response, machine → server hello
+  z.object({
+    ...base,
+    type: z.literal('request'),
+    payload: z.object({ method: z.string().min(1), params: z.unknown().optional() }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('response'),
+    payload: z.union([
+      z.object({ ok: z.literal(true), result: z.unknown().optional() }),
+      z.object({ ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) }),
+    ]),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('hello'),
+    payload: z.object({ appVersion: z.string().max(40) }),
+  }),
 ]);
 export type WsMessage = z.infer<typeof WsMessageSchema>;
 

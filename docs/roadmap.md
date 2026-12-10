@@ -27,9 +27,9 @@ M2 Board (F-03..F-05, F-07, F-40..F-43, P-01, P-02, P-05, P-06, P-07)
 
 M3 Tunnel + machines (F-31, F-33, P-10)
 
-- [ ] Machine tokens (create, hash, revoke) (100% cov)
-- [ ] local-agent Electron tray: token display, wss client, reconnect, status
-- [ ] Server relays RPC to machines; offline handling
+- [x] Machine tokens (app generates, server stores hash, revoke kicks) (100% cov)
+- [x] local-agent Electron tray: token display/copy/regenerate (safeStorage), wss client, reconnect, status
+- [x] Server relays RPC to machines (ping, machine.info); offline → 503, timeout → 504; P-10 page; project ↔ machine
       DoD: server UI shows machine online; RPC ping round-trip.
 
 M3b Board scale (P-01, P-02)

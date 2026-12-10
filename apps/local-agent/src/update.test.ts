@@ -35,6 +35,6 @@ describe('status labels', () => {
     expect(statusLabel('online', 1)).toBe('Verbunden · 1 Agent aktiv');
     expect(statusLabel('online', 3)).toBe('Verbunden · 3 Agenten aktiv');
     expect(statusLabel('offline')).toBe('Server nicht erreichbar');
-    expect(statusLabel('unauthorized')).toBe('Token ungültig oder gesperrt');
+    expect(statusLabel('unauthorized')).toBe('Token im Server noch nicht eingetragen');
   });
 });

@@ -14,6 +14,6 @@ export function statusLabel(state: ConnectionState, runningAgents = 0): string {
     case 'offline':
       return 'Server nicht erreichbar';
     case 'unauthorized':
-      return 'Token ungültig oder gesperrt';
+      return 'Token im Server noch nicht eingetragen';
   }
 }

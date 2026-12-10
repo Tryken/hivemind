@@ -54,9 +54,20 @@ Die Glocke oben rechts zeigt ungelesene Einträge, z. B. wenn ein Agent eine Fra
 Auf dem Board oben rechts „Einstellungen“:
 
 - **Agenten gleichzeitig:** wie viele Agenten in diesem Projekt parallel laufen dürfen (1 bis 8).
-- **Projektordner auf dem Rechner:** wo das Repo auf deinem Rechner liegt.
+- **Rechner:** auf welchem verbundenen Rechner die Entwickler-Agenten dieses Projekts arbeiten.
+- **Projektordner auf dem Rechner:** wo das Repo auf diesem Rechner liegt.
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
+
+## Rechner
+
+Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit Status (Online, Offline, Gesperrt), App-Version und wann er zuletzt da war. Der Status wechselt live.
+
+- **Rechner hinzufügen:** Token aus der Hivemind-App einfügen, siehe [Installation](installation.md#lokale-app-windows).
+- **Verbindung testen:** schickt einen Ping durch den Tunnel und zeigt die Antwortzeit.
+- **Umbenennen** und **Sperren:** Sperren trennt den Rechner sofort, das Token funktioniert danach nie wieder.
+
+Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 
 ## Design
 

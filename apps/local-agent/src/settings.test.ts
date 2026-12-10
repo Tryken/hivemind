@@ -3,7 +3,6 @@ import { defaultSettings, parseStored, tunnelUrl, validateSettings } from './set
 
 const valid = {
   serverUrl: 'https://hm.example.de/',
-  machineToken: 'x'.repeat(43),
   machineName: 'Spielerechner',
   autostart: true,
 };
@@ -21,11 +20,11 @@ describe('settings', () => {
   });
 
   it('returns one German message per field', () => {
-    const r = validateSettings({ ...valid, serverUrl: 'nope', machineToken: 'short' });
+    const r = validateSettings({ ...valid, serverUrl: 'nope', machineName: '' });
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.errors.serverUrl).toMatch(/vollständige Adresse/);
-      expect(r.errors.machineToken).toMatch(/zu kurz/);
+      expect(r.errors.machineName).toBeDefined();
     }
     expect(validateSettings(null)).toEqual({ ok: false, errors: { form: expect.any(String) } });
   });

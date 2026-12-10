@@ -2,5 +2,16 @@ import { defineConfig } from 'vitest/config';
 import { coverage } from '../../vitest.shared';
 
 export default defineConfig({
-  test: { coverage: { ...coverage, exclude: [...coverage.exclude, 'src/preload.ts', 'src/electron/**'] } },
+  test: {
+    coverage: {
+      ...coverage,
+      exclude: [...coverage.exclude, 'src/preload.ts', 'src/electron/**'],
+      // CLAUDE.md: tunnel and machine tokens are critical
+      thresholds: {
+        ...coverage.thresholds,
+        'src/tunnel.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
+        'src/token.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
+      },
+    },
+  },
 });

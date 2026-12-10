@@ -1,0 +1,65 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  GatewayTimeoutException,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { RegisterMachineInputSchema, UpdateMachineInputSchema, type Machine, type MachineInfo, type PingResult } from '@ab/shared';
+import { parseBody } from '../common/zod';
+import { MachineRpcError } from './machine-hub';
+import { MachinesService } from './machines.service';
+
+/** Maps relay failures to HTTP: offline → 503, no answer → 504. */
+async function relay<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof MachineRpcError) {
+      if (e.code === 'timeout') throw new GatewayTimeoutException(e.message);
+      throw new ServiceUnavailableException(e.message);
+    }
+    throw e;
+  }
+}
+
+@Controller('machines')
+export class MachinesController {
+  constructor(private readonly machines: MachinesService) {}
+
+  @Get()
+  list(): Promise<Machine[]> {
+    return this.machines.list();
+  }
+
+  @Post()
+  register(@Body() body: unknown): Promise<Machine> {
+    const input = parseBody(RegisterMachineInputSchema, body);
+    return this.machines.register(input.name, input.token);
+  }
+
+  @Patch(':id')
+  rename(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<Machine> {
+    return this.machines.rename(id, parseBody(UpdateMachineInputSchema, body).name);
+  }
+
+  @Delete(':id')
+  revoke(@Param('id', ParseUUIDPipe) id: string): Promise<Machine> {
+    return this.machines.revoke(id);
+  }
+
+  @Post(':id/ping')
+  ping(@Param('id', ParseUUIDPipe) id: string): Promise<PingResult> {
+    return relay(() => this.machines.ping(id));
+  }
+
+  @Get(':id/info')
+  info(@Param('id', ParseUUIDPipe) id: string): Promise<MachineInfo> {
+    return relay(() => this.machines.info(id));
+  }
+}

@@ -18,21 +18,26 @@
           <p class="muted">Verbinde diesen Rechner mit deinem Server. <span id="version"></span></p>
         </div>
       </header>
+      <section class="token" aria-labelledby="token-title">
+        <div class="row">
+          <h2 id="token-title">Rechner-Token</h2>
+          <span id="state" class="state" aria-live="polite"></span>
+        </div>
+        <p class="muted">
+          Kopiere das Token und füge es in Hivemind unter Rechner bei „Rechner hinzufügen“ ein. Es verlässt diesen
+          Rechner nur über die verschlüsselte Verbindung.
+        </p>
+        <div class="row">
+          <code id="token"></code>
+          <button type="button" id="copy" class="secondary">Kopieren</button>
+        </div>
+        <button type="button" id="regenerate" class="link">Neues Token erzeugen</button>
+      </section>
       <form id="form" novalidate>
         <label
           >Server-Adresse
           <input name="serverUrl" placeholder="https://hivemind.example.de" autocomplete="off" />
           <span class="error" data-for="serverUrl"></span>
-        </label>
-        <label
-          >Rechner-Token
-          <input
-            name="machineToken"
-            type="password"
-            placeholder="Aus der Oberfläche unter Rechner kopieren"
-            autocomplete="off"
-          />
-          <span class="error" data-for="machineToken"></span>
         </label>
         <label
           >Name dieses Rechners
