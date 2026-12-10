@@ -15,7 +15,7 @@ import type {
   UpdateTicketInput,
 } from '@ab/shared';
 import { api, ApiError } from './client';
-import { appendPage, applyMove, upsertTicket } from '../board/logic';
+import { appendPage, applyMove, prependComments, upsertTicket } from '../board/logic';
 import { toast } from '../ui/toast';
 
 export const keys = {
@@ -39,6 +39,8 @@ export const boardApi = {
     api<Ticket>(`/tickets/${ticketKey}/move`, { method: 'POST', body: { columnId, position } }),
   addComment: (ticketKey: string, body: string) =>
     api<Comment>(`/tickets/${ticketKey}/comments`, { method: 'POST', body: { body } }),
+  commentsBefore: (ticketKey: string, beforeId: string) =>
+    api<Comment[]>(`/tickets/${ticketKey}/comments?before=${beforeId}`),
   createColumn: (projectKey: string, name: string) =>
     api<Column>(`/projects/${projectKey}/columns`, { method: 'POST', body: { name } }),
   updateColumn: (id: string, input: { name?: string; position?: number }) =>
@@ -162,6 +164,17 @@ export function useAddComment(ticketKey: string) {
         d && !d.comments.some((x) => x.id === c.id) ? { ...d, comments: [...d.comments, c] } : d,
       ),
     onError: (err) => toast.error('Kommentar nicht gespeichert', (err as Error).message),
+  });
+}
+
+/** M3b: older comments prepended to the cached ticket; "has more" = loaded < commentCount. */
+export function useLoadOlderComments(ticketKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (beforeId: string) => boardApi.commentsBefore(ticketKey, beforeId),
+    onSuccess: (page) =>
+      qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? prependComments(d, page) : d)),
+    onError: (err) => toast.error('Ältere Kommentare nicht geladen', err instanceof Error ? err.message : undefined),
   });
 }
 

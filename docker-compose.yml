@@ -6,13 +6,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      neo4j:
+        condition: service_started
     environment:
       # password passed separately so any characters work (pg reads PGPASSWORD)
       DATABASE_URL: postgres://hivemind@postgres:5432/hivemind
       PGPASSWORD: ${POSTGRES_PASSWORD}
       APP_SECRET: ${APP_SECRET}
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
-      NEO4J_URL: bolt://neo4j:7687
+      NEO4J_URL: http://neo4j:7474
       NEO4J_PASSWORD: ${NEO4J_PASSWORD}
     ports:
       - '${HIVEMIND_PORT:-3000}:3000'

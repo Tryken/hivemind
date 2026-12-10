@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import {
   closestCorners,
   DndContext,
@@ -23,11 +24,12 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
+import { BookOpen, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
 import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
+import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
   AgentStatus,
@@ -98,9 +100,10 @@ export function TicketCard({
 
 function SortableCard({ ticket, onOpen, run }: { ticket: Ticket; onOpen: () => void; run?: AgentRun }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: ticket.id });
+  const reduced = useReducedMotion();
   return (
     <motion.div
-      layout="position"
+      layout={reduced ? false : 'position'}
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={isDragging ? 'opacity-30' : ''}
@@ -222,18 +225,80 @@ function AddColumn({ projectKey }: { projectKey: string }) {
   );
 }
 
+type CardsProps = {
+  list: Ticket[];
+  onOpen: (t: Ticket) => void;
+  runs: Map<string, AgentRun>;
+};
+
+function PlainCards({ list, onOpen, runs }: CardsProps) {
+  return (
+    <>
+      {list.map((t) => (
+        <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
+      ))}
+    </>
+  );
+}
+
+/** Renders only visible cards (plus overscan). The dragged card stays mounted so dnd-kit keeps its node. */
+function VirtualCards({
+  list,
+  onOpen,
+  runs,
+  scrollRef,
+  activeId,
+}: CardsProps & { scrollRef: RefObject<HTMLDivElement>; activeId: string | null }) {
+  const activeIndex = activeId ? list.findIndex((t) => t.id === activeId) : -1;
+  const virtualizer = useVirtualizer({
+    count: list.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => VIRTUAL_ESTIMATE,
+    overscan: VIRTUAL_OVERSCAN,
+    initialRect: { width: 288, height: 600 },
+    getItemKey: (i) => list[i]!.id,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (activeIndex >= 0 && !indexes.includes(activeIndex)) indexes.push(activeIndex);
+      return indexes.sort((a, b) => a - b);
+    },
+  });
+  return (
+    <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((v) => {
+        const t = list[v.index]!;
+        return (
+          <div
+            key={v.key}
+            data-index={v.index}
+            ref={virtualizer.measureElement}
+            onFocus={() => virtualizer.scrollToIndex(v.index)}
+            className="absolute left-0 top-0 w-full pb-2"
+            style={{ transform: `translateY(${v.start}px)` }}
+          >
+            <SortableCard ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function BoardColumn({
   board,
   column,
   onOpen,
   runs,
+  activeId,
 }: {
   board: Board;
   column: Column;
   onOpen: (t: Ticket) => void;
   runs: Map<string, AgentRun>;
+  activeId: string | null;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [adding, setAdding] = useState(false);
   const list = ticketsIn(board, column.id);
   const hidden = hiddenIn(board, column.id);
@@ -256,11 +321,13 @@ function BoardColumn({
           onClick={() => setAdding(true)}
         />
       </header>
-      <div className="flex min-h-[48px] flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1">
+      <div ref={scrollRef} className="flex min-h-[48px] flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1">
         <SortableContext items={list.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-          {list.map((t) => (
-            <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
-          ))}
+          {shouldVirtualize(list.length) ? (
+            <VirtualCards list={list} onOpen={onOpen} runs={runs} scrollRef={scrollRef} activeId={activeId} />
+          ) : (
+            <PlainCards list={list} onOpen={onOpen} runs={runs} />
+          )}
         </SortableContext>
         {hidden > 0 && (
           <Button
@@ -353,6 +420,12 @@ export function BoardPage() {
             <MessageSquare size={14} /> Orchestrator
           </Link>
           <Link
+            to={`/p/${data.project.key}/docs`}
+            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
+          >
+            <BookOpen size={14} /> Docs
+          </Link>
+          <Link
             to={`/p/${data.project.key}/settings`}
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
           >
@@ -375,7 +448,7 @@ export function BoardPage() {
         >
           <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
             {data.columns.map((c) => (
-              <BoardColumn key={c.id} board={data} column={c} onOpen={open} runs={runByTicket} />
+              <BoardColumn key={c.id} board={data} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
             ))}
             <AddColumn projectKey={data.project.key} />
           </div>

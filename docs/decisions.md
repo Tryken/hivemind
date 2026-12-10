@@ -1,6 +1,7 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-10 · web · @tanstack/react-virtual 3.11.2 virtualizes columns with >50 loaded cards · renders only visible cards, headless, works with dnd-kit SortableContext
 2026-12-10 · server · NestJS on Fastify · structure + guards/gateways, fast
 2026-12-10 · db · Postgres + Drizzle; Neo4j Community for doc graph with projectId · typed SQL; graph+vector in one
 2026-12-10 · code index · CodeGraph MCP (not own Tree-sitter) · 25+ languages solved, local, auto-sync
@@ -29,3 +30,9 @@
 2026-12-10 · auth · COOKIE_SECURE=auto (default): Secure flag follows request protocol via trustProxy; UI explains a dropped cookie · login over http silently failed
 2026-12-10 · local-agent · Agent SDK 0.3.326 (>3 weeks old) loaded via dynamic import, shipped unbundled with its peers (@anthropic-ai/sdk, @modelcontextprotocol/sdk, zod) as app dependencies · SDK is ESM and carries the native Claude Code binary
 2026-12-10 · orchestrator · runs on the project's machine like other agents (no file tools), ignores parallel limit and project pause, one queued run per project reads all new messages · chat must answer quickly; server runner with setup-token follows
+2026-12-10 · agents · developer auto-merges: fetch + merge origin/<base>, retest, then only `git push origin HEAD:<base>` allowed (autoMerge, default on) · ticket branches piled up locally unmerged; interim until a review/PR flow exists
+2026-12-10 · doc-graph · Neo4j via its HTTP transaction API (fetch), no neo4j-driver dependency; projectId enforced centrally in DocGraphRepository (guard rejects unscoped Cypher) · Community has one database only; no new dep to install/audit
+2026-12-10 · embeddings · built-in local hashing embedder (word + char-trigram, 384 dims) behind `Embedder`, cosine ranking in the server per project · runs offline with zero install size; a neural model (e.g. ONNX) can replace it later, decision pending
+2026-12-10 · docs-view · Markdown via react-markdown without rehype-raw plus skipHtml instead of the new dependency rehype-sanitize; search behind port DOC_SEARCH as stub (stub:true, no hits) · raw HTML is never rendered, F-21 only swaps the provider
+2026-12-10 · perf-test · Playwright (@playwright/test, Chromium) as dev dependency in apps/web, own run `pnpm perf:test`, not part of `pnpm test` · real browser frames (rAF) and navigation timing are not measurable in jsdom
+2026-12-10 · perf-seed · `pnpm perf:seed` aborts unless DATABASE_URL is localhost/127.0.0.1 with a DB name containing dev/test AND PERF_SEED_CONFIRM=1 is set; message never contains the URL · seed deletes project PERF and must never hit a production DB

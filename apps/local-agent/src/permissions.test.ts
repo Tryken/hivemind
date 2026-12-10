@@ -69,6 +69,13 @@ describe('agent permissions', () => {
     });
   });
 
+  it('allows exactly the push to the base branch when auto-merge is on', () => {
+    const merge = { ...dev, commands: ['git'], pushTarget: 'dev' };
+    expect(checkCommand(merge, 'git push origin HEAD:dev')).toEqual(ok);
+    for (const c of ['git push origin HEAD:main', 'git push --force origin HEAD:dev', 'git push origin dev', 'git push'])
+      expect(checkCommand(merge, c)).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/HEAD:dev/) });
+  });
+
   it('works with Windows paths and the default path module', () => {
     const win = { ...dev, root: 'D:\\dev\\hm', path: win32 };
     expect(decide(win, 'Edit', { file_path: 'D:\\dev\\hm\\src\\a.ts' })).toEqual(ok);

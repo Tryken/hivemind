@@ -165,6 +165,69 @@ describe('BoardPage', () => {
     expect(calls.filter((c) => c.path.startsWith('/columns/b/tickets?offset=1'))).toHaveLength(2);
   });
 
+  describe('virtualized columns', () => {
+    const many = (n: number, hidden = 0): Board => {
+      const b = makeBoard();
+      const extra = Array.from({ length: n }, (_, i) => ({
+        ...b.tickets[3]!,
+        id: `v${i}`,
+        key: `CBS-v${i}`,
+        title: `Karte ${i}`,
+        columnId: 'b',
+        position: i + 1,
+      }));
+      return { ...b, tickets: [...b.tickets, ...extra], hidden: hidden ? { b: hidden } : undefined };
+    };
+    const stubLayout = () => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(288);
+      // the virtualizer reads the scroll element via getBoundingClientRect, which is all zero in jsdom
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 288, 600));
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it('renders every card up to the threshold', async () => {
+      stubLayout();
+      mockApi({ 'GET /projects/CBS/board': () => many(49) }); // 1 + 49 = 50 in column b
+      renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+      await screen.findByRole('region', { name: 'Bereit' });
+      expect(screen.getByText('CBS-v48')).toBeTruthy();
+      expect(screen.getByRole('region', { name: 'Bereit' }).querySelectorAll('article')).toHaveLength(50);
+    });
+
+    it('renders only a window of cards above the threshold, count stays total', async () => {
+      stubLayout();
+      mockApi({ 'GET /projects/CBS/board': () => many(50, 7) }); // 51 loaded
+      renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+      const region = await screen.findByRole('region', { name: 'Bereit' });
+      const rendered = region.querySelectorAll('article').length;
+      expect(rendered).toBeGreaterThan(0);
+      expect(rendered).toBeLessThan(51);
+      expect(screen.queryByText('CBS-v49')).toBeNull();
+      expect(region.querySelector('header')!.textContent).toContain('58');
+      expect(screen.getByRole('button', { name: 'Mehr laden (7)' })).toBeTruthy();
+    });
+
+    it('loads more with offset = loaded count', async () => {
+      stubLayout();
+      const calls = mockApi({
+        'GET /projects/CBS/board': () => many(50, 2),
+        'GET /columns/:id/tickets.*': () => [],
+      });
+      renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+      fireEvent.click(await screen.findByRole('button', { name: 'Mehr laden (2)' }));
+      await waitFor(() => expect(calls.some((c) => c.path.startsWith('/columns/b/tickets?offset=51'))).toBe(true));
+    });
+  });
+
   it('shows the ticket panel with markdown, edits and comments', async () => {
     const b = makeBoard();
     const calls = mockApi({

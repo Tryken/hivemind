@@ -126,6 +126,8 @@ export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 
 /** Tickets per column in the first board response; the rest loads on demand (M3b). */
 export const BOARD_PAGE_SIZE = 100;
+/** Comments per page in the ticket panel: the newest page comes with the detail, older ones on demand. */
+export const COMMENT_PAGE_SIZE = 20;
 export const BoardSchema = z.object({
   project: ProjectSchema,
   columns: z.array(ColumnSchema),
@@ -145,7 +147,18 @@ export const AttachmentSchema = z.object({
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 export const attachmentUrl = (a: Pick<Attachment, 'id'>): string => `/api/attachments/${a.id}`;
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** Chat image reference `attachment:<ticket>/<id>` (F-15); the model only ever sees this text. */
+export const ATTACHMENT_REF_RE = /attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})/g;
+export interface AttachmentRef {
+  ticketKey: string;
+  id: string;
+}
+export const parseAttachmentRef = (text: string): AttachmentRef | null => {
+  const m = /^attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})$/.exec(text.trim());
+  return m ? { ticketKey: m[1]!.toUpperCase(), id: m[2]!.toLowerCase() } : null;
+};
+export const formatAttachmentRef = (ticketKey: string, id: string): string => `attachment:${ticketKey}/${id}`;
+export const MAX_ATTACHMENT_BYTES =20 * 1024 * 1024;
 
 export const TicketDetailSchema = z.object({
   ticket: TicketSchema,

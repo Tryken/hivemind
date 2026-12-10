@@ -2,6 +2,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from '@ab/shared';
 import { decide } from './permissions';
+import { CODEGRAPH_SERVER, codegraphToolNames, resolveCodegraph, type CodegraphResult } from './codegraph';
 
 /** The parts of the Agent SDK the runner uses; injected so tests run without Claude. */
 export interface SdkLike {
@@ -28,11 +29,13 @@ export interface RunnerDeps {
   onChange?: (running: number) => void;
   /** native Claude Code binary to use (packaged app: app.asar.unpacked) */
   claudePath?: () => string | undefined;
+  /** CodeGraph availability check (default: PATH + `.codegraph` lookup) */
+  codegraph?: (cwd: string) => Promise<CodegraphResult>;
 }
 
-const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user'];
+const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user', 'search_docs', 'expand_doc', 'record_decision'];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
-const ORCHESTRATOR_TOOLS = ['list_tickets', 'create_tickets', 'start_agent', 'stop_agent'];
+const ORCHESTRATOR_TOOLS = ['list_tickets', 'list_attachments', 'create_tickets', 'start_agent', 'stop_agent'];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
 const MIME: Record<string, string> = {
@@ -102,7 +105,20 @@ export class RunManager {
       const orchestrator = p.role === 'orchestrator';
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
-      const ctx = { root: cwd, role: p.role, tools: p.config.tools, commands: p.config.commands };
+      let codegraph: CodegraphResult = { ok: false, warning: '' };
+      if (!orchestrator) {
+        codegraph = await (this.deps.codegraph ?? resolveCodegraph)(cwd).catch(
+          (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
+        );
+        if (!codegraph.ok) await this.warn(p, codegraph.warning);
+      }
+      const ctx = {
+        root: cwd,
+        role: p.role,
+        tools: p.config.tools,
+        commands: p.config.commands,
+        pushTarget: p.role === 'developer' && p.config.autoMerge ? p.baseBranch : undefined,
+      };
       const messages = sdk.query({
         prompt: p.prompt,
         options: {
@@ -110,8 +126,10 @@ export class RunManager {
           model: p.config.model,
           systemPrompt: p.systemPrompt,
           tools: p.config.tools,
-          allowedTools: orchestrator ? orchestratorToolNames : boardToolNames,
-          mcpServers: { board: server },
+          allowedTools: orchestrator
+            ? orchestratorToolNames
+            : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
+          mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
           canUseTool: async (name: string, input: Record<string, unknown>) => decide(ctx, name, input),
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
@@ -157,6 +175,12 @@ export class RunManager {
     });
   }
 
+  /** CodeGraph hint: log + ticket comment, best effort, never fails the run. */
+  private async warn(p: RunStart, body: string): Promise<void> {
+    console.warn(`[runner ${p.runId}] ${body}`);
+    await this.deps.request('board.comment', { runId: p.runId, body }).catch(() => undefined);
+  }
+
   /** The result must reach the server; retry while the tunnel is down (up to ~30 min). */
   private async deliver(result: RunFinished): Promise<void> {
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
@@ -183,6 +207,12 @@ export class RunManager {
     return [
       sdk.tool('list_tickets', 'List tickets, optionally of one column.', { column: s.optional() }, (a) =>
         call('board.list_tickets', a),
+      ),
+      sdk.tool(
+        'list_attachments',
+        'List attachment metadata (id, file name, type, ref) of a ticket. Never returns bytes.',
+        { ticket: s },
+        (a) => call('board.list_attachments', a),
       ),
       sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
         call('board.create_tickets', a),
@@ -254,6 +284,31 @@ export class RunManager {
             dataBase64: data.toString('base64'),
           });
         },
+      ),
+      sdk.tool(
+        'search_docs',
+        'Search project docs, decisions and features (vector search). Returns up to 8 entry points with id and summary; use expand_doc for details.',
+        { query: s, limit: z.number().optional() },
+        (a) => call('docs.search', a),
+      ),
+      sdk.tool(
+        'expand_doc',
+        'Load one entry from search_docs: its text and direct neighbours (affected features, tickets, code symbols, superseded decisions).',
+        { id: s },
+        (a) => call('docs.expand', a),
+      ),
+      sdk.tool(
+        'record_decision',
+        'Developer, after finishing a ticket: record a decision (what and why) linked to the ticket, code symbols and affected features. fundamental=true also writes it into the project document.',
+        {
+          title: s,
+          summary: s,
+          symbols: z.array(z.object({ path: s, symbol: s.optional() })).optional(),
+          affects: z.array(s).optional(),
+          supersedes: s.optional(),
+          fundamental: z.boolean().optional(),
+        },
+        (a) => call('docs.record_decision', a),
       ),
       sdk.tool(
         'ask_user',

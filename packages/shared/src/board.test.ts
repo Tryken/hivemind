@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  formatAttachmentRef,
+  parseAttachmentRef,
   parseTicketKey,
   ticketKey,
   UpdateColumnInputSchema,
@@ -33,5 +35,13 @@ describe('board schemas', () => {
     expect(ticketKey('COZY', 12)).toBe('COZY-12');
     expect(parseTicketKey('COZY-12')).toEqual({ projectKey: 'COZY', number: 12 });
     expect(parseTicketKey('cozy-12')).toBeNull();
+  });
+
+  it('formats and parses attachment references', () => {
+    const id = '0F8FAD5B-d9cb-469f-a165-70867728950e';
+    expect(formatAttachmentRef('HM-12', id)).toBe(`attachment:HM-12/${id}`);
+    expect(parseAttachmentRef(` attachment:hm-12/${id} `)).toEqual({ ticketKey: 'HM-12', id: id.toLowerCase() });
+    expect(parseAttachmentRef('attachment:HM-12/nope')).toBeNull();
+    expect(parseAttachmentRef(`see attachment:HM-12/${id}`)).toBeNull();
   });
 });

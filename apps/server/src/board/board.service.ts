@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, eq, gt, gte, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, lt, ne, or, sql } from 'drizzle-orm';
 import {
   BOARD_PAGE_SIZE,
+  COMMENT_PAGE_SIZE,
   answersAsText,
   type AgentRole,
   type Answers,
@@ -301,21 +302,49 @@ export class BoardService {
 
   async ticketDetail(key: string): Promise<TicketDetail> {
     const { ticket, project } = await this.ticketByKey(key);
-    const list = await this.db
-      .select()
-      .from(comments)
-      .where(eq(comments.ticketId, ticket.id))
-      .orderBy(asc(comments.createdAt));
+    const list = (
+      await this.db
+        .select()
+        .from(comments)
+        .where(eq(comments.ticketId, ticket.id))
+        .orderBy(desc(comments.createdAt), desc(comments.id))
+        .limit(COMMENT_PAGE_SIZE)
+    ).reverse();
     const files = await this.db
       .select()
       .from(attachments)
       .where(eq(attachments.ticketId, ticket.id))
       .orderBy(asc(attachments.createdAt));
     return {
-      ticket: toTicket(ticket, project.key, list.length),
+      ticket: toTicket(ticket, project.key, await this.countComments(ticket.id)),
       comments: list.map(toComment),
       attachments: files.map(toAttachment),
     };
+  }
+
+  /** Older comments (ascending) before the comment `beforeId`; cursor is stable while new ones arrive. */
+  async commentsBefore(key: string, beforeId: string, limit = COMMENT_PAGE_SIZE): Promise<Comment[]> {
+    const { ticket } = await this.ticketByKey(key);
+    const [cursor] = await this.db
+      .select()
+      .from(comments)
+      .where(and(eq(comments.id, beforeId), eq(comments.ticketId, ticket.id)));
+    if (!cursor) throw new NotFoundException('Kommentar nicht gefunden');
+    const older = await this.db
+      .select()
+      .from(comments)
+      .where(
+        and(
+          eq(comments.ticketId, ticket.id),
+          or(
+            lt(comments.createdAt, cursor.createdAt),
+            and(eq(comments.createdAt, cursor.createdAt), lt(comments.id, cursor.id)),
+          ),
+        ),
+      )
+      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .limit(limit);
+    return older.reverse().map(toComment);
   }
 
   async updateTicket(key: string, input: UpdateTicketInput): Promise<Ticket> {

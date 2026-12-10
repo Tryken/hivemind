@@ -4,7 +4,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { MAX_ATTACHMENT_BYTES, type Attachment } from '@ab/shared';
+import { MAX_ATTACHMENT_BYTES, formatAttachmentRef, type Attachment } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { attachments, tickets } from '../db/schema';
 import { CONFIG, type AppConfig } from '../config';
@@ -57,6 +57,24 @@ export class AttachmentsService {
     const dto = toAttachment(row!);
     this.events.emit({ name: 'attachment.created', data: { ...dto, projectId: ticket.projectId } });
     return dto;
+  }
+
+  /** Metadata only (no bytes). Project boundary: the ticket must belong to `projectId`, else 404. */
+  async listForProject(
+    projectId: string,
+    ticketKey: string,
+  ): Promise<{ id: string; ticket: string; fileName: string; mimeType: string; ref: string }[]> {
+    const { ticket } = await this.board.ticketByKey(ticketKey);
+    if (ticket.projectId !== projectId) throw new NotFoundException('Ticket nicht gefunden');
+    const { attachments: list } = await this.board.ticketDetail(ticketKey);
+    const key = ticketKey.toUpperCase();
+    return list.map((a) => ({
+      id: a.id,
+      ticket: key,
+      fileName: a.fileName,
+      mimeType: a.mimeType,
+      ref: formatAttachmentRef(key, a.id),
+    }));
   }
 
   async open(id: string): Promise<{ meta: Attachment; stream: ReadStream; inline: boolean }> {

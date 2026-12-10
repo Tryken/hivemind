@@ -98,6 +98,11 @@ export class BoardController {
     await this.attachments.removeTicketFiles(ticket.id);
   }
 
+  @Get('tickets/:key/comments')
+  comments(@Param('key') key: string, @Query('before') before?: string) {
+    return this.board.commentsBefore(key, parseBody(z.string().uuid(), before));
+  }
+
   @Post('tickets/:key/comments')
   addComment(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown) {
     return this.board.addHumanComment(key, req.session!.userId, parseBody(CreateCommentInputSchema, body));
