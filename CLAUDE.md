@@ -13,7 +13,8 @@ pnpm + Turborepo monorepo, TypeScript strict, Node 22.
 - `apps/local-agent` Electron tray app, Claude Agent SDK, CodeGraph, Git
 - `packages/shared` types, zod schemas, WS protocol, agent config schema
 - `packages/ui` design tokens + shared components (source: `design/`)
-  Docs graph: Neo4j Community (node prop `projectId` on everything).
+
+Docs graph: Neo4j Community (node prop `projectId` on everything).
 
 ## Commands
 
