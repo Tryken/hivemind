@@ -60,7 +60,7 @@ M5 Orchestrator (F-15, F-16, P-04)
 
 M6 Knowledge (F-01 doc, F-20..F-22, P-12)
 
-- [ ] CodeGraph MCP wired into runner
+- [x] CodeGraph MCP wired into runner
 - [ ] Neo4j schema, local embeddings, search_docs/expand_doc, record_decision
 - [ ] Docs view
       DoD: agent answers "which decisions affect X" with ≤2 tool calls.

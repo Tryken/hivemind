@@ -2,6 +2,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from '@ab/shared';
 import { decide } from './permissions';
+import { CODEGRAPH_SERVER, codegraphToolNames, resolveCodegraph, type CodegraphResult } from './codegraph';
 
 /** The parts of the Agent SDK the runner uses; injected so tests run without Claude. */
 export interface SdkLike {
@@ -28,6 +29,8 @@ export interface RunnerDeps {
   onChange?: (running: number) => void;
   /** native Claude Code binary to use (packaged app: app.asar.unpacked) */
   claudePath?: () => string | undefined;
+  /** CodeGraph availability check (default: PATH + `.codegraph` lookup) */
+  codegraph?: (cwd: string) => Promise<CodegraphResult>;
 }
 
 const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user'];
@@ -102,6 +105,13 @@ export class RunManager {
       const orchestrator = p.role === 'orchestrator';
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
+      let codegraph: CodegraphResult = { ok: false, warning: '' };
+      if (!orchestrator) {
+        codegraph = await (this.deps.codegraph ?? resolveCodegraph)(cwd).catch(
+          (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
+        );
+        if (!codegraph.ok) await this.warn(p, codegraph.warning);
+      }
       const ctx = {
         root: cwd,
         role: p.role,
@@ -116,8 +126,10 @@ export class RunManager {
           model: p.config.model,
           systemPrompt: p.systemPrompt,
           tools: p.config.tools,
-          allowedTools: orchestrator ? orchestratorToolNames : boardToolNames,
-          mcpServers: { board: server },
+          allowedTools: orchestrator
+            ? orchestratorToolNames
+            : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
+          mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
           canUseTool: async (name: string, input: Record<string, unknown>) => decide(ctx, name, input),
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
@@ -161,6 +173,12 @@ export class RunManager {
       resetsAt,
       reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
     });
+  }
+
+  /** CodeGraph hint: log + ticket comment, best effort, never fails the run. */
+  private async warn(p: RunStart, body: string): Promise<void> {
+    console.warn(`[runner ${p.runId}] ${body}`);
+    await this.deps.request('board.comment', { runId: p.runId, body }).catch(() => undefined);
   }
 
   /** The result must reach the server; retry while the tunnel is down (up to ~30 min). */
