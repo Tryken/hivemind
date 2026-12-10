@@ -95,6 +95,8 @@ describe('live patches', () => {
       patchBoard(board(), { name: 'ticket.upserted', data: t('1', 'a', 0, { title: 'neu' }) }).tickets[0]!.title,
     ).toBe('neu');
     expect(upsertTicket(board(), t('9', 'a', 0, { projectId: 'other' })).tickets).toHaveLength(4);
+    // HIVE-3: archived tickets leave the board
+    expect(upsertTicket(board(), t('1', 'a', 0, { archivedAt: '2026-01-01T00:00:00Z' })).tickets).toHaveLength(3);
     expect(patchBoard(board(), { name: 'ticket.deleted', data: { id: '1', projectId: 'p' } }).tickets).toHaveLength(3);
     expect(patchBoard(board(), { name: 'ticket.deleted', data: { id: '1', projectId: 'x' } }).tickets).toHaveLength(4);
   });

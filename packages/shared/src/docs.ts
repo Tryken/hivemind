@@ -56,3 +56,48 @@ export const DocHitSchema = z.object({
   score: z.number(),
 });
 export type DocHit = z.infer<typeof DocHitSchema>;
+
+// ---------- docs view (HIVE-10) ----------
+export const DocsProjectDocSchema = z.object({ projectDoc: z.string() });
+export type DocsProjectDoc = z.infer<typeof DocsProjectDocSchema>;
+
+export const DecisionItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  /** Ticket key the decision belongs to, e.g. HIVE-9. */
+  ticketKey: z.string().nullable(),
+  symbols: z.array(CodeRefSchema),
+});
+export type DecisionItem = z.infer<typeof DecisionItemSchema>;
+
+/**
+ * Search response. `stub: true` marks the placeholder implementation (hits always empty).
+ * TODO(F-21): drop the flag once search_docs runs on the Neo4j graph with local embeddings.
+ */
+export const DocSearchResultSchema = z.object({ hits: z.array(DocHitSchema), stub: z.boolean() });
+export type DocSearchResult = z.infer<typeof DocSearchResultSchema>;
+
+export const DocDetailSchema = z.object({
+  node: z.object({
+    id: z.string(),
+    kind: z.string(),
+    title: z.string(),
+    summary: z.string(),
+    text: z.string(),
+    path: z.string(),
+  }),
+  related: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.string(),
+      title: z.string(),
+      summary: z.string(),
+      relation: z.string(),
+      direction: z.enum(['out', 'in']),
+    }),
+  ),
+});
+export type DocDetail = z.infer<typeof DocDetailSchema>;
+
+export const DocSearchQuerySchema = z.object({ q: z.string().trim().min(1).max(500) });

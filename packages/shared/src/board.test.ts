@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ArchiveAfterDaysSchema,
+  DEFAULT_ARCHIVE_AFTER_DAYS,
+  isDoneColumn,
+  UpdateGlobalSettingsInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
   formatAttachmentRef,
@@ -9,6 +13,20 @@ import {
   UpdateColumnInputSchema,
   UpdateTicketInputSchema,
 } from './board';
+
+describe('archive settings (HIVE-3)', () => {
+  it('accepts whole numbers >= 1 only', () => {
+    expect(DEFAULT_ARCHIVE_AFTER_DAYS).toBe(14);
+    expect(ArchiveAfterDaysSchema.safeParse(1).success).toBe(true);
+    for (const bad of [0, -3, 1.5, '7']) expect(ArchiveAfterDaysSchema.safeParse(bad).success).toBe(false);
+    expect(UpdateGlobalSettingsInputSchema.safeParse({}).success).toBe(false);
+    expect(UpdateGlobalSettingsInputSchema.safeParse({ archiveAfterDays: 30 }).success).toBe(true);
+  });
+  it('recognises the done column by name', () => {
+    expect(isDoneColumn(' fertig ')).toBe(true);
+    expect(isDoneColumn('Bereit')).toBe(false);
+  });
+});
 
 describe('board schemas', () => {
   it('normalises project keys', () => {

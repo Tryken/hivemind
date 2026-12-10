@@ -36,6 +36,19 @@ Web-Oberfläche: `pnpm --filter @ab/web dev`, dann http://localhost:5173. Vite l
 - Server-Tests laufen gegen eine echte Postgres-Engine im Prozess (PGlite), mit den echten Migrationen. Docker ist dafür nicht nötig.
 - Web-Tests nutzen Vitest und Testing Library mit gemocktem `fetch` (`src/test-utils.tsx`).
 
+### Perf-Test großes Board
+
+Misst Scroll- und Drag-Frames (rAF) sowie den First Paint beim zweiten Aufruf mit 2.000 Tickets und 500 Kommentaren. Läuft nicht in `pnpm test`.
+
+1. Einmalig: `pnpm i` und `pnpm --filter @ab/web exec playwright install chromium`.
+2. Dev-DB, Server und `pnpm --filter @ab/web dev` wie oben starten.
+3. Seed: `PERF_SEED_CONFIRM=1 DATABASE_URL=postgres://…@localhost:5432/hivemind_dev pnpm perf:seed`. Das Projekt `PERF` wird gelöscht und mit immer gleichen Daten neu angelegt.
+4. Test: `PERF_USER=… PERF_PASSWORD=… pnpm perf:test` mit einem Nutzer ohne 2FA. Viewport 1920×1080, Ergebnis in der Konsole und in `apps/web/perf-report/board.json`.
+
+Schutzabfrage: Der Seed bricht ab, wenn der Host nicht localhost/127.0.0.1 ist, der Datenbankname weder `dev` noch `test` enthält oder `PERF_SEED_CONFIRM=1` fehlt. Die URL wird nicht ausgegeben.
+
+Ohne `PERF_ENFORCE=1` werden die Werte nur geloggt. Mit `PERF_ENFORCE=1` gelten Median ≤ 16,7 ms, p95 ≤ 20 ms und First Paint < 300 ms. Das ist kein CI-Gate, die Werte hängen von der Hardware ab.
+
 ## Codestruktur
 
 ```

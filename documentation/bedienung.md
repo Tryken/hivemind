@@ -8,7 +8,14 @@ Nach fünf falschen Passwörtern oder Codes ist die Anmeldung für 15 Minuten ge
 
 ## Projekte
 
-Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus dem Namen vorgeschlagen und taucht in jeder Ticket-ID auf (`CBS-12`). Jedes neue Projekt bekommt die Spalten:
+Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schritte, mit **Zurück** kommst du ohne Datenverlust zu früheren Schritten:
+
+1. **Basis:** Name und **Kürzel** (z. B. `CBS`). Das Kürzel wird aus dem Namen vorgeschlagen, muss eindeutig sein und taucht in jeder Ticket-ID auf (`CBS-12`).
+2. **Maschine:** optional ein verbundener, nicht gesperrter Rechner. Ohne Maschine hat das Projekt noch keinen Lauf-Ort. Du kannst ihn später in den Projekteinstellungen setzen.
+3. **Repository und Limits:** optional Pfad auf der Maschine und Repo-URL, dazu wie viele Agenten gleichzeitig laufen dürfen (1 bis 8, Standard 1).
+4. **Zusammenfassung:** Angaben prüfen und **Projekt anlegen**. Danach öffnet sich das Board.
+
+Jedes neue Projekt bekommt die Spalten:
 
 | Spalte            | Bedeutung                                                   |
 | ----------------- | ----------------------------------------------------------- |
@@ -26,6 +33,7 @@ Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus 
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
 - **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.
+- **Archiv:** Tickets, die länger als N Tage (Standard 14) in „Fertig“ liegen, archiviert der Server automatisch (stündliche Prüfung). Sie verschwinden vom Board. Tickets mit laufendem Agenten bleiben vorerst liegen. Über „Archiv“ oben rechts durchsuchst du sie, der Filter „Alle inklusive archiviert“ sucht zusätzlich im Board. „Wiederherstellen“ legt das Ticket oben in „Fertig“ zurück, die Frist beginnt neu.
 
 ## Ticket-Panel
 
@@ -58,7 +66,21 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Rechner:** auf welchem verbundenen Rechner die Entwickler-Agenten dieses Projekts arbeiten.
 - **Projektordner auf dem Rechner:** wo das Repo auf diesem Rechner liegt.
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
+- **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
+- **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
+
+## Docs
+
+Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Projekts. Die Seite zeigt:
+
+- **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
+- **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
+- **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole.
+
+Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
+
+> **Hinweis:** Die Suche ist vorerst ein Platzhalter. Sie liefert noch keine Treffer und zeigt dazu einen Hinweis. Sie wird angebunden, sobald der Wissensgraph mit lokalen Embeddings fertig ist (F-21).
 
 ## Orchestrator
 

@@ -4,7 +4,9 @@ import type {
   Board,
   Column,
   Comment,
+  CreateProjectInput,
   CreateTicketInput,
+  GlobalSettings,
   Notification,
   Project,
   ProjectSettings,
@@ -23,11 +25,13 @@ export const keys = {
   ticket: (ticketKey: string) => ['ticket', ticketKey] as const,
   notifications: ['notifications'] as const,
   settings: (projectKey: string) => ['project-settings', projectKey] as const,
+  globalSettings: ['global-settings'] as const,
+  archive: (projectKey: string, q: string, scope: string) => ['archive', projectKey, q, scope] as const,
 };
 
 export const boardApi = {
   projects: () => api<Project[]>('/projects'),
-  createProject: (name: string, key: string) => api<Project>('/projects', { method: 'POST', body: { name, key } }),
+  createProject: (input: CreateProjectInput) => api<Project>('/projects', { method: 'POST', body: input }),
   board: (projectKey: string) => api<Board>(`/projects/${projectKey}/board`),
   ticket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}`),
   createTicket: (projectKey: string, input: CreateTicketInput) =>
@@ -50,6 +54,11 @@ export const boardApi = {
   notifications: () => api<Notification[]>('/notifications'),
   markRead: (ids: string[] | 'all') => api<void>('/notifications/read', { method: 'POST', body: { ids } }),
   settings: (projectKey: string) => api<ProjectSettings>(`/projects/${projectKey}/settings`),
+  searchTickets: (projectKey: string, q: string, scope: 'all' | 'active' | 'archived') =>
+    api<Ticket[]>(`/projects/${projectKey}/tickets/search?scope=${scope}&q=${encodeURIComponent(q)}`),
+  restoreTicket: (ticketKey: string) => api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST' }),
+  globalSettings: () => api<GlobalSettings>('/settings'),
+  updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
   updateProject: (projectKey: string, input: UpdateProjectInput) =>
     api<Project>(`/projects/${projectKey}`, { method: 'PATCH', body: input }),
   async upload(ticketKey: string, file: File): Promise<Attachment> {
@@ -180,6 +189,27 @@ export function useLoadOlderComments(ticketKey: string) {
 export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: boardApi.notifications });
 export const useProjectSettings = (projectKey: string) =>
   useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });
+
+export const useGlobalSettings = () => useQuery({ queryKey: keys.globalSettings, queryFn: boardApi.globalSettings });
+/** HIVE-3: archived tickets of a project, or a search over all tickets (`scope` all). */
+export const useTicketSearch = (projectKey: string, q: string, scope: 'all' | 'active' | 'archived') =>
+  useQuery({
+    queryKey: keys.archive(projectKey, q, scope),
+    queryFn: () => boardApi.searchTickets(projectKey, q, scope),
+  });
+
+export function useRestoreTicket(projectKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ticket: Ticket) => boardApi.restoreTicket(ticket.key),
+    onSuccess: (t) => {
+      qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+      void qc.invalidateQueries({ queryKey: ['archive'] });
+      toast.success(`${t.key} wiederhergestellt`);
+    },
+    onError: (err) => toast.error('Wiederherstellen fehlgeschlagen', err instanceof Error ? err.message : undefined),
+  });
+}
 
 export function useUpload(ticketKey: string) {
   const qc = useQueryClient();

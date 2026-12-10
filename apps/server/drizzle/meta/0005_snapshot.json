@@ -1,5 +1,5 @@
 {
-  "id": "e2b861ad-4bb8-443a-9c3c-32dc8e9d2d3f",
+  "id": "40ab86f7-ed32-480a-b3be-0700d9aa334a",
   "prevId": "b06fb57a-2004-4a00-af66-0eb953621233",
   "version": "7",
   "dialect": "postgresql",
@@ -166,6 +166,31 @@
           "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.app_settings": {
+      "name": "app_settings",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -743,6 +768,12 @@
           "notNull": true,
           "default": false
         },
+        "archive_after_days": {
+          "name": "archive_after_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "ticket_counter": {
           "name": "ticket_counter",
           "type": "integer",
@@ -972,6 +1003,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1057,14 +1100,6 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "role": {
-          "name": "role",
-          "type": "user_role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'member'"
-        },
         "username": {
           "name": "username",
           "type": "text",
@@ -1142,14 +1177,6 @@
         "done",
         "failed",
         "stopped"
-      ]
-    },
-    "public.user_role": {
-      "name": "user_role",
-      "schema": "public",
-      "values": [
-        "admin",
-        "member"
       ]
     }
   },

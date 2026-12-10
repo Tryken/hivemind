@@ -5,4 +5,6 @@ coverage/
 .env
 *.log
 .codegraph/
+perf-report/
+test-results/
 apps/local-agent/release/

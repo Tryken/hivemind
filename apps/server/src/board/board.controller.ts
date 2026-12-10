@@ -7,6 +7,7 @@ import {
   CreateTicketInputSchema,
   MoveTicketInputSchema,
   UpdateColumnInputSchema,
+  UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
   UpdateTicketInputSchema,
 } from '@ab/shared';
@@ -14,13 +15,38 @@ import { parseBody } from '../common/zod';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from './board.service';
 import { AttachmentsService } from './attachments.service';
+import { ArchiveService } from './archive.service';
 
 @Controller()
 export class BoardController {
   constructor(
     private readonly board: BoardService,
     private readonly attachments: AttachmentsService,
+    private readonly archive: ArchiveService,
   ) {}
+
+  @Get('settings')
+  settings() {
+    return this.archive.globalSettings();
+  }
+
+  @Patch('settings')
+  updateSettings(@Body() body: unknown) {
+    return this.archive.updateGlobalSettings(parseBody(UpdateGlobalSettingsInputSchema, body));
+  }
+
+  /** HIVE-3: `scope` = archived (archive view), active, or all (search incl. archived). */
+  @Get('projects/:key/tickets/search')
+  searchTickets(@Param('key') key: string, @Query('q') q?: string, @Query('scope') scope?: string) {
+    const s = z.enum(['all', 'active', 'archived']).catch('active').parse(scope);
+    return this.archive.search(key, (q ?? '').slice(0, 200), s);
+  }
+
+  @Post('tickets/:key/restore')
+  @HttpCode(200)
+  restoreTicket(@Param('key') key: string) {
+    return this.archive.restore(key);
+  }
 
   @Get('projects')
   listProjects() {

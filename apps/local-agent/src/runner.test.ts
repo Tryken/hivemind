@@ -305,11 +305,14 @@ describe('RunManager orchestrator', () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
+        'expand_doc',
         'list_attachments',
         'list_tickets',
+        'search_docs',
         'start_agent',
         'stop_agent',
       ]);
+      expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });
@@ -333,6 +336,8 @@ describe('RunManager orchestrator', () => {
       'board.create_tickets',
       'board.start_agent',
       'board.stop_agent',
+      'docs.search',
+      'docs.expand',
     ]);
   });
 

@@ -2,18 +2,59 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { UpdateProjectInputSchema, type ProjectSettings } from '@ab/shared';
-import { boardApi, keys, useProjectSettings } from '../api/board';
+import { ArchiveAfterDaysSchema, UpdateProjectInputSchema, type ProjectSettings } from '@ab/shared';
+import { boardApi, keys, useGlobalSettings, useProjectSettings } from '../api/board';
 import { useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
+
+/** HIVE-3: global default for all projects; saved on its own, since it is not part of the project form. */
+function GlobalArchiveSetting() {
+  const qc = useQueryClient();
+  const global = useGlobalSettings();
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string) => {
+    const parsed = ArchiveAfterDaysSchema.safeParse(Number(value));
+    if (!parsed.success) return toast.error('Ungültiger Wert', parsed.error.issues[0]?.message);
+    setBusy(true);
+    try {
+      qc.setQueryData(keys.globalSettings, await boardApi.updateGlobalSettings({ archiveAfterDays: parsed.data }));
+      toast.success('Globalen Wert gespeichert');
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (global.isPending) return <Skeleton className="h-8 w-1/2" />;
+  if (global.isError) return <ErrorState message={(global.error as Error).message} onRetry={() => void global.refetch()} />;
+  return (
+    <Field label="Globaler Standard für alle Projekte (Tage)" hint="Standard ist 14. Gilt, wenn ein Projekt keinen eigenen Wert hat.">
+      <div className="flex items-center gap-2">
+        <Input
+          key={global.data.archiveAfterDays}
+          aria-label="Globaler Archiv-Standard"
+          type="number"
+          min={1}
+          step={1}
+          defaultValue={global.data.archiveAfterDays}
+          onBlur={(e) => {
+            if (e.currentTarget.value !== String(global.data.archiveAfterDays)) void save(e.currentTarget.value);
+          }}
+          disabled={busy}
+        />
+      </div>
+    </Field>
+  );
+}
 
 function SettingsForm({ settings }: { settings: ProjectSettings }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const machines = useMachines();
+  const globalDays = useGlobalSettings().data?.archiveAfterDays;
   const choices = (machines.data ?? []).filter((m) => !m.revokedAt || m.id === settings.machineId);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -26,6 +67,7 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
       maxParallelAgents: Number(f.get('maxParallelAgents')),
       paused: f.get('paused') === 'on',
       projectDoc: String(f.get('projectDoc')),
+      archiveAfterDays: String(f.get('archiveAfterDays')).trim() ? Number(f.get('archiveAfterDays')) : null,
     });
     if (!parsed.success)
       return setError(parsed.error.issues.map((i) => `${String(i.path[0])}: ${i.message}`).join(', '));
@@ -77,6 +119,20 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
           Projekt pausieren <span className="text-ink-muted">· Agenten starten keine neuen Tickets</span>
         </span>
       </label>
+      <Field
+        label="Archivieren nach (Tage)"
+        hint={`Tickets in Fertig wandern nach so vielen Tagen ins Archiv. Leer = globaler Wert (aktuell ${globalDays ?? '…'} Tage).`}
+      >
+        <Input
+          name="archiveAfterDays"
+          type="number"
+          min={1}
+          step={1}
+          placeholder={String(globalDays ?? '')}
+          defaultValue={settings.archiveAfterDays ?? ''}
+        />
+      </Field>
+      <GlobalArchiveSetting />
       <Field
         label="Projektdokument (Markdown)"
         hint="Ziel, Architektur, wichtige Entscheidungen. Jeder Agent bekommt es mit, also kurz halten."
