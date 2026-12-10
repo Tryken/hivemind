@@ -15,6 +15,10 @@ const EnvSchema = z.object({
   WEB_DIST: z.string().optional(),
   APP_VERSION: z.string().default('0.0.0'),
   DATA_DIR: z.string().default('./data'),
+  /** Neo4j HTTP endpoint (port 7474); the doc graph is off without a password. */
+  NEO4J_URL: z.string().url().default('http://neo4j:7474'),
+  NEO4J_USER: z.string().default('neo4j'),
+  NEO4J_PASSWORD: z.string().optional(),
 });
 
 export interface AppConfig {
@@ -26,6 +30,7 @@ export interface AppConfig {
   webDist?: string;
   version: string;
   dataDir: string;
+  neo4j?: { url: string; user: string; password: string };
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -51,5 +56,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     webDist: e.WEB_DIST,
     version: e.APP_VERSION,
     dataDir: e.DATA_DIR,
+    neo4j: e.NEO4J_PASSWORD ? { url: e.NEO4J_URL, user: e.NEO4J_USER, password: e.NEO4J_PASSWORD } : undefined,
   };
 }

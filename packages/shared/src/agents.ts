@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { STORY_POINTS } from './tickets';
+import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
@@ -277,6 +278,7 @@ export const BoardToolSchemas = {
   'board.list_attachments': z.object({ runId: z.string(), ticket: z.string().max(40) }),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
+  ...DocToolSchemas,
 } as const;
 export type BoardToolMethod = keyof typeof BoardToolSchemas;
 
