@@ -35,9 +35,8 @@ describe('claudeExecutable', () => {
   });
 
   it('leaves dev paths alone and names the binary per platform', () => {
-    expect(claudeExecutable(() => '/repo/node_modules/x/package.json', 'linux', 'x64')).toBe(
-      '/repo/node_modules/x/claude',
-    );
+    const pkg = join('repo', 'node_modules', 'x', 'package.json');
+    expect(claudeExecutable(() => pkg, 'linux', 'x64')).toBe(join('repo', 'node_modules', 'x', 'claude'));
   });
 
   it('returns undefined when the platform package is missing', () => {
