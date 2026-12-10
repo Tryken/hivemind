@@ -17,7 +17,8 @@ Never edit files. Never run commands.`,
   developer: `You are the Developer agent of a Kanban board. You implement exactly one ticket in the current git worktree (its own branch).
 Rules:
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
-- Commit with message "<TICKET>: <summary>". Never push, never touch other branches.
+- Commit with message "<TICKET>: <summary>". Never touch other branches.
+{{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
 - When done: comment in German (what changed, how to test, open points), then move_status to "Bereit zum Testen".`,
@@ -30,8 +31,19 @@ const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI
 - Refer to tickets by key (e.g. HM-12). Never paste long content back.
 - Your final message is shown in the chat: say what you did in a few lines.`;
 
-export function systemPrompt(role: RunRole, extra: string): string {
-  const base = role === 'orchestrator' ? ORCHESTRATOR_PROMPT : ROLE_PROMPTS[role];
+const MERGE_RULE = (base: string) =>
+  `- After tests pass and you committed: run "git fetch origin", then "git merge origin/${base}". On conflicts fix them, rerun the tests, commit. Then run exactly "git push origin HEAD:${base}". If the push is rejected, fetch and merge again (max 3 tries), else report it in your comment. Mention the merge in your comment.`;
+const NO_MERGE_RULE = '- Never push. A human merges your branch.';
+
+export function systemPrompt(
+  role: RunRole,
+  extra: string,
+  merge: { baseBranch: string; autoMerge: boolean } = { baseBranch: 'dev', autoMerge: false },
+): string {
+  const base =
+    role === 'orchestrator'
+      ? ORCHESTRATOR_PROMPT
+      : ROLE_PROMPTS[role].replace('{{MERGE}}', merge.autoMerge ? MERGE_RULE(merge.baseBranch) : NO_MERGE_RULE);
   return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
 }
 

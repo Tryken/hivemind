@@ -20,6 +20,8 @@ export const RoleConfigSchema = z.object({
   maxTokensPerTicket: z.number().int().min(0).default(0),
   /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
   commands: z.array(z.string()).default([]),
+  /** Developer only: after green tests, merge the base branch in and push the result to it (git push origin HEAD:<base>). */
+  autoMerge: z.boolean().default(false),
 });
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
 
@@ -40,6 +42,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTurns: 20,
     maxTokensPerTicket: 0,
     commands: [],
+    autoMerge: false,
   },
   consultant: {
     model: 'haiku',
@@ -48,6 +51,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTurns: 25,
     maxTokensPerTicket: 0,
     commands: [],
+    autoMerge: false,
   },
   developer: {
     model: 'sonnet',
@@ -64,7 +68,10 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git diff',
       'git add',
       'git commit',
+      'git fetch',
+      'git merge',
     ],
+    autoMerge: true,
   },
   baseBranch: 'dev',
 };

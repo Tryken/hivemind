@@ -102,7 +102,13 @@ export class RunManager {
       const orchestrator = p.role === 'orchestrator';
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
-      const ctx = { root: cwd, role: p.role, tools: p.config.tools, commands: p.config.commands };
+      const ctx = {
+        root: cwd,
+        role: p.role,
+        tools: p.config.tools,
+        commands: p.config.commands,
+        pushTarget: p.role === 'developer' && p.config.autoMerge ? p.baseBranch : undefined,
+      };
       const messages = sdk.query({
         prompt: p.prompt,
         options: {
