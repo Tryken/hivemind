@@ -10,7 +10,13 @@ import {
   Post,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { RegisterMachineInputSchema, UpdateMachineInputSchema, type Machine, type MachineInfo, type PingResult } from '@ab/shared';
+import {
+  RegisterMachineInputSchema,
+  UpdateMachineInputSchema,
+  type Machine,
+  type MachineInfo,
+  type PingResult,
+} from '@ab/shared';
 import { parseBody } from '../common/zod';
 import { MachineRpcError } from './machine-hub';
 import { MachinesService } from './machines.service';

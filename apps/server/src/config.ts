@@ -1,9 +1,7 @@
 import { z } from 'zod';
 
-const bool = z
-  .enum(['true', 'false', '1', '0'])
-  .transform((v) => v === 'true' || v === '1')
-  .optional();
+/** true/false force the Secure flag; auto (default) sets it when the request came in over https. */
+const cookieSecure = z.enum(['true', 'false', '1', '0', 'auto']).optional();
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -13,7 +11,7 @@ const EnvSchema = z.object({
     .url('keine gültige Adresse. Sonderzeichen im Passwort? Passwort über PGPASSWORD setzen')
     .optional(),
   APP_SECRET: z.string().min(32, 'APP_SECRET muss mindestens 32 Zeichen lang sein'),
-  COOKIE_SECURE: bool,
+  COOKIE_SECURE: cookieSecure,
   WEB_DIST: z.string().optional(),
   APP_VERSION: z.string().default('0.0.0'),
   DATA_DIR: z.string().default('./data'),
@@ -24,7 +22,7 @@ export interface AppConfig {
   port: number;
   databaseUrl?: string;
   appSecret: string;
-  cookieSecure: boolean;
+  cookieSecure: boolean | 'auto';
   webDist?: string;
   version: string;
   dataDir: string;
@@ -46,7 +44,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
     appSecret: e.APP_SECRET,
-    cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === 'production',
+    cookieSecure:
+      e.COOKIE_SECURE === undefined || e.COOKIE_SECURE === 'auto'
+        ? 'auto'
+        : e.COOKIE_SECURE === 'true' || e.COOKIE_SECURE === '1',
     webDist: e.WEB_DIST,
     version: e.APP_VERSION,
     dataDir: e.DATA_DIR,

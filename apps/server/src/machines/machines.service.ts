@@ -54,11 +54,7 @@ export class MachinesService {
 
   /** Revoked machines are kept for history but can never connect again. */
   async revoke(id: string): Promise<Machine> {
-    const [row] = await this.db
-      .update(machines)
-      .set({ revokedAt: new Date() })
-      .where(eq(machines.id, id))
-      .returning();
+    const [row] = await this.db.update(machines).set({ revokedAt: new Date() }).where(eq(machines.id, id)).returning();
     if (!row) throw new NotFoundException('Rechner nicht gefunden');
     this.hub.kick(id);
     return this.publish(row);
@@ -67,7 +63,10 @@ export class MachinesService {
   /** Token from the tunnel's Authorization header → active machine, or null. Lookup by hash only. */
   async authenticate(token: string | undefined): Promise<Row | null> {
     if (!token) return null;
-    const [row] = await this.db.select().from(machines).where(eq(machines.tokenHash, sha256(token)));
+    const [row] = await this.db
+      .select()
+      .from(machines)
+      .where(eq(machines.tokenHash, sha256(token)));
     return row && !row.revokedAt ? row : null;
   }
 

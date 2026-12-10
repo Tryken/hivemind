@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { SetupInputSchema } from '@ab/shared';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { NOT_SIGNED_IN, SetupInputSchema } from '@ab/shared';
 import { authApi } from '../api/auth';
 import { ApiError } from '../api/client';
 import { Button, Field, Input } from '../ui/components';
@@ -23,7 +23,25 @@ function AuthCard({ title, subtitle, children }: { title: string; subtitle: stri
   );
 }
 
-const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
+export const COOKIE_DROPPED =
+  'Die Anmeldung hat geklappt, aber dein Browser hat das Sitzungs-Cookie nicht gespeichert. Rufst du Hivemind über http statt https auf? Nutze die https-Adresse oder setze im Stack COOKIE_SECURE=auto.';
+
+const message = (e: unknown) =>
+  e instanceof ApiError
+    ? e.status === 401 && e.message === NOT_SIGNED_IN
+      ? COOKIE_DROPPED
+      : e.message
+    : 'Server nicht erreichbar';
+
+/**
+ * After login/setup the next request must carry the cookie; if not, say why instead of bouncing back.
+ * The fresh answer replaces the cached 401 so the auth gate lets us through right away.
+ */
+async function confirmSession(qc: QueryClient): Promise<void> {
+  const me = await authApi.me();
+  qc.setQueryData(['me'], me);
+  qc.removeQueries({ queryKey: ['auth-status'] });
+}
 
 /** P-07: password step, then the 6-digit code if 2FA is on. */
 export function LoginPage() {
@@ -34,7 +52,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   const done = async () => {
-    await qc.invalidateQueries({ queryKey: ['me'] });
+    await confirmSession(qc);
     navigate('/', { replace: true });
   };
 
@@ -119,7 +137,7 @@ export function SetupPage() {
     setBusy(true);
     try {
       await authApi.setup(input.username, input.password);
-      await qc.invalidateQueries();
+      await confirmSession(qc);
       navigate('/settings/security?welcome=1', { replace: true });
     } catch (err) {
       setErrors({ form: message(err) });

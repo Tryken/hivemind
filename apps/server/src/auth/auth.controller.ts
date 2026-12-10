@@ -84,7 +84,8 @@ export class AuthController {
     res.setCookie(SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: 'strict',
-      secure: this.config.cookieSecure,
+      // auto: Secure only over https (trustProxy reads X-Forwarded-Proto), else the browser drops the cookie on http
+      secure: this.config.cookieSecure === 'auto' ? res.request.protocol === 'https' : this.config.cookieSecure,
       path: '/',
       maxAge: SESSION_TTL_MS / 1000,
     });

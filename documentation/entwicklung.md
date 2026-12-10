@@ -14,7 +14,7 @@ docker run -d --name hm-pg -e POSTGRES_USER=hivemind -e POSTGRES_PASSWORD=hivemi
 Server (`apps/server`) mit Umgebungsvariablen starten:
 
 ```
-DATABASE_URL=postgres://hivemind:hivemind@localhost:5432/hivemind APP_SECRET=ein-langes-geheimnis-mit-32-zeichen COOKIE_SECURE=false pnpm --filter @ab/server dev
+DATABASE_URL=postgres://hivemind:hivemind@localhost:5432/hivemind APP_SECRET=ein-langes-geheimnis-mit-32-zeichen COOKIE_SECURE=auto pnpm --filter @ab/server dev
 ```
 
 Web-Oberfläche: `pnpm --filter @ab/web dev`, dann http://localhost:5173. Vite leitet `/api` inklusive WebSocket an den Server auf Port 3000 weiter.

@@ -140,3 +140,27 @@ describe('auth flow', () => {
     });
   });
 });
+
+describe('session cookie Secure flag', () => {
+  const setup = async (overrides: Parameters<typeof createTestApp>[0], headers: Record<string, string> = {}) => {
+    const app = await createTestApp(overrides);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      headers,
+      payload: { username: 'sven', password: 'a-long-test-passphrase' },
+    });
+    await app.close();
+    return res.cookies.find((c) => c.name === 'hm_session')!.secure ?? false;
+  };
+
+  it('auto: Secure only when the request came in over https (proxy header)', async () => {
+    expect(await setup({ cookieSecure: 'auto' })).toBe(false);
+    expect(await setup({ cookieSecure: 'auto' }, { 'x-forwarded-proto': 'https' })).toBe(true);
+  });
+
+  it('true/false force the flag', async () => {
+    expect(await setup({ cookieSecure: true })).toBe(true);
+    expect(await setup({ cookieSecure: false }, { 'x-forwarded-proto': 'https' })).toBe(false);
+  });
+});

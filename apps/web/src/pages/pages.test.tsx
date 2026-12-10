@@ -195,6 +195,27 @@ describe('BoardPage', () => {
 });
 
 describe('App routing and auth', () => {
+  it('lands on the security page right after setup (no bounce from the cached 401)', async () => {
+    let signedIn = false;
+    mockApi({
+      'GET /auth/me': () => (signedIn ? { username: 'sven', totpEnabled: false } : status(401)),
+      'GET /auth/status': () => ({ setupRequired: !signedIn }),
+      'POST /auth/setup': () => {
+        signedIn = true;
+        return { mfaRequired: false };
+      },
+      'GET /projects': () => [],
+      'GET /notifications': () => [],
+      'GET /health': () => ({ status: 'ok', version: '1.0.0', uptimeSeconds: 1 }),
+    });
+    renderAt(<App />, '/');
+    fireEvent.change(await screen.findByLabelText('Benutzername'), { target: { value: 'sven' } });
+    fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'a-long-passphrase' } });
+    fireEvent.change(screen.getByLabelText('Passwort wiederholen'), { target: { value: 'a-long-passphrase' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Konto anlegen' }));
+    expect(await screen.findByRole('heading', { name: 'Sicherheit' })).toBeTruthy();
+  });
+
   it('sends a new installation to setup', async () => {
     mockApi({ 'GET /auth/me': () => status(401), 'GET /auth/status': () => ({ setupRequired: true }) });
     renderAt(<App />, '/');

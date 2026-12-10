@@ -56,8 +56,7 @@ describe('machines', () => {
     }
     throw new Error('condition not met');
   };
-  const machine = async (id: string) =>
-    ((await req('GET', '/machines')).json() as Machine[]).find((m) => m.id === id)!;
+  const machine = async (id: string) => ((await req('GET', '/machines')).json() as Machine[]).find((m) => m.id === id)!;
 
   it('parses bearer headers', () => {
     expect(bearer('Bearer abc')).toBe('abc');
@@ -95,9 +94,7 @@ describe('machines', () => {
 
     ws.send(JSON.stringify({ id: 'h', type: 'hello', payload: { appVersion: '0.4.0' } }));
     ws.send('garbage');
-    const pong = new Promise<{ type: string }>((r) =>
-      ws.once('message', (d) => r(JSON.parse(String(d)))),
-    );
+    const pong = new Promise<{ type: string }>((r) => ws.once('message', (d) => r(JSON.parse(String(d)))));
     ws.send(JSON.stringify({ id: 'p', type: 'ping', payload: { sentAt: 1 } }));
     expect((await pong).type).toBe('pong');
     await until(async () => (await machine(m.id)).appVersion === '0.4.0');

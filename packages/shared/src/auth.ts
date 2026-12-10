@@ -32,3 +32,6 @@ export type TotpSetupResponse = z.infer<typeof TotpSetupResponseSchema>;
 
 export const AuthStatusSchema = z.object({ setupRequired: z.boolean() });
 export type AuthStatus = z.infer<typeof AuthStatusSchema>;
+
+/** Server message when a request carries no valid session cookie; the login UI uses it to spot dropped cookies. */
+export const NOT_SIGNED_IN = 'Nicht angemeldet';

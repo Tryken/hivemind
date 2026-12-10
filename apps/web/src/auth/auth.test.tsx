@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import { mockApi, renderAt, status } from '../test-utils';
-import { SetupPage } from './AuthPages';
+import { NOT_SIGNED_IN } from '@ab/shared';
+import { COOKIE_DROPPED, SetupPage } from './AuthPages';
 import { SecurityPage } from './SecurityPage';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('SetupPage', () => {
   it('validates locally, then creates the account', async () => {
-    const calls = mockApi({ 'POST /auth/setup': () => ({ mfaRequired: false }) });
+    const calls = mockApi({
+      'POST /auth/setup': () => ({ mfaRequired: false }),
+      'GET /auth/me': () => ({ username: 'sven', totpEnabled: false }),
+    });
     renderAt(<SetupPage />, '/setup', '/setup');
     fireEvent.change(screen.getByLabelText('Benutzername'), { target: { value: 'sv' } });
     fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'kurz' } });
@@ -24,6 +28,19 @@ describe('SetupPage', () => {
     fireEvent.change(screen.getByLabelText('Passwort wiederholen'), { target: { value: 'a-long-passphrase' } });
     fireEvent.click(screen.getByRole('button', { name: 'Konto anlegen' }));
     await screen.findByTestId('elsewhere');
+  });
+
+  it('explains a dropped session cookie instead of bouncing back', async () => {
+    mockApi({
+      'POST /auth/setup': () => ({ mfaRequired: false }),
+      'GET /auth/me': () => status(401, NOT_SIGNED_IN),
+    });
+    renderAt(<SetupPage />, '/setup');
+    fireEvent.change(screen.getByLabelText('Benutzername'), { target: { value: 'sven' } });
+    fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'a-long-passphrase' } });
+    fireEvent.change(screen.getByLabelText('Passwort wiederholen'), { target: { value: 'a-long-passphrase' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Konto anlegen' }));
+    expect(await screen.findByText(COOKIE_DROPPED)).toBeTruthy();
   });
 
   it('shows a server error', async () => {

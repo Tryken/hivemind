@@ -4,14 +4,18 @@ import { loadConfig } from './config';
 const SECRET = 'x'.repeat(32);
 
 describe('loadConfig', () => {
-  it('reads a production config with secure cookies by default', () => {
+  it('reads a production config with automatic cookie security by default', () => {
     const c = loadConfig({
       NODE_ENV: 'production',
       APP_SECRET: SECRET,
       DATABASE_URL: 'postgres://a:b@db/hm',
       PORT: '8080',
     });
-    expect(c).toMatchObject({ env: 'production', port: 8080, cookieSecure: true, version: '0.0.0' });
+    expect(c).toMatchObject({ env: 'production', port: 8080, cookieSecure: 'auto', version: '0.0.0' });
+    const base = { APP_SECRET: SECRET, DATABASE_URL: 'postgres://db/x' };
+    expect(loadConfig({ ...base, COOKIE_SECURE: 'true' }).cookieSecure).toBe(true);
+    expect(loadConfig({ ...base, COOKIE_SECURE: '1' }).cookieSecure).toBe(true);
+    expect(loadConfig({ ...base, COOKIE_SECURE: 'auto' }).cookieSecure).toBe('auto');
   });
 
   it('lets cookies be insecure explicitly (plain http on a LAN)', () => {
