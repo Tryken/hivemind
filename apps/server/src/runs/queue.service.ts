@@ -16,7 +16,8 @@ import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
-import { systemPrompt, taskPrompt } from './context';
+import { chatPrompt, systemPrompt, taskPrompt } from './context';
+import { ChatService } from './chat.service';
 
 export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
@@ -43,6 +44,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     private readonly board: BoardService,
     private readonly events: EventsService,
     private readonly notifications: NotificationsService,
+    private readonly chat: ChatService,
   ) {}
 
   onModuleInit(): void {
@@ -97,8 +99,14 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const running = new Map<string, number>();
     for (const run of await this.runs.queued()) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
-      if (!project || project.paused || !project.machineId || !project.repoPath) continue;
+      if (!project || !project.machineId || !project.repoPath) continue;
       if (!this.machines.hub.isOnline(project.machineId)) continue;
+      // the chat answers right away: the orchestrator ignores the limit and the project pause
+      if (run.role === 'orchestrator') {
+        await this.dispatch(run, project);
+        continue;
+      }
+      if (project.paused) continue; // a paused project still answers in the chat
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       if (busy >= project.maxParallelAgents) continue;
       if (await this.dispatch(run, project)) running.set(project.id, busy + 1);
@@ -127,6 +135,25 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async payload(run: RunRow, project: typeof projects.$inferSelect): Promise<RunStart> {
+    if (run.role === 'orchestrator') {
+      const config = await this.runs.configFor(project.id);
+      return RunStartSchema.parse({
+        runId: run.id,
+        role: 'orchestrator',
+        ticketKey: '',
+        config: config.orchestrator,
+        baseBranch: config.baseBranch,
+        branch: '',
+        repoPath: project.repoPath,
+        systemPrompt: systemPrompt('orchestrator', config.orchestrator.prompt),
+        prompt: chatPrompt({
+          projectName: project.name,
+          projectDoc: project.projectDoc,
+          board: await this.board.board(project.key),
+          messages: await this.chat.recent(project.id, 12),
+        }),
+      });
+    }
     const role = RunnableRoleSchema.parse(run.role);
     const key = await this.runs.ticketKeyOf(run);
     const detail = await this.board.ticketDetail(key);

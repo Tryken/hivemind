@@ -427,6 +427,12 @@ export class BoardService {
   }
 
   // ---------- helpers ----------
+  async projectById(id: string): Promise<ProjectRow> {
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, id));
+    if (!p) throw new NotFoundException('Projekt nicht gefunden');
+    return p;
+  }
+
   async projectByKey(key: string): Promise<ProjectRow> {
     const [p] = await this.db.select().from(projects).where(eq(projects.key, key.toUpperCase()));
     if (!p) throw new NotFoundException('Projekt nicht gefunden');

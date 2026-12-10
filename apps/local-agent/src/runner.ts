@@ -30,6 +30,8 @@ export interface RunnerDeps {
 
 const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user'];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
+const ORCHESTRATOR_TOOLS = ['list_tickets', 'create_tickets', 'start_agent', 'stop_agent'];
+export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
 const MIME: Record<string, string> = {
   png: 'image/png',
@@ -90,11 +92,14 @@ export class RunManager {
     let error: string | undefined;
     let resetsAt: number | undefined;
     let resultSeen = false;
+    let reply: string | undefined;
     try {
       const sdk = await this.deps.sdk();
       const cwd =
         p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
-      const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools: this.tools(sdk, p, cwd, entry) });
+      const orchestrator = p.role === 'orchestrator';
+      const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
+      const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       const ctx = { root: cwd, role: p.role, tools: p.config.tools, commands: p.config.commands };
       const messages = sdk.query({
         prompt: p.prompt,
@@ -103,7 +108,7 @@ export class RunManager {
           model: p.config.model,
           systemPrompt: p.systemPrompt,
           tools: p.config.tools,
-          allowedTools: boardToolNames,
+          allowedTools: orchestrator ? orchestratorToolNames : boardToolNames,
           mcpServers: { board: server },
           canUseTool: async (name: string, input: Record<string, unknown>) => decide(ctx, name, input),
           permissionMode: 'default',
@@ -124,6 +129,7 @@ export class RunManager {
         }
         if (m.type === 'result') {
           resultSeen = true;
+          if (typeof m.result === 'string') reply = m.result;
           setUsage(usage, m.usage as RawUsage);
           if (m.subtype !== 'success' || m.is_error) {
             status = 'failed';
@@ -138,7 +144,14 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
-    await this.deliver({ runId: p.runId, status, usage, error: error?.slice(0, 2000), resetsAt });
+    await this.deliver({
+      runId: p.runId,
+      status,
+      usage,
+      error: error?.slice(0, 2000),
+      resetsAt,
+      reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
+    });
   }
 
   /** The result must reach the server; retry while the tunnel is down (up to ~30 min). */
@@ -154,8 +167,35 @@ export class RunManager {
     }
   }
 
-  private tools(sdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
-    const call = async (method: string, args: Record<string, unknown> = {}) => {
+  /** F-15: board-wide tools for the chat; no file access at all. */
+  private orchestratorTools(sdk: SdkLike, p: RunStart) {
+    const call = this.caller(p);
+    const s = z.string();
+    const ticket = z.object({
+      title: s,
+      description: s.optional(),
+      column: s.optional().describe('Spalte, z. B. Neu, Bereit, Fertig'),
+      points: z.number().optional(),
+    });
+    return [
+      sdk.tool('list_tickets', 'List tickets, optionally of one column.', { column: s.optional() }, (a) =>
+        call('board.list_tickets', a),
+      ),
+      sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
+        call('board.create_tickets', a),
+      ),
+      sdk.tool(
+        'start_agent',
+        'Start an agent on a ticket.',
+        { ticket: s, role: z.enum(['consultant', 'developer']) },
+        (a) => call('board.start_agent', a),
+      ),
+      sdk.tool('stop_agent', 'Stop the agent working on a ticket.', { ticket: s }, (a) => call('board.stop_agent', a)),
+    ];
+  }
+
+  private caller(p: RunStart) {
+    return async (method: string, args: Record<string, unknown> = {}) => {
       try {
         const result = await this.deps.request(method, { runId: p.runId, ...args });
         return {
@@ -168,6 +208,10 @@ export class RunManager {
         };
       }
     };
+  }
+
+  private tools(sdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
+    const call = this.caller(p);
     const s = z.string();
     return [
       sdk.tool('get_ticket', 'Read the current ticket with comments.', {}, () => call('board.get_ticket')),

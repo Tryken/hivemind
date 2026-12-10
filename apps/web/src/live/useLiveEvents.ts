@@ -12,6 +12,7 @@ import { patchBoard, patchNotifications, patchTicketDetail } from '../board/logi
 import { keys } from '../api/board';
 import { machineKeys, patchMachines } from '../api/machines';
 import { applyRunEvent } from '../api/runs';
+import { applyChatEvent } from '../api/chat';
 
 /** Applies one event to every cached board and ticket; no refetch needed (F-41). */
 export function applyEvent(qc: QueryClient, event: BoardEvent): void {
@@ -27,6 +28,7 @@ export function applyEvent(qc: QueryClient, event: BoardEvent): void {
   const machines = qc.getQueryData<Machine[]>(machineKeys.all);
   if (machines) qc.setQueryData(machineKeys.all, patchMachines(machines, event));
   applyRunEvent(qc, event);
+  applyChatEvent(qc, event);
 }
 
 export function eventsUrl(loc: Pick<Location, 'protocol' | 'host'> = window.location): string {

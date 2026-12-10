@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { RunnableRole } from '@ab/shared';
+import type { RunRole } from '@ab/shared';
 
 /**
  * Agent permissions (critical, 100% tests). Every tool call of a run goes through `decide`.
@@ -8,7 +8,7 @@ import type { RunnableRole } from '@ab/shared';
 export interface PermissionContext {
   /** the run's working folder (worktree for developers, repo for consultants) */
   root: string;
-  role: RunnableRole;
+  role: RunRole;
   /** built-in tools enabled for this role (from the agent config) */
   tools: string[];
   /** allowed Bash command prefixes, e.g. "pnpm test" */

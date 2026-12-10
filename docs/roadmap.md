@@ -53,7 +53,8 @@ M4 Agent runner (F-02, F-06, F-10..F-14, F-17, F-08)
 
 M5 Orchestrator (F-15, F-16, P-04)
 
-- [ ] Chat UI + persistence; compact context builder; image references
+- [x] Chat UI + persistence; compact context builder (doc + board summary + last 12 messages); tools create/list/start/stop
+- [ ] Image references in chat (attachment:<ticket>/<id>)
 - [ ] Optional server-side runner for orchestrator/consultant (encrypted token)
       DoD: chat creates and starts tickets; context per turn < 8k tokens.
 

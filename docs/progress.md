@@ -1,6 +1,7 @@
 # Progress (≤30 lines, overwrite each session)
 
-Milestone: M4 done (agents) → next M5 (orchestrator chat), M3b leftovers after
+Milestone: M5 chat done (runs on the machine) → next: server-side runner with setup-token (F-16), image refs, then M3b leftovers / M6
+Done M5 (chat): ChatService + chat_messages (migration 0004), orchestrator runs bypass limit and project pause, tools create/list/start/stop, reply into chat, ChatPage P-04, board link + palette.
 Done M4:
 
 - shared: agent config, runs, run.start/run.finished, question form schemas, board tool schemas

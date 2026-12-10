@@ -57,10 +57,19 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 
 Über den Tunnel: Der Server schickt `run.start` (Ticket-Kontext, Rolle, Modell, Branch) und `run.stop`. Die App ruft `board.get_ticket`, `board.comment`, `board.update_ticket`, `board.set_points`, `board.move_status`, `board.attach_file`, `board.ask_user` und am Ende `run.finished` (`done`, `failed`, `waiting`, `stopped`, `limited` mit `resetsAt`) auf. Jeder Aufruf nennt seinen Lauf; nur ein laufender Lauf dieses Rechners darf sein eigenes Ticket ändern.
 
+## Orchestrator-Chat
+
+| Endpunkt                   | Zweck                                       |
+| -------------------------- | ------------------------------------------- |
+| `GET /projects/:key/chat`  | `{ messages, busy }`                        |
+| `POST /projects/:key/chat` | `{ body }`, startet einen Orchestrator-Lauf |
+
+Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
+
 ## Live-Events
 
 WebSocket `/api/events`, gleiche Sitzung wie die API. Nachrichten haben die Form `{ id, type: "event", payload: { name, data } }`:
 
-`project.upserted`, `column.upserted`, `column.deleted`, `ticket.upserted`, `ticket.deleted`, `tickets.reordered`, `comment.created`, `attachment.created`, `notification.created`, `notifications.read`, `machine.upserted`, `run.upserted`, `queue.changed`.
+`project.upserted`, `column.upserted`, `column.deleted`, `ticket.upserted`, `ticket.deleted`, `tickets.reordered`, `comment.created`, `attachment.created`, `notification.created`, `notifications.read`, `machine.upserted`, `run.upserted`, `queue.changed`, `chat.message`.
 
 Die Oberfläche antwortet auf `ping` mit `pong` (Keep-alive).

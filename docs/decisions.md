@@ -28,3 +28,4 @@
 2026-12-10 · deploy · DB password via PGPASSWORD instead of inside DATABASE_URL; secrets as hex · base64 secrets contain / + = and broke the URL in Portainer
 2026-12-10 · auth · COOKIE_SECURE=auto (default): Secure flag follows request protocol via trustProxy; UI explains a dropped cookie · login over http silently failed
 2026-12-10 · local-agent · Agent SDK 0.3.326 (>3 weeks old) loaded via dynamic import, shipped unbundled with its peers (@anthropic-ai/sdk, @modelcontextprotocol/sdk, zod) as app dependencies · SDK is ESM and carries the native Claude Code binary
+2026-12-10 · orchestrator · runs on the project's machine like other agents (no file tools), ignores parallel limit and project pause, one queued run per project reads all new messages · chat must answer quickly; server runner with setup-token follows

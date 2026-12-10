@@ -14,6 +14,7 @@ function make(call: () => Promise<unknown>, claim: unknown = { id: 'r' }) {
     {} as never,
     { emit: vi.fn(), subscribe: vi.fn() } as never,
     notifications as never,
+    {} as never,
   );
   (q as unknown as { payload: () => Promise<object> }).payload = async () => ({});
   const dispatch = (q as unknown as { dispatch: (r: object, p: object) => Promise<boolean> }).dispatch.bind(q);

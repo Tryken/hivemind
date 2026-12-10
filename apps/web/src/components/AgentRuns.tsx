@@ -4,7 +4,11 @@ import { runState, useStartRun, useStopRun, useTicketRuns } from '../api/runs';
 import { AgentAvatar, AgentStatus, Button, Skeleton } from '../ui/components';
 import { ago } from '../ui/time';
 
-const ROLE: Record<AgentRun['role'], string> = { consultant: 'Consultant', developer: 'Entwickler' };
+const ROLE: Record<AgentRun['role'], string> = {
+  orchestrator: 'Orchestrator',
+  consultant: 'Consultant',
+  developer: 'Entwickler',
+};
 const fmt = (n: number) => n.toLocaleString('de-DE');
 export const tokensOf = (r: AgentRun) => r.inputTokens + r.outputTokens + r.cacheTokens;
 

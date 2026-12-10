@@ -301,4 +301,92 @@ describe('agent runs, queue and board tools', () => {
     ).rejects.toThrow('Lauf nicht gefunden');
     expect((await req('GET', '/tickets/HM-99/runs')).statusCode).toBe(404);
   });
+
+  it('orchestrator chat: answers, creates tickets, starts and stops agents', async () => {
+    await req('PATCH', '/projects/HM', { paused: true }); // a paused project still answers in the chat
+    const chat = () =>
+      req('GET', '/projects/HM/chat').then(
+        (r) => r.json() as { messages: { role: string; body: string }[]; busy: boolean },
+      );
+    const before = machine.starts.length;
+    const sent = await req('POST', '/projects/HM/chat', { body: 'Mach Tickets aus: Import, Archiv' });
+    expect(sent.statusCode).toBe(201);
+    expect((await req('POST', '/projects/HM/chat', { body: 'und schnell bitte' })).statusCode).toBe(201);
+    expect((await req('POST', '/projects/HM/chat', { body: '  ' })).statusCode).toBe(400);
+    await until(() => machine.starts.slice(before).some((s) => s.role === 'orchestrator'), 'orchestrator start');
+    const start = machine.starts.slice(before).find((s) => s.role === 'orchestrator')!;
+    expect(start).toMatchObject({ ticketKey: '', branch: '', config: { model: 'opus' } });
+    expect(start.prompt).toContain('Mach Tickets aus: Import, Archiv');
+    expect(start.prompt).toContain('## Neu');
+    expect(start.systemPrompt).toContain('Orchestrator');
+    expect((await chat()).busy).toBe(true);
+
+    const id = start.runId;
+    const created = await machine.call('board.create_tickets', {
+      runId: id,
+      tickets: [
+        { title: 'Import bauen', column: 'Fertig', points: 3 },
+        { title: 'Archiv bauen', description: '- [ ] alt weg', column: 'gibt es nicht' },
+      ],
+    });
+    expect((created.result as { created: string[] }).created).toEqual(['HM-6 (Fertig)', 'HM-7 (Neu)']);
+    const all = (await machine.call('board.list_tickets', { runId: id })).result as { key: string }[];
+    expect(all.map((t) => t.key)).toContain('HM-7');
+    const done = (await machine.call('board.list_tickets', { runId: id, column: 'fertig' })).result as {
+      key: string;
+    }[];
+    expect(done.map((t) => t.key)).toContain('HM-6');
+    expect((await machine.call('board.list_tickets', { runId: id, column: 'Nirgends' })).ok).toBe(false);
+    await req('PATCH', '/projects/HM', { maxParallelAgents: 3, paused: false }); // HM-7 in "Neu" may take the one slot
+    expect((await machine.call('board.start_agent', { runId: id, ticket: 'HM-6', role: 'developer' })).result).toEqual({
+      queued: true,
+    });
+    await until(async () => (await runs('HM-6'))[0]?.status === 'running', 'dev on HM-6');
+    const devRun = (await runs('HM-6'))[0]!.id;
+    expect((await machine.call('board.stop_agent', { runId: id, ticket: 'HM-6' })).result).toEqual({ stopped: true });
+    await until(() => machine.stops.includes(devRun), 'dev stopped');
+    expect((await machine.call('board.stop_agent', { runId: id, ticket: 'HM-6' })).result).toEqual({ stopped: false });
+    expect((await machine.call('board.comment', { runId: id, body: 'x' })).error!.message).toMatch(/nicht erlaubt/);
+
+    await finish(id, 'done', { reply: 'HM-6 und HM-7 angelegt.' });
+    await until(async () => (await chat()).messages.some((m) => m.body === 'HM-6 und HM-7 angelegt.'), 'reply');
+    // the second message was queued while the first run worked: one more run, then failure, limit, stop texts
+    for (const [status, extra, text] of [
+      ['failed', { error: 'kein Login' }, 'Das hat nicht geklappt: kein Login'],
+      ['done', {}, 'Erledigt.'],
+    ] as const) {
+      await until(() => machine.starts.filter((s) => s.role === 'orchestrator').length >= 2, 'next chat run');
+      const next = machine.starts.filter((s) => s.role === 'orchestrator').at(-1)!;
+      await finish(next.runId, status, extra);
+      await until(async () => (await chat()).messages.some((m) => m.body === text), text);
+      await req('POST', '/projects/HM/chat', { body: 'noch was' });
+      await until(
+        () => machine.starts.filter((s) => s.role === 'orchestrator').at(-1)!.runId !== next.runId,
+        'new run',
+      );
+    }
+    const last = machine.starts.filter((s) => s.role === 'orchestrator').at(-1)!;
+    await finish(last.runId, 'stopped');
+    await until(async () => (await chat()).messages.some((m) => m.body === 'Abgebrochen.'), 'stopped text');
+    await req('POST', '/projects/HM/chat', { body: 'und jetzt?' });
+    await until(
+      () => machine.starts.filter((s) => s.role === 'orchestrator').at(-1)!.runId !== last.runId,
+      'limit run',
+    );
+    const limited = machine.starts.filter((s) => s.role === 'orchestrator').at(-1)!;
+    await finish(limited.runId, 'limited', { resetsAt: Date.now() + 60_000 });
+    await until(
+      async () => (await chat()).messages.some((m) => m.body.startsWith('Das 5-Stunden-Limit')),
+      'limit text',
+    );
+    expect((await chat()).busy).toBe(true); // re-queued until the reset
+  });
+
+  it('keeps ticket tools away from the orchestrator and vice versa', async () => {
+    const consultant = machine.starts.find((s) => s.role !== 'orchestrator')!;
+    const app2 = app.get(AgentToolsService);
+    await expect(
+      app2.handle(machineId, 'board.create_tickets', { runId: consultant.runId, tickets: [{ title: 'x' }] }),
+    ).rejects.toThrow();
+  });
 });

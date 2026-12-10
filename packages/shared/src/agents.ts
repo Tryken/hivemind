@@ -2,8 +2,12 @@ import { z } from 'zod';
 import { STORY_POINTS } from './tickets';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
+/** Roles that work on a ticket (column triggers, manual start). */
 export const RunnableRoleSchema = z.enum(['consultant', 'developer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
+/** Every role that can have a run; the orchestrator works on the chat, not on a ticket (F-15). */
+export const RunRoleSchema = z.enum(['consultant', 'developer', 'orchestrator']);
+export type RunRole = z.infer<typeof RunRoleSchema>;
 
 export const RoleConfigSchema = z.object({
   model: z.string().min(1),
@@ -20,6 +24,7 @@ export const RoleConfigSchema = z.object({
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
 
 export const AgentConfigSchema = z.object({
+  orchestrator: RoleConfigSchema,
   consultant: RoleConfigSchema,
   developer: RoleConfigSchema,
   /** Base branch for ticket branches */
@@ -28,6 +33,14 @@ export const AgentConfigSchema = z.object({
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
+  orchestrator: {
+    model: 'opus',
+    prompt: '',
+    tools: [],
+    maxTurns: 20,
+    maxTokensPerTicket: 0,
+    commands: [],
+  },
   consultant: {
     model: 'haiku',
     prompt: '',
@@ -59,6 +72,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
 /** Partial override (project settings, agents.yaml) over defaults; unknown keys are ignored. */
 export const AgentConfigOverrideSchema = z
   .object({
+    orchestrator: RoleConfigSchema.partial(),
     consultant: RoleConfigSchema.partial(),
     developer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
@@ -72,6 +86,7 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
     const o = AgentConfigOverrideSchema.safeParse(raw ?? {});
     if (!o.success) continue;
     out = {
+      orchestrator: { ...out.orchestrator, ...o.data.orchestrator },
       consultant: { ...out.consultant, ...o.data.consultant },
       developer: { ...out.developer, ...o.data.developer },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
@@ -105,7 +120,7 @@ export const AgentRunSchema = z.object({
   id: z.string(),
   ticketId: z.string().nullable(),
   projectId: z.string(),
-  role: RunnableRoleSchema,
+  role: RunRoleSchema,
   model: z.string(),
   status: RunStatusSchema,
   inputTokens: z.number().int(),
@@ -121,7 +136,8 @@ export type AgentRun = z.infer<typeof AgentRunSchema>;
 /** server → machine `run.start` */
 export const RunStartSchema = z.object({
   runId: z.string(),
-  role: RunnableRoleSchema,
+  role: RunRoleSchema,
+  /** empty for orchestrator runs */
   ticketKey: z.string(),
   config: RoleConfigSchema,
   baseBranch: z.string(),
@@ -147,6 +163,8 @@ export const RunFinishedSchema = z.object({
   error: z.string().max(2000).optional(),
   /** epoch ms when the 5h window reopens (status limited) */
   resetsAt: z.number().int().optional(),
+  /** orchestrator: final answer for the chat */
+  reply: z.string().max(40_000).optional(),
 });
 export type RunFinished = z.infer<typeof RunFinishedSchema>;
 
@@ -230,5 +248,39 @@ export const BoardToolSchemas = {
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
+  // orchestrator tools (F-15)
+  'board.list_tickets': z.object({ runId: z.string(), column: z.string().max(40).optional() }),
+  'board.create_tickets': z.object({
+    runId: z.string(),
+    tickets: z
+      .array(
+        z.object({
+          title: z.string().trim().min(1).max(200),
+          description: z.string().max(20_000).optional(),
+          column: z.string().max(40).optional(),
+          points: z
+            .number()
+            .refine((n) => (STORY_POINTS as readonly number[]).includes(n))
+            .optional(),
+        }),
+      )
+      .min(1)
+      .max(40),
+  }),
+  'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
+  'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
 } as const;
 export type BoardToolMethod = keyof typeof BoardToolSchemas;
+
+// ---------- orchestrator chat (F-15) ----------
+export const ChatMessageSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  role: z.enum(['user', 'orchestrator']),
+  body: z.string(),
+  createdAt: z.string(),
+});
+export type ChatMessage = z.infer<typeof ChatMessageSchema>;
+export const SendChatInputSchema = z.object({ body: z.string().trim().min(1).max(20_000) });
+export const ChatStateSchema = z.object({ messages: z.array(ChatMessageSchema), busy: z.boolean() });
+export type ChatState = z.infer<typeof ChatStateSchema>;

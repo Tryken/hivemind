@@ -188,3 +188,19 @@ export const notifications = pgTable(
   },
   (t) => [index('notifications_unread_idx').on(t.readAt)],
 );
+
+/** F-15: orchestrator chat per project */
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(), // user | orchestrator
+    body: text('body').notNull(),
+    runId: uuid('run_id').references(() => agentRuns.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('chat_project_idx').on(t.projectId, t.createdAt)],
+);

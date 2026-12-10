@@ -1,6 +1,13 @@
-import { BadRequestException, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { ChatService } from './chat.service';
 import { MachinesService } from '../machines/machines.service';
-import { BoardToolSchemas, type BoardToolMethod, type RunnableRole } from '@ab/shared';
+import { BoardToolSchemas, type BoardToolMethod, type RunFinished, type RunnableRole } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -8,6 +15,12 @@ import { RunsService, type RunRow } from './runs.service';
 import { QueueService } from './queue.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
+const ORCHESTRATOR_TOOLS = new Set<string>([
+  'board.list_tickets',
+  'board.create_tickets',
+  'board.start_agent',
+  'board.stop_agent',
+]);
 const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSchemas, m);
 
 /**
@@ -23,6 +36,7 @@ export class AgentToolsService implements OnModuleInit {
     private readonly board: BoardService,
     private readonly attachments: AttachmentsService,
     private readonly notifications: NotificationsService,
+    private readonly chat: ChatService,
   ) {}
 
   onModuleInit(): void {
@@ -35,11 +49,87 @@ export class AgentToolsService implements OnModuleInit {
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
     const input = parsed.data as { runId: string };
     const run = await this.runs.runningOn(machineId, input.runId);
+    if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
+    const orchestrator = run.role === 'orchestrator';
+    if (orchestrator !== ORCHESTRATOR_TOOLS.has(method))
+      throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
+    if (orchestrator) return this.orchestrate(method, parsed.data, run);
     const key = await this.runs.ticketKeyOf(run);
-    return this.dispatch(method, parsed.data, run, key, machineId);
+    return this.dispatch(method, parsed.data, run, key);
   }
 
-  private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string, machineId: string) {
+  private async finish(machineId: string, run: RunRow, result: RunFinished) {
+    const finished = await this.runs.finish(machineId, result);
+    if (run.role === 'orchestrator') {
+      const text =
+        result.status === 'done'
+          ? result.reply?.trim() || 'Erledigt.'
+          : result.status === 'limited'
+            ? 'Das 5-Stunden-Limit ist erreicht. Ich antworte, sobald es wieder geht.'
+            : result.status === 'failed'
+              ? `Das hat nicht geklappt: ${result.error ?? 'unbekannter Fehler'}`
+              : 'Abgebrochen.';
+      await this.chat.add(run.projectId, 'orchestrator', text, run.id);
+    }
+    if (result.status === 'done') await this.queue.handOver(finished);
+    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000);
+    await this.queue.tick();
+    return { ok: true };
+  }
+
+  /** F-15: the orchestrator works on the whole board of its project, never on files. */
+  private async orchestrate(method: BoardToolMethod, input: unknown, run: RunRow): Promise<unknown> {
+    const project = await this.board.projectById(run.projectId);
+    const board = await this.board.board(project.key);
+    const colByName = (name: string | undefined) =>
+      board.columns.find((c) => c.name.toLowerCase() === (name ?? '').trim().toLowerCase());
+    switch (method) {
+      case 'board.list_tickets': {
+        const { column } = input as { column?: string };
+        const col = column ? colByName(column) : undefined;
+        if (column && !col) throw new NotFoundException(`Spalte „${column}“ gibt es nicht`);
+        return board.tickets
+          .filter((t) => !col || t.columnId === col.id)
+          .map((t) => ({
+            key: t.key,
+            title: t.title,
+            column: board.columns.find((c) => c.id === t.columnId)?.name,
+            points: t.storyPoints,
+          }));
+      }
+      case 'board.create_tickets': {
+        const { tickets: list } = input as {
+          tickets: { title: string; description?: string; column?: string; points?: number }[];
+        };
+        const created: string[] = [];
+        for (const t of list) {
+          const col = colByName(t.column ?? 'Neu') ?? board.columns[0]!;
+          const ticket = await this.board.createTicket(project.key, {
+            title: t.title,
+            description: t.description,
+            columnId: col.id,
+            storyPoints: t.points as never,
+          });
+          created.push(`${ticket.key} (${col.name})`);
+        }
+        return { created };
+      }
+      case 'board.start_agent': {
+        const { ticket, role } = input as { ticket: string; role: RunnableRole };
+        const { ticket: row } = await this.board.ticketByKey(ticket);
+        const queued = await this.runs.enqueue(row.id, role);
+        await this.queue.tick();
+        return { queued: !!queued };
+      }
+      default: {
+        const { ticket } = input as { ticket: string };
+        const { ticket: row } = await this.board.ticketByKey(ticket);
+        return { stopped: await this.runs.stopForTicket(row.id) };
+      }
+    }
+  }
+
+  private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {
     const author = { role: run.role as RunnableRole, name: ROLE_NAME[run.role as RunnableRole] };
     switch (method) {
       case 'board.get_ticket': {
@@ -95,14 +185,6 @@ export class AgentToolsService implements OnModuleInit {
           await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
         await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
         return { ok: true, note: 'Frage gestellt. Beende den Lauf jetzt.' };
-      }
-      case 'run.finished': {
-        const result = input as Parameters<RunsService['finish']>[1];
-        const finished = await this.runs.finish(machineId, result);
-        if (result.status === 'done') await this.queue.handOver(finished);
-        if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000);
-        await this.queue.tick();
-        return { ok: true };
       }
     }
   }

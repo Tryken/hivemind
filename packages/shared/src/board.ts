@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { MachineEvent } from './machines';
-import { AnswersSchema, StoredQuestionSchema, type AgentRun, type QueueState } from './agents';
+import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 
 const iso = z.string();
@@ -159,6 +159,7 @@ export type BoardEvent =
   | MachineEvent
   | { name: 'run.upserted'; data: AgentRun }
   | { name: 'queue.changed'; data: QueueState }
+  | { name: 'chat.message'; data: ChatMessage }
   /** internal: agents of a deleted ticket must stop on their machines; browsers ignore it */
   | { name: 'runs.cancel'; data: { runs: { id: string; machineId: string }[] } }
   /** internal: a ticket was created in or moved into a column (queue trigger); browsers ignore it */

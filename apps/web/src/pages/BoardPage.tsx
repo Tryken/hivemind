@@ -347,6 +347,12 @@ export function BoardPage() {
           )}
           <span className="flex-1" />
           <Link
+            to={`/p/${data.project.key}/chat`}
+            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
+          >
+            <MessageSquare size={14} /> Orchestrator
+          </Link>
+          <Link
             to={`/p/${data.project.key}/settings`}
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
           >

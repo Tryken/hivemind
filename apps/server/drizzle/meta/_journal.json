@@ -29,6 +29,13 @@
       "when": 1796929563662,
       "tag": "0003_agent_runs_machine",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796932109279,
+      "tag": "0004_chat",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,12 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   type AgentRun,
   type RunFinished,
   type RunnableRole,
+  type RunRole,
   type RunStatus,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
@@ -21,7 +22,7 @@ export const toRun = (r: RunRow): AgentRun => ({
   id: r.id,
   ticketId: r.ticketId,
   projectId: r.projectId,
-  role: r.role as RunnableRole,
+  role: r.role as RunRole,
   model: r.model,
   status: r.status,
   inputTokens: r.inputTokens,
@@ -73,6 +74,28 @@ export class RunsService {
     return toRun(this.publish(row!));
   }
 
+  /** One queued orchestrator run per project is enough: it reads every message that came in. */
+  async enqueueChat(projectId: string): Promise<AgentRun | null> {
+    const [queued] = await this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(
+        and(
+          eq(agentRuns.projectId, projectId),
+          eq(agentRuns.role, 'orchestrator'),
+          isNull(agentRuns.ticketId),
+          eq(agentRuns.status, 'queued'),
+        ),
+      );
+    if (queued) return null;
+    const config = await this.configFor(projectId);
+    const [row] = await this.db
+      .insert(agentRuns)
+      .values({ projectId, role: 'orchestrator', model: config.orchestrator.model, status: 'queued' })
+      .returning();
+    return toRun(this.publish(row!));
+  }
+
   async forTicket(ticketKey: string): Promise<AgentRun[]> {
     const { ticket } = await this.board.ticketByKey(ticketKey);
     const rows = await this.db
@@ -109,7 +132,9 @@ export class RunsService {
     const [r] = await this.db
       .select({ n: sql<number>`count(*)::int` })
       .from(agentRuns)
-      .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running')));
+      .where(
+        and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running'), ne(agentRuns.role, 'orchestrator')),
+      );
     return r!.n;
   }
 
@@ -132,6 +157,19 @@ export class RunsService {
       .where(eq(agentRuns.id, id))
       .returning();
     return this.publish(row!);
+  }
+
+  /** Stops the active run of a ticket; a running one is told to stop on its machine. */
+  async stopForTicket(ticketId: string): Promise<boolean> {
+    const [run] = await this.db
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
+    if (!run) return false;
+    if (run.status === 'running' && run.machineId)
+      this.events.emit({ name: 'runs.cancel', data: { runs: [{ id: run.id, machineId: run.machineId }] } });
+    await this.setStatus(run.id, 'stopped');
+    return true;
   }
 
   /** Machine went away: its running runs go back to the queue (F-33). */

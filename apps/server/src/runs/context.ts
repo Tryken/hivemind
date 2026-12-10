@@ -1,4 +1,4 @@
-import type { Comment, RunnableRole } from '@ab/shared';
+import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
@@ -23,8 +23,15 @@ Rules:
 - When done: comment in German (what changed, how to test, open points), then move_status to "Bereit zum Testen".`,
 };
 
-export function systemPrompt(role: RunnableRole, extra: string): string {
-  const base = ROLE_PROMPTS[role];
+const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
+- Turn goals and lists into tickets with create_tickets: one clear outcome per ticket, title verb-first, short description with acceptance criteria. Small and clear → column "Bereit" (developer starts). Unclear or bigger → column "Neu" (consultant refines). Done items → "Fertig".
+- Use list_tickets when you need the current state; the summary below may be shortened.
+- start_agent / stop_agent only when the user asks.
+- Refer to tickets by key (e.g. HM-12). Never paste long content back.
+- Your final message is shown in the chat: say what you did in a few lines.`;
+
+export function systemPrompt(role: RunRole, extra: string): string {
+  const base = role === 'orchestrator' ? ORCHESTRATOR_PROMPT : ROLE_PROMPTS[role];
   return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
 }
 
@@ -51,5 +58,30 @@ export function taskPrompt(input: {
     clip(input.description || '(keine Beschreibung)', 12000),
     `# Verlauf (neueste zuletzt)`,
     thread,
+  ].join('\n\n');
+}
+
+/** F-15: orchestrator context per message = project doc + compact board + last messages. */
+export function chatPrompt(input: {
+  projectName: string;
+  projectDoc: string;
+  board: Board;
+  messages: ChatMessage[];
+}): string {
+  const cols = input.board.columns.map((c) => {
+    const list = input.board.tickets.filter((t) => t.columnId === c.id).sort((a, b) => a.position - b.position);
+    const lines = list.slice(0, 15).map((t) => `- ${t.key} ${t.title}${t.storyPoints ? ` (${t.storyPoints} P)` : ''}`);
+    const more = list.length - 15 + (input.board.hidden?.[c.id] ?? 0);
+    if (more > 0) lines.push(`- … und ${more} weitere`);
+    return `## ${c.name} (${list.length + (input.board.hidden?.[c.id] ?? 0)})\n${lines.join('\n') || '(leer)'}`;
+  });
+  const chat = input.messages.map((m) => `[${m.role === 'user' ? 'Du' : 'Orchestrator'}] ${clip(m.body, 4000)}`);
+  return [
+    `# Projekt: ${input.projectName}`,
+    clip(input.projectDoc || '(kein Projektdokument)', 6000),
+    `# Board`,
+    cols.join('\n\n'),
+    `# Chat (neueste zuletzt, beantworte die letzte Nachricht)`,
+    chat.join('\n\n'),
   ].join('\n\n');
 }

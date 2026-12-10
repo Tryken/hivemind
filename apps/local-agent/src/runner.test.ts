@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunStart } from '@ab/shared';
 import { DEFAULT_AGENT_CONFIG } from '@ab/shared';
-import { boardToolNames, mimeOf, RunManager, toMs, type SdkLike } from './runner';
+import { boardToolNames, mimeOf, orchestratorToolNames, RunManager, toMs, type SdkLike } from './runner';
 
 type Tool = {
   name: string;
@@ -236,5 +236,35 @@ describe('RunManager', () => {
     await vi.advanceTimersByTimeAsync(360 * 5000);
     expect(request).toHaveBeenCalledTimes(360);
     vi.useRealTimers();
+  });
+});
+
+describe('RunManager orchestrator', () => {
+  it('uses board-wide tools only and reports its final text as reply', async () => {
+    const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
+      expect(Object.keys(tools).sort()).toEqual(['create_tickets', 'list_tickets', 'start_agent', 'stop_agent']);
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
+      for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });
+      yield { type: 'result', subtype: 'success', result: 'HM-1 angelegt.', usage: { input_tokens: 9 } };
+    });
+    mgr.start(start({ role: 'orchestrator', ticketKey: '', branch: '', config: DEFAULT_AGENT_CONFIG.orchestrator }));
+    expect(await finished).toMatchObject({ status: 'done', reply: 'HM-1 angelegt.' });
+    expect(seen.options).toMatchObject({ cwd: '/work/hm', model: 'opus', allowedTools: orchestratorToolNames });
+    expect(deps.ensureWorktree).not.toHaveBeenCalled();
+    expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
+      'board.list_tickets',
+      'board.create_tickets',
+      'board.start_agent',
+      'board.stop_agent',
+    ]);
+  });
+
+  it('sends no reply when the run failed or had no text', async () => {
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    s.mgr.start(start({ role: 'orchestrator', config: DEFAULT_AGENT_CONFIG.orchestrator }));
+    expect((await s.finished).reply).toBeUndefined();
   });
 });

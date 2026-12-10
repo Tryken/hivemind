@@ -59,6 +59,18 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
+## Orchestrator
+
+Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestrator“). Du schreibst, was du vorhast, er erledigt die Board-Arbeit:
+
+- **Tickets anlegen**, auch viele auf einmal. Eine Markdown-Liste mit `- [ ]` und `- [x]` reicht: Offenes landet in „Neu“ (der Consultant übernimmt), Kleines und Klares in „Bereit“, Erledigtes in „Fertig“.
+- **Stand abfragen**, z. B. „Was liegt in Bereit?“.
+- **Agenten starten oder stoppen**, wenn du ihn darum bittest.
+
+Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
+
+Tipp: Vor einer großen Liste das Projekt pausieren, die Tickets durchsehen und dann die Pause wieder aufheben.
+
 ## Ticket löschen
 
 Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage werden Ticket, Kommentare, Anhänge und Agentenläufe gelöscht. Arbeitet gerade ein Agent daran, wird er gestoppt. Sein Branch im Repo bleibt erhalten.
