@@ -19,6 +19,7 @@ function setup(role: string, projectId = 'p1') {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
     docs as never,
   );
   return { svc, board, docs };

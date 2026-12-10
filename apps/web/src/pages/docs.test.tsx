@@ -60,7 +60,7 @@ describe('DocsPage', () => {
     const calls = mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
       'GET /projects/CBS/docs/decisions': () => [],
-      'GET /projects/CBS/docs/search': () => ({ hits: [], stub: true }),
+      'GET /projects/CBS/docs/search.*': () => ({ hits: [], stub: true }),
     });
     open();
     expect((screen.getByRole('button', { name: 'Suchen' }) as HTMLButtonElement).disabled).toBe(true);
@@ -75,7 +75,7 @@ describe('DocsPage', () => {
     mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
       'GET /projects/CBS/docs/decisions': () => [],
-      'GET /projects/CBS/docs/search': () =>
+      'GET /projects/CBS/docs/search.*': () =>
         failSearch
           ? status(500, 'Suche kaputt')
           : { stub: false, hits: [{ id: 'n1', kind: 'Decision', title: 'Treffer eins', summary: 'Auszug', score: 0.9 }] },

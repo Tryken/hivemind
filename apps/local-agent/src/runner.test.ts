@@ -7,7 +7,7 @@ describe('local runner wiring', () => {
   it('exposes the policy and uses the local CodeGraph lookup by default', async () => {
     expect(decide).toBeTypeOf('function');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const request = vi.fn(async () => ({ ok: true }));
+    const request = vi.fn(async (_m: string, _p?: unknown) => ({ ok: true }));
     const finished = new Promise<void>((resolve) => {
       request.mockImplementation(async (m: string) => {
         if (m === 'run.finished') resolve();

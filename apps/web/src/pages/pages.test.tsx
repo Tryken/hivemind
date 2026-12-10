@@ -51,7 +51,7 @@ describe('ProjectsPage', () => {
     const calls = mockApi({
       'GET /projects': () => [],
       'GET /machines': () => [
-        { id: 'm1', name: 'Dev-PC', online: true, revokedAt: null },
+        { id: '3f2b8c1e-5d47-4a9b-8e21-6c0d9f4a7b13', name: 'Dev-PC', online: true, revokedAt: null },
         { id: 'm2', name: 'Alt-PC', online: false, revokedAt: '2026-01-01T00:00:00Z' },
       ],
       'POST /projects': (b) => ({ id: 'p', ...(b as object), paused: false, createdAt: '' }),
@@ -79,7 +79,7 @@ describe('ProjectsPage', () => {
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
       name: 'Cozy Business Spiel',
       key: 'CBS',
-      machineId: 'm1',
+      machineId: '3f2b8c1e-5d47-4a9b-8e21-6c0d9f4a7b13',
       repoPath: 'D:/repo',
       repoUrl: null,
       maxParallelAgents: 2,

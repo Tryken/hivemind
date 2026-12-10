@@ -6,7 +6,7 @@ import { createTestApp, signIn } from '../test-utils';
 import { DB, type Db } from '../db/db';
 import { agentRuns, projects, serverSettings } from '../db/schema';
 import { encrypt } from '../common/crypto';
-import { ServerRunnerService, scrub } from './server-runner.service';
+import { ServerRunnerService, childEnv, scrub } from './server-runner.service';
 import { QueueService } from './queue.service';
 
 const TOKEN = 'sk-ant-oat01-' + 'T'.repeat(40);
@@ -121,7 +121,15 @@ describe('server runner (F-16)', () => {
       // same policy as local runs: the orchestrator has no file access at all
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       expect((await can('Bash', { command: 'ls' })).behavior).toBe('deny');
-      expect(Object.keys(tools).sort()).toEqual(['create_tickets', 'list_tickets', 'start_agent', 'stop_agent']);
+      expect(Object.keys(tools).sort()).toEqual([
+        'create_tickets',
+        'expand_doc',
+        'list_attachments',
+        'list_tickets',
+        'search_docs',
+        'start_agent',
+        'stop_agent',
+      ]);
       await tools.create_tickets!.handler({ tickets: [{ title: 'Vom Server', column: 'Rückfrage' }] });
       yield { type: 'assistant', message: { usage: { input_tokens: 7, output_tokens: 3 } } };
       yield {
@@ -245,6 +253,30 @@ describe('server runner (F-16)', () => {
     await app.get(ServerRunnerService).onModuleInit();
     expect((await db.select().from(agentRuns))[0]!.status).toBe('queued');
     await app.get(QueueService).tick();
+  });
+
+  it('scrubs the token from the error of a crashed run', async () => {
+    const db = app.get<Db>(DB);
+    await db.delete(agentRuns);
+    useSdk(async function* () {
+      yield { type: 'assistant', message: {} };
+      throw new Error(`spawn failed, env CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}`);
+    });
+    await req('POST', '/projects/HM/chat', { body: 'Bitte abstürzen' });
+    await until(async () => (await db.select().from(agentRuns)).some((r) => r.status === 'failed'), 'failed run');
+    const failed = (await db.select().from(agentRuns)).find((r) => r.status === 'failed')!;
+    expect(failed.error).toContain('[entfernt]');
+    expect(JSON.stringify(failed)).not.toContain(TOKEN);
+    expect(JSON.stringify(await chat())).not.toContain(TOKEN);
+    expect(JSON.stringify((await req('GET', '/notifications')).json())).not.toContain(TOKEN);
+  });
+});
+
+describe('childEnv', () => {
+  it('passes only what the child process needs plus the token, never server secrets', () => {
+    const env = childEnv('tok', { PATH: '/bin', HOME: '/root', APP_SECRET: 's', DATABASE_URL: 'd', NEO4J_PASSWORD: 'n' });
+    expect(env).toEqual({ PATH: '/bin', HOME: '/root', CLAUDE_CODE_OAUTH_TOKEN: 'tok' });
+    expect(childEnv('tok').CLAUDE_CODE_OAUTH_TOKEN).toBe('tok');
   });
 });
 

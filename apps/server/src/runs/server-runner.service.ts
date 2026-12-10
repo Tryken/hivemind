@@ -61,8 +61,11 @@ export class ServerRunnerService implements OnModuleInit {
     const manager = new RunManager({
       sdk: async () => withToken(await this.loadSdk(), token),
       request: async (method, params) => {
-        if (method === 'run.finished') this.managers.delete(payload.runId);
-        return this.handler!(payload.runId, method, scrub(params, token));
+        const send = () => this.handler!(payload.runId, method, scrub(params, token));
+        if (method !== 'run.finished') return send();
+        this.managers.delete(payload.runId);
+        // delivered once: a stopped run is already closed, and a retry loop would keep the token in memory
+        return send().catch(() => ({ ok: false }));
       },
       ensureWorktree: async () => {
         throw new Error('Server-Läufe arbeiten nicht in Git-Worktrees');
@@ -92,6 +95,37 @@ function withToken(sdk: SdkLike, token: string): SdkLike {
     tool: (...a) => sdk.tool(...a),
     createSdkMcpServer: (o) => sdk.createSdkMcpServer(o),
     query: ({ prompt, options }) =>
-      sdk.query({ prompt, options: { ...options, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token } } }),
+      sdk.query({ prompt, options: { ...options, env: childEnv(token) } }),
   };
+}
+
+/** What the Claude Code child process needs to start. Server secrets (APP_SECRET, DATABASE_URL, …) stay out. */
+const CHILD_ENV = [
+  'PATH',
+  'PATHEXT',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'SystemRoot',
+  'ComSpec',
+  'LANG',
+  'TZ',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'NODE_EXTRA_CA_CERTS',
+  'CLAUDE_CONFIG_DIR',
+];
+
+export function childEnv(token: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of CHILD_ENV) {
+    const value = env[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return { ...out, CLAUDE_CODE_OAUTH_TOKEN: token };
 }
