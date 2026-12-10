@@ -243,7 +243,13 @@ describe('RunManager', () => {
     const { sdk } = fakeSdk(async function* () {
       yield { type: 'result', subtype: 'success', usage: {} };
     });
-    const mgr = new RunManager({ sdk: async () => sdk, request, ensureWorktree: vi.fn(), readFile: vi.fn() });
+    const mgr = new RunManager({
+      sdk: async () => sdk,
+      request,
+      ensureWorktree: vi.fn(),
+      readFile: vi.fn(),
+      codegraph: async (cwd) => ({ ok: true, server: { type: 'stdio', command: 'codegraph', args: [], cwd } }),
+    });
     mgr.start(start());
     await vi.advanceTimersByTimeAsync(360 * 5000);
     expect(request).toHaveBeenCalledTimes(360);
@@ -297,7 +303,13 @@ describe('RunManager codegraph fallback', () => {
 describe('RunManager orchestrator', () => {
   it('uses board-wide tools only and reports its final text as reply', async () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
-      expect(Object.keys(tools).sort()).toEqual(['create_tickets', 'list_tickets', 'start_agent', 'stop_agent']);
+      expect(Object.keys(tools).sort()).toEqual([
+        'create_tickets',
+        'list_attachments',
+        'list_tickets',
+        'start_agent',
+        'stop_agent',
+      ]);
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });
@@ -317,6 +329,7 @@ describe('RunManager orchestrator', () => {
     expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board']);
     expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
       'board.list_tickets',
+      'board.list_attachments',
       'board.create_tickets',
       'board.start_agent',
       'board.stop_agent',

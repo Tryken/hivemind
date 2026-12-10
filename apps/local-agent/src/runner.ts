@@ -35,7 +35,7 @@ export interface RunnerDeps {
 
 const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user', 'search_docs', 'expand_doc', 'record_decision'];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
-const ORCHESTRATOR_TOOLS = ['list_tickets', 'create_tickets', 'start_agent', 'stop_agent'];
+const ORCHESTRATOR_TOOLS = ['list_tickets', 'list_attachments', 'create_tickets', 'start_agent', 'stop_agent'];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
 const MIME: Record<string, string> = {

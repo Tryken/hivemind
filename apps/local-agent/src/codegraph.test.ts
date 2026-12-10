@@ -36,7 +36,7 @@ describe('resolveCodegraph', () => {
   });
 
   it('warns when the project is not initialised', async () => {
-    const r = await resolveCodegraph('/p', { ...base, exists: async (f) => f.endsWith('codegraph') });
+    const r = await resolveCodegraph('/p', { ...base, exists: async (f) => f === join('/b', 'codegraph') });
     expect(r).toMatchObject({ ok: false, warning: expect.stringContaining('nicht initialisiert') });
   });
 
