@@ -47,6 +47,12 @@ export class TunnelClient {
   private retry: ReturnType<typeof setTimeout> | null = null;
   private keepAlive: ReturnType<typeof setInterval> | null = null;
   private readonly t: NonNullable<TunnelOptions['timers']>;
+  private connected = false;
+  private seq = 0;
+  private readonly pending = new Map<
+    string,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
 
   constructor(private readonly o: TunnelOptions) {
     this.t = o.timers ?? { setTimeout, clearTimeout, setInterval, clearInterval };
@@ -57,7 +63,32 @@ export class TunnelClient {
     this.open();
   }
 
+  /** machine → server request (board tools, run results). Rejects when offline or without answer. */
+  request(method: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {
+    const s = this.socket;
+    if (!s || !this.connected) return Promise.reject(new Error('Keine Verbindung zum Server'));
+    const id = `c${++this.seq}`;
+    return new Promise((resolve, reject) => {
+      const timer = this.t.setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Keine Antwort vom Server auf ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      s.send(serializeWsMessage({ id, type: 'request', payload: { method, params } }));
+    });
+  }
+
+  private failPending(): void {
+    for (const [id, p] of this.pending) {
+      this.t.clearTimeout(p.timer);
+      p.reject(new Error('Verbindung zum Server getrennt'));
+      this.pending.delete(id);
+    }
+  }
+
   stop(): void {
+    this.connected = false;
+    this.failPending();
     this.stopped = true;
     if (this.retry) this.t.clearTimeout(this.retry);
     this.retry = null;
@@ -74,6 +105,7 @@ export class TunnelClient {
     s.on('open', () => {
       if (this.socket !== s) return;
       this.attempt = 0;
+      this.connected = true;
       this.o.onState('online');
       s.send(serializeWsMessage({ id: 'hello', type: 'hello', payload: { appVersion: this.o.appVersion } }));
       this.keepAlive = this.t.setInterval(
@@ -88,6 +120,8 @@ export class TunnelClient {
     s.on('close', (code) => {
       if (this.socket !== s) return;
       this.socket = null;
+      this.connected = false;
+      this.failPending();
       this.stopKeepAlive();
       if (this.stopped) return;
       // Not (yet) registered or revoked: the token is usually pasted into the server UI after the app
@@ -106,7 +140,18 @@ export class TunnelClient {
 
   private async onMessage(s: TunnelSocket, raw: string): Promise<void> {
     const parsed = parseWsMessage(raw);
-    if (!parsed.ok || parsed.message.type !== 'request') return;
+    if (!parsed.ok) return;
+    if (parsed.message.type === 'response') {
+      const p = this.pending.get(parsed.message.id);
+      if (!p) return;
+      this.pending.delete(parsed.message.id);
+      this.t.clearTimeout(p.timer);
+      const r = parsed.message.payload;
+      if (r.ok) p.resolve(r.result);
+      else p.reject(new Error(r.error.message));
+      return;
+    }
+    if (parsed.message.type !== 'request') return;
     const { id, payload } = parsed.message;
     const handler = this.o.handlers[payload.method];
     let reply;

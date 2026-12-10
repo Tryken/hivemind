@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideUpdate, isNewer, updateMessage } from './update';
+import { compareVersions, decideUpdate, isNewer, updateLabel, updateMessage } from './update';
 import { statusLabel } from './status';
 
 describe('update decision', () => {
@@ -24,6 +24,35 @@ describe('update decision', () => {
     });
     expect(updateMessage({ version: '0.2.0', releaseNotes: [{ note: 'A' }, { note: null }] }).detail).toBe('A');
     expect(updateMessage({ version: '0.2.0' }).detail).toMatch(/Verbesserungen/);
+  });
+});
+
+describe('pre-releases and update area', () => {
+  it('orders pre-releases like semver', () => {
+    expect(isNewer('0.1.0-dev.2', '0.1.0-dev.1')).toBe(true);
+    expect(isNewer('0.1.0-dev.10', '0.1.0-dev.9')).toBe(true);
+    expect(isNewer('0.1.0', '0.1.0-dev.9')).toBe(true);
+    expect(isNewer('0.1.0-dev.9', '0.1.0')).toBe(false);
+    expect(isNewer('0.1.0-dev.1', '0.1.0-dev.1')).toBe(false);
+    expect(compareVersions('1.0.0-dev.1.1', '1.0.0-dev.1')).toBeGreaterThan(0);
+    expect(compareVersions('1.0.0-dev.1', '1.0.0-dev.1.1')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-beta', '1.0.0-alpha')).toBeGreaterThan(0);
+    expect(compareVersions('1.0.0-alpha', '1.0.0-beta')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-1', '1.0.0-alpha')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-alpha', '1.0.0-1')).toBeGreaterThan(0);
+    expect(compareVersions('2', '1.9.9')).toBeGreaterThan(0);
+  });
+
+  it('labels every update phase', () => {
+    expect(updateLabel({ phase: 'idle' })).toBe('');
+    expect(updateLabel({ phase: 'checking' })).toMatch(/Suche/);
+    expect(updateLabel({ phase: 'none' })).toMatch(/neueste/);
+    expect(updateLabel({ phase: 'downloading', version: '0.2.0', percent: 41.6 })).toBe(
+      'Version 0.2.0 wird geladen … 42 %',
+    );
+    expect(updateLabel({ phase: 'ready', version: '0.2.0' })).toBe('Version 0.2.0 ist bereit.');
+    expect(updateLabel({ phase: 'error', message: '404' })).toBe('Update fehlgeschlagen: 404');
+    expect(updateLabel({ phase: 'dev' })).toMatch(/installierten/);
   });
 });
 

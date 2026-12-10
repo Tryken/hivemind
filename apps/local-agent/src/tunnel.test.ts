@@ -215,4 +215,38 @@ describe('TunnelClient', () => {
     client.stop();
     vi.useRealTimers();
   });
+
+  it('sends requests to the server and settles them by response, timeout or disconnect', async () => {
+    const { client, sockets } = setup();
+    await expect(client.request('board.comment', {})).rejects.toThrow('Keine Verbindung zum Server');
+    client.start();
+    const s = sockets[0]!;
+    s.emit('open');
+    const ok = client.request('board.comment', { body: 'x' });
+    const bad = client.request('board.comment', {});
+    const [a, b] = s.sent.filter((m) => m.type === 'request');
+    expect(a).toMatchObject({ payload: { method: 'board.comment', params: { body: 'x' } } });
+    s.emit('message', JSON.stringify({ id: a!.id, type: 'response', payload: { ok: true, result: 1 } }));
+    s.emit(
+      'message',
+      JSON.stringify({ id: b!.id, type: 'response', payload: { ok: false, error: { code: 'x', message: 'nein' } } }),
+    );
+    s.emit('message', JSON.stringify({ id: 'unknown', type: 'response', payload: { ok: true } }));
+    await expect(ok).resolves.toBe(1);
+    await expect(bad).rejects.toThrow('nein');
+
+    const slow = client.request('x', {}, 500);
+    vi.advanceTimersByTime(500);
+    await expect(slow).rejects.toThrow('Keine Antwort vom Server auf x');
+
+    const cut = client.request('x', {});
+    s.emit('close', 1006);
+    await expect(cut).rejects.toThrow('Verbindung zum Server getrennt');
+    vi.advanceTimersByTime(1000);
+    sockets[1]!.emit('open');
+    const stopped = client.request('x', {});
+    client.stop();
+    await expect(stopped).rejects.toThrow('getrennt');
+    vi.useRealTimers();
+  });
 });

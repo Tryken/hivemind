@@ -34,11 +34,44 @@ document.getElementById('regenerate').addEventListener('click', async () => {
 
 window.hivemind.onState(showState);
 
+// Same texts as src/update.ts updateLabel (the window has no bundler).
+function updateText(s) {
+  switch (s.phase) {
+    case 'checking':
+      return 'Suche nach Updates …';
+    case 'none':
+      return 'Du hast die neueste Version.';
+    case 'downloading':
+      return 'Version ' + s.version + ' wird geladen … ' + Math.round(s.percent) + ' %';
+    case 'ready':
+      return 'Version ' + s.version + ' ist bereit.';
+    case 'error':
+      return 'Update fehlgeschlagen: ' + s.message;
+    case 'dev':
+      return 'Updates gibt es nur in der installierten App.';
+    default:
+      return '';
+  }
+}
+
+function showUpdate(s) {
+  document.getElementById('update-text').textContent = updateText(s);
+  document.getElementById('install').hidden = s.phase !== 'ready';
+  document.getElementById('check').disabled = s.phase === 'checking' || s.phase === 'downloading';
+}
+
+document.getElementById('check').addEventListener('click', () => window.hivemind.checkUpdate());
+document.getElementById('install').addEventListener('click', () => window.hivemind.installUpdate());
+window.hivemind.onUpdate(showUpdate);
+
 async function init() {
   const s = await window.hivemind.load();
   for (const f of fields) form.elements[f].value = s[f] ?? '';
   form.elements.autostart.checked = s.autostart;
-  document.getElementById('version').textContent = 'Version ' + (await window.hivemind.version());
+  const version = await window.hivemind.version();
+  document.getElementById('version').textContent = '';
+  document.getElementById('app-version').textContent = version;
+  showUpdate(await window.hivemind.updateState());
   showState(await window.hivemind.state());
   await showToken();
 }

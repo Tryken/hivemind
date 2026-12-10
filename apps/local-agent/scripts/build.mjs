@@ -8,7 +8,7 @@ const common = {
   format: 'cjs',
   sourcemap: true,
   // ws optionally requires native add-ons; without them it falls back to JS
-  external: ['electron', 'electron-updater', 'bufferutil', 'utf-8-validate'],
+  external: ['electron', 'electron-updater', 'bufferutil', 'utf-8-validate', '@anthropic-ai/claude-agent-sdk'],
 };
 await build({ ...common, entryPoints: ['src/electron/main.ts'], outfile: 'dist/main.js' });
 await build({ ...common, entryPoints: ['src/preload.ts'], outfile: 'dist/preload.js' });

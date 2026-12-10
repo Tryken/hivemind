@@ -33,6 +33,16 @@
         </div>
         <button type="button" id="regenerate" class="link">Neues Token erzeugen</button>
       </section>
+      <section class="token" aria-labelledby="update-title">
+        <div class="row">
+          <h2 id="update-title">Version <span id="app-version"></span></h2>
+          <button type="button" id="check" class="secondary">Nach Updates suchen</button>
+        </div>
+        <div class="row">
+          <span id="update-text" class="muted" aria-live="polite"></span>
+          <button type="button" id="install" hidden>Jetzt aktualisieren</button>
+        </div>
+      </section>
       <form id="form" novalidate>
         <label
           >Server-Adresse

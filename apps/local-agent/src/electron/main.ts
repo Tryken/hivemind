@@ -7,8 +7,11 @@ import { join } from 'node:path';
 import { parseStored, tunnelUrl, validateSettings, type Settings } from '../settings';
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
+import { RunManager, type SdkLike } from '../runner';
+import { ensureWorktree } from '../git';
+import { readFile } from 'node:fs/promises';
 import { statusLabel, type ConnectionState } from '../status';
-import { decideUpdate, updateMessage, type UpdateInfo } from '../update';
+import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
@@ -19,7 +22,7 @@ let settings: Settings;
 let tray: Tray | null = null;
 let win: BrowserWindow | null = null;
 let state: ConnectionState = 'unconfigured';
-const runningAgents = 0;
+let runningAgents = 0;
 let pendingUpdate: UpdateInfo | null = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -52,6 +55,21 @@ function setState(next: ConnectionState) {
   win?.webContents.send('tunnel:state', state);
 }
 
+/** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
+const runner = new RunManager({
+  sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
+  request: (method, params, timeoutMs) =>
+    tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
+  ensureWorktree: (repo, branch, base) => ensureWorktree(repo, branch, base),
+  readFile: (p) => readFile(p),
+  onChange: (n) => {
+    const wasBusy = runningAgents > 0;
+    runningAgents = n;
+    refreshTray();
+    if (wasBusy && n === 0) onAgentsIdle();
+  },
+});
+
 function startTunnel() {
   tunnel?.stop();
   tunnel = null;
@@ -64,6 +82,8 @@ function startTunnel() {
     handlers: {
       ping: () => ({ pong: true }),
       'machine.info': () => ({ appVersion: app.getVersion(), platform: platform(), hostname: settings.machineName }),
+      'run.start': (params) => runner.start(params),
+      'run.stop': (params) => runner.stop(params),
     },
     onState: setState,
   });
@@ -94,7 +114,7 @@ function openSettings() {
   if (win) return win.focus();
   win = new BrowserWindow({
     width: 460,
-    height: 700,
+    height: 820,
     resizable: false,
     title: 'Hivemind',
     icon: join(__dirname, '../assets/icon.png'),
@@ -120,10 +140,27 @@ async function promptUpdate(info: UpdateInfo) {
   if (response === 0) autoUpdater.quitAndInstall();
 }
 
+let updatePhase: UpdatePhase = { phase: 'idle' };
+function setUpdatePhase(next: UpdatePhase) {
+  updatePhase = next;
+  win?.webContents.send('update:state', updatePhase);
+}
+
 function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = false;
+  // a pre-release build also offers newer pre-releases (electron-updater default), a release only releases
+  autoUpdater.on('checking-for-update', () => setUpdatePhase({ phase: 'checking' }));
+  autoUpdater.on('update-not-available', () => setUpdatePhase({ phase: 'none' }));
+  autoUpdater.on('update-available', (info) =>
+    setUpdatePhase({ phase: 'downloading', version: info.version, percent: 0 }),
+  );
+  autoUpdater.on('download-progress', (p) =>
+    setUpdatePhase({ phase: 'downloading', version: pendingVersion(), percent: p.percent }),
+  );
+  autoUpdater.on('error', (err) => setUpdatePhase({ phase: 'error', message: err.message.split('\n')[0]! }));
   autoUpdater.on('update-downloaded', (info) => {
+    setUpdatePhase({ phase: 'ready', version: info.version });
     const decision = decideUpdate(app.getVersion(), info, runningAgents);
     if (decision === 'prompt') void promptUpdate(info);
     if (decision === 'wait-for-agents') pendingUpdate = info;
@@ -133,6 +170,33 @@ function setupUpdater() {
     setInterval(() => void autoUpdater.checkForUpdates(), 6 * 60 * 60 * 1000);
   }
 }
+
+function pendingVersion(): string {
+  return updatePhase.phase === 'downloading' ? updatePhase.version : '';
+}
+
+/** Settings window buttons */
+ipcMain.handle('update:state', () => (app.isPackaged ? updatePhase : { phase: 'dev' }));
+ipcMain.handle('update:check', () => {
+  if (!app.isPackaged) return setUpdatePhase({ phase: 'dev' });
+  void autoUpdater.checkForUpdates().catch((err: Error) => setUpdatePhase({ phase: 'error', message: err.message }));
+});
+ipcMain.handle('update:install', async () => {
+  if (updatePhase.phase !== 'ready') return;
+  if (runningAgents > 0) {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Agenten laufen',
+      message: `${runningAgents} Agent${runningAgents === 1 ? '' : 'en'} arbeiten gerade.`,
+      detail: 'Beim Aktualisieren werden sie abgebrochen und später neu gestartet.',
+      buttons: ['Trotzdem aktualisieren', 'Abbrechen'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+  }
+  autoUpdater.quitAndInstall();
+});
 
 /** Called by the runner (M4) when the last agent finished. */
 export function onAgentsIdle() {
