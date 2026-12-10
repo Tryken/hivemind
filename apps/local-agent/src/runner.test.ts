@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunStart } from '@ab/shared';
 import { DEFAULT_AGENT_CONFIG } from '@ab/shared';
+import type { CodegraphResult } from './codegraph';
 import { boardToolNames, mimeOf, orchestratorToolNames, RunManager, toMs, type SdkLike } from './runner';
 
 type Tool = {
@@ -59,6 +60,12 @@ function setup(script: Script, request = vi.fn(async (_m: string, _p: unknown) =
     readFile: vi.fn(async () => Buffer.from('png')),
     sleep: async () => undefined,
     onChange: (n: number) => changes.push(n),
+    codegraph: vi.fn(
+      async (cwd: string): Promise<CodegraphResult> => ({
+        ok: true,
+        server: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd },
+      }),
+    ),
   };
   return { mgr: new RunManager(deps), deps, seen, finished, request, changes };
 }
@@ -104,8 +111,12 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 25,
-      allowedTools: boardToolNames,
+      allowedTools: [...boardToolNames, 'mcp__codegraph'],
+      mcpServers: {
+        codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
+      },
     });
+    expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board', 'codegraph']);
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
     expect(seen.options!.pathToClaudeCodeExecutable).toBeUndefined();
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
@@ -240,6 +251,49 @@ describe('RunManager', () => {
   });
 });
 
+describe('RunManager codegraph fallback', () => {
+  it.each([
+    ['missing', async (): Promise<CodegraphResult> => ({ ok: false, warning: 'CodeGraph nicht gefunden' })],
+    [
+      'throwing',
+      async (): Promise<CodegraphResult> => {
+        throw new Error('boom');
+      },
+    ],
+  ])('keeps the run going without codegraph (%s) and posts a hint', async (_n, check) => {
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    (s.deps as { codegraph: unknown }).codegraph = check;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    s.mgr.start(start());
+    expect(await s.finished).toMatchObject({ status: 'done' });
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(Object.keys(s.seen.options!.mcpServers as object)).toEqual(['board']);
+    expect(s.request).toHaveBeenCalledWith('board.comment', {
+      runId: 'r1',
+      body: expect.stringContaining('CodeGraph'),
+    });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('survives a failing hint comment', async () => {
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    (s.deps as { codegraph: unknown }).codegraph = async () => ({ ok: false, warning: 'x' });
+    const base = s.request.getMockImplementation()!;
+    s.request.mockImplementation(async (m: string, p: unknown) => {
+      if (m === 'board.comment') throw new Error('down');
+      return base(m, p);
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    s.mgr.start(start());
+    expect(await s.finished).toMatchObject({ status: 'done' });
+  });
+});
+
 describe('RunManager orchestrator', () => {
   it('uses board-wide tools only and reports its final text as reply', async () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
@@ -259,6 +313,8 @@ describe('RunManager orchestrator', () => {
       pathToClaudeCodeExecutable: 'C:\\app.asar.unpacked\\claude.exe',
     });
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
+    expect(deps.codegraph).not.toHaveBeenCalled();
+    expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board']);
     expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
       'board.list_tickets',
       'board.create_tickets',
