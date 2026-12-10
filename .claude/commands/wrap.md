@@ -1,0 +1,1 @@
+End of session. Overwrite `docs/progress.md` (≤30 lines: milestone, done, next step, open issues). Append any new decisions as one-liners to `docs/decisions.md`. Commit with a short message. Reply in ≤3 lines.

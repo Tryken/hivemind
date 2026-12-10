@@ -1,1 +1,8 @@
-# hivemind
+# Hivemind
+
+Self-hosted Kanban-Board, auf dem KI-Agenten Tickets abarbeiten. Tickets sind das Gedächtnis, Agenten sind austauschbar.
+
+- Spezifikation: [docs/spec.md](docs/spec.md)
+- Roadmap: [docs/roadmap.md](docs/roadmap.md)
+- Start mit Claude Code: [KICKOFF.md](KICKOFF.md)
+- Design: [design/README.md](design/README.md)
