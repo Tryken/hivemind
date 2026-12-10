@@ -59,6 +59,10 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
+## Ticket löschen
+
+Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage werden Ticket, Kommentare, Anhänge und Agentenläufe gelöscht. Arbeitet gerade ein Agent daran, wird er gestoppt. Sein Branch im Repo bleibt erhalten.
+
 ## Agenten
 
 Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.

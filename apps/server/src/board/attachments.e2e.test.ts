@@ -1,3 +1,6 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONFIG } from '../config';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Attachment, TicketDetail } from '@ab/shared';
@@ -31,6 +34,14 @@ describe('attachments', () => {
     expect(file.headers['content-type']).toBe('image/png');
     expect(file.headers['content-disposition']).toMatch(/^inline/);
     expect(file.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('removes the files when the ticket is deleted', async () => {
+    const a = (await upload('weg.png', 'image/png')).json<Attachment>();
+    expect((await app.inject({ method: 'DELETE', url: '/api/tickets/CBS-1', cookies })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/attachments/${a.id}`, cookies })).statusCode).toBe(404);
+    const dir = join(app.get(CONFIG).dataDir, 'attachments');
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
   });
 
   it('forces risky types to download', async () => {

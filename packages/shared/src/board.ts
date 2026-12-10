@@ -159,6 +159,8 @@ export type BoardEvent =
   | MachineEvent
   | { name: 'run.upserted'; data: AgentRun }
   | { name: 'queue.changed'; data: QueueState }
+  /** internal: agents of a deleted ticket must stop on their machines; browsers ignore it */
+  | { name: 'runs.cancel'; data: { runs: { id: string; machineId: string }[] } }
   /** internal: a ticket was created in or moved into a column (queue trigger); browsers ignore it */
   | { name: 'ticket.entered'; data: { ticketId: string; projectId: string; columnId: string } };
 

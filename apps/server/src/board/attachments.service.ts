@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { createReadStream, type ReadStream } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -31,6 +31,11 @@ export class AttachmentsService {
   ) {}
 
   private root = () => resolve(this.config.dataDir, 'attachments');
+
+  /** Files of a deleted ticket; rows are gone by cascade. */
+  async removeTicketFiles(ticketId: string): Promise<void> {
+    await rm(join(this.root(), ticketId), { recursive: true, force: true });
+  }
 
   async add(ticketKey: string, file: { fileName: string; mimeType: string; data: Buffer }): Promise<Attachment> {
     if (file.data.length > MAX_ATTACHMENT_BYTES) throw new PayloadTooLargeException('Datei ist größer als 20 MB');

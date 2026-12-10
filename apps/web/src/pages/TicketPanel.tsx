@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FileText, Paperclip, Pencil, X } from 'lucide-react';
+import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
-import { useAddComment, useTicket, useUpdateTicket, useUpload } from '../api/board';
+import { useAddComment, useDeleteTicket, useTicket, useUpdateTicket, useUpload } from '../api/board';
 import { AgentRuns } from '../components/AgentRuns';
 import { QuestionForm } from '../components/QuestionForm';
 import { useAnswer } from '../api/runs';
@@ -107,6 +107,7 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
   const answer = useAnswer(ticketKey);
+  const remove = useDeleteTicket(board.project.key);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [comment, setComment] = useState('');
@@ -141,6 +142,21 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
       <header className="flex items-center gap-2 border-b border-line px-4 py-[10px]">
         <span className="mono text-ink-muted">{ticketKey}</span>
         <span className="flex-1" />
+        {t && (
+          <IconButton
+            label="Ticket löschen"
+            icon={<Trash2 size={16} />}
+            onClick={() => {
+              if (
+                !window.confirm(
+                  `${t.key} löschen? Kommentare, Anhänge und Agentenläufe gehen verloren. Laufende Agenten werden gestoppt.`,
+                )
+              )
+                return;
+              remove.mutate(t, { onSuccess: onClose });
+            }}
+          />
+        )}
         <IconButton label="Schließen" icon={<X size={16} />} onClick={onClose} />
       </header>
       {detail.isPending ? (

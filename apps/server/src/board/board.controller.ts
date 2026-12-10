@@ -13,10 +13,14 @@ import {
 import { parseBody } from '../common/zod';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from './board.service';
+import { AttachmentsService } from './attachments.service';
 
 @Controller()
 export class BoardController {
-  constructor(private readonly board: BoardService) {}
+  constructor(
+    private readonly board: BoardService,
+    private readonly attachments: AttachmentsService,
+  ) {}
 
   @Get('projects')
   listProjects() {
@@ -88,8 +92,10 @@ export class BoardController {
 
   @Delete('tickets/:key')
   @HttpCode(204)
-  deleteTicket(@Param('key') key: string) {
-    return this.board.deleteTicket(key);
+  async deleteTicket(@Param('key') key: string) {
+    const { ticket } = await this.board.ticketByKey(key);
+    await this.board.deleteTicket(key);
+    await this.attachments.removeTicketFiles(ticket.id);
   }
 
   @Post('tickets/:key/comments')

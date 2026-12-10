@@ -280,10 +280,22 @@ describe('agent runs, queue and board tools', () => {
     await until(async () => (await runs('HM-2'))[0]!.status === 'running', 'running after retry');
   });
 
+  it('deleting a ticket stops its running agent', async () => {
+    await finish(machine.starts.at(-1)!.runId, 'done');
+    await req('POST', '/projects/HM/tickets', { title: 'Weg damit', columnId: col('Bereit').id });
+    const before = machine.starts.length;
+    await until(() => machine.starts.length > before, 'start');
+    const runId = machine.starts.at(-1)!.runId;
+    const key = machine.starts.at(-1)!.ticketKey;
+    expect((await req('DELETE', `/tickets/${key}`)).statusCode).toBe(204);
+    await until(() => machine.stops.includes(runId), 'stop sent');
+    expect((await req('GET', `/tickets/${key}`)).statusCode).toBe(404);
+  });
+
   it('ignores triggers without a role and tools before the module wired', async () => {
     const tools = app.get(AgentToolsService);
     await req('POST', '/projects/HM/tickets', { title: 'Ohne Agent', columnId: col('Fertig').id });
-    expect(await runs('HM-4')).toEqual([]);
+    expect(await runs('HM-5')).toEqual([]);
     await expect(
       tools.handle('nope', 'board.comment', { runId: '00000000-0000-4000-8000-000000000000', body: 'x' }),
     ).rejects.toThrow('Lauf nicht gefunden');

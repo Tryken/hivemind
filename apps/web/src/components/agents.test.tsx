@@ -251,3 +251,30 @@ describe('TicketPanel with a question', () => {
     expect(await screen.findByText('Antwort nicht gesendet')).toBeTruthy();
   });
 });
+
+describe('deleting a ticket', () => {
+  it('asks first, deletes, closes the panel and reports errors', async () => {
+    const b = makeBoard();
+    let fail = true;
+    const calls = mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /projects/CBS/runs': () => [],
+      'GET /queue': () => ({ pausedUntil: null, running: 0, queued: 0 }),
+      'GET /tickets/:key/runs': () => [],
+      'GET /tickets/:key': () => ({ ticket: b.tickets[0]!, comments: [], attachments: [] }),
+      'DELETE /tickets/:key': () => (fail ? status(500, 'kaputt') : undefined),
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    render(<Toaster />);
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ticket löschen' }));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Ticket löschen' }));
+    expect(await screen.findByText('Ticket nicht gelöscht')).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Ticket löschen' }));
+    expect(await screen.findByText('CBS-1 gelöscht')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('CBS-1')).toBeNull());
+    confirm.mockRestore();
+  });
+});

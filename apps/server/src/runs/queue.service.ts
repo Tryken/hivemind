@@ -173,6 +173,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     } else if (e.name === 'machine.upserted') {
       if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
       await this.tick();
+    } else if (e.name === 'runs.cancel') {
+      for (const r of e.data.runs)
+        await this.machines.hub.call(r.machineId, 'run.stop', { runId: r.id }, 5_000).catch(() => undefined);
     } else if (e.name === 'project.upserted') {
       await this.tick();
     }

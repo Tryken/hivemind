@@ -27,7 +27,7 @@ import {
   type Attachment,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { attachments, boardColumns, comments, machines, projects, tickets, users } from '../db/schema';
+import { agentRuns, attachments, boardColumns, comments, machines, projects, tickets, users } from '../db/schema';
 import { EventsService } from '../events/events.service';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -347,8 +347,15 @@ export class BoardService {
     return dto;
   }
 
+  /** Deletes ticket, comments, attachments and runs; agents still working on it are stopped first. */
   async deleteTicket(key: string): Promise<void> {
     const { ticket } = await this.ticketByKey(key);
+    const running = await this.db
+      .select({ id: agentRuns.id, machineId: agentRuns.machineId })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'running')));
+    const cancel = running.filter((r): r is { id: string; machineId: string } => !!r.machineId);
+    if (cancel.length) this.events.emit({ name: 'runs.cancel', data: { runs: cancel } });
     await this.db.transaction(async (tx) => {
       await tx.delete(tickets).where(eq(tickets.id, ticket.id));
       await tx

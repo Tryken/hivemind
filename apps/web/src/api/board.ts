@@ -43,6 +43,7 @@ export const boardApi = {
   updateColumn: (id: string, input: { name?: string; position?: number }) =>
     api<Column[]>(`/columns/${id}`, { method: 'PATCH', body: input }),
   deleteColumn: (id: string) => api<void>(`/columns/${id}`, { method: 'DELETE' }),
+  deleteTicket: (ticketKey: string) => api<void>(`/tickets/${ticketKey}`, { method: 'DELETE' }),
   columnTickets: (id: string, offset: number) => api<Ticket[]>(`/columns/${id}/tickets?offset=${offset}`),
   notifications: () => api<Notification[]>('/notifications'),
   markRead: (ids: string[] | 'all') => api<void>('/notifications/read', { method: 'POST', body: { ids } }),
@@ -72,6 +73,22 @@ export const useTicket = (ticketKey: string | undefined) =>
     queryFn: () => boardApi.ticket(ticketKey!),
     enabled: !!ticketKey,
   });
+
+/** Removes the ticket from the cached board right away; the live event confirms it for other tabs. */
+export function useDeleteTicket(projectKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ticket: Ticket) => boardApi.deleteTicket(ticket.key),
+    onSuccess: (_r, ticket) => {
+      qc.setQueryData<Board>(keys.board(projectKey), (b) =>
+        b ? { ...b, tickets: b.tickets.filter((t) => t.id !== ticket.id) } : b,
+      );
+      qc.removeQueries({ queryKey: keys.ticket(ticket.key) });
+      toast.success(`${ticket.key} gelöscht`);
+    },
+    onError: (err) => toast.error('Ticket nicht gelöscht', err instanceof Error ? err.message : undefined),
+  });
+}
 
 /** M3b: next page of a long column, merged into the cached board. */
 export function useLoadMore(projectKey: string) {
