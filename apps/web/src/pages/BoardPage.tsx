@@ -24,11 +24,13 @@ import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
-import type { Board, Column, Ticket } from '@ab/shared';
+import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
+import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
 import {
   AgentAvatar,
+  AgentStatus,
   Button,
   EmptyState,
   ErrorState,
@@ -40,7 +42,18 @@ import {
 import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
 
-export function TicketCard({ ticket, dragging, onOpen }: { ticket: Ticket; dragging?: boolean; onOpen?: () => void }) {
+export function TicketCard({
+  ticket,
+  dragging,
+  onOpen,
+  run,
+}: {
+  ticket: Ticket;
+  dragging?: boolean;
+  onOpen?: () => void;
+  run?: AgentRun;
+}) {
+  const state = runState(run);
   const qc = useQueryClient();
   return (
     <article
@@ -55,7 +68,9 @@ export function TicketCard({ ticket, dragging, onOpen }: { ticket: Ticket; dragg
       className={`flex cursor-pointer flex-col gap-2 rounded-lg border bg-surface p-3 transition duration-base ease-out ${
         dragging
           ? 'rotate-[1.5deg] scale-[1.03] border-control-border shadow-drag'
-          : 'border-line shadow-card hover:-translate-y-px hover:border-control-border hover:shadow-hover'
+          : state === 'waiting'
+            ? 'border-wait shadow-card hover:-translate-y-px hover:shadow-hover'
+            : 'border-line shadow-card hover:-translate-y-px hover:border-control-border hover:shadow-hover'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -63,9 +78,12 @@ export function TicketCard({ ticket, dragging, onOpen }: { ticket: Ticket; dragg
         {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
       </div>
       <div className="body-strong">{ticket.title}</div>
-      {(ticket.assignedRole || ticket.commentCount > 0) && (
+      {(ticket.assignedRole || ticket.commentCount > 0 || state) && (
         <div className="flex items-center justify-between">
-          <span>{ticket.assignedRole && <AgentAvatar role={ticket.assignedRole} small />}</span>
+          <span className="inline-flex items-center gap-2">
+            {(run?.role ?? ticket.assignedRole) && <AgentAvatar role={run?.role ?? ticket.assignedRole!} small />}
+            {state && <AgentStatus state={state} />}
+          </span>
           {ticket.commentCount > 0 && (
             <span className="inline-flex items-center gap-1 text-[12px] text-ink-muted">
               <MessageSquare size={13} />
@@ -78,7 +96,7 @@ export function TicketCard({ ticket, dragging, onOpen }: { ticket: Ticket; dragg
   );
 }
 
-function SortableCard({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
+function SortableCard({ ticket, onOpen, run }: { ticket: Ticket; onOpen: () => void; run?: AgentRun }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: ticket.id });
   return (
     <motion.div
@@ -89,7 +107,7 @@ function SortableCard({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }
       {...attributes}
       {...listeners}
     >
-      <TicketCard ticket={ticket} onOpen={onOpen} />
+      <TicketCard ticket={ticket} onOpen={onOpen} run={run} />
     </motion.div>
   );
 }
@@ -204,7 +222,17 @@ function AddColumn({ projectKey }: { projectKey: string }) {
   );
 }
 
-function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; onOpen: (t: Ticket) => void }) {
+function BoardColumn({
+  board,
+  column,
+  onOpen,
+  runs,
+}: {
+  board: Board;
+  column: Column;
+  onOpen: (t: Ticket) => void;
+  runs: Map<string, AgentRun>;
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const [adding, setAdding] = useState(false);
   const list = ticketsIn(board, column.id);
@@ -231,7 +259,7 @@ function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; 
       <div className="flex min-h-[48px] flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1">
         <SortableContext items={list.map((t) => t.id)} strategy={verticalListSortingStrategy}>
           {list.map((t) => (
-            <SortableCard key={t.id} ticket={t} onOpen={() => onOpen(t)} />
+            <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
           ))}
         </SortableContext>
         {hidden > 0 && (
@@ -275,6 +303,9 @@ export function BoardPage() {
   const navigate = useNavigate();
   const board = useBoard(projectKey);
   const move = useMoveTicket(projectKey);
+  const runs = useProjectRuns(board.data?.project.id ?? '', projectKey);
+  const queue = useQueue();
+  const runByTicket = new Map((runs.data ?? []).map((r) => [r.ticketId ?? '', r]));
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -308,6 +339,12 @@ export function BoardPage() {
           {data.project.paused && (
             <span className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">Pausiert</span>
           )}
+          {queue.data?.pausedUntil && (
+            <span role="status" className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">
+              5h-Limit erreicht · Agenten warten bis{' '}
+              {new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
           <span className="flex-1" />
           <Link
             to={`/p/${data.project.key}/settings`}
@@ -332,12 +369,12 @@ export function BoardPage() {
         >
           <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
             {data.columns.map((c) => (
-              <BoardColumn key={c.id} board={data} column={c} onOpen={open} />
+              <BoardColumn key={c.id} board={data} column={c} onOpen={open} runs={runByTicket} />
             ))}
             <AddColumn projectKey={data.project.key} />
           </div>
           <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
-            {active ? <TicketCard ticket={active} dragging /> : null}
+            {active ? <TicketCard ticket={active} run={runByTicket.get(active.id)} dragging /> : null}
           </DragOverlay>
         </DndContext>
       </div>

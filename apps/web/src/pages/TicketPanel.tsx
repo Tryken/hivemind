@@ -5,6 +5,10 @@ import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, X } from 'lucide-react';
 import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
 import { useAddComment, useTicket, useUpdateTicket, useUpload } from '../api/board';
+import { AgentRuns } from '../components/AgentRuns';
+import { QuestionForm } from '../components/QuestionForm';
+import { useAnswer } from '../api/runs';
+import type { StoredQuestion } from '@ab/shared';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
 const PRIORITIES = [
@@ -102,6 +106,7 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
   const detail = useTicket(ticketKey);
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
+  const answer = useAnswer(ticketKey);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [comment, setComment] = useState('');
@@ -200,6 +205,19 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
             </dd>
           </dl>
 
+          {detail.data.comments
+            .filter((c) => c.question && !c.answers)
+            .map((c) => (
+              <QuestionForm
+                key={c.id}
+                comment={c as typeof c & { question: StoredQuestion }}
+                busy={answer.isPending}
+                onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
+              />
+            ))}
+
+          <AgentRuns ticketId={t.id} ticketKey={t.key} />
+
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <h2 className="heading m-0">Beschreibung</h2>
@@ -271,7 +289,13 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
                     <span className="text-[13px] font-semibold">{c.authorName}</span>
                     <span className="text-[12px] text-ink-muted">{time(c.createdAt)}</span>
                   </div>
-                  <MarkdownView source={c.body} />
+                  {c.question && c.answers ? (
+                    <QuestionForm comment={c as typeof c & { question: StoredQuestion }} onSubmit={() => undefined} />
+                  ) : c.question ? (
+                    <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
+                  ) : (
+                    <MarkdownView source={c.body} />
+                  )}
                 </div>
               </motion.div>
             ))}
