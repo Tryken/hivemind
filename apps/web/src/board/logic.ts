@@ -1,4 +1,4 @@
-import type { Board, BoardEvent, Column, Notification, Ticket, TicketDetail } from '@ab/shared';
+import type { Board, BoardEvent, Column, Comment, Notification, Ticket, TicketDetail } from '@ab/shared';
 
 const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
 
@@ -73,6 +73,14 @@ export function patchTicketDetail(detail: TicketDetail, event: BoardEvent): Tick
   }
   return detail;
 }
+
+/** Older comments go in front; duplicates are skipped. */
+export function prependComments(detail: TicketDetail, page: Comment[]): TicketDetail {
+  const known = new Set(detail.comments.map((c) => c.id));
+  return { ...detail, comments: [...page.filter((c) => !known.has(c.id)), ...detail.comments] };
+}
+
+export const hasOlderComments = (detail: TicketDetail): boolean => detail.comments.length < detail.ticket.commentCount;
 
 /** Merges a loaded page of a long column and lowers its hidden counter. */
 export function appendPage(board: Board, columnId: string, page: Ticket[]): Board {
