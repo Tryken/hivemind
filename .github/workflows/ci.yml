@@ -21,6 +21,20 @@ jobs:
       - run: pnpm test:cov
       - run: pnpm --filter @ab/web build && pnpm --filter @ab/server build
 
+  # The tray app runs on Windows: catch path and git quirks before a release does.
+  windows-app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @ab/local-agent test
+      - run: pnpm --filter @ab/local-agent dist:win
+
   docker:
     runs-on: ubuntu-latest
     steps:

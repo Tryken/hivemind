@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunStart } from '@ab/shared';
 import { DEFAULT_AGENT_CONFIG } from '@ab/shared';
@@ -125,7 +126,7 @@ describe('RunManager', () => {
     const result = await finished;
     expect(result).toMatchObject({ status: 'waiting', usage: { inputTokens: 2, outputTokens: 2, cacheTokens: 0 } });
     expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
-    expect(deps.readFile).toHaveBeenCalledWith('/wt/HM-1-x/shots/a.png');
+    expect(deps.readFile).toHaveBeenCalledWith(join('/wt/HM-1-x', 'shots/a.png'));
     const attach = request.mock.calls.find((c) => c[0] === 'board.attach_file')![1];
     expect(attach).toMatchObject({
       runId: 'r1',

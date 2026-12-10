@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 /** Runs git without a shell; resolves stdout, rejects with git's message. */
@@ -20,16 +21,22 @@ export const worktreePath = (repoPath: string, branch: string): string =>
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
  */
-export async function ensureWorktree(repoPath: string, branch: string, base: string, run: Git = git): Promise<string> {
+export async function ensureWorktree(
+  repoPath: string,
+  branch: string,
+  base: string,
+  run: Git = git,
+  exists: (p: string) => boolean = existsSync,
+): Promise<string> {
   const dir = worktreePath(repoPath, branch);
-  const list = await run(repoPath, ['worktree', 'list', '--porcelain']);
-  const known = list
-    .split('\n')
-    .filter((l) => l.startsWith('worktree '))
-    .map((l) => l.slice('worktree '.length).trim());
-  if (known.some((p) => p.replace(/\\/g, '/') === dir.replace(/\\/g, '/'))) return dir;
-  const exists = await run(repoPath, ['branch', '--list', branch]);
-  if (exists.trim()) await run(repoPath, ['worktree', 'add', dir, branch]);
+  // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
+  if (exists(dir)) {
+    const head = await run(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '');
+    if (head.trim() === branch) return dir;
+    throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
+  }
+  const known = await run(repoPath, ['branch', '--list', branch]);
+  if (known.trim()) await run(repoPath, ['worktree', 'add', dir, branch]);
   else await run(repoPath, ['worktree', 'add', '-b', branch, dir, base]);
   return dir;
 }

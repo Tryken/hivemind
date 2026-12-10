@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -19,6 +19,9 @@ describe('git worktrees', () => {
     await git(repo, ['branch', 'HM-2-old']);
     const dir2 = await ensureWorktree(repo, 'HM-2-old', 'dev');
     expect((await git(dir2, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-2-old');
+
+    mkdirSync(worktreePath(repo, 'HM-3-blocked'), { recursive: true });
+    await expect(ensureWorktree(repo, 'HM-3-blocked', 'dev')).rejects.toThrow(/kein Arbeitsordner/);
   });
 
   it('reports git errors readably', async () => {
