@@ -20,3 +20,4 @@
 2026-12-10 · tailwind · keep default 4px spacing scale (equals space-\* tokens) · sizes like h-10 need it
 2026-12-10 · columns · position not unique in DB · reorder in one transaction without constraint juggling
 2026-12-10 · docs · documentation/ for humans (German), docs/ stays agent memory · different readers
+2026-12-10 · ui · Seitenentwürfe im Claude-Design-Canvas „Hivemind Seiten“ (https://claude.ai/artifact/E4ie9QJtYEEkNdPFWjj4dm), Seitenleiste statt Kopfzeile als Navigation · Vorlage für P-01..P-13
