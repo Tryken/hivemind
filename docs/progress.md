@@ -12,6 +12,5 @@ Done M3:
 - Design canvas "Hivemind Seiten" (P-01..P-13): https://claude.ai/artifact/E4ie9QJtYEEkNdPFWjj4dm
   Next: M3b first item (virtualized columns), see roadmap
   Open issues:
-- Canvas artboard P-10 still shows the old flow (token shown by server); update to "paste token from app"
 - Web shell still uses the header; canvas proposes a sidebar (waiting for user OK)
 - Electron main (tray wiring) only smoke-tested via build, not run on Windows yet
