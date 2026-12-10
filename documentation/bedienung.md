@@ -70,6 +70,8 @@ Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestra
 
 Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
 
+**Bilder im Chat:** Schreib `attachment:<Ticket>/<ID>` (z. B. `attachment:HM-12/123e4567-…`), dann zeigt der Chat den Anhang als Bild. Der Orchestrator kennt nur diesen Text, nie die Bilddaten. Er kann die Anhänge eines Tickets des eigenen Projekts auflisten und Referenzen in seiner Antwort unverändert übernehmen. Ist die Referenz ungültig oder der Anhang gelöscht, steht dort „Bild nicht gefunden“. Während des Ladens siehst du einen Platzhalter.
+
 Tipp: Vor einer großen Liste das Projekt pausieren, die Tickets durchsehen und dann die Pause wieder aufheben.
 
 ## Ticket löschen

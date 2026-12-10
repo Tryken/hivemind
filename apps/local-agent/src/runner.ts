@@ -190,6 +190,12 @@ export class RunManager {
       sdk.tool('list_tickets', 'List tickets, optionally of one column.', { column: s.optional() }, (a) =>
         call('board.list_tickets', a),
       ),
+      sdk.tool(
+        'list_attachments',
+        'List attachment metadata (id, file name, type, ref) of a ticket. Never returns bytes.',
+        { ticket: s },
+        (a) => call('board.list_attachments', a),
+      ),
       sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
         call('board.create_tickets', a),
       ),

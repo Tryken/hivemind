@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
-import type { ChatMessage, ChatState } from '@ab/shared';
+import { parseAttachmentRef, type ChatMessage, type ChatState } from '@ab/shared';
 import { mockApi, renderAt, status } from '../test-utils';
-import { ChatPage } from './ChatPage';
-import { applyChatEvent, appendMessage, chatKey, splitRefs } from '../api/chat';
+import { ChatImage, ChatPage } from './ChatPage';
+import { applyChatEvent, appendMessage, chatKey, splitAttachmentRefs, splitRefs } from '../api/chat';
 import { board as makeBoard } from '../board/logic.test';
 import { toast, Toaster } from '../ui/toast';
 
@@ -58,6 +58,34 @@ describe('chat helpers', () => {
     expect(qc.getQueryData<ChatState>(chatKey('p', 'CBS'))!.busy).toBe(false);
     applyChatEvent(new QueryClient(), { name: 'chat.message', data: msg() });
     applyChatEvent(new QueryClient(), { name: 'run.upserted', data: { ...run, status: 'queued' } });
+  });
+});
+
+const ID = '123e4567-e89b-42d3-a456-426614174000';
+
+describe('attachment refs', () => {
+  it('parses valid refs and ignores invalid ones', () => {
+    expect(parseAttachmentRef(`attachment:cbs-1/${ID}`)).toEqual({ ticketKey: 'CBS-1', id: ID });
+    expect(parseAttachmentRef('attachment:CBS-1/nope')).toBeNull();
+    expect(parseAttachmentRef('attachment:CBS/' + ID)).toBeNull();
+    expect(parseAttachmentRef('foo')).toBeNull();
+    expect(splitAttachmentRefs(`Sieh **da** attachment:CBS-1/${ID} ok`)).toEqual([
+      'Sieh **da** ',
+      { ticketKey: 'CBS-1', id: ID },
+      ' ok',
+    ]);
+    expect(splitAttachmentRefs('attachment:CBS-1/xyz')).toEqual(['attachment:CBS-1/xyz']);
+  });
+
+  it('renders skeleton, image and error state', () => {
+    render(<ChatImage r={{ ticketKey: 'CBS-1', id: ID }} />);
+    expect(screen.getByLabelText('Bild lädt')).toBeTruthy();
+    const img = screen.getByAltText('Bild CBS-1') as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe(`/api/attachments/${ID}`);
+    fireEvent.load(img);
+    expect(screen.queryByLabelText('Bild lädt')).toBeNull();
+    fireEvent.error(img);
+    expect(screen.getByText('Bild nicht gefunden')).toBeTruthy();
   });
 });
 

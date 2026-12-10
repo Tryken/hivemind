@@ -64,7 +64,7 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 | `GET /projects/:key/chat`  | `{ messages, busy }`                        |
 | `POST /projects/:key/chat` | `{ body }`, startet einen Orchestrator-Lauf |
 
-Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
+Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
 
 ## Live-Events
 
