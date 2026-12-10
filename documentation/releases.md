@@ -12,6 +12,15 @@ Der Workflow „Release“ baut dann:
 - das Server-Image `ghcr.io/tryken/hivemind` mit den Tags `0.2.0`, `0.2` und `latest`,
 - den Windows-Installer `Hivemind-Setup-0.2.0.exe` und hängt ihn an das GitHub-Release.
 
+## Vorabversion von dev
+
+```
+git tag v0.1.0-dev.1   # auf dem Stand von dev
+git push origin v0.1.0-dev.1
+```
+
+Alles mit Bindestrich im Tag gilt als Vorabversion: Das Image bekommt die Tags `0.1.0-dev.1` und `dev` (nicht `latest`), das GitHub-Release ist als Pre-release markiert. Im Stack `HIVEMIND_VERSION=dev` setzen, um immer die neueste Vorabversion zu ziehen. Eine installierte Vorabversion der App bietet auch spätere Vorabversionen als Update an.
+
 Unter Actions → Release → „Run workflow“ entsteht der Installer ohne Tag als Download-Artefakt, zum Testen.
 
 ## Server aktualisieren
