@@ -2,6 +2,8 @@ import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
 import { AuthModule } from './auth/auth.module';
+import { BoardModule } from './board/board.module';
+import { EventsModule } from './events/events.module';
 import { CONFIG, type AppConfig } from './config';
 import { DB, type Db } from './db/db';
 
@@ -27,7 +29,7 @@ export class AppModule {
   static register(config: AppConfig, db: Db): DynamicModule {
     return {
       module: AppModule,
-      imports: [CoreModule.register(config, db), AuthModule],
+      imports: [CoreModule.register(config, db), AuthModule, EventsModule, BoardModule],
       controllers: [HealthController],
       providers: [HealthService],
     };

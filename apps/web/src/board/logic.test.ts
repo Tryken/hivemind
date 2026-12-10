@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import type { Board, Ticket } from '@ab/shared';
+import { applyMove, dropTarget, patchBoard, patchTicketDetail, suggestKey, ticketsIn, upsertTicket } from './logic';
+
+const t = (id: string, columnId: string, position: number, extra: Partial<Ticket> = {}): Ticket => ({
+  id,
+  projectId: 'p',
+  key: `CBS-${id}`,
+  number: Number(id),
+  columnId,
+  position,
+  title: id,
+  description: '',
+  priority: 2,
+  storyPoints: null,
+  assignedRole: null,
+  commentCount: 0,
+  createdAt: '',
+  updatedAt: '',
+  ...extra,
+});
+export const board = (): Board => ({
+  project: { id: 'p', key: 'CBS', name: 'Cozy', paused: false, createdAt: '' },
+  columns: [
+    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant' },
+    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null },
+  ],
+  tickets: [t('1', 'a', 0), t('2', 'a', 1), t('3', 'a', 2), t('4', 'b', 0)],
+});
+const keys = (b: Board, col: string) => ticketsIn(b, col).map((x) => x.id);
+
+describe('applyMove', () => {
+  it('reorders within a column', () => {
+    expect(keys(applyMove(board(), '3', 'a', 0), 'a')).toEqual(['3', '1', '2']);
+    expect(keys(applyMove(board(), '1', 'a', 5), 'a')).toEqual(['2', '3', '1']);
+  });
+
+  it('moves across columns and closes the gap', () => {
+    const b = applyMove(board(), '1', 'b', 0);
+    expect(keys(b, 'a')).toEqual(['2', '3']);
+    expect(keys(b, 'b')).toEqual(['1', '4']);
+    expect(b.tickets.find((x) => x.id === '2')!.position).toBe(0);
+  });
+
+  it('ignores unknown tickets', () => {
+    const b = board();
+    expect(applyMove(b, 'x', 'a', 0)).toBe(b);
+  });
+});
+
+describe('drop target', () => {
+  it('maps cards and columns to positions', () => {
+    expect(dropTarget(board(), '2')).toEqual({ columnId: 'a', position: 1 });
+    expect(dropTarget(board(), 'b')).toEqual({ columnId: 'b', position: 1 });
+    expect(dropTarget(board(), 'nope')).toBeNull();
+  });
+});
+
+describe('live patches', () => {
+  it('upserts and deletes tickets of this project only', () => {
+    expect(patchBoard(board(), { name: 'ticket.upserted', data: t('5', 'b', 1) }).tickets).toHaveLength(5);
+    expect(
+      patchBoard(board(), { name: 'ticket.upserted', data: t('1', 'a', 0, { title: 'neu' }) }).tickets[0]!.title,
+    ).toBe('neu');
+    expect(upsertTicket(board(), t('9', 'a', 0, { projectId: 'other' })).tickets).toHaveLength(4);
+    expect(patchBoard(board(), { name: 'ticket.deleted', data: { id: '1', projectId: 'p' } }).tickets).toHaveLength(3);
+    expect(patchBoard(board(), { name: 'ticket.deleted', data: { id: '1', projectId: 'x' } }).tickets).toHaveLength(4);
+  });
+
+  it('applies reorders, columns and project changes', () => {
+    const r = patchBoard(board(), {
+      name: 'tickets.reordered',
+      data: { projectId: 'p', positions: [{ id: '1', columnId: 'b', position: 3 }] },
+    });
+    expect(r.tickets[0]).toMatchObject({ columnId: 'b', position: 3 });
+    expect(patchBoard(board(), { name: 'tickets.reordered', data: { projectId: 'x', positions: [] } })).toEqual(
+      board(),
+    );
+    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null };
+    expect(patchBoard(board(), { name: 'column.upserted', data: col }).columns.map((c) => c.id)).toEqual([
+      'a',
+      'c',
+      'b',
+    ]);
+    expect(patchBoard(board(), { name: 'column.upserted', data: { ...col, projectId: 'x' } }).columns).toHaveLength(2);
+    expect(patchBoard(board(), { name: 'column.deleted', data: { id: 'b', projectId: 'p' } }).columns).toHaveLength(1);
+    expect(patchBoard(board(), { name: 'column.deleted', data: { id: 'b', projectId: 'x' } }).columns).toHaveLength(2);
+    const project = { ...board().project, name: 'Neu' };
+    expect(patchBoard(board(), { name: 'project.upserted', data: project }).project.name).toBe('Neu');
+    expect(patchBoard(board(), { name: 'project.upserted', data: { ...project, id: 'x' } }).project.name).toBe('Cozy');
+    const b = board();
+    expect(
+      patchBoard(b, {
+        name: 'comment.created',
+        data: {
+          id: 'c',
+          ticketId: '1',
+          authorRole: 'human',
+          authorName: 's',
+          body: 'x',
+          createdAt: '',
+          projectId: 'p',
+        },
+      }),
+    ).toBe(b);
+  });
+
+  it('patches an open ticket detail', () => {
+    const d = { ticket: t('1', 'a', 0), comments: [] };
+    expect(patchTicketDetail(d, { name: 'ticket.upserted', data: t('1', 'b', 0) }).ticket.columnId).toBe('b');
+    const c = {
+      id: 'c',
+      ticketId: '1',
+      authorRole: 'developer' as const,
+      authorName: 'Entwickler',
+      body: 'fertig',
+      createdAt: '',
+      projectId: 'p',
+    };
+    const withComment = patchTicketDetail(d, { name: 'comment.created', data: c });
+    expect(withComment.comments).toEqual([
+      { id: 'c', ticketId: '1', authorRole: 'developer', authorName: 'Entwickler', body: 'fertig', createdAt: '' },
+    ]);
+    expect(patchTicketDetail(withComment, { name: 'comment.created', data: c })).toBe(withComment);
+    expect(patchTicketDetail(d, { name: 'ticket.upserted', data: t('2', 'a', 0) })).toBe(d);
+  });
+});
+
+describe('suggestKey', () => {
+  it('derives a readable key', () => {
+    expect(suggestKey('Cozy Business Spiel')).toBe('CBS');
+    expect(suggestKey('Hivemind')).toBe('HIVE');
+    expect(suggestKey('3D Karten')).toBe('P3K');
+    expect(suggestKey('  ')).toBe('');
+  });
+});

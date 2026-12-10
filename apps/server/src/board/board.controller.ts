@@ -1,0 +1,81 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
+import {
+  CreateColumnInputSchema,
+  CreateCommentInputSchema,
+  CreateProjectInputSchema,
+  CreateTicketInputSchema,
+  MoveTicketInputSchema,
+  UpdateColumnInputSchema,
+  UpdateTicketInputSchema,
+} from '@ab/shared';
+import { parseBody } from '../common/zod';
+import type { AuthedRequest } from '../auth/auth.guard';
+import { BoardService } from './board.service';
+
+@Controller()
+export class BoardController {
+  constructor(private readonly board: BoardService) {}
+
+  @Get('projects')
+  listProjects() {
+    return this.board.listProjects();
+  }
+
+  @Post('projects')
+  createProject(@Body() body: unknown) {
+    return this.board.createProject(parseBody(CreateProjectInputSchema, body));
+  }
+
+  @Get('projects/:key/board')
+  getBoard(@Param('key') key: string) {
+    return this.board.board(key);
+  }
+
+  @Post('projects/:key/columns')
+  createColumn(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.createColumn(key, parseBody(CreateColumnInputSchema, body));
+  }
+
+  @Patch('columns/:id')
+  updateColumn(@Param('id') id: string, @Body() body: unknown) {
+    return this.board.updateColumn(id, parseBody(UpdateColumnInputSchema, body));
+  }
+
+  @Delete('columns/:id')
+  @HttpCode(204)
+  deleteColumn(@Param('id') id: string) {
+    return this.board.deleteColumn(id);
+  }
+
+  @Post('projects/:key/tickets')
+  createTicket(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.createTicket(key, parseBody(CreateTicketInputSchema, body));
+  }
+
+  @Get('tickets/:key')
+  ticket(@Param('key') key: string) {
+    return this.board.ticketDetail(key);
+  }
+
+  @Patch('tickets/:key')
+  updateTicket(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.updateTicket(key, parseBody(UpdateTicketInputSchema, body));
+  }
+
+  @Post('tickets/:key/move')
+  @HttpCode(200)
+  moveTicket(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.moveTicket(key, parseBody(MoveTicketInputSchema, body));
+  }
+
+  @Delete('tickets/:key')
+  @HttpCode(204)
+  deleteTicket(@Param('key') key: string) {
+    return this.board.deleteTicket(key);
+  }
+
+  @Post('tickets/:key/comments')
+  addComment(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.board.addHumanComment(key, req.session!.userId, parseBody(CreateCommentInputSchema, body));
+  }
+}

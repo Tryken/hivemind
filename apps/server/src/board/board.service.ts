@@ -1,0 +1,345 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, count, eq, gt, gte, ne, sql } from 'drizzle-orm';
+import {
+  DEFAULT_COLUMNS,
+  parseTicketKey,
+  ticketKey,
+  type Board,
+  type Column,
+  type Comment,
+  type CreateColumnInput,
+  type CreateCommentInput,
+  type CreateProjectInput,
+  type CreateTicketInput,
+  type MoveTicketInput,
+  type Project,
+  type Ticket,
+  type TicketDetail,
+  type UpdateColumnInput,
+  type UpdateTicketInput,
+} from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { boardColumns, comments, projects, tickets, users } from '../db/schema';
+import { EventsService } from '../events/events.service';
+
+type ProjectRow = typeof projects.$inferSelect;
+type ColumnRow = typeof boardColumns.$inferSelect;
+type TicketRow = typeof tickets.$inferSelect;
+type CommentRow = typeof comments.$inferSelect;
+
+const toProject = (p: ProjectRow): Project => ({
+  id: p.id,
+  key: p.key,
+  name: p.name,
+  paused: p.paused,
+  createdAt: p.createdAt.toISOString(),
+});
+const toColumn = (c: ColumnRow): Column => ({
+  id: c.id,
+  projectId: c.projectId,
+  name: c.name,
+  position: c.position,
+  triggerRole: c.triggerRole,
+});
+const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticket => ({
+  id: t.id,
+  projectId: t.projectId,
+  key: ticketKey(projectKey, t.number),
+  number: t.number,
+  columnId: t.columnId,
+  position: t.position,
+  title: t.title,
+  description: t.description,
+  priority: t.priority,
+  storyPoints: t.storyPoints as Ticket['storyPoints'],
+  assignedRole: t.assignedRole,
+  commentCount,
+  createdAt: t.createdAt.toISOString(),
+  updatedAt: t.updatedAt.toISOString(),
+});
+const toComment = (c: CommentRow): Comment => ({
+  id: c.id,
+  ticketId: c.ticketId,
+  authorRole: c.authorRole,
+  authorName: c.authorName,
+  body: c.body,
+  createdAt: c.createdAt.toISOString(),
+});
+
+// Qualified by hand: drizzle drops table prefixes in single-table selects, which would bind `id` to the subquery.
+const commentCount = sql<number>`(select count(*)::int from comments c where c.ticket_id = "tickets"."id")`;
+
+/** F-01, F-03, F-04: projects, dynamic columns, tickets with positions, human comments. Emits live events. */
+@Injectable()
+export class BoardService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly events: EventsService,
+  ) {}
+
+  // ---------- projects ----------
+  async listProjects(): Promise<Project[]> {
+    return (await this.db.select().from(projects).orderBy(asc(projects.name))).map(toProject);
+  }
+
+  async createProject(input: CreateProjectInput): Promise<Project> {
+    const project = await this.db.transaction(async (tx) => {
+      const [taken] = await tx.select({ id: projects.id }).from(projects).where(eq(projects.key, input.key));
+      if (taken) throw new ConflictException(`Das Kürzel ${input.key} ist schon vergeben`);
+      const [p] = await tx.insert(projects).values({ name: input.name, key: input.key }).returning();
+      await tx
+        .insert(boardColumns)
+        .values(
+          DEFAULT_COLUMNS.map((c, i) => ({ projectId: p!.id, name: c.name, triggerRole: c.triggerRole, position: i })),
+        );
+      return p!;
+    });
+    const dto = toProject(project);
+    this.events.emit({ name: 'project.upserted', data: dto });
+    return dto;
+  }
+
+  async board(key: string): Promise<Board> {
+    const p = await this.projectByKey(key);
+    const cols = await this.db
+      .select()
+      .from(boardColumns)
+      .where(eq(boardColumns.projectId, p.id))
+      .orderBy(asc(boardColumns.position));
+    const rows = await this.db
+      .select({ t: tickets, n: commentCount })
+      .from(tickets)
+      .where(eq(tickets.projectId, p.id))
+      .orderBy(asc(tickets.position));
+    return { project: toProject(p), columns: cols.map(toColumn), tickets: rows.map((r) => toTicket(r.t, p.key, r.n)) };
+  }
+
+  // ---------- columns ----------
+  async createColumn(key: string, input: CreateColumnInput): Promise<Column> {
+    const p = await this.projectByKey(key);
+    const [{ n }] = (await this.db
+      .select({ n: count() })
+      .from(boardColumns)
+      .where(eq(boardColumns.projectId, p.id))) as [{ n: number }];
+    const [c] = await this.db
+      .insert(boardColumns)
+      .values({ projectId: p.id, name: input.name, position: Number(n) })
+      .returning();
+    return this.emitColumn(c!);
+  }
+
+  async updateColumn(id: string, input: UpdateColumnInput): Promise<Column[]> {
+    const col = await this.column(id);
+    const siblings = await this.db
+      .select()
+      .from(boardColumns)
+      .where(eq(boardColumns.projectId, col.projectId))
+      .orderBy(asc(boardColumns.position));
+    const order = siblings.filter((c) => c.id !== id);
+    const target = Math.min(input.position ?? col.position, order.length);
+    order.splice(target, 0, { ...col, name: input.name ?? col.name });
+    const changed = await this.db.transaction(async (tx) =>
+      Promise.all(
+        order.map(async (c, position) => {
+          const [row] = await tx
+            .update(boardColumns)
+            .set({ position, name: c.name })
+            .where(eq(boardColumns.id, c.id))
+            .returning();
+          return row!;
+        }),
+      ),
+    );
+    return changed.map((c) => this.emitColumn(c));
+  }
+
+  async deleteColumn(id: string): Promise<void> {
+    const col = await this.column(id);
+    const [{ n }] = (await this.db.select({ n: count() }).from(tickets).where(eq(tickets.columnId, id))) as [
+      { n: number },
+    ];
+    if (Number(n) > 0) throw new ConflictException('Die Spalte enthält noch Tickets');
+    const [{ total }] = (await this.db
+      .select({ total: count() })
+      .from(boardColumns)
+      .where(eq(boardColumns.projectId, col.projectId))) as [{ total: number }];
+    if (Number(total) <= 1) throw new ConflictException('Ein Board braucht mindestens eine Spalte');
+    await this.db.transaction(async (tx) => {
+      await tx.delete(boardColumns).where(eq(boardColumns.id, id));
+      await tx
+        .update(boardColumns)
+        .set({ position: sql`${boardColumns.position} - 1` })
+        .where(and(eq(boardColumns.projectId, col.projectId), gt(boardColumns.position, col.position)));
+    });
+    this.events.emit({ name: 'column.deleted', data: { id, projectId: col.projectId } });
+  }
+
+  // ---------- tickets ----------
+  async createTicket(
+    key: string,
+    input: Required<Pick<CreateTicketInput, 'title'>> & CreateTicketInput,
+  ): Promise<Ticket> {
+    const p = await this.projectByKey(key);
+    const columnId = input.columnId ?? (await this.firstColumn(p.id));
+    const col = await this.column(columnId);
+    if (col.projectId !== p.id) throw new NotFoundException('Spalte gehört nicht zu diesem Projekt');
+    const row = await this.db.transaction(async (tx) => {
+      const [counter] = await tx
+        .update(projects)
+        .set({ ticketCounter: sql`${projects.ticketCounter} + 1` })
+        .where(eq(projects.id, p.id))
+        .returning({ n: projects.ticketCounter });
+      const [{ n }] = (await tx.select({ n: count() }).from(tickets).where(eq(tickets.columnId, columnId))) as [
+        { n: number },
+      ];
+      const [t] = await tx
+        .insert(tickets)
+        .values({
+          projectId: p.id,
+          number: counter!.n,
+          columnId,
+          position: Number(n),
+          title: input.title,
+          description: input.description ?? '',
+          priority: input.priority ?? 2,
+          storyPoints: input.storyPoints ?? null,
+        })
+        .returning();
+      return t!;
+    });
+    return this.emitTicket(toTicket(row, p.key, 0));
+  }
+
+  async ticketDetail(key: string): Promise<TicketDetail> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const list = await this.db
+      .select()
+      .from(comments)
+      .where(eq(comments.ticketId, ticket.id))
+      .orderBy(asc(comments.createdAt));
+    return { ticket: toTicket(ticket, project.key, list.length), comments: list.map(toComment) };
+  }
+
+  async updateTicket(key: string, input: UpdateTicketInput): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const [row] = await this.db
+      .update(tickets)
+      .set({ ...input, updatedAt: new Date() })
+      .where(eq(tickets.id, ticket.id))
+      .returning();
+    return this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** Moves a ticket to (column, position) and closes the gaps; one transaction, so positions stay dense. */
+  async moveTicket(key: string, input: MoveTicketInput): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const target = await this.column(input.columnId);
+    if (target.projectId !== project.id) throw new NotFoundException('Spalte gehört nicht zu diesem Projekt');
+    const moved = await this.db.transaction(async (tx) => {
+      await tx
+        .update(tickets)
+        .set({ position: sql`${tickets.position} - 1` })
+        .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
+      const [{ n }] = (await tx
+        .select({ n: count() })
+        .from(tickets)
+        .where(and(eq(tickets.columnId, target.id), ne(tickets.id, ticket.id)))) as [{ n: number }];
+      const position = Math.min(input.position, Number(n));
+      await tx
+        .update(tickets)
+        .set({ position: sql`${tickets.position} + 1` })
+        .where(and(eq(tickets.columnId, target.id), gte(tickets.position, position), ne(tickets.id, ticket.id)));
+      const [row] = await tx
+        .update(tickets)
+        .set({ columnId: target.id, position, updatedAt: new Date() })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+      return row!;
+    });
+    const affected = await this.db
+      .select({ id: tickets.id, columnId: tickets.columnId, position: tickets.position })
+      .from(tickets)
+      .where(and(eq(tickets.projectId, project.id), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
+    this.events.emit({ name: 'tickets.reordered', data: { projectId: project.id, positions: affected } });
+    return this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+  }
+
+  async deleteTicket(key: string): Promise<void> {
+    const { ticket } = await this.ticketByKey(key);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(tickets).where(eq(tickets.id, ticket.id));
+      await tx
+        .update(tickets)
+        .set({ position: sql`${tickets.position} - 1` })
+        .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
+    });
+    this.events.emit({ name: 'ticket.deleted', data: { id: ticket.id, projectId: ticket.projectId } });
+  }
+
+  // ---------- comments ----------
+  async addHumanComment(key: string, userId: string, input: CreateCommentInput): Promise<Comment> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const [user] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+    const [row] = await this.db
+      .insert(comments)
+      .values({ ticketId: ticket.id, authorRole: 'human', authorName: user?.username ?? 'Du', body: input.body })
+      .returning();
+    const comment = toComment(row!);
+    this.events.emit({ name: 'comment.created', data: { ...comment, projectId: project.id } });
+    this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+    return comment;
+  }
+
+  // ---------- helpers ----------
+  private async projectByKey(key: string): Promise<ProjectRow> {
+    const [p] = await this.db.select().from(projects).where(eq(projects.key, key.toUpperCase()));
+    if (!p) throw new NotFoundException('Projekt nicht gefunden');
+    return p;
+  }
+
+  private async column(id: string): Promise<ColumnRow> {
+    const [c] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, id));
+    if (!c) throw new NotFoundException('Spalte nicht gefunden');
+    return c;
+  }
+
+  private async firstColumn(projectId: string): Promise<string> {
+    const [c] = await this.db
+      .select({ id: boardColumns.id })
+      .from(boardColumns)
+      .where(eq(boardColumns.projectId, projectId))
+      .orderBy(asc(boardColumns.position))
+      .limit(1);
+    return c!.id;
+  }
+
+  private async ticketByKey(key: string): Promise<{ ticket: TicketRow; project: ProjectRow }> {
+    const parsed = parseTicketKey(key.toUpperCase());
+    if (!parsed) throw new NotFoundException('Ticket nicht gefunden');
+    const project = await this.projectByKey(parsed.projectKey);
+    const [ticket] = await this.db
+      .select()
+      .from(tickets)
+      .where(and(eq(tickets.projectId, project.id), eq(tickets.number, parsed.number)));
+    if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
+    return { ticket, project };
+  }
+
+  private async countComments(ticketId: string): Promise<number> {
+    const [{ n }] = (await this.db.select({ n: count() }).from(comments).where(eq(comments.ticketId, ticketId))) as [
+      { n: number },
+    ];
+    return Number(n);
+  }
+
+  private emitColumn(c: ColumnRow): Column {
+    const dto = toColumn(c);
+    this.events.emit({ name: 'column.upserted', data: dto });
+    return dto;
+  }
+
+  private emitTicket(t: Ticket): Ticket {
+    this.events.emit({ name: 'ticket.upserted', data: t });
+    return t;
+  }
+}

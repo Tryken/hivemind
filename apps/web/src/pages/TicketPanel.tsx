@@ -1,0 +1,227 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { motion } from 'framer-motion';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Pencil, X } from 'lucide-react';
+import { STORY_POINTS, type Board } from '@ab/shared';
+import { useAddComment, useTicket, useUpdateTicket } from '../api/board';
+import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
+
+const PRIORITIES = [
+  [1, 'Dringend'],
+  [2, 'Hoch'],
+  [3, 'Mittel'],
+  [4, 'Niedrig'],
+] as const;
+
+const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+
+export function MarkdownView({ source }: { source: string }) {
+  return (
+    <div className="ab-md">
+      <Markdown remarkPlugins={[remarkGfm]}>{source}</Markdown>
+    </div>
+  );
+}
+
+/** P-02: ticket detail beside the board. Opens instantly from cache when prefetched on hover. */
+export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; board: Board; onClose: () => void }) {
+  const detail = useTicket(ticketKey);
+  const update = useUpdateTicket(ticketKey);
+  const addComment = useAddComment(ticketKey);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [comment, setComment] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !editing && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing, onClose]);
+
+  const t = detail.data?.ticket;
+  const column = board.columns.find((c) => c.id === t?.columnId);
+
+  const saveTitle = (value: string) => {
+    if (t && value.trim() && value !== t.title) update.mutate({ title: value.trim() });
+  };
+  const submitComment = (e: FormEvent) => {
+    e.preventDefault();
+    if (comment.trim()) addComment.mutate(comment, { onSuccess: () => setComment('') });
+  };
+
+  return (
+    <motion.aside
+      role="dialog"
+      aria-label={t ? `${t.key} ${t.title}` : 'Ticket'}
+      initial={{ x: 40, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: 40, opacity: 0 }}
+      transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+      className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[560px] flex-col border-l border-line bg-surface-raised shadow-panel"
+    >
+      <header className="flex items-center gap-2 border-b border-line px-4 py-[10px]">
+        <span className="mono text-ink-muted">{ticketKey}</span>
+        <span className="flex-1" />
+        <IconButton label="Schließen" icon={<X size={16} />} onClick={onClose} />
+      </header>
+      {detail.isPending ? (
+        <div className="flex flex-col gap-3 p-6">
+          <Skeleton className="h-5 w-3/4" />
+          <Skeleton className="w-1/3" />
+          <Skeleton className="mt-4 w-full" />
+          <Skeleton className="w-5/6" />
+        </div>
+      ) : detail.isError || !t ? (
+        <ErrorState
+          message={(detail.error as Error | null)?.message ?? 'Ticket nicht gefunden'}
+          onRetry={() => void detail.refetch()}
+        />
+      ) : (
+        <div className="flex flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4">
+          <Input
+            key={t.title}
+            defaultValue={t.title}
+            aria-label="Titel"
+            onBlur={(e) => saveTitle(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
+          />
+          <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 text-[13px]">
+            <dt className="text-ink-muted">Spalte</dt>
+            <dd className="m-0">{column?.name}</dd>
+            <dt className="text-ink-muted">Storypoints</dt>
+            <dd className="m-0">
+              <select
+                aria-label="Storypoints"
+                value={t.storyPoints ?? ''}
+                onChange={(e) =>
+                  update.mutate({
+                    storyPoints: e.target.value ? (Number(e.target.value) as (typeof STORY_POINTS)[number]) : null,
+                  })
+                }
+                className="rounded-md border border-line bg-surface px-2 py-1 text-ink"
+              >
+                <option value="">–</option>
+                {STORY_POINTS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </dd>
+            <dt className="text-ink-muted">Priorität</dt>
+            <dd className="m-0">
+              <select
+                aria-label="Priorität"
+                value={t.priority}
+                onChange={(e) => update.mutate({ priority: Number(e.target.value) })}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-ink"
+              >
+                {PRIORITIES.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </dd>
+          </dl>
+
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <h2 className="heading m-0">Beschreibung</h2>
+              {!editing && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Pencil size={14} />}
+                  onClick={() => {
+                    setDraft(t.description);
+                    setEditing(true);
+                  }}
+                >
+                  Bearbeiten
+                </Button>
+              )}
+            </div>
+            {editing ? (
+              <div className="flex flex-col gap-2">
+                <Textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={10}
+                  aria-label="Beschreibung in Markdown"
+                  className="mono"
+                />
+                <div className="flex gap-2">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      update.mutate({ description: draft });
+                      setEditing(false);
+                    }}
+                  >
+                    Speichern
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+                    Abbrechen
+                  </Button>
+                </div>
+              </div>
+            ) : t.description ? (
+              <MarkdownView source={t.description} />
+            ) : (
+              <p className="small m-0 text-ink-muted">Noch keine Beschreibung. Markdown wird unterstützt.</p>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-3">
+            <h2 className="heading m-0">Verlauf</h2>
+            {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
+            {detail.data.comments.map((c) => (
+              <motion.div
+                key={c.id}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex gap-[10px]"
+              >
+                <AgentAvatar
+                  role={c.authorRole}
+                  small
+                  initials={c.authorRole === 'human' ? c.authorName.slice(0, 2).toUpperCase() : undefined}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[13px] font-semibold">{c.authorName}</span>
+                    <span className="text-[12px] text-ink-muted">{time(c.createdAt)}</span>
+                  </div>
+                  <MarkdownView source={c.body} />
+                </div>
+              </motion.div>
+            ))}
+            <form onSubmit={submitComment} className="flex flex-col gap-2">
+              <Textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                rows={3}
+                placeholder="Kommentar schreiben, Markdown geht auch"
+                aria-label="Kommentar"
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                loading={addComment.isPending}
+                className="self-end"
+                disabled={!comment.trim()}
+              >
+                Kommentieren
+              </Button>
+            </form>
+          </section>
+        </div>
+      )}
+    </motion.aside>
+  );
+}

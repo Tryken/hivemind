@@ -27,3 +27,66 @@ body {
     transition-duration: 1ms !important;
   }
 }
+
+a {
+  color: var(--accent-text);
+}
+.ab-md {
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.ab-md > :first-child {
+  margin-top: 0;
+}
+.ab-md > :last-child {
+  margin-bottom: 0;
+}
+.ab-md p,
+.ab-md ul,
+.ab-md ol {
+  margin: 0 0 var(--space-2);
+}
+.ab-md ul,
+.ab-md ol {
+  padding-left: 18px;
+}
+.ab-md h1,
+.ab-md h2,
+.ab-md h3 {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: var(--space-3) 0 var(--space-1);
+}
+.ab-md code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+}
+.ab-md pre {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow-x: auto;
+}
+.ab-md pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.ab-md input[type='checkbox'] {
+  accent-color: var(--accent);
+  margin-right: 6px;
+}
+.ab-md table {
+  border-collapse: collapse;
+}
+.ab-md th,
+.ab-md td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+}

@@ -81,7 +81,7 @@ export const boardColumns = pgTable(
     position: integer('position').notNull(),
     triggerRole: agentRole('trigger_role'),
   },
-  (t) => [uniqueIndex('columns_project_position_idx').on(t.projectId, t.position)],
+  (t) => [index('columns_project_idx').on(t.projectId)],
 );
 
 /** F-04 */

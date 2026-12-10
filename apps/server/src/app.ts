@@ -4,6 +4,7 @@ import { type ArgumentsHost, Catch, type ExceptionFilter, NotFoundException } fr
 import { NestFactory } from '@nestjs/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { WsAdapter } from '@nestjs/platform-ws';
 import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { AppModule } from './app.module';
@@ -18,6 +19,7 @@ export async function createApp(config: AppConfig, db: Db): Promise<NestFastifyA
     { logger: config.env === 'test' ? false : ['error', 'warn', 'log'], abortOnError: false },
   );
   app.setGlobalPrefix('api');
+  app.useWebSocketAdapter(new WsAdapter(app));
   await app.register(fastifyCookie);
   if (config.webDist && existsSync(config.webDist)) await serveWeb(app, config.webDist);
   app.enableShutdownHooks();

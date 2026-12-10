@@ -1,35 +1,108 @@
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, LogOut, ShieldCheck } from 'lucide-react';
+import { authApi, useAuthStatus, useMe } from './api/auth';
+import { ApiError } from './api/client';
 import { useHealth } from './api/health';
+import { useLiveEvents } from './live/useLiveEvents';
+import { LoginPage, SetupPage } from './auth/AuthPages';
+import { SecurityPage } from './auth/SecurityPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { BoardPage } from './pages/BoardPage';
 import { ThemeToggle } from './components/ThemeToggle';
+import { IconButton, Skeleton } from './ui/components';
+import { Toaster } from './ui/toast';
 
 function ServerStatus() {
   const { data, isPending, isError } = useHealth();
-  if (isPending) return <span aria-hidden className="block h-[10px] w-24 animate-pulse rounded-sm bg-surface-hover" />;
-  const tone = isError ? 'text-error' : 'text-done';
+  if (isPending) return <Skeleton className="w-24" />;
   return (
-    <span className={`inline-flex items-center gap-2 text-[12px] font-medium ${tone}`}>
+    <span className={`inline-flex items-center gap-2 text-[12px] font-medium ${isError ? 'text-error' : 'text-done'}`}>
       <span aria-hidden className="h-2 w-2 rounded-pill bg-current" />
       {isError ? 'Server nicht erreichbar' : `Server verbunden · v${data.version}`}
     </span>
   );
 }
 
-export function App() {
+function Shell() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { projectKey } = useParams();
+  useLiveEvents(true);
+
+  const logout = async () => {
+    await authApi.logout();
+    qc.clear();
+    navigate('/login', { replace: true });
+  };
+
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex h-screen flex-col">
       <header className="flex items-center gap-3 border-b border-line px-4 py-2">
-        <span className="heading">Hivemind</span>
+        <Link to="/" className="flex items-center gap-2 text-ink no-underline">
+          <img src="/icon.svg" alt="" width={22} height={22} />
+          <span className="heading">Hivemind</span>
+        </Link>
+        {projectKey && (
+          <>
+            <ChevronRight size={14} className="text-ink-faint" />
+            <Link to={`/p/${projectKey}`} className="mono text-ink-muted no-underline hover:text-ink">
+              {projectKey}
+            </Link>
+          </>
+        )}
         <ServerStatus />
         <span className="flex-1" />
         <ThemeToggle />
+        <IconButton
+          label="Sicherheit"
+          icon={<ShieldCheck size={16} />}
+          onClick={() => navigate('/settings/security')}
+        />
+        <IconButton label="Abmelden" icon={<LogOut size={16} />} onClick={() => void logout()} />
       </header>
-      <main className="grid flex-1 place-items-center">
-        <div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
-          <div className="heading">Noch keine Projekte</div>
-          <p className="small max-w-[340px] text-ink-muted">
-            Lege dein erstes Projekt an. Danach kannst du dem Orchestrator schreiben oder selbst Tickets anlegen.
-          </p>
-        </div>
+      <main className="flex min-h-0 flex-1 flex-col overflow-auto">
+        <Outlet />
       </main>
     </div>
+  );
+}
+
+/** Everything behind login. 401 → setup (no account yet) or login. */
+function RequireAuth() {
+  const me = useMe();
+  const unauth = me.isError && me.error instanceof ApiError && me.error.status === 401;
+  const status = useAuthStatus(unauth);
+  const location = useLocation();
+  if (me.isPending || (unauth && status.isPending)) {
+    return (
+      <div className="grid h-screen place-items-center" aria-label="Lädt">
+        <Skeleton className="w-40" />
+      </div>
+    );
+  }
+  if (unauth)
+    return (
+      <Navigate to={status.data?.setupRequired ? '/setup' : '/login'} replace state={{ from: location.pathname }} />
+    );
+  return <Shell />;
+}
+
+export function App() {
+  return (
+    <>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/setup" element={<SetupPage />} />
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<ProjectsPage />} />
+          <Route path="/settings/security" element={<SecurityPage />} />
+          <Route path="/p/:projectKey" element={<BoardPage />} />
+          <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+      <Toaster />
+    </>
   );
 }

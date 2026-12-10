@@ -1,0 +1,217 @@
+import {
+  cloneElement,
+  forwardRef,
+  isValidElement,
+  useId,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+} from 'react';
+import { Loader2 } from 'lucide-react';
+import type { AgentRole, AgentState } from '@ab/shared';
+
+/* Component set mirrors the Agenten-Board design system (design/README.md). Tokens only. */
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  size?: 'sm' | 'md';
+  icon?: ReactNode;
+  loading?: boolean;
+};
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'secondary', size = 'md', icon, loading, className, children, disabled, ...rest },
+  ref,
+) {
+  const variants = {
+    primary: 'bg-accent border-accent text-on-accent hover:brightness-105',
+    secondary: 'bg-surface border-line text-ink hover:bg-surface-hover',
+    ghost: 'bg-transparent border-transparent text-ink-muted hover:text-ink hover:bg-surface-hover',
+    danger: 'bg-error-soft border-error-soft text-error',
+  };
+  return (
+    <button
+      ref={ref}
+      type="button"
+      disabled={disabled || loading}
+      className={cx(
+        'inline-flex items-center gap-[6px] whitespace-nowrap rounded-md border font-medium transition duration-fast ease-out active:scale-[.97] disabled:cursor-default disabled:opacity-50',
+        size === 'md' ? 'h-8 px-3 text-[14px]' : 'h-[26px] px-2 text-[13px]',
+        variants[variant],
+        className,
+      )}
+      {...rest}
+    >
+      {loading ? <Loader2 size={14} className="animate-spin" /> : icon}
+      {children != null && <span>{children}</span>}
+    </button>
+  );
+});
+
+export function IconButton({
+  label,
+  icon,
+  className,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; icon: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cx(
+        'inline-grid h-[30px] w-[30px] place-items-center rounded-md text-ink-muted transition duration-fast ease-out hover:bg-surface-hover hover:text-ink active:scale-[.92]',
+        className,
+      )}
+      {...rest}
+    >
+      {icon}
+    </button>
+  );
+}
+
+/** Label above, hint or error below; the control gets id, aria-describedby and aria-invalid wired up. */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label?: string;
+  hint?: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const noteId = `${id}-note`;
+  const note = error ?? hint;
+  const control = isValidElement<Record<string, unknown>>(children)
+    ? cloneElement(children, {
+        id,
+        'aria-describedby': note ? noteId : undefined,
+        'aria-invalid': error ? true : undefined,
+      })
+    : children;
+  return (
+    <div className="flex min-w-0 flex-col gap-[6px]">
+      {label && (
+        <label htmlFor={id} className="text-[13px] font-medium">
+          {label}
+        </label>
+      )}
+      {control}
+      {note && (
+        <span id={noteId} className={cx('text-[12px]', error ? 'text-error' : 'text-ink-muted')}>
+          {note}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const inputClass =
+  'w-full rounded-md border border-control-border bg-surface px-3 py-[6px] text-ink placeholder:text-ink-faint transition duration-fast ease-out hover:border-ink-muted focus:border-focus-ring focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:outline-none';
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
+  { className, ...rest },
+  ref,
+) {
+  return <input ref={ref} className={cx(inputClass, 'min-h-[34px]', className)} {...rest} />;
+});
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea(
+  { className, ...rest },
+  ref,
+) {
+  return <textarea ref={ref} className={cx(inputClass, 'resize-y', className)} {...rest} />;
+});
+
+const STATUS: Record<AgentState, [string, string]> = {
+  working: ['Arbeitet', 'text-run'],
+  waiting: ['Rückfrage', 'text-wait'],
+  idle: ['In Warteschlange', 'text-ink-muted'],
+  paused: ['Pausiert', 'text-ink-muted'],
+  done: ['Fertig', 'text-done'],
+  error: ['Fehler', 'text-error'],
+};
+export function AgentStatus({ state }: { state: AgentState }) {
+  const [label, tone] = STATUS[state];
+  return (
+    <span className={cx('inline-flex items-center gap-[6px] text-[12px] font-medium', tone)}>
+      <span className="relative h-2 w-2 rounded-pill bg-current">
+        {state === 'working' && <span className="absolute inset-0 animate-ping rounded-pill bg-current opacity-70" />}
+      </span>
+      {label}
+    </span>
+  );
+}
+
+export function StoryPoints({ value }: { value: number }) {
+  return (
+    <span
+      title={`${value} Storypoints`}
+      className="mono inline-grid h-5 min-w-[22px] place-items-center rounded-sm border border-line px-[5px] text-[11px] text-ink-muted"
+    >
+      {value}
+    </span>
+  );
+}
+
+const ROLE: Record<AgentRole, [string, string, string]> = {
+  orchestrator: ['O', 'Orchestrator', 'bg-accent text-on-accent'],
+  consultant: ['C', 'Consultant', 'bg-wait-soft text-wait'],
+  developer: ['E', 'Entwickler', 'bg-run-soft text-run'],
+  human: ['Du', 'Du', 'bg-ink text-bg'],
+};
+export function AgentAvatar({ role, initials, small }: { role: AgentRole; initials?: string; small?: boolean }) {
+  const [short, name, tone] = ROLE[role];
+  return (
+    <span
+      title={name}
+      className={cx(
+        'inline-grid flex-none place-items-center rounded-pill font-semibold',
+        small ? 'h-[22px] w-[22px] text-[10px]' : 'h-7 w-7 text-[11px]',
+        tone,
+      )}
+    >
+      {initials ?? short}
+    </span>
+  );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <span aria-hidden className={cx('block h-[10px] animate-pulse rounded-sm bg-surface-hover', className)} />;
+}
+
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+}: {
+  icon: ReactNode;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
+      <span className="mb-2 grid h-11 w-11 place-items-center rounded-lg border border-line bg-surface text-ink-muted">
+        {icon}
+      </span>
+      <div className="heading">{title}</div>
+      {description && <p className="small mb-2 max-w-[340px] text-ink-muted">{description}</p>}
+      {action}
+    </div>
+  );
+}
+
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-3 px-6 py-8 text-center">
+      <div className="heading text-error">Das hat nicht geklappt</div>
+      <p className="small max-w-[380px] text-ink-muted">{message}</p>
+      {onRetry && <Button onClick={onRetry}>Erneut versuchen</Button>}
+    </div>
+  );
+}

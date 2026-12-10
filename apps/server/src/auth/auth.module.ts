@@ -9,5 +9,6 @@ import { LoginThrottle } from './throttle';
 @Module({
   controllers: [AuthController],
   providers: [AuthService, SessionsService, LoginThrottle, { provide: APP_GUARD, useClass: AuthGuard }],
+  exports: [SessionsService],
 })
 export class AuthModule {}

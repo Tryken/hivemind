@@ -1,0 +1,234 @@
+import { useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { MessageSquare, Plus } from 'lucide-react';
+import type { Board, Column, Ticket } from '@ab/shared';
+import { boardApi, keys, useBoard, useCreateTicket, useMoveTicket } from '../api/board';
+import { dropTarget, ticketsIn } from '../board/logic';
+import { AgentAvatar, EmptyState, ErrorState, IconButton, Input, Skeleton, StoryPoints } from '../ui/components';
+import { TicketPanel } from './TicketPanel';
+
+export function TicketCard({ ticket, dragging, onOpen }: { ticket: Ticket; dragging?: boolean; onOpen?: () => void }) {
+  const qc = useQueryClient();
+  return (
+    <article
+      onClick={onOpen}
+      onMouseEnter={() =>
+        void qc.prefetchQuery({
+          queryKey: keys.ticket(ticket.key),
+          queryFn: () => boardApi.ticket(ticket.key),
+          staleTime: 30_000,
+        })
+      }
+      className={`flex cursor-pointer flex-col gap-2 rounded-lg border bg-surface p-3 transition duration-base ease-out ${
+        dragging
+          ? 'rotate-[1.5deg] scale-[1.03] border-control-border shadow-drag'
+          : 'border-line shadow-card hover:-translate-y-px hover:border-control-border hover:shadow-hover'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="mono text-ink-muted">{ticket.key}</span>
+        {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
+      </div>
+      <div className="body-strong">{ticket.title}</div>
+      {(ticket.assignedRole || ticket.commentCount > 0) && (
+        <div className="flex items-center justify-between">
+          <span>{ticket.assignedRole && <AgentAvatar role={ticket.assignedRole} small />}</span>
+          {ticket.commentCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-[12px] text-ink-muted">
+              <MessageSquare size={13} />
+              {ticket.commentCount}
+            </span>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function SortableCard({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
+  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: ticket.id });
+  return (
+    <motion.div
+      layout="position"
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={isDragging ? 'opacity-30' : ''}
+      {...attributes}
+      {...listeners}
+    >
+      <TicketCard ticket={ticket} onOpen={onOpen} />
+    </motion.div>
+  );
+}
+
+function NewTicket({ projectKey, columnId, onClose }: { projectKey: string; columnId: string; onClose: () => void }) {
+  const create = useCreateTicket(projectKey);
+  const [title, setTitle] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return onClose();
+    create.mutate({ title, columnId }, { onSuccess: () => setTitle('') });
+  };
+  return (
+    <form onSubmit={submit}>
+      <Input
+        autoFocus
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => !title && onClose()}
+        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+        placeholder="Titel, Enter zum Anlegen"
+        aria-label="Titel des neuen Tickets"
+      />
+    </form>
+  );
+}
+
+function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; onOpen: (t: Ticket) => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const [adding, setAdding] = useState(false);
+  const list = ticketsIn(board, column.id);
+  return (
+    <section
+      ref={setNodeRef}
+      aria-label={column.name}
+      className={`flex max-h-full w-[288px] flex-none flex-col rounded-lg transition duration-base ease-out ${
+        isOver ? 'bg-accent-soft shadow-[inset_0_0_0_1px_var(--accent)]' : 'bg-surface-sunken'
+      }`}
+    >
+      <header className="flex items-center gap-2 px-3 pb-[6px] pt-[10px]">
+        <span className="text-[13px] font-semibold">{column.name}</span>
+        <span className="text-[12px] text-ink-muted">{list.length}</span>
+        <span className="flex-1" />
+        <IconButton
+          label={`Ticket in ${column.name} anlegen`}
+          icon={<Plus size={16} />}
+          onClick={() => setAdding(true)}
+        />
+      </header>
+      <div className="flex min-h-[48px] flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1">
+        <SortableContext items={list.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+          {list.map((t) => (
+            <SortableCard key={t.id} ticket={t} onOpen={() => onOpen(t)} />
+          ))}
+        </SortableContext>
+        {adding && <NewTicket projectKey={board.project.key} columnId={column.id} onClose={() => setAdding(false)} />}
+      </div>
+    </section>
+  );
+}
+
+function BoardSkeleton() {
+  return (
+    <div className="flex gap-3 p-4" aria-label="Board lädt">
+      {[0, 1, 2, 3].map((c) => (
+        <div key={c} className="flex w-[288px] flex-col gap-2 rounded-lg bg-surface-sunken p-2">
+          <Skeleton className="m-2 w-24" />
+          {[0, 1].map((i) => (
+            <div key={i} className="flex flex-col gap-[10px] rounded-lg border border-line bg-surface p-3">
+              <Skeleton className="w-1/4" />
+              <Skeleton className="h-3 w-11/12" />
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** P-01 Board + P-02 panel. Optimistic moves, live updates via cache patches. */
+export function BoardPage() {
+  const { projectKey = '', ticketKey } = useParams();
+  const navigate = useNavigate();
+  const board = useBoard(projectKey);
+  const move = useMoveTicket(projectKey);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  if (board.isPending) return <BoardSkeleton />;
+  if (board.isError)
+    return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
+  const data = board.data;
+  const active = data.tickets.find((t) => t.id === activeId);
+  const open = (t: Ticket) => navigate(`/p/${data.project.key}/t/${t.key}`);
+
+  const onDragStart = (e: DragStartEvent) => setActiveId(String(e.active.id));
+  const onDragEnd = (e: DragEndEvent) => {
+    setActiveId(null);
+    if (!e.over) return;
+    const ticket = data.tickets.find((t) => t.id === e.active.id);
+    const target = dropTarget(data, String(e.over.id));
+    if (!ticket || !target) return;
+    if (ticket.columnId === target.columnId && ticket.position === target.position) return;
+    move.mutate({ ticket, ...target });
+  };
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-baseline gap-3 px-4 pt-4">
+          <h1 className="title m-0">{data.project.name}</h1>
+          <span className="mono text-ink-muted">{data.project.key}</span>
+        </div>
+        {data.tickets.length === 0 && (
+          <EmptyState
+            icon={<Plus size={20} />}
+            title="Noch keine Tickets"
+            description="Leg das erste Ticket mit dem Plus in einer Spalte an. Bald schreibst du dafür auch einfach dem Orchestrator."
+          />
+        )}
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          onDragCancel={() => setActiveId(null)}
+        >
+          <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
+            {data.columns.map((c) => (
+              <BoardColumn key={c.id} board={data} column={c} onOpen={open} />
+            ))}
+          </div>
+          <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
+            {active ? <TicketCard ticket={active} dragging /> : null}
+          </DragOverlay>
+        </DndContext>
+      </div>
+      <AnimatePresence>
+        {ticketKey && (
+          <TicketPanel
+            key={ticketKey}
+            ticketKey={ticketKey}
+            board={data}
+            onClose={() => navigate(`/p/${data.project.key}`)}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

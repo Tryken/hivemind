@@ -1,0 +1,101 @@
+import type { Board, BoardEvent, Column, Ticket, TicketDetail } from '@ab/shared';
+
+const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
+
+export const ticketsIn = (board: Board, columnId: string): Ticket[] =>
+  board.tickets.filter((t) => t.columnId === columnId).sort(byPosition);
+
+/** Same algorithm as the server's moveTicket, so the optimistic state matches the confirmed one. */
+export function applyMove(board: Board, ticketId: string, columnId: string, position: number): Board {
+  const moving = board.tickets.find((t) => t.id === ticketId);
+  if (!moving) return board;
+  const source = ticketsIn(board, moving.columnId).filter((t) => t.id !== ticketId);
+  const target = moving.columnId === columnId ? source : ticketsIn(board, columnId);
+  const index = Math.max(0, Math.min(position, target.length));
+  const nextTarget = [...target.slice(0, index), { ...moving, columnId }, ...target.slice(index)];
+  const positions = new Map<string, { columnId: string; position: number }>();
+  source.forEach((t, i) => positions.set(t.id, { columnId: t.columnId, position: i }));
+  nextTarget.forEach((t, i) => positions.set(t.id, { columnId, position: i }));
+  return { ...board, tickets: board.tickets.map((t) => (positions.has(t.id) ? { ...t, ...positions.get(t.id)! } : t)) };
+}
+
+export function upsertTicket(board: Board, ticket: Ticket): Board {
+  if (ticket.projectId !== board.project.id) return board;
+  const exists = board.tickets.some((t) => t.id === ticket.id);
+  return {
+    ...board,
+    tickets: exists ? board.tickets.map((t) => (t.id === ticket.id ? ticket : t)) : [...board.tickets, ticket],
+  };
+}
+
+const upsertColumn = (board: Board, column: Column): Board => {
+  if (column.projectId !== board.project.id) return board;
+  const rest = board.columns.filter((c) => c.id !== column.id);
+  return { ...board, columns: [...rest, column].sort(byPosition) };
+};
+
+/** Patches a cached board with a live event (F-41); unrelated events return the same object. */
+export function patchBoard(board: Board, event: BoardEvent): Board {
+  switch (event.name) {
+    case 'ticket.upserted':
+      return upsertTicket(board, event.data);
+    case 'ticket.deleted':
+      return event.data.projectId === board.project.id
+        ? { ...board, tickets: board.tickets.filter((t) => t.id !== event.data.id) }
+        : board;
+    case 'tickets.reordered': {
+      if (event.data.projectId !== board.project.id) return board;
+      const pos = new Map(event.data.positions.map((p) => [p.id, p]));
+      return { ...board, tickets: board.tickets.map((t) => (pos.has(t.id) ? { ...t, ...pos.get(t.id)! } : t)) };
+    }
+    case 'column.upserted':
+      return upsertColumn(board, event.data);
+    case 'column.deleted':
+      return event.data.projectId === board.project.id
+        ? { ...board, columns: board.columns.filter((c) => c.id !== event.data.id) }
+        : board;
+    case 'project.upserted':
+      return event.data.id === board.project.id ? { ...board, project: event.data } : board;
+    default:
+      return board;
+  }
+}
+
+export function patchTicketDetail(detail: TicketDetail, event: BoardEvent): TicketDetail {
+  if (event.name === 'ticket.upserted' && event.data.id === detail.ticket.id) return { ...detail, ticket: event.data };
+  if (
+    event.name === 'comment.created' &&
+    event.data.ticketId === detail.ticket.id &&
+    !detail.comments.some((c) => c.id === event.data.id)
+  ) {
+    const { projectId: _p, ...comment } = event.data;
+    return { ...detail, comments: [...detail.comments, comment] };
+  }
+  return detail;
+}
+
+/** Where a dragged card lands: over a card → that card's slot; over a column → its end. */
+export function dropTarget(board: Board, overId: string): { columnId: string; position: number } | null {
+  const overTicket = board.tickets.find((t) => t.id === overId);
+  if (overTicket) return { columnId: overTicket.columnId, position: overTicket.position };
+  const column = board.columns.find((c) => c.id === overId);
+  return column ? { columnId: column.id, position: ticketsIn(board, column.id).length } : null;
+}
+
+/** "Cozy Business" → "CB", "Hustle Town" → "HT", single word → first 4 letters. */
+export function suggestKey(name: string): string {
+  const words = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '';
+  const key =
+    words.length === 1
+      ? words[0]!.slice(0, 4)
+      : words
+          .map((w) => w[0])
+          .join('')
+          .slice(0, 6);
+  return /^[A-Z]/.test(key) ? key : `P${key}`.slice(0, 6);
+}

@@ -1,0 +1,265 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { Board, TicketDetail } from '@ab/shared';
+import { mockApi, renderAt, status } from '../test-utils';
+import { ProjectsPage } from './ProjectsPage';
+import { BoardPage, TicketCard } from './BoardPage';
+import { board as makeBoard } from '../board/logic.test';
+import { App } from '../App';
+import { toast, Toaster } from '../ui/toast';
+import { render } from '@testing-library/react';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  toast.clear();
+});
+
+const detail = (b: Board): TicketDetail => ({
+  ticket: { ...b.tickets[0]!, description: '## Ziel\n- [ ] Speichern' },
+  comments: [
+    {
+      id: 'c1',
+      ticketId: '1',
+      authorRole: 'developer',
+      authorName: 'Entwickler',
+      body: 'Erledigt **fast**',
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+  ],
+});
+
+describe('ProjectsPage', () => {
+  it('shows the empty state and creates a project with a suggested key', async () => {
+    const calls = mockApi({
+      'GET /projects': () => [],
+      'POST /projects': (b) => ({ id: 'p', ...(b as object), paused: false, createdAt: '' }),
+    });
+    renderAt(<ProjectsPage />, '/', '/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Projekt anlegen' }));
+    fireEvent.change(screen.getByPlaceholderText('Cozy Business Spiel'), { target: { value: 'Cozy Business Spiel' } });
+    expect(screen.getByDisplayValue('CBS')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Projekt anlegen' }).at(-1)!);
+    await screen.findByTestId('elsewhere');
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'Cozy Business Spiel', key: 'CBS' });
+  });
+
+  it('validates the key and shows server errors', async () => {
+    mockApi({
+      'GET /projects': () => [{ id: 'p', key: 'CBS', name: 'Cozy', paused: false, createdAt: '' }],
+      'POST /projects': () => status(409, 'Das Kürzel CBS ist schon vergeben'),
+    });
+    renderAt(<ProjectsPage />, '/');
+    expect(await screen.findByText('Cozy')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Projekt anlegen' }));
+    fireEvent.change(screen.getByPlaceholderText('Cozy Business Spiel'), { target: { value: 'X' } });
+    fireEvent.change(screen.getByLabelText('Kürzel'), { target: { value: '1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Projekt anlegen' }).at(-1)!);
+    expect(await screen.findByText(/Kürzel: 2 bis 10 Zeichen/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Kürzel'), { target: { value: 'CBS' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Projekt anlegen' }).at(-1)!);
+    expect(await screen.findByText('Das Kürzel CBS ist schon vergeben')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+  });
+
+  it('shows an error state', async () => {
+    mockApi({ 'GET /projects': () => status(500, 'kaputt') });
+    renderAt(<ProjectsPage />, '/');
+    expect(await screen.findByText('kaputt')).toBeTruthy();
+  });
+});
+
+describe('BoardPage', () => {
+  it('renders columns, creates a ticket and opens the panel', async () => {
+    const b = makeBoard();
+    const calls = mockApi({
+      'GET /projects/CBS/board': () => b,
+      'POST /projects/CBS/tickets': (body) => ({
+        ...b.tickets[0]!,
+        id: '9',
+        key: 'CBS-9',
+        title: (body as { title: string }).title,
+      }),
+      'GET /tickets/:key': () => detail(b),
+    });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    expect(await screen.findByRole('region', { name: 'Neu' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ticket in Bereit anlegen' }));
+    const input = screen.getByLabelText('Titel des neuen Tickets');
+    fireEvent.change(input, { target: { value: 'Shop-UI' } });
+    fireEvent.submit(input);
+    expect(await screen.findByText('Shop-UI')).toBeTruthy();
+    expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ title: 'Shop-UI', columnId: 'b' });
+    fireEvent.mouseEnter(screen.getByText('CBS-1').closest('article')!);
+    fireEvent.click(screen.getByText('CBS-1'));
+  });
+
+  it('shows the ticket panel with markdown, edits and comments', async () => {
+    const b = makeBoard();
+    const calls = mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => detail(b),
+      'PATCH /tickets/:key': (body) => ({ ...detail(b).ticket, ...(body as object) }),
+      'POST /tickets/:key/comments': (body) => ({
+        id: 'c2',
+        ticketId: '1',
+        authorRole: 'human',
+        authorName: 'sven',
+        body: (body as { body: string }).body,
+        createdAt: '2026-12-10T11:00:00Z',
+      }),
+    });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    expect(await screen.findByRole('heading', { name: 'Ziel' })).toBeTruthy();
+    expect(screen.getByText('fast')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Storypoints'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Priorität'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Storypoints'), { target: { value: '' } });
+    const title = screen.getByLabelText('Titel');
+    fireEvent.change(title, { target: { value: 'Neuer Titel' } });
+    fireEvent.keyDown(title, { key: 'Enter' });
+    fireEvent.blur(title);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bearbeiten' }));
+    fireEvent.change(screen.getByLabelText('Beschreibung in Markdown'), { target: { value: 'Neu' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(screen.queryByLabelText('Beschreibung in Markdown')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Bearbeiten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+
+    fireEvent.change(screen.getByLabelText('Kommentar'), { target: { value: 'Bitte auch beim Szenenwechsel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kommentieren' }));
+    expect(await screen.findByText('Bitte auch beim Szenenwechsel')).toBeTruthy();
+
+    const patches = calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
+    expect(patches).toEqual(
+      expect.arrayContaining([
+        { storyPoints: 5 },
+        { priority: 1 },
+        { storyPoints: null },
+        { title: 'Neuer Titel' },
+        { description: 'Neu' },
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    await screen.findByTestId('elsewhere');
+  });
+
+  it('shows errors for a missing board and a failing ticket', async () => {
+    mockApi({ 'GET /projects/CBS/board': () => status(404, 'Projekt nicht gefunden') });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    expect(await screen.findByText('Projekt nicht gefunden')).toBeTruthy();
+  });
+
+  it('shows a ticket error and an empty board hint', async () => {
+    const b = { ...makeBoard(), tickets: [] };
+    mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => status(404, 'Ticket nicht gefunden'),
+      'PATCH /tickets/:key': () => status(400, 'nope'),
+    });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-7', '/p/:projectKey/t/:ticketKey');
+    expect(await screen.findByText('Noch keine Tickets')).toBeTruthy();
+    expect(await screen.findByText('Ticket nicht gefunden')).toBeTruthy();
+  });
+
+  it('renders a dragging card', () => {
+    renderAt(
+      <TicketCard
+        ticket={{ ...makeBoard().tickets[0]!, storyPoints: 3, assignedRole: 'developer', commentCount: 2 }}
+        dragging
+      />,
+      '/',
+    );
+    expect(screen.getByTitle('3 Storypoints')).toBeTruthy();
+    expect(screen.getByTitle('Entwickler')).toBeTruthy();
+  });
+});
+
+describe('App routing and auth', () => {
+  it('sends a new installation to setup', async () => {
+    mockApi({ 'GET /auth/me': () => status(401), 'GET /auth/status': () => ({ setupRequired: true }) });
+    renderAt(<App />, '/');
+    expect(await screen.findByText('Willkommen bei Hivemind')).toBeTruthy();
+  });
+
+  it('logs in with a second factor', async () => {
+    let loggedIn = false;
+    mockApi({
+      'GET /auth/me': () => (loggedIn ? { username: 'sven', totpEnabled: true } : status(401)),
+      'GET /auth/status': () => ({ setupRequired: false }),
+      'POST /auth/login': (b) =>
+        (b as { password: string }).password === 'richtig'
+          ? { mfaRequired: true }
+          : status(401, 'Benutzername oder Passwort falsch'),
+      'POST /auth/totp/verify': (b) =>
+        (b as { code: string }).code === '123456' ? ((loggedIn = true), undefined) : status(401, 'Code ungültig'),
+      'GET /projects': () => [],
+      'GET /health': () => ({ status: 'ok', version: '1.0.0', uptimeSeconds: 1 }),
+    });
+    renderAt(<App />, '/');
+    fireEvent.change(await screen.findByLabelText('Benutzername'), { target: { value: 'sven' } });
+    fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'falsch' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
+    expect(await screen.findByText('Benutzername oder Passwort falsch')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'richtig' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
+    const code = await screen.findByLabelText('Sechsstelliger Code');
+    fireEvent.change(code, { target: { value: '000 000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }));
+    expect(await screen.findByText('Code ungültig')).toBeTruthy();
+    fireEvent.change(code, { target: { value: '123 456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }));
+    expect(await screen.findByText('Noch keine Projekte')).toBeTruthy();
+    expect(await screen.findByText('Server verbunden · v1.0.0')).toBeTruthy();
+  });
+
+  it('logs in without a second factor and logs out', async () => {
+    let loggedIn = false;
+    mockApi({
+      'GET /auth/me': () => (loggedIn ? { username: 'sven', totpEnabled: false } : status(401)),
+      'GET /auth/status': () => ({ setupRequired: false }),
+      'POST /auth/login': () => ((loggedIn = true), { mfaRequired: false }),
+      'POST /auth/logout': () => ((loggedIn = false), undefined),
+      'GET /projects': () => [],
+      'GET /health': () => status(502),
+    });
+    renderAt(<App />, '/');
+    fireEvent.change(await screen.findByLabelText('Benutzername'), { target: { value: 'sven' } });
+    fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
+    expect(await screen.findByText('Server nicht erreichbar')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sicherheit' }));
+    expect(await screen.findByText('Zwei-Faktor-Anmeldung')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }));
+    expect(await screen.findByRole('button', { name: 'Anmelden' })).toBeTruthy();
+  });
+
+  it('reports an unreachable server on login', async () => {
+    mockApi({ 'GET /auth/me': () => status(401), 'GET /auth/status': () => ({ setupRequired: false }) });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (u: string) => (String(u).includes('login') ? Promise.reject(new Error('offline')) : status(401))),
+    );
+    renderAt(<App />, '/login');
+    fireEvent.change(await screen.findByLabelText('Benutzername'), { target: { value: 'sven' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
+    expect(await screen.findByText('Server nicht erreichbar')).toBeTruthy();
+  });
+});
+
+describe('Toaster', () => {
+  it('shows and auto-dismisses toasts', async () => {
+    vi.useFakeTimers();
+    render(<Toaster />);
+    act(() => {
+      toast.success('Gespeichert', 'Alles gut');
+      toast.error('Fehler');
+    });
+    expect(screen.getByText('Gespeichert')).toBeTruthy();
+    expect(screen.getByText('Fehler')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(5000));
+    vi.useRealTimers();
+    expect(toast.items()).toEqual([]);
+  });
+});

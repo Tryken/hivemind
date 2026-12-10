@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { Board, BoardEvent, Ticket } from '@ab/shared';
+import { createTestApp, sessionCookie } from '../test-utils';
+import { EventsService } from '../events/events.service';
+
+describe('board api', () => {
+  let app: NestFastifyApplication;
+  let cookies: Record<string, string>;
+  let events: BoardEvent[];
+
+  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) =>
+    app.inject({ method, url: `/api${url}`, payload: body as object, cookies });
+  const json = async <T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown): Promise<T> => {
+    const res = await call(method, url, body);
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    return res.json() as T;
+  };
+  const board = () => json<Board>('GET', '/projects/COZY/board');
+  const order = (b: Board, columnId: string) =>
+    b.tickets
+      .filter((t) => t.columnId === columnId)
+      .sort((a, z) => a.position - z.position)
+      .map((t) => t.key);
+
+  beforeEach(async () => {
+    app = await createTestApp();
+    const setup = await app.inject({
+      method: 'POST',
+      url: '/api/auth/setup',
+      payload: { username: 'sven', password: 'a-long-test-passphrase' },
+    });
+    cookies = sessionCookie(setup);
+    events = [];
+    app.get(EventsService).subscribe((e) => events.push(e));
+    await json('POST', '/projects', { name: 'Cozy Business', key: 'cozy' });
+  });
+  afterEach(() => app.close());
+
+  it('requires a session', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/projects' })).statusCode).toBe(401);
+  });
+
+  it('creates projects with the default columns and unique keys', async () => {
+    expect(await json('GET', '/projects')).toMatchObject([{ key: 'COZY', name: 'Cozy Business', paused: false }]);
+    const b = await board();
+    expect(b.columns.map((c) => c.name)).toEqual([
+      'Neu',
+      'Rückfrage',
+      'Bereit',
+      'In Arbeit',
+      'Bereit zum Testen',
+      'Fertig',
+    ]);
+    expect(b.columns[0]!.triggerRole).toBe('consultant');
+    expect((await call('POST', '/projects', { name: 'Again', key: 'COZY' })).statusCode).toBe(409);
+    expect((await call('GET', '/projects/NOPE/board')).statusCode).toBe(404);
+    expect(events.map((e) => e.name)).toContain('project.upserted');
+  });
+
+  it('creates tickets with running numbers, appended to the first column', async () => {
+    const a = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'Inventar speichern' });
+    const b = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'Shop-UI', storyPoints: 5, priority: 1 });
+    expect([a.key, a.position, b.key, b.position]).toEqual(['COZY-1', 0, 'COZY-2', 1]);
+    expect(b).toMatchObject({ storyPoints: 5, priority: 1, commentCount: 0, description: '' });
+    const cols = (await board()).columns;
+    const c = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'Bereit', columnId: cols[2]!.id });
+    expect(c.columnId).toBe(cols[2]!.id);
+    expect((await call('POST', '/projects/COZY/tickets', { title: '' })).statusCode).toBe(400);
+  });
+
+  it('refuses a column of another project', async () => {
+    await json('POST', '/projects', { name: 'Other', key: 'OTHER' });
+    const foreign = (await json<Board>('GET', '/projects/OTHER/board')).columns[0]!.id;
+    expect((await call('POST', '/projects/COZY/tickets', { title: 'x', columnId: foreign })).statusCode).toBe(404);
+    await json('POST', '/projects/COZY/tickets', { title: 'x' });
+    expect((await call('POST', '/tickets/COZY-1/move', { columnId: foreign, position: 0 })).statusCode).toBe(404);
+  });
+
+  it('updates, reads and deletes tickets', async () => {
+    await json('POST', '/projects/COZY/tickets', { title: 'Alt' });
+    await json('POST', '/projects/COZY/tickets', { title: 'Zwei' });
+    const updated = await json<Ticket>('PATCH', '/tickets/cozy-1', {
+      title: 'Neu',
+      description: '## Ziel',
+      assignedRole: 'developer',
+    });
+    expect(updated).toMatchObject({ title: 'Neu', description: '## Ziel', assignedRole: 'developer' });
+    expect((await json<{ ticket: Ticket }>('GET', '/tickets/COZY-1')).ticket.title).toBe('Neu');
+    expect((await call('PATCH', '/tickets/COZY-1', {})).statusCode).toBe(400);
+    expect((await call('GET', '/tickets/COZY-99')).statusCode).toBe(404);
+    expect((await call('GET', '/tickets/garbage')).statusCode).toBe(404);
+    expect((await call('DELETE', '/tickets/COZY-1')).statusCode).toBe(204);
+    const b = await board();
+    expect(b.tickets.map((t) => [t.key, t.position])).toEqual([['COZY-2', 0]]);
+    expect(events.at(-1)).toMatchObject({ name: 'ticket.deleted' });
+  });
+
+  it('moves tickets within and across columns keeping positions dense', async () => {
+    for (const title of ['A', 'B', 'C']) await json('POST', '/projects/COZY/tickets', { title });
+    const [neu, , bereit] = (await board()).columns;
+    await json('POST', '/tickets/COZY-3/move', { columnId: neu!.id, position: 0 });
+    expect(order(await board(), neu!.id)).toEqual(['COZY-3', 'COZY-1', 'COZY-2']);
+    await json('POST', '/tickets/COZY-1/move', { columnId: bereit!.id, position: 99 });
+    const b = await board();
+    expect(order(b, neu!.id)).toEqual(['COZY-3', 'COZY-2']);
+    expect(order(b, bereit!.id)).toEqual(['COZY-1']);
+    expect(b.tickets.find((t) => t.key === 'COZY-2')!.position).toBe(1);
+    const reordered = events.filter((e) => e.name === 'tickets.reordered');
+    expect(reordered.length).toBe(2);
+  });
+
+  it('adds human comments and counts them', async () => {
+    await json('POST', '/projects/COZY/tickets', { title: 'A' });
+    const c = await json<{ authorName: string; authorRole: string }>('POST', '/tickets/COZY-1/comments', {
+      body: 'Bitte auch beim Szenenwechsel speichern',
+    });
+    expect(c).toMatchObject({ authorName: 'sven', authorRole: 'human' });
+    const detail = await json<{ ticket: Ticket; comments: unknown[] }>('GET', '/tickets/COZY-1');
+    expect(detail.ticket.commentCount).toBe(1);
+    expect(detail.comments).toHaveLength(1);
+    expect((await board()).tickets[0]!.commentCount).toBe(1);
+    expect(events.map((e) => e.name)).toContain('comment.created');
+  });
+
+  it('manages columns: add, rename, reorder, delete', async () => {
+    const added = await json<{ id: string; position: number }>('POST', '/projects/COZY/columns', { name: 'Review' });
+    expect(added.position).toBe(6);
+    await json('PATCH', `/columns/${added.id}`, { name: 'Code-Review', position: 0 });
+    let b = await board();
+    expect(b.columns.map((c) => c.name).slice(0, 2)).toEqual(['Code-Review', 'Neu']);
+    expect(b.columns.map((c) => c.position)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    await json('PATCH', `/columns/${added.id}`, { position: 50 });
+    b = await board();
+    expect(b.columns.at(-1)!.name).toBe('Code-Review');
+    expect((await call('PATCH', `/columns/${added.id}`, {})).statusCode).toBe(400);
+
+    await json('POST', '/projects/COZY/tickets', { title: 'A', columnId: added.id });
+    expect((await call('DELETE', `/columns/${added.id}`)).statusCode).toBe(409);
+    await call('DELETE', '/tickets/COZY-1');
+    expect((await call('DELETE', `/columns/${added.id}`)).statusCode).toBe(204);
+    expect((await call('DELETE', '/columns/00000000-0000-0000-0000-000000000000')).statusCode).toBe(404);
+  });
+
+  it('keeps at least one column', async () => {
+    await json('POST', '/projects', { name: 'Tiny', key: 'TINY' });
+    const cols = (await json<Board>('GET', '/projects/TINY/board')).columns;
+    for (const c of cols.slice(1)) expect((await call('DELETE', `/columns/${c.id}`)).statusCode).toBe(204);
+    expect((await call('DELETE', `/columns/${cols[0]!.id}`)).statusCode).toBe(409);
+  });
+});
