@@ -5,5 +5,16 @@ import { coverage } from '../../vitest.shared';
 // SWC keeps decorator metadata, which Nest's dependency injection needs (esbuild drops it).
 export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
-  test: { coverage },
+  test: {
+    testTimeout: 20_000,
+    coverage: {
+      ...coverage,
+      exclude: [...coverage.exclude, 'src/db/postgres.ts', 'src/test-utils.ts', 'src/db/test-db.ts'],
+      // CLAUDE.md: critical paths need 100%
+      thresholds: {
+        ...coverage.thresholds,
+        'src/auth/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
+      },
+    },
+  },
 });

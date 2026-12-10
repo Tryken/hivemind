@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
 onlyBuiltDependencies:
+  - electron
   - '@swc/core'
   - esbuild
 ignoredBuiltDependencies:

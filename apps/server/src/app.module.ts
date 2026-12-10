@@ -1,6 +1,35 @@
-import { Module } from '@nestjs/common';
+import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
+import { AuthModule } from './auth/auth.module';
+import { CONFIG, type AppConfig } from './config';
+import { DB, type Db } from './db/db';
 
-@Module({ controllers: [HealthController], providers: [HealthService] })
-export class AppModule {}
+/** Config and database are created outside Nest (tests swap in PGlite) and provided globally. */
+@Global()
+@Module({})
+export class CoreModule {
+  static register(config: AppConfig, db: Db): DynamicModule {
+    return {
+      module: CoreModule,
+      providers: [
+        { provide: CONFIG, useValue: config },
+        // factory, not useValue: Nest hashes dynamic-module metadata and the db object is cyclic
+        { provide: DB, useFactory: () => db },
+      ],
+      exports: [CONFIG, DB],
+    };
+  }
+}
+
+@Module({})
+export class AppModule {
+  static register(config: AppConfig, db: Db): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [CoreModule.register(config, db), AuthModule],
+      controllers: [HealthController],
+      providers: [HealthService],
+    };
+  }
+}

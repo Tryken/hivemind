@@ -1,8 +1,6 @@
-import type { ViteUserConfig } from 'vitest/config';
-
 /** Coverage gate from CLAUDE.md: 80% overall. Critical paths add their own 100% thresholds. */
-export const coverage: NonNullable<ViteUserConfig['test']>['coverage'] = {
-  provider: 'v8',
+export const coverage = {
+  provider: 'v8' as const,
   reporter: ['text-summary', 'lcov'],
   include: ['src/**/*.{ts,tsx}'],
   exclude: ['src/**/*.test.{ts,tsx}', 'src/main.{ts,tsx}', 'src/**/index.ts', 'src/**/*.d.ts'],

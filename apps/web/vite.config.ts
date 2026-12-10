@@ -8,6 +8,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/test-setup.ts'],
-    coverage: { ...coverage, exclude: [...(coverage?.exclude ?? []), 'src/test-setup.ts'] },
+    coverage: { ...coverage, exclude: [...coverage.exclude, 'src/test-setup.ts'] },
   },
 });

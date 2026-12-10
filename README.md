@@ -6,6 +6,7 @@ Self-hosted Kanban-Board, auf dem KI-Agenten Tickets abarbeiten. Tickets sind da
 - Roadmap: [docs/roadmap.md](docs/roadmap.md)
 - Start mit Claude Code: [KICKOFF.md](KICKOFF.md)
 - Design: [design/README.md](design/README.md)
+- Installation: [docs/install.md](docs/install.md)
 
 ## Entwickeln
 

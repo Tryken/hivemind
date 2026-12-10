@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Hivemind</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../assets/icon.png" alt="" width="32" height="32" />
+        <div>
+          <h1>Hivemind</h1>
+          <p class="muted">Verbinde diesen Rechner mit deinem Server. <span id="version"></span></p>
+        </div>
+      </header>
+      <form id="form" novalidate>
+        <label
+          >Server-Adresse
+          <input name="serverUrl" placeholder="https://hivemind.example.de" autocomplete="off" />
+          <span class="error" data-for="serverUrl"></span>
+        </label>
+        <label
+          >Rechner-Token
+          <input
+            name="machineToken"
+            type="password"
+            placeholder="Aus der Oberfläche unter Rechner kopieren"
+            autocomplete="off"
+          />
+          <span class="error" data-for="machineToken"></span>
+        </label>
+        <label
+          >Name dieses Rechners
+          <input name="machineName" />
+          <span class="error" data-for="machineName"></span>
+        </label>
+        <label class="check"><input name="autostart" type="checkbox" /> Mit Windows starten</label>
+        <footer>
+          <span id="saved" class="muted" aria-live="polite"></span>
+          <button type="submit">Speichern und verbinden</button>
+        </footer>
+      </form>
+    </main>
+    <script src="settings.js"></script>
+  </body>
+</html>

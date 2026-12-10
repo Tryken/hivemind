@@ -1,0 +1,45 @@
+# Hivemind on Portainer: paste as a stack, set the variables from .env.example.
+services:
+  server:
+    image: ghcr.io/tryken/hivemind:${HIVEMIND_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://hivemind:${POSTGRES_PASSWORD}@postgres:5432/hivemind
+      APP_SECRET: ${APP_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      NEO4J_URL: bolt://neo4j:7687
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD}
+    ports:
+      - '${HIVEMIND_PORT:-3000}:3000'
+    volumes:
+      - attachments:/app/data
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hivemind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: hivemind
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hivemind']
+      interval: 5s
+      retries: 10
+
+  neo4j:
+    image: neo4j:5-community
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+    volumes:
+      - neo4j:/data
+
+volumes:
+  postgres:
+  neo4j:
+  attachments:

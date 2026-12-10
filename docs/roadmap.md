@@ -10,10 +10,10 @@ M0 Foundation
 
 M1 Server core (F-30, F-32)
 
-- [ ] NestJS + Fastify, config module, health endpoint
-- [ ] Drizzle schema: users, sessions, projects, columns, tickets, comments, attachments, agent_runs, notifications, machines
-- [ ] Auth: login, Argon2, TOTP setup/verify, session guard (100% cov)
-- [ ] docker-compose (server, postgres, neo4j) + .env.example
+- [x] NestJS + Fastify, config module, health endpoint
+- [x] Drizzle schema: users, sessions, projects, columns, tickets, comments, attachments, agent_runs, notifications, machines
+- [x] Auth: login, Argon2, TOTP setup/verify, session guard (100% cov)
+- [x] docker-compose (server, postgres, neo4j) + .env.example
       DoD: login with 2FA works against compose stack.
 
 M2 Board (F-03..F-05, F-07, F-40..F-43, P-01, P-02, P-05, P-06, P-07)
@@ -57,9 +57,9 @@ M6 Knowledge (F-01 doc, F-20..F-22, P-12)
 
 M7 Delivery (F-50..F-53, P-08, P-09, P-11)
 
-- [ ] Release workflow: ghcr image, Windows exe, update prompt
+- [x] Release workflow: ghcr image, Windows exe, update prompt (done early in M1; exe = tray skeleton)
 - [ ] Project wizard, project settings, token usage page
-- [ ] Install docs
+- [x] Install docs (docs/install.md, extend with each milestone)
       DoD: fresh install from docs on Portainer + Windows works.
 
 M8 Mobile + polish (F-44, P-13): PWA, push, responsive views, a11y pass.

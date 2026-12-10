@@ -1,0 +1,187 @@
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human']);
+export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
+
+/** F-32 */
+export const users = pgTable('users', {
+  id: id(),
+  username: text('username').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  totpSecret: text('totp_secret'), // AES-GCM encrypted
+  totpPendingSecret: text('totp_pending_secret'), // encrypted, during setup only
+  totpEnabled: boolean('totp_enabled').notNull().default(false),
+  createdAt: createdAt(),
+});
+
+/** Session id = sha256(cookie token); the raw token is never stored. */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    mfaPassed: boolean('mfa_passed').notNull().default(false),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+/** F-31: one row per connected computer; token stored as sha256. */
+export const machines = pgTable('machines', {
+  id: id(),
+  name: text('name').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** F-01, F-02 */
+export const projects = pgTable('projects', {
+  id: id(),
+  key: text('key').notNull().unique(), // ticket prefix, e.g. COZY
+  name: text('name').notNull(),
+  machineId: uuid('machine_id').references(() => machines.id, { onDelete: 'set null' }),
+  repoPath: text('repo_path'),
+  repoUrl: text('repo_url'),
+  projectDoc: text('project_doc').notNull().default(''),
+  agentConfig: jsonb('agent_config').notNull().default({}),
+  maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
+  paused: boolean('paused').notNull().default(false),
+  ticketCounter: integer('ticket_counter').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+/** F-03: dynamic columns */
+export const boardColumns = pgTable(
+  'board_columns',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    position: integer('position').notNull(),
+    triggerRole: agentRole('trigger_role'),
+  },
+  (t) => [uniqueIndex('columns_project_position_idx').on(t.projectId, t.position)],
+);
+
+/** F-04 */
+export const tickets = pgTable(
+  'tickets',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    columnId: uuid('column_id')
+      .notNull()
+      .references(() => boardColumns.id),
+    position: integer('position').notNull().default(0),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    priority: integer('priority').notNull().default(2),
+    storyPoints: integer('story_points'),
+    assignedRole: agentRole('assigned_role'),
+    affectedFiles: jsonb('affected_files').$type<string[]>().notNull().default([]),
+    dependsOn: jsonb('depends_on').$type<string[]>().notNull().default([]),
+    branch: text('branch'),
+    tokensUsed: integer('tokens_used').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),
+    index('tickets_column_idx').on(t.columnId),
+  ],
+);
+
+export const comments = pgTable(
+  'comments',
+  {
+    id: id(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    authorRole: agentRole('author_role').notNull(),
+    authorName: text('author_name').notNull(),
+    body: text('body').notNull(),
+    /** F-08: structured question form, answers stored alongside */
+    question: jsonb('question'),
+    answers: jsonb('answers'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('comments_ticket_idx').on(t.ticketId)],
+);
+
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: id(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    storagePath: text('storage_path').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('attachments_ticket_idx').on(t.ticketId)],
+);
+
+/** F-14: one row per agent run, token usage per run */
+export const agentRuns = pgTable(
+  'agent_runs',
+  {
+    id: id(),
+    ticketId: uuid('ticket_id').references(() => tickets.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    role: agentRole('role').notNull(),
+    model: text('model').notNull(),
+    status: runStatus('status').notNull().default('queued'),
+    location: text('location').notNull().default('local'),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cacheTokens: integer('cache_tokens').notNull().default(0),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('agent_runs_ticket_idx').on(t.ticketId)],
+);
+
+/** F-07 */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: id(),
+    kind: text('kind').notNull(), // question | reply | ready | failed | limit
+    title: text('title').notNull(),
+    ticketId: uuid('ticket_id').references(() => tickets.id, { onDelete: 'cascade' }),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('notifications_unread_idx').on(t.readAt)],
+);

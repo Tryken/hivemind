@@ -1,0 +1,59 @@
+{
+  "name": "@ab/local-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hivemind local agent: tray app that connects this computer to the Hivemind server",
+  "author": "Sven Ciesla",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "pnpm build && electron .",
+    "dist:win": "pnpm build && electron-builder --win --publish never",
+    "release:win": "pnpm build && electron-builder --win --publish always",
+    "test": "vitest run",
+    "test:cov": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "electron-updater": "6.3.9",
+    "zod": "3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "electron": "33.3.1",
+    "electron-builder": "25.1.8",
+    "esbuild": "0.24.2"
+  },
+  "build": {
+    "appId": "com.tryken.hivemind",
+    "productName": "Hivemind",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**",
+      "static/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico",
+      "artifactName": "Hivemind-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Tryken",
+        "repo": "hivemind",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

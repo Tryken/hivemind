@@ -1,14 +1,42 @@
 import 'reflect-metadata';
+import { existsSync } from 'node:fs';
+import { type ArgumentsHost, Catch, type ExceptionFilter, NotFoundException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import fastifyCookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
 import { AppModule } from './app.module';
+import type { AppConfig } from './config';
+import type { Db } from './db/db';
 
 /** Builds the app without listening, so tests and main share one setup. */
-export async function createApp(): Promise<NestFastifyApplication> {
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter(), {
-    logger: ['error', 'warn'],
-  });
+export async function createApp(config: AppConfig, db: Db): Promise<NestFastifyApplication> {
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule.register(config, db),
+    new FastifyAdapter({ trustProxy: true, bodyLimit: 1024 * 1024 }),
+    { logger: config.env === 'test' ? false : ['error', 'warn', 'log'], abortOnError: false },
+  );
   app.setGlobalPrefix('api');
+  await app.register(fastifyCookie);
+  if (config.webDist && existsSync(config.webDist)) await serveWeb(app, config.webDist);
   app.enableShutdownHooks();
   return app;
+}
+
+/** Production: the server also delivers the built web app, with SPA fallback for client routes. */
+async function serveWeb(app: NestFastifyApplication, root: string) {
+  await app.register(fastifyStatic, { root, wildcard: true });
+  app.useGlobalFilters(new SpaFallbackFilter());
+}
+
+/** Unknown non-API GET routes get index.html so the client router can take over; API 404s stay JSON. */
+@Catch(NotFoundException)
+export class SpaFallbackFilter implements ExceptionFilter {
+  catch(exception: NotFoundException, host: ArgumentsHost) {
+    const req = host.switchToHttp().getRequest<FastifyRequest>();
+    const reply = host.switchToHttp().getResponse<FastifyReply>();
+    if (req.method === 'GET' && !req.url.startsWith('/api')) return reply.type('text/html').sendFile('index.html');
+    return reply.code(404).send(exception.getResponse());
+  }
 }

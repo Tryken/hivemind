@@ -1,0 +1,128 @@
+/* Values mirror design/tokens.json (dark theme). */
+:root {
+  --bg: #0d0e11;
+  --surface: #15161a;
+  --line: #262830;
+  --control-border: #666a75;
+  --ink: #ededf0;
+  --ink-muted: #a0a3ad;
+  --accent: #ff8a5c;
+  --on-accent: #1c0d06;
+  --accent-soft: #3b2117;
+  --error: #ff7b7b;
+  --focus-ring: #ff8a5c;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    14px/21px 'Geist',
+    ui-sans-serif,
+    system-ui,
+    'Segoe UI',
+    sans-serif;
+}
+main {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.muted {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+input:not([type='checkbox']) {
+  font: inherit;
+  font-weight: 400;
+  height: 34px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--ink);
+  transition:
+    border-color 120ms,
+    box-shadow 120ms;
+}
+input:focus {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-weight: 400;
+}
+.check input {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+.error {
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 400;
+  min-height: 0;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+}
+button {
+  font: inherit;
+  font-weight: 500;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition:
+    transform 120ms,
+    filter 120ms;
+}
+button:hover {
+  filter: brightness(1.06);
+}
+button:active {
+  transform: scale(0.97);
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

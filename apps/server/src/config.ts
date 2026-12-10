@@ -1,0 +1,48 @@
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((v) => v === 'true' || v === '1')
+  .optional();
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.string().url().optional(),
+  APP_SECRET: z.string().min(32, 'APP_SECRET muss mindestens 32 Zeichen lang sein'),
+  COOKIE_SECURE: bool,
+  WEB_DIST: z.string().optional(),
+  APP_VERSION: z.string().default('0.0.0'),
+});
+
+export interface AppConfig {
+  env: 'development' | 'production' | 'test';
+  port: number;
+  databaseUrl?: string;
+  appSecret: string;
+  cookieSecure: boolean;
+  webDist?: string;
+  version: string;
+}
+
+export const CONFIG = Symbol('CONFIG');
+
+/** Reads and validates the environment once at startup; fails fast with a readable message. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Ungültige Konfiguration: ${issues}`);
+  }
+  const e = parsed.data;
+  if (e.NODE_ENV !== 'test' && !e.DATABASE_URL) throw new Error('Ungültige Konfiguration: DATABASE_URL fehlt');
+  return {
+    env: e.NODE_ENV,
+    port: e.PORT,
+    databaseUrl: e.DATABASE_URL,
+    appSecret: e.APP_SECRET,
+    cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === 'production',
+    webDist: e.WEB_DIST,
+    version: e.APP_VERSION,
+  };
+}

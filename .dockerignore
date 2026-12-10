@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+**/coverage
+.git
+.turbo
+apps/local-agent
+.env
