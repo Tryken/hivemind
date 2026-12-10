@@ -34,6 +34,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/local-agent test
       - run: pnpm --filter @ab/local-agent dist:win
+      - name: Claude binary is unpacked and starts
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/local-agent/release/win-unpacked/resources/app.asar.unpacked -Recurse -Filter claude.exe | Select-Object -First 1
+          if (-not $exe) { throw 'claude.exe not unpacked' }
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'claude.exe does not start' }
 
   docker:
     runs-on: ubuntu-latest

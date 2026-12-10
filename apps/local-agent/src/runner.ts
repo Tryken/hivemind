@@ -26,6 +26,8 @@ export interface RunnerDeps {
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
+  /** native Claude Code binary to use (packaged app: app.asar.unpacked) */
+  claudePath?: () => string | undefined;
 }
 
 const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user'];
@@ -115,6 +117,7 @@ export class RunManager {
           maxTurns: p.config.maxTurns,
           abortController: entry.abort,
           settingSources: ['project'],
+          ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
         },
       });
       for await (const m of messages) {

@@ -107,6 +107,7 @@ describe('RunManager', () => {
       allowedTools: boardToolNames,
     });
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
+    expect(seen.options!.pathToClaudeCodeExecutable).toBeUndefined();
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
   });
 
@@ -248,9 +249,15 @@ describe('RunManager orchestrator', () => {
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });
       yield { type: 'result', subtype: 'success', result: 'HM-1 angelegt.', usage: { input_tokens: 9 } };
     });
+    (deps as { claudePath?: () => string }).claudePath = () => 'C:\\app.asar.unpacked\\claude.exe';
     mgr.start(start({ role: 'orchestrator', ticketKey: '', branch: '', config: DEFAULT_AGENT_CONFIG.orchestrator }));
     expect(await finished).toMatchObject({ status: 'done', reply: 'HM-1 angelegt.' });
-    expect(seen.options).toMatchObject({ cwd: '/work/hm', model: 'opus', allowedTools: orchestratorToolNames });
+    expect(seen.options).toMatchObject({
+      cwd: '/work/hm',
+      model: 'opus',
+      allowedTools: orchestratorToolNames,
+      pathToClaudeCodeExecutable: 'C:\\app.asar.unpacked\\claude.exe',
+    });
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
     expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
       'board.list_tickets',

@@ -9,6 +9,7 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { ensureWorktree } from '../git';
+import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
 import { statusLabel, type ConnectionState } from '../status';
 import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
@@ -62,6 +63,7 @@ const runner = new RunManager({
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
   ensureWorktree: (repo, branch, base) => ensureWorktree(repo, branch, base),
   readFile: (p) => readFile(p),
+  claudePath: () => claudeExecutable((id) => require.resolve(id)),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;
     runningAgents = n;
