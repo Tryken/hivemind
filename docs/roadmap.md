@@ -32,6 +32,14 @@ M3 Tunnel + machines (F-31, F-33, P-10)
 - [ ] Server relays RPC to machines; offline handling
       DoD: server UI shows machine online; RPC ping round-trip.
 
+M3b Board scale (P-01, P-02)
+
+- [ ] Virtualized columns (@tanstack/react-virtual) above ~50 cards; dnd keeps working
+- [ ] "Fertig" shows last 50, older via "Mehr laden" (server cursor paging), archive after N days
+- [ ] Ticket panel: comments paged, attachments as thumbnails, lazy loaded
+- [ ] Perf test: board with 2,000 tickets / 500 comments stays at 60 fps and < 300 ms first paint from cache
+      DoD: seeded big project scrolls and drags without jank.
+
 M4 Agent runner (F-02, F-06, F-10..F-14, F-17, F-08)
 
 - [ ] agents.yaml schema + loader + template
