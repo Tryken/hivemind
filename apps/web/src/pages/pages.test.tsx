@@ -50,20 +50,46 @@ describe('ProjectsPage', () => {
   it('shows the empty state and creates a project with a suggested key', async () => {
     const calls = mockApi({
       'GET /projects': () => [],
+      'GET /machines': () => [
+        { id: 'm1', name: 'Dev-PC', online: true, revokedAt: null },
+        { id: 'm2', name: 'Alt-PC', online: false, revokedAt: '2026-01-01T00:00:00Z' },
+      ],
       'POST /projects': (b) => ({ id: 'p', ...(b as object), paused: false, createdAt: '' }),
     });
     renderAt(<ProjectsPage />, '/', '/');
     fireEvent.click(await screen.findByRole('button', { name: 'Projekt anlegen' }));
     fireEvent.change(screen.getByPlaceholderText('Cozy Business Spiel'), { target: { value: 'Cozy Business Spiel' } });
     expect(screen.getByDisplayValue('CBS')).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Projekt anlegen' }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    // machine step: revoked machines are hidden
+    expect(await screen.findByText('Dev-PC')).toBeTruthy();
+    expect(screen.queryByText('Alt-PC')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Dev-PC'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.change(screen.getByLabelText('Pfad auf der Maschine'), { target: { value: 'D:/repo' } });
+    fireEvent.change(screen.getByLabelText('Agenten gleichzeitig'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    // summary, then back keeps the input
+    expect(screen.getByText('D:/repo')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Zurück' }));
+    expect((screen.getByLabelText('Pfad auf der Maschine') as HTMLInputElement).value).toBe('D:/repo');
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Projekt anlegen' }));
     await screen.findByTestId('elsewhere');
-    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'Cozy Business Spiel', key: 'CBS' });
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({
+      name: 'Cozy Business Spiel',
+      key: 'CBS',
+      machineId: 'm1',
+      repoPath: 'D:/repo',
+      repoUrl: null,
+      maxParallelAgents: 2,
+    });
   });
 
-  it('validates the key and shows server errors', async () => {
+  it('shows the empty machine hint and validates the basics', async () => {
     mockApi({
       'GET /projects': () => [{ id: 'p', key: 'CBS', name: 'Cozy', paused: false, createdAt: '' }],
+      'GET /machines': () => [],
       'POST /projects': () => status(409, 'Das Kürzel CBS ist schon vergeben'),
     });
     renderAt(<ProjectsPage />, '/');
@@ -71,10 +97,18 @@ describe('ProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Projekt anlegen' }));
     fireEvent.change(screen.getByPlaceholderText('Cozy Business Spiel'), { target: { value: 'X' } });
     fireEvent.change(screen.getByLabelText('Kürzel'), { target: { value: '1' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Projekt anlegen' }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
     expect(await screen.findByText(/Kürzel: 2 bis 10 Zeichen/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Kürzel'), { target: { value: 'CBS' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Projekt anlegen' }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    expect(await screen.findByText('Keine Maschine verbunden')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.change(screen.getByLabelText('Agenten gleichzeitig'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    expect(await screen.findByText('Mindestens 1 Agent')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Agenten gleichzeitig'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Projekt anlegen' }));
     expect(await screen.findByText('Das Kürzel CBS ist schon vergeben')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
   });

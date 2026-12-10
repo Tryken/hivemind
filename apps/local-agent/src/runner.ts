@@ -35,7 +35,7 @@ export interface RunnerDeps {
 
 const BOARD_TOOLS = ['get_ticket', 'comment', 'update_ticket', 'set_points', 'move_status', 'attach_file', 'ask_user', 'search_docs', 'expand_doc', 'record_decision'];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
-const ORCHESTRATOR_TOOLS = ['list_tickets', 'list_attachments', 'create_tickets', 'start_agent', 'stop_agent'];
+const ORCHESTRATOR_TOOLS = ['list_tickets', 'list_attachments', 'create_tickets', 'start_agent', 'stop_agent', 'search_docs', 'expand_doc'];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
 const MIME: Record<string, string> = {
@@ -224,6 +224,18 @@ export class RunManager {
         (a) => call('board.start_agent', a),
       ),
       sdk.tool('stop_agent', 'Stop the agent working on a ticket.', { ticket: s }, (a) => call('board.stop_agent', a)),
+      sdk.tool(
+        'search_docs',
+        'Search project docs, decisions and features (read-only, up to 8 entry points with id and summary); use expand_doc for details.',
+        { query: s, limit: z.number().optional() },
+        (a) => call('docs.search', a),
+      ),
+      sdk.tool(
+        'expand_doc',
+        'Load one entry from search_docs: its text and direct neighbours (features, tickets, code symbols, decisions).',
+        { id: s },
+        (a) => call('docs.expand', a),
+      ),
     ];
   }
 

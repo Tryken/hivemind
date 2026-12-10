@@ -38,7 +38,20 @@ export const ProjectSchema = z.object({
   createdAt: iso,
 });
 export type Project = z.infer<typeof ProjectSchema>;
-export const CreateProjectInputSchema = z.object({ name: z.string().trim().min(1).max(80), key: ProjectKeySchema });
+/** P-08: the wizard sends everything in one request; machine, repo and limits are optional. */
+export const CreateProjectInputSchema = z.object({
+  name: z.string().trim().min(1, 'Gib einen Projektnamen ein').max(80, 'Der Name darf höchstens 80 Zeichen haben'),
+  key: ProjectKeySchema,
+  machineId: z.string().uuid('Ungültige Rechner-ID').nullish(),
+  repoPath: z.string().trim().max(500, 'Der Pfad ist zu lang').nullish(),
+  repoUrl: z.string().trim().max(500, 'Die URL ist zu lang').nullish(),
+  maxParallelAgents: z
+    .number({ invalid_type_error: 'Gib eine Zahl ein' })
+    .int('Gib eine ganze Zahl ein')
+    .min(1, 'Mindestens 1 Agent')
+    .max(8, 'Höchstens 8 Agenten')
+    .optional(),
+});
 export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 
 /** F-03 */

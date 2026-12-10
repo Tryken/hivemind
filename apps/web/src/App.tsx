@@ -13,6 +13,7 @@ import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { ArchivePage } from './pages/ArchivePage';
 import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
+import { DocsPage } from './pages/DocsPage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
 import { useUi } from './stores/ui';
@@ -122,6 +123,7 @@ export function App() {
           <Route path="/p/:projectKey/settings" element={<ProjectSettingsPage />} />
           <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
+          <Route path="/p/:projectKey/docs" element={<DocsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

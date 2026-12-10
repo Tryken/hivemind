@@ -111,9 +111,30 @@ export class BoardService {
 
   async createProject(input: CreateProjectInput): Promise<Project> {
     const project = await this.db.transaction(async (tx) => {
+      if (input.machineId) {
+        const [m] = await tx.select().from(machines).where(eq(machines.id, input.machineId));
+        if (!m || m.revokedAt) throw new BadRequestException('Rechner nicht gefunden oder gesperrt');
+      }
       const [taken] = await tx.select({ id: projects.id }).from(projects).where(eq(projects.key, input.key));
       if (taken) throw new ConflictException(`Das Kürzel ${input.key} ist schon vergeben`);
-      const [p] = await tx.insert(projects).values({ name: input.name, key: input.key }).returning();
+      const [p] = await tx
+        .insert(projects)
+        .values({
+          name: input.name,
+          key: input.key,
+          machineId: input.machineId || null,
+          repoPath: input.repoPath || null,
+          repoUrl: input.repoUrl || null,
+          ...(input.maxParallelAgents ? { maxParallelAgents: input.maxParallelAgents } : {}),
+        })
+        .returning()
+        .catch((err: unknown) => {
+          // concurrent create: the unique constraint wins over the pre-check
+          if ((err as { code?: string }).code === '23505') {
+            throw new ConflictException(`Das Kürzel ${input.key} ist schon vergeben`);
+          }
+          throw err;
+        });
       await tx
         .insert(boardColumns)
         .values(
