@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { BOARD_PAGE_SIZE, type Board, type BoardEvent, type Ticket } from '@ab/shared';
+import { BOARD_PAGE_SIZE, type Board, type BoardEvent, type Project, type Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { tickets } from '../db/schema';
+import { machines, tickets } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { EventsService } from '../events/events.service';
 
@@ -82,6 +82,30 @@ describe('board api', () => {
     expect((await call('POST', '/projects', { name: 'Again', key: 'COZY' })).statusCode).toBe(409);
     expect((await call('GET', '/projects/NOPE/board')).statusCode).toBe(404);
     expect(events.map((e) => e.name)).toContain('project.upserted');
+  });
+
+  it('creates a project with machine, repo and limit; rejects revoked machines and duplicate keys', async () => {
+    const db = app.get<Db>(DB);
+    const [m] = await db.insert(machines).values({ name: 'PC', tokenHash: 'h1' }).returning();
+    const [old] = await db
+      .insert(machines)
+      .values({ name: 'Alt', tokenHash: 'h2', revokedAt: new Date() })
+      .returning();
+    const p = await json<Project>('POST', '/projects', {
+      name: 'Wizard',
+      key: 'wiz',
+      machineId: m!.id,
+      repoPath: 'D:/repo',
+      repoUrl: 'https://example.com/r.git',
+      maxParallelAgents: 3,
+    });
+    expect(p).toMatchObject({ key: 'WIZ', machineId: m!.id, repoPath: 'D:/repo', maxParallelAgents: 3 });
+    const dup = await call('POST', '/projects', { name: 'Zwei', key: 'WIZ', machineId: m!.id });
+    expect(dup.statusCode).toBe(409);
+    const revoked = await call('POST', '/projects', { name: 'Drei', key: 'DRE', machineId: old!.id });
+    expect(revoked.statusCode).toBe(400);
+    expect((await call('GET', '/projects/DRE/board')).statusCode).toBe(404);
+    expect((await call('POST', '/projects', { name: 'Vier', key: 'VIE', maxParallelAgents: 0 })).statusCode).toBe(400);
   });
 
   it('creates tickets with running numbers, appended to the first column', async () => {
