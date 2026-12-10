@@ -7,12 +7,19 @@ import {
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { MachinesService } from '../machines/machines.service';
-import { BoardToolSchemas, type BoardToolMethod, type RunFinished, type RunnableRole } from '@ab/shared';
+import {
+  BoardToolSchemas,
+  type BoardToolMethod,
+  type RecordDecisionInput,
+  type RunFinished,
+  type RunnableRole,
+} from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RunsService, type RunRow } from './runs.service';
 import { QueueService } from './queue.service';
+import { DocsService } from '../docs/docs.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
 const ORCHESTRATOR_TOOLS = new Set<string>([
@@ -37,6 +44,7 @@ export class AgentToolsService implements OnModuleInit {
     private readonly attachments: AttachmentsService,
     private readonly notifications: NotificationsService,
     private readonly chat: ChatService,
+    private readonly docs: DocsService,
   ) {}
 
   onModuleInit(): void {
@@ -131,7 +139,30 @@ export class AgentToolsService implements OnModuleInit {
 
   private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {
     const author = { role: run.role as RunnableRole, name: ROLE_NAME[run.role as RunnableRole] };
+    // doc graph (F-21/F-22): always scoped to the project of the run, never to anything the agent passes in
     switch (method) {
+      case 'docs.search': {
+        const { query, limit } = input as { query: string; limit?: number };
+        return this.docs.search(run.projectId, query, limit);
+      }
+      case 'docs.expand': {
+        const r = await this.docs.expand(run.projectId, (input as { id: string }).id);
+        if (!r) throw new NotFoundException('Eintrag nicht gefunden');
+        return r;
+      }
+      case 'docs.index':
+        return this.docs.index(run.projectId, (input as { files: { path: string; content: string }[] }).files);
+      case 'docs.record_decision': {
+        if (run.role !== 'developer') throw new ForbiddenException('Entscheidungen hält der Entwickler fest');
+        const { runId: _r, ...decision } = input as RecordDecisionInput & { runId: string };
+        const saved = await this.docs.recordDecision(run.projectId, key, decision);
+        if (decision.fundamental) {
+          const project = await this.board.projectById(run.projectId);
+          const entry = `\n\n## Entscheidung (${key}): ${decision.title}\n${decision.summary}`;
+          await this.board.updateProject(project.key, { projectDoc: (project.projectDoc + entry).slice(-40_000) });
+        }
+        return saved;
+      }
       case 'board.get_ticket': {
         const d = await this.board.ticketDetail(key);
         return {

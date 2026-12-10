@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BoardModule } from '../board/board.module';
 import { MachinesModule } from '../machines/machines.module';
+import { DocsModule } from '../docs/docs.module';
 import { RunsController } from './runs.controller';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
@@ -9,7 +10,7 @@ import { QUEUE_CLOCK, QueueService } from './queue.service';
 import { AgentToolsService } from './tools.service';
 
 @Module({
-  imports: [BoardModule, MachinesModule],
+  imports: [BoardModule, MachinesModule, DocsModule],
   controllers: [RunsController, ChatController],
   providers: [
     RunsService,

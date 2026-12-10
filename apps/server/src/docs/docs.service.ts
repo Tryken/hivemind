@@ -1,0 +1,132 @@
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { DOC_LIMITS, type DocHit, type RecordDecisionInput } from '@ab/shared';
+import { randomBytes } from 'node:crypto';
+import { DocGraphRepository, GRAPH, type GraphPort, type Neighbour, type NodeRow } from './doc-graph.repository';
+import { cosine, EMBEDDER, type Embedder } from './embedder';
+import { splitMarkdown } from './markdown';
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 80);
+
+export interface ExpandResult {
+  node: NodeRow;
+  related: (Omit<Neighbour, 'text' | 'path'> & { path?: string })[];
+}
+
+/** F-21/F-22: search_docs, expand_doc, record_decision. Every call is scoped to one project. */
+@Injectable()
+export class DocsService implements OnModuleInit {
+  readonly repo: DocGraphRepository;
+
+  constructor(
+    @Inject(GRAPH) graph: GraphPort,
+    @Inject(EMBEDDER) private readonly embedder: Embedder,
+  ) {
+    this.repo = new DocGraphRepository(graph);
+  }
+
+  async onModuleInit(): Promise<void> {
+    // Neo4j may start later than the server; the graph tools then report the error per call.
+    await this.repo.ensureSchema().catch((e: unknown) => {
+      console.warn(`Doc-Graph nicht bereit: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
+
+  /** Entry points: top-k by vector similarity, summaries only. */
+  async search(projectId: string, query: string, limit: number = DOC_LIMITS.defaultK): Promise<DocHit[]> {
+    const q = this.embedder.embed(query);
+    const rows = await this.repo.embedded(projectId);
+    return rows
+      .map((r) => ({ r, score: cosine(q, r.embedding) }))
+      .filter((x) => x.score > 0.05)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.min(limit, DOC_LIMITS.topK))
+      .map(({ r, score }) => ({
+        id: r.id,
+        kind: r.kind,
+        title: r.title,
+        summary: clip(r.summary, DOC_LIMITS.summaryChars),
+        score: Math.round(score * 1000) / 1000,
+      }));
+  }
+
+  /** One level deeper: the node's text (capped) and its direct neighbours. */
+  async expand(projectId: string, id: string): Promise<ExpandResult | null> {
+    const node = await this.repo.node(projectId, id);
+    if (!node) return null;
+    const related = await this.repo.neighbours(projectId, id, DOC_LIMITS.neighbours);
+    return {
+      node: { ...node, text: clip(node.text, DOC_LIMITS.textChars), summary: clip(node.summary, DOC_LIMITS.summaryChars) },
+      related: related.map(({ text: _t, ...r }) => ({ ...r, summary: clip(r.summary, DOC_LIMITS.summaryChars) })),
+    };
+  }
+
+  /** (Re)indexes markdown files; each file replaces its earlier sections. */
+  async index(projectId: string, files: { path: string; content: string }[]): Promise<{ sections: number }> {
+    let count = 0;
+    for (const f of files) {
+      const path = f.path.replace(/\\/g, '/');
+      await this.repo.deleteSectionsOf(projectId, path);
+      const sections = splitMarkdown(path, f.content);
+      for (const s of sections) {
+        const summary = clip(s.text.replace(/\s+/g, ' '), DOC_LIMITS.summaryChars);
+        await this.repo.upsertNode(projectId, {
+          kind: 'DocSection',
+          id: s.id,
+          title: s.title,
+          summary,
+          text: s.text,
+          path,
+          embedding: this.embedder.embed(`${s.title}\n${s.text}`),
+        });
+        if (s.parentId) await this.repo.link(projectId, s.id, 'BELONGS_TO', s.parentId);
+        count++;
+      }
+    }
+    return { sections: count };
+  }
+
+  /** F-22: Decision node linked to its ticket, symbols, affected features and an earlier decision it replaces. */
+  async recordDecision(projectId: string, ticketKey: string, input: RecordDecisionInput): Promise<{ id: string }> {
+    const id = `dec:${ticketKey}-${randomBytes(3).toString('hex')}`;
+    const text = `${input.title}\n${input.summary}`;
+    await this.repo.upsertNode(projectId, {
+      kind: 'Decision',
+      id,
+      title: input.title,
+      summary: input.summary,
+      text: input.summary,
+      embedding: this.embedder.embed(text),
+    });
+    const ticketId = `ticket:${ticketKey}`;
+    await this.repo.upsertNode(projectId, { kind: 'Ticket', id: ticketId, title: ticketKey });
+    await this.repo.link(projectId, id, 'BELONGS_TO', ticketId);
+    for (const name of input.affects) {
+      const fid = `feat:${slug(name)}`;
+      if (!fid.slice(5)) continue;
+      await this.repo.upsertNode(projectId, {
+        kind: 'Feature',
+        id: fid,
+        title: name,
+        summary: name,
+        embedding: this.embedder.embed(name),
+      });
+      await this.repo.link(projectId, id, 'AFFECTS', fid);
+    }
+    for (const s of input.symbols) {
+      const sid = `code:${s.path}#${s.symbol ?? ''}`;
+      await this.repo.upsertNode(projectId, { kind: 'CodeSymbol', id: sid, title: s.symbol ?? s.path, path: s.path });
+      await this.repo.link(projectId, id, 'REFERS_TO_CODE', sid, { path: s.path, symbol: s.symbol ?? '' });
+    }
+    if (input.supersedes) {
+      const old = await this.repo.node(projectId, input.supersedes);
+      if (old?.kind === 'Decision') await this.repo.link(projectId, id, 'SUPERSEDES', old.id);
+    }
+    return { id };
+  }
+}
