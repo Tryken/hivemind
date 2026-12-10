@@ -1,0 +1,26 @@
+{
+  "name": "@ab/server",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch -r @swc-node/register src/main.ts",
+    "test": "vitest run",
+    "test:cov": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ab/shared": "workspace:*",
+    "@nestjs/common": "10.4.15",
+    "@nestjs/core": "10.4.15",
+    "@nestjs/platform-fastify": "10.4.15",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "10.4.15",
+    "@swc-node/register": "1.10.9",
+    "@swc/core": "1.10.1",
+    "@types/node": "22.10.2",
+    "unplugin-swc": "1.5.1"
+  }
+}

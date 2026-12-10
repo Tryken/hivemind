@@ -1,4 +1,5 @@
 # web
+
 - Server state only via TanStack Query hooks in `src/api/`; WS events patch cache (`queryClient.setQueryData`), never refetch whole board.
 - UI state (panel, filters) in Zustand stores in `src/stores/`.
 - Components: shadcn base, styled with `packages/ui` tokens. Names/props mirror `design/` reference (TicketCard, SidePanel, QuestionForm…).

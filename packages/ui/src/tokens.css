@@ -1,0 +1,136 @@
+/* Agenten-Board — generated from design/tokens.json by packages/ui/scripts/gen-tokens.ts. Do not edit. */
+:root,
+[data-theme='dark'] {
+  --bg: #0d0e11;
+  --surface: #15161a;
+  --surface-raised: #1b1c21;
+  --surface-sunken: #101114;
+  --surface-hover: #22242a;
+  --line: #262830;
+  --control-border: #666a75;
+  --ink: #ededf0;
+  --ink-muted: #a0a3ad;
+  --ink-faint: #70737d;
+  --accent: #ff8a5c;
+  --on-accent: #1c0d06;
+  --accent-text: #ff9a72;
+  --accent-soft: #3b2117;
+  --focus-ring: #ff8a5c;
+  --run: #6ea8ff;
+  --run-soft: #172437;
+  --wait: #f3bd4a;
+  --wait-soft: #33280f;
+  --done: #4fd19a;
+  --done-soft: #13291f;
+  --error: #ff7b7b;
+  --error-soft: #3a1717;
+  --scrim: rgba(5, 6, 8, 0.62);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-hover: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-drag: 0 18px 40px rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-panel: -16px 0 48px rgba(0, 0, 0, 0.5);
+}
+[data-theme='light'] {
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f1f2f4;
+  --surface-hover: #eceef1;
+  --line: #e4e5e9;
+  --control-border: #8d929e;
+  --ink: #17181c;
+  --ink-muted: #5b5f6a;
+  --ink-faint: #8a8e99;
+  --accent: #e4572e;
+  --on-accent: #1c0d06;
+  --accent-text: #b5401b;
+  --accent-soft: #fdeae2;
+  --focus-ring: #c74a22;
+  --run: #1d4fd1;
+  --run-soft: #e7eefd;
+  --wait: #8a5a00;
+  --wait-soft: #fbf0d6;
+  --done: #12784a;
+  --done-soft: #e0f4ea;
+  --error: #b42828;
+  --error-soft: #fde6e6;
+  --scrim: rgba(16, 18, 24, 0.32);
+  --shadow-card: 0 1px 2px rgba(16, 18, 24, 0.07);
+  --shadow-hover: 0 4px 14px rgba(16, 18, 24, 0.1);
+  --shadow-drag: 0 18px 40px rgba(16, 18, 24, 0.2);
+  --shadow-pop: 0 12px 32px rgba(16, 18, 24, 0.14);
+  --shadow-panel: -16px 0 48px rgba(16, 18, 24, 0.12);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.title {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.heading {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 400;
+}
+.body-strong {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 500;
+}
+.small {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+}

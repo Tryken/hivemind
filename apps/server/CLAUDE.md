@@ -1,4 +1,5 @@
 # server
+
 - One Nest module per domain (auth, projects, tickets, machines, agents, notifications, docs). Controllers thin, logic in services.
 - DB only via Drizzle repos; migrations via `pnpm db:generate` then `pnpm db:migrate`. Never edit generated migration meta.
 - Validate all input with zod schemas from `packages/shared`.

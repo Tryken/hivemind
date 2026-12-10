@@ -1,57 +1,65 @@
 # Roadmap. One milestone at a time; each ends green (tests, coverage, typecheck).
 
 M0 Foundation
-- [ ] Monorepo (pnpm, turbo), TS strict, eslint, prettier, vitest + coverage thresholds, path aliases
-- [ ] `packages/shared` (zod, WS protocol stub), `packages/ui` (tokens → Tailwind theme + CSS vars from `design/`)
-- [ ] CI workflow: lint, typecheck, test:cov
-- [ ] Install CodeGraph (`codegraph init`), `.claude/settings.json` permissions
-DoD: `pnpm dev` starts empty web + server; CI green.
+
+- [x] Monorepo (pnpm, turbo), TS strict, eslint, prettier, vitest + coverage thresholds, path aliases
+- [x] `packages/shared` (zod, WS protocol stub), `packages/ui` (tokens → Tailwind theme + CSS vars from `design/`)
+- [x] CI workflow: lint, typecheck, test:cov
+- [ ] Install CodeGraph (`codegraph init`) on the dev machine (manual) · `.claude/settings.json` permissions ✓
+      DoD: `pnpm dev` starts empty web + server; CI green.
 
 M1 Server core (F-30, F-32)
+
 - [ ] NestJS + Fastify, config module, health endpoint
 - [ ] Drizzle schema: users, sessions, projects, columns, tickets, comments, attachments, agent_runs, notifications, machines
 - [ ] Auth: login, Argon2, TOTP setup/verify, session guard (100% cov)
 - [ ] docker-compose (server, postgres, neo4j) + .env.example
-DoD: login with 2FA works against compose stack.
+      DoD: login with 2FA works against compose stack.
 
 M2 Board (F-03..F-05, F-07, F-40..F-43, P-01, P-02, P-05, P-06, P-07)
+
 - [ ] REST + WS gateway for projects/columns/tickets/comments/attachments
 - [ ] Web shell: sidebar, header (search, bell, ThemeToggle), routes
 - [ ] Board with dnd-kit + Motion, optimistic moves, skeletons, empty states
 - [ ] Ticket panel: markdown, comments, attachments upload, tabs
 - [ ] Notifications panel, command palette
-DoD: manual ticket workflow end-to-end in browser, live across two tabs.
+      DoD: manual ticket workflow end-to-end in browser, live across two tabs.
 
 M3 Tunnel + machines (F-31, F-33, P-10)
+
 - [ ] Machine tokens (create, hash, revoke) (100% cov)
 - [ ] local-agent Electron tray: token display, wss client, reconnect, status
 - [ ] Server relays RPC to machines; offline handling
-DoD: server UI shows machine online; RPC ping round-trip.
+      DoD: server UI shows machine online; RPC ping round-trip.
 
 M4 Agent runner (F-02, F-06, F-10..F-14, F-17, F-08)
+
 - [ ] agents.yaml schema + loader + template
 - [ ] Runner: Agent SDK, per-ticket process, scoped tools/dirs, branch per ticket
 - [ ] Board-tools MCP server in local app
 - [ ] Queue: parallel limit, limit detection, pause/resume (100% cov)
 - [ ] Token logging; ask_user + question form UI (P-03); auto-return on answer
 - [ ] Consultant + Developer roles end-to-end on a sample repo
-DoD: ticket goes new → refined → done with screenshot attachment and token log.
+      DoD: ticket goes new → refined → done with screenshot attachment and token log.
 
 M5 Orchestrator (F-15, F-16, P-04)
+
 - [ ] Chat UI + persistence; compact context builder; image references
 - [ ] Optional server-side runner for orchestrator/consultant (encrypted token)
-DoD: chat creates and starts tickets; context per turn < 8k tokens.
+      DoD: chat creates and starts tickets; context per turn < 8k tokens.
 
 M6 Knowledge (F-01 doc, F-20..F-22, P-12)
+
 - [ ] CodeGraph MCP wired into runner
 - [ ] Neo4j schema, local embeddings, search_docs/expand_doc, record_decision
 - [ ] Docs view
-DoD: agent answers "which decisions affect X" with ≤2 tool calls.
+      DoD: agent answers "which decisions affect X" with ≤2 tool calls.
 
 M7 Delivery (F-50..F-53, P-08, P-09, P-11)
+
 - [ ] Release workflow: ghcr image, Windows exe, update prompt
 - [ ] Project wizard, project settings, token usage page
 - [ ] Install docs
-DoD: fresh install from docs on Portainer + Windows works.
+      DoD: fresh install from docs on Portainer + Windows works.
 
 M8 Mobile + polish (F-44, P-13): PWA, push, responsive views, a11y pass.

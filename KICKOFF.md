@@ -1,4 +1,5 @@
 # Start-Prompt für die erste Claude-Code-Session
+
 (In leerem Repo-Ordner, nachdem dieses Kit hineinkopiert wurde.)
 
 ```
@@ -10,12 +11,15 @@ Verify with the test-runner subagent. When M0 DoD is met, tick items and run /wr
 ```
 
 ## Jede weitere Session
+
 ```
 /next
 ```
+
 Am Ende: `/wrap`. Neue Session statt langer Session, sobald ein Roadmap-Punkt fertig ist (`/clear`).
 
 ## Tipps zum Sparen
+
 - Pro Session ein Roadmap-Punkt, dann `/clear`. Der Stand steht in `docs/progress.md`.
 - Tests laufen im `test-runner` (Haiku), der nur Fehler meldet.
 - CodeGraph ab M0 einrichten: `npm i -g @colbymchenry/codegraph`, `codegraph install`, `codegraph init`.
