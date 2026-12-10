@@ -6,6 +6,7 @@ import {
   CreateTicketInputSchema,
   MoveTicketInputSchema,
   UpdateColumnInputSchema,
+  UpdateProjectInputSchema,
   UpdateTicketInputSchema,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
@@ -24,6 +25,16 @@ export class BoardController {
   @Post('projects')
   createProject(@Body() body: unknown) {
     return this.board.createProject(parseBody(CreateProjectInputSchema, body));
+  }
+
+  @Get('projects/:key/settings')
+  projectSettings(@Param('key') key: string) {
+    return this.board.projectSettings(key);
+  }
+
+  @Patch('projects/:key')
+  updateProject(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.updateProject(key, parseBody(UpdateProjectInputSchema, body));
   }
 
   @Get('projects/:key/board')

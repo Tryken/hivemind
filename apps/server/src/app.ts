@@ -7,6 +7,8 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { WsAdapter } from '@nestjs/platform-ws';
 import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
+import fastifyMultipart from '@fastify/multipart';
+import { MAX_ATTACHMENT_BYTES } from '@ab/shared';
 import { AppModule } from './app.module';
 import type { AppConfig } from './config';
 import type { Db } from './db/db';
@@ -21,6 +23,7 @@ export async function createApp(config: AppConfig, db: Db): Promise<NestFastifyA
   app.setGlobalPrefix('api');
   app.useWebSocketAdapter(new WsAdapter(app));
   await app.register(fastifyCookie);
+  await app.register(fastifyMultipart, { limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 } });
   if (config.webDist && existsSync(config.webDist)) await serveWeb(app, config.webDist);
   app.enableShutdownHooks();
   return app;

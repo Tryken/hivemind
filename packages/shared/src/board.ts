@@ -14,6 +14,9 @@ export const ProjectSchema = z.object({
   key: z.string(),
   name: z.string(),
   paused: z.boolean(),
+  machineId: z.string().nullable(),
+  repoPath: z.string().nullable(),
+  maxParallelAgents: z.number().int(),
   createdAt: iso,
 });
 export type Project = z.infer<typeof ProjectSchema>;
@@ -109,7 +112,24 @@ export const BoardSchema = z.object({
   tickets: z.array(TicketSchema),
 });
 export type Board = z.infer<typeof BoardSchema>;
-export const TicketDetailSchema = z.object({ ticket: TicketSchema, comments: z.array(CommentSchema) });
+/** Attachments (F-04): screenshots from agents or uploads from the UI. */
+export const AttachmentSchema = z.object({
+  id: z.string(),
+  ticketId: z.string(),
+  fileName: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int(),
+  createdAt: iso,
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
+export const attachmentUrl = (a: Pick<Attachment, 'id'>): string => `/api/attachments/${a.id}`;
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+export const TicketDetailSchema = z.object({
+  ticket: TicketSchema,
+  comments: z.array(CommentSchema),
+  attachments: z.array(AttachmentSchema),
+});
 export type TicketDetail = z.infer<typeof TicketDetailSchema>;
 
 /** Live events pushed to browsers (WS `event` messages). Payloads are full objects so caches can be patched. */
@@ -123,10 +143,43 @@ export type BoardEvent =
       name: 'tickets.reordered';
       data: { projectId: string; positions: { id: string; columnId: string; position: number }[] };
     }
-  | { name: 'comment.created'; data: Comment & { projectId: string } };
+  | { name: 'comment.created'; data: Comment & { projectId: string } }
+  | { name: 'attachment.created'; data: Attachment & { projectId: string } }
+  | { name: 'notification.created'; data: Notification }
+  | { name: 'notifications.read'; data: { ids: string[] | 'all' } };
 
 export const ticketKey = (projectKey: string, n: number): string => `${projectKey}-${n}`;
 export function parseTicketKey(key: string): { projectKey: string; number: number } | null {
   const m = /^([A-Z][A-Z0-9]{1,9})-(\d+)$/.exec(key);
   return m ? { projectKey: m[1]!, number: Number(m[2]) } : null;
 }
+
+/** F-07 */
+export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit']);
+export type NotificationKind = z.infer<typeof NotificationKindSchema>;
+export const NotificationSchema = z.object({
+  id: z.string(),
+  kind: NotificationKindSchema,
+  title: z.string(),
+  ticketKey: z.string().nullable(),
+  projectKey: z.string().nullable(),
+  read: z.boolean(),
+  createdAt: iso,
+});
+export type Notification = z.infer<typeof NotificationSchema>;
+
+export const UpdateProjectInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    paused: z.boolean(),
+    machineId: z.string().uuid().nullable(),
+    repoPath: z.string().trim().max(500).nullable(),
+    projectDoc: z.string().max(40_000),
+    maxParallelAgents: z.number().int().min(1).max(8),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
+export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
+
+export const ProjectSettingsSchema = ProjectSchema.extend({ projectDoc: z.string() });
+export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;

@@ -18,11 +18,11 @@ M1 Server core (F-30, F-32)
 
 M2 Board (F-03..F-05, F-07, F-40..F-43, P-01, P-02, P-05, P-06, P-07)
 
-- [ ] REST + WS gateway for projects/columns/tickets/comments/attachments
-- [ ] Web shell: sidebar, header (search, bell, ThemeToggle), routes
-- [ ] Board with dnd-kit + Motion, optimistic moves, skeletons, empty states
-- [ ] Ticket panel: markdown, comments, attachments upload, tabs
-- [ ] Notifications panel, command palette
+- [x] REST + WS gateway for projects/columns/tickets/comments/attachments
+- [x] Web shell: sidebar, header (search, bell, ThemeToggle), routes
+- [x] Board with dnd-kit + Motion, optimistic moves, skeletons, empty states
+- [x] Ticket panel: markdown, comments, attachments upload, tabs
+- [x] Notifications panel, command palette
       DoD: manual ticket workflow end-to-end in browser, live across two tabs.
 
 M3 Tunnel + machines (F-31, F-33, P-10)
@@ -59,7 +59,7 @@ M7 Delivery (F-50..F-53, P-08, P-09, P-11)
 
 - [x] Release workflow: ghcr image, Windows exe, update prompt (done early in M1; exe = tray skeleton)
 - [ ] Project wizard, project settings, token usage page
-- [x] Install docs (docs/install.md, extend with each milestone)
+- [x] Install docs (documentation/, extend with each milestone)
       DoD: fresh install from docs on Portainer + Windows works.
 
 M8 Mobile + polish (F-44, P-13): PWA, push, responsive views, a11y pass.

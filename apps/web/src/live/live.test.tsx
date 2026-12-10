@@ -28,7 +28,7 @@ describe('live events', () => {
   it('patches cached boards and tickets and invalidates projects', () => {
     const qc = new QueryClient();
     qc.setQueryData(['board', 'CBS'], board());
-    qc.setQueryData(['ticket', 'CBS-1'], { ticket: board().tickets[0], comments: [] });
+    qc.setQueryData(['ticket', 'CBS-1'], { ticket: board().tickets[0], comments: [], attachments: [] });
     const spy = vi.spyOn(qc, 'invalidateQueries');
     applyEvent(qc, { name: 'ticket.deleted', data: { id: '2', projectId: 'p' } });
     expect(qc.getQueryData<ReturnType<typeof board>>(['board', 'CBS'])!.tickets).toHaveLength(3);

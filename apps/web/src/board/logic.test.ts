@@ -20,7 +20,16 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   ...extra,
 });
 export const board = (): Board => ({
-  project: { id: 'p', key: 'CBS', name: 'Cozy', paused: false, createdAt: '' },
+  project: {
+    id: 'p',
+    key: 'CBS',
+    name: 'Cozy',
+    paused: false,
+    machineId: null,
+    repoPath: null,
+    maxParallelAgents: 1,
+    createdAt: '',
+  },
   columns: [
     { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant' },
     { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null },
@@ -106,7 +115,7 @@ describe('live patches', () => {
   });
 
   it('patches an open ticket detail', () => {
-    const d = { ticket: t('1', 'a', 0), comments: [] };
+    const d = { ticket: t('1', 'a', 0), comments: [], attachments: [] };
     expect(patchTicketDetail(d, { name: 'ticket.upserted', data: t('1', 'b', 0) }).ticket.columnId).toBe('b');
     const c = {
       id: 'c',

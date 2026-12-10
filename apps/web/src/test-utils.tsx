@@ -12,7 +12,7 @@ export function mockApi(routes: Record<string, Handler>) {
     const url = String(input);
     const method = init?.method ?? 'GET';
     const path = url.replace(/^\/api/, '');
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
     calls.push({ method, path, body });
     const key = Object.keys(routes).find((k) => {
       const [m, p] = k.split(' ');

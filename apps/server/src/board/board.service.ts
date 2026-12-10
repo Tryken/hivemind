@@ -16,10 +16,13 @@ import {
   type Ticket,
   type TicketDetail,
   type UpdateColumnInput,
+  type UpdateProjectInput,
+  type ProjectSettings,
   type UpdateTicketInput,
+  type Attachment,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { boardColumns, comments, projects, tickets, users } from '../db/schema';
+import { attachments, boardColumns, comments, projects, tickets, users } from '../db/schema';
 import { EventsService } from '../events/events.service';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -27,11 +30,14 @@ type ColumnRow = typeof boardColumns.$inferSelect;
 type TicketRow = typeof tickets.$inferSelect;
 type CommentRow = typeof comments.$inferSelect;
 
-const toProject = (p: ProjectRow): Project => ({
+export const toProject = (p: ProjectRow): Project => ({
   id: p.id,
   key: p.key,
   name: p.name,
   paused: p.paused,
+  machineId: p.machineId,
+  repoPath: p.repoPath,
+  maxParallelAgents: p.maxParallelAgents,
   createdAt: p.createdAt.toISOString(),
 });
 const toColumn = (c: ColumnRow): Column => ({
@@ -41,7 +47,7 @@ const toColumn = (c: ColumnRow): Column => ({
   position: c.position,
   triggerRole: c.triggerRole,
 });
-const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticket => ({
+export const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticket => ({
   id: t.id,
   projectId: t.projectId,
   key: ticketKey(projectKey, t.number),
@@ -57,13 +63,22 @@ const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticke
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
 });
-const toComment = (c: CommentRow): Comment => ({
+export const toComment = (c: CommentRow): Comment => ({
   id: c.id,
   ticketId: c.ticketId,
   authorRole: c.authorRole,
   authorName: c.authorName,
   body: c.body,
   createdAt: c.createdAt.toISOString(),
+});
+
+export const toAttachment = (a: typeof attachments.$inferSelect): Attachment => ({
+  id: a.id,
+  ticketId: a.ticketId,
+  fileName: a.fileName,
+  mimeType: a.mimeType,
+  sizeBytes: a.sizeBytes,
+  createdAt: a.createdAt.toISOString(),
 });
 
 // Qualified by hand: drizzle drops table prefixes in single-table selects, which would bind `id` to the subquery.
@@ -95,6 +110,19 @@ export class BoardService {
       return p!;
     });
     const dto = toProject(project);
+    this.events.emit({ name: 'project.upserted', data: dto });
+    return dto;
+  }
+
+  async projectSettings(key: string): Promise<ProjectSettings> {
+    const p = await this.projectByKey(key);
+    return { ...toProject(p), projectDoc: p.projectDoc };
+  }
+
+  async updateProject(key: string, input: UpdateProjectInput): Promise<Project> {
+    const p = await this.projectByKey(key);
+    const [row] = await this.db.update(projects).set(input).where(eq(projects.id, p.id)).returning();
+    const dto = toProject(row!);
     this.events.emit({ name: 'project.upserted', data: dto });
     return dto;
   }
@@ -217,7 +245,16 @@ export class BoardService {
       .from(comments)
       .where(eq(comments.ticketId, ticket.id))
       .orderBy(asc(comments.createdAt));
-    return { ticket: toTicket(ticket, project.key, list.length), comments: list.map(toComment) };
+    const files = await this.db
+      .select()
+      .from(attachments)
+      .where(eq(attachments.ticketId, ticket.id))
+      .orderBy(asc(attachments.createdAt));
+    return {
+      ticket: toTicket(ticket, project.key, list.length),
+      comments: list.map(toComment),
+      attachments: files.map(toAttachment),
+    };
   }
 
   async updateTicket(key: string, input: UpdateTicketInput): Promise<Ticket> {
@@ -313,7 +350,7 @@ export class BoardService {
     return c!.id;
   }
 
-  private async ticketByKey(key: string): Promise<{ ticket: TicketRow; project: ProjectRow }> {
+  async ticketByKey(key: string): Promise<{ ticket: TicketRow; project: ProjectRow }> {
     const parsed = parseTicketKey(key.toUpperCase());
     if (!parsed) throw new NotFoundException('Ticket nicht gefunden');
     const project = await this.projectByKey(parsed.projectKey);

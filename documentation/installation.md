@@ -34,7 +34,7 @@ server {
 
 ## Erster Start
 
-Beim ersten Aufruf ist noch kein Konto da (`GET /api/auth/status` → `setupRequired: true`). Das erste Konto wird über `POST /api/auth/setup` angelegt, danach ist die Einrichtung gesperrt. Die Login-Oberfläche mit Zwei-Faktor-Einrichtung folgt in M2.
+Beim ersten Aufruf im Browser legst du dein Konto an. Danach führt Hivemind dich direkt zur Zwei-Faktor-Einrichtung. Ein zweites Konto lässt sich nicht anlegen.
 
 ## Lokale App (Windows)
 
@@ -49,5 +49,7 @@ git tag v0.1.0 && git push origin v0.1.0
 GitHub Actions baut dann das Server-Image (`latest` und `0.1.0`) und hängt den Windows-Installer an das Release.
 
 ## Backup
+
+Anhänge liegen im Volume `attachments` (`/app/data`), sichere es mit.
 
 Postgres: `docker exec <postgres-container> pg_dump -U hivemind hivemind > backup.sql`. Neo4j (Community): Container stoppen und das Volume `neo4j` sichern.

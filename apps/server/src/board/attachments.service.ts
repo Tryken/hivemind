@@ -1,0 +1,68 @@
+import { Inject, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { createReadStream, type ReadStream } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { MAX_ATTACHMENT_BYTES, type Attachment } from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { attachments, tickets } from '../db/schema';
+import { CONFIG, type AppConfig } from '../config';
+import { EventsService } from '../events/events.service';
+import { BoardService, toAttachment } from './board.service';
+
+/** Types a browser may render inline; everything else downloads (SVG/HTML could run script). */
+const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'application/pdf']);
+
+export const safeFileName = (name: string): string =>
+  name
+    .normalize('NFKC')
+    .replace(/[^\p{L}\p{N}._ -]/gu, '_')
+    .replace(/^\.+/, '_')
+    .slice(0, 120) || 'datei';
+
+@Injectable()
+export class AttachmentsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly board: BoardService,
+    private readonly events: EventsService,
+  ) {}
+
+  private root = () => resolve(this.config.dataDir, 'attachments');
+
+  async add(ticketKey: string, file: { fileName: string; mimeType: string; data: Buffer }): Promise<Attachment> {
+    if (file.data.length > MAX_ATTACHMENT_BYTES) throw new PayloadTooLargeException('Datei ist größer als 20 MB');
+    const { ticket } = await this.board.ticketByKey(ticketKey);
+    const name = safeFileName(file.fileName);
+    const rel = join(ticket.id, `${randomUUID()}-${name}`);
+    await mkdir(join(this.root(), ticket.id), { recursive: true });
+    await writeFile(join(this.root(), rel), file.data);
+    const [row] = await this.db
+      .insert(attachments)
+      .values({
+        ticketId: ticket.id,
+        fileName: name,
+        mimeType: file.mimeType || 'application/octet-stream',
+        sizeBytes: file.data.length,
+        storagePath: rel,
+      })
+      .returning();
+    const dto = toAttachment(row!);
+    this.events.emit({ name: 'attachment.created', data: { ...dto, projectId: ticket.projectId } });
+    return dto;
+  }
+
+  async open(id: string): Promise<{ meta: Attachment; stream: ReadStream; inline: boolean }> {
+    const [row] = await this.db
+      .select({ a: attachments, projectId: tickets.projectId })
+      .from(attachments)
+      .innerJoin(tickets, eq(tickets.id, attachments.ticketId))
+      .where(eq(attachments.id, id));
+    if (!row) throw new NotFoundException('Anhang nicht gefunden');
+    const path = resolve(this.root(), row.a.storagePath);
+    if (!path.startsWith(this.root())) throw new NotFoundException('Anhang nicht gefunden');
+    return { meta: toAttachment(row.a), stream: createReadStream(path), inline: INLINE.has(row.a.mimeType) };
+  }
+}

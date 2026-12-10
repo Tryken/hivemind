@@ -35,7 +35,7 @@ describe('tailwind preset', () => {
   it('maps utilities to css variables', () => {
     expect(cssVar('ink')).toBe('var(--ink)');
     expect(preset.theme.colors.accent).toBe('var(--accent)');
-    expect(preset.theme.spacing['4']).toBe('var(--space-4)');
+    expect(tokens.spacing.tokens.map((t) => t.value)).toEqual(['4px', '8px', '12px', '16px', '20px', '24px', '32px']);
     expect(preset.theme.borderRadius.lg).toBe('var(--radius-lg)');
     expect(preset.theme.extend.transitionDuration.base).toBe('var(--duration-base)');
   });

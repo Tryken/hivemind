@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { Attachment, TicketDetail } from '@ab/shared';
+import { createTestApp, multipart, signIn } from '../test-utils';
+import { AttachmentsService, safeFileName } from './attachments.service';
+
+describe('attachments', () => {
+  let app: NestFastifyApplication;
+  let cookies: Record<string, string>;
+
+  beforeEach(async () => {
+    app = await createTestApp();
+    cookies = await signIn(app);
+    await app.inject({ method: 'POST', url: '/api/projects', payload: { name: 'Cozy', key: 'CBS' }, cookies });
+    await app.inject({ method: 'POST', url: '/api/projects/CBS/tickets', payload: { title: 'Shop' }, cookies });
+  });
+  afterEach(() => app.close());
+
+  const upload = (name: string, type: string, data = Buffer.from('PNGDATA')) =>
+    app.inject({ method: 'POST', url: '/api/tickets/CBS-1/attachments', cookies, ...multipart(name, type, data) });
+
+  it('stores an upload, lists it on the ticket and serves images inline', async () => {
+    const res = await upload('shop neu.png', 'image/png');
+    expect(res.statusCode).toBe(201);
+    const a = res.json<Attachment>();
+    expect(a).toMatchObject({ fileName: 'shop neu.png', mimeType: 'image/png', sizeBytes: 7 });
+    const detail = (await app.inject({ method: 'GET', url: '/api/tickets/CBS-1', cookies })).json<TicketDetail>();
+    expect(detail.attachments.map((x) => x.id)).toEqual([a.id]);
+    const file = await app.inject({ method: 'GET', url: `/api/attachments/${a.id}`, cookies });
+    expect(file.body).toBe('PNGDATA');
+    expect(file.headers['content-type']).toBe('image/png');
+    expect(file.headers['content-disposition']).toMatch(/^inline/);
+    expect(file.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('forces risky types to download', async () => {
+    const a = (await upload('x.svg', 'image/svg+xml', Buffer.from('<svg onload=alert(1)>'))).json<Attachment>();
+    const file = await app.inject({ method: 'GET', url: `/api/attachments/${a.id}`, cookies });
+    expect(file.headers['content-type']).toBe('application/octet-stream');
+    expect(file.headers['content-disposition']).toMatch(/^attachment/);
+  });
+
+  it('rejects requests without a file, unknown ids and anonymous downloads', async () => {
+    const empty = await app.inject({
+      method: 'POST',
+      url: '/api/tickets/CBS-1/attachments',
+      cookies,
+      payload: Buffer.from('--b--\r\n'),
+      headers: { 'content-type': 'multipart/form-data; boundary=b' },
+    });
+    expect(empty.statusCode).toBeGreaterThanOrEqual(400);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/attachments/00000000-0000-0000-0000-000000000000', cookies }))
+        .statusCode,
+    ).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/api/attachments/not-a-uuid', cookies })).statusCode).toBe(400);
+    const a = (await upload('a.txt', 'text/plain')).json<Attachment>();
+    expect((await app.inject({ method: 'GET', url: `/api/attachments/${a.id}` })).statusCode).toBe(401);
+  });
+
+  it('refuses oversized files at the service', async () => {
+    await expect(
+      app
+        .get(AttachmentsService)
+        .add('CBS-1', { fileName: 'big.bin', mimeType: '', data: Buffer.alloc(20 * 1024 * 1024 + 1) }),
+    ).rejects.toMatchObject({ status: 413 });
+    const a = await app.get(AttachmentsService).add('CBS-1', { fileName: 'x', mimeType: '', data: Buffer.from('1') });
+    expect(a.mimeType).toBe('application/octet-stream');
+  });
+
+  it('sanitises file names', () => {
+    expect(safeFileName('../../etc/passwd')).toBe('__.._etc_passwd');
+    expect(safeFileName('Größe ok.png')).toBe('Größe ok.png');
+    expect(safeFileName('')).toBe('datei');
+  });
+});

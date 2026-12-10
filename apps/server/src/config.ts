@@ -13,6 +13,7 @@ const EnvSchema = z.object({
   COOKIE_SECURE: bool,
   WEB_DIST: z.string().optional(),
   APP_VERSION: z.string().default('0.0.0'),
+  DATA_DIR: z.string().default('./data'),
 });
 
 export interface AppConfig {
@@ -23,6 +24,7 @@ export interface AppConfig {
   cookieSecure: boolean;
   webDist?: string;
   version: string;
+  dataDir: string;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -44,5 +46,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === 'production',
     webDist: e.WEB_DIST,
     version: e.APP_VERSION,
+    dataDir: e.DATA_DIR,
   };
 }

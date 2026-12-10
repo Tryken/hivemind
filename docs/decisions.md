@@ -15,3 +15,8 @@
 2026-12-10 · server build · esbuild bundle with SWC onLoad plugin · keeps decorator metadata, one file + prod node_modules via pnpm deploy
 2026-12-10 · web delivery · server serves web/dist, Nest NotFound filter → index.html · one container
 2026-12-10 · local app · Electron 33 + electron-builder NSIS + electron-updater (GitHub provider), settings as JSON in userData · token to OS keychain later (M3)
+2026-12-10 · web ui · own small component set on Tailwind tokens instead of shadcn CLI · registry not reachable from dev sandbox, same look via tokens
+2026-12-10 · web libs · react-router 6, dnd-kit, framer-motion, react-markdown+remark-gfm, lucide-react, zustand · drag/drop, motion, markdown, icons, UI state
+2026-12-10 · tailwind · keep default 4px spacing scale (equals space-\* tokens) · sizes like h-10 need it
+2026-12-10 · columns · position not unique in DB · reorder in one transaction without constraint juggling
+2026-12-10 · docs · documentation/ for humans (German), docs/ stays agent memory · different readers

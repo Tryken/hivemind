@@ -21,11 +21,23 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { MessageSquare, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useMutation } from '@tanstack/react-query';
+import { MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
 import type { Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useMoveTicket } from '../api/board';
 import { dropTarget, ticketsIn } from '../board/logic';
-import { AgentAvatar, EmptyState, ErrorState, IconButton, Input, Skeleton, StoryPoints } from '../ui/components';
+import {
+  AgentAvatar,
+  Button,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Input,
+  Skeleton,
+  StoryPoints,
+} from '../ui/components';
+import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
 
 export function TicketCard({ ticket, dragging, onOpen }: { ticket: Ticket; dragging?: boolean; onOpen?: () => void }) {
@@ -105,6 +117,93 @@ function NewTicket({ projectKey, columnId, onClose }: { projectKey: string; colu
   );
 }
 
+function useColumnActions() {
+  const fail = (err: unknown) => toast.error('Spalte nicht geändert', (err as Error).message);
+  return {
+    rename: useMutation({
+      mutationFn: (v: { id: string; name: string }) => boardApi.updateColumn(v.id, { name: v.name }),
+      onError: fail,
+    }),
+    remove: useMutation({ mutationFn: (id: string) => boardApi.deleteColumn(id), onError: fail }),
+  };
+}
+
+function ColumnTitle({ column, empty }: { column: Column; empty: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const actions = useColumnActions();
+  if (!editing)
+    return (
+      <span
+        className="cursor-text text-[13px] font-semibold"
+        title="Doppelklick zum Umbenennen"
+        onDoubleClick={() => setEditing(true)}
+      >
+        {column.name}
+      </span>
+    );
+  return (
+    <span className="flex flex-1 items-center gap-1">
+      <Input
+        autoFocus
+        defaultValue={column.name}
+        aria-label="Spaltenname"
+        className="h-7 min-h-0 py-0 text-[13px]"
+        onBlur={(e) => {
+          const name = e.target.value.trim();
+          if (name && name !== column.name) actions.rename.mutate({ id: column.id, name });
+          setEditing(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+      />
+      {empty && (
+        <IconButton
+          label={`Spalte ${column.name} löschen`}
+          icon={<Trash2 size={14} />}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            actions.remove.mutate(column.id);
+            setEditing(false);
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
+function AddColumn({ projectKey }: { projectKey: string }) {
+  const [open, setOpen] = useState(false);
+  const create = useMutation({
+    mutationFn: (name: string) => boardApi.createColumn(projectKey, name),
+    onError: (err) => toast.error('Spalte nicht angelegt', (err as Error).message),
+  });
+  return open ? (
+    <form
+      className="w-[288px] flex-none"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const name = new FormData(e.currentTarget).get('name') as string;
+        if (name.trim()) create.mutate(name.trim());
+        setOpen(false);
+      }}
+    >
+      <Input
+        name="name"
+        autoFocus
+        placeholder="Name der Spalte"
+        aria-label="Name der neuen Spalte"
+        onBlur={() => setOpen(false)}
+      />
+    </form>
+  ) : (
+    <Button variant="ghost" icon={<Plus size={16} />} className="flex-none" onClick={() => setOpen(true)}>
+      Spalte hinzufügen
+    </Button>
+  );
+}
+
 function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; onOpen: (t: Ticket) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const [adding, setAdding] = useState(false);
@@ -118,7 +217,7 @@ function BoardColumn({ board, column, onOpen }: { board: Board; column: Column; 
       }`}
     >
       <header className="flex items-center gap-2 px-3 pb-[6px] pt-[10px]">
-        <span className="text-[13px] font-semibold">{column.name}</span>
+        <ColumnTitle column={column} empty={list.length === 0} />
         <span className="text-[12px] text-ink-muted">{list.length}</span>
         <span className="flex-1" />
         <IconButton
@@ -189,11 +288,21 @@ export function BoardPage() {
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1">
-      <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-3 px-4 pt-4">
           <h1 className="title m-0">{data.project.name}</h1>
           <span className="mono text-ink-muted">{data.project.key}</span>
+          {data.project.paused && (
+            <span className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">Pausiert</span>
+          )}
+          <span className="flex-1" />
+          <Link
+            to={`/p/${data.project.key}/settings`}
+            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
+          >
+            <Settings size={14} /> Einstellungen
+          </Link>
         </div>
         {data.tickets.length === 0 && (
           <EmptyState
@@ -213,6 +322,7 @@ export function BoardPage() {
             {data.columns.map((c) => (
               <BoardColumn key={c.id} board={data} column={c} onOpen={open} />
             ))}
+            <AddColumn projectKey={data.project.key} />
           </div>
           <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
             {active ? <TicketCard ticket={active} dragging /> : null}

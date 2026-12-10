@@ -1,4 +1,4 @@
-import type { Board, BoardEvent, Column, Ticket, TicketDetail } from '@ab/shared';
+import type { Board, BoardEvent, Column, Notification, Ticket, TicketDetail } from '@ab/shared';
 
 const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
 
@@ -98,4 +98,15 @@ export function suggestKey(name: string): string {
           .join('')
           .slice(0, 6);
   return /^[A-Z]/.test(key) ? key : `P${key}`.slice(0, 6);
+}
+
+/** Bell list: new entries on top, read events flip the flag. */
+export function patchNotifications(list: Notification[], event: BoardEvent): Notification[] {
+  if (event.name === 'notification.created')
+    return list.some((n) => n.id === event.data.id) ? list : [event.data, ...list];
+  if (event.name === 'notifications.read') {
+    const ids = event.data.ids;
+    return list.map((n) => (ids === 'all' || ids.includes(n.id) ? { ...n, read: true } : n));
+  }
+  return list;
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { parseWsMessage, type Board, type BoardEvent, type TicketDetail } from '@ab/shared';
-import { patchBoard, patchTicketDetail } from '../board/logic';
+import { parseWsMessage, type Board, type BoardEvent, type Notification, type TicketDetail } from '@ab/shared';
+import { patchBoard, patchNotifications, patchTicketDetail } from '../board/logic';
 import { keys } from '../api/board';
 
 /** Applies one event to every cached board and ticket; no refetch needed (F-41). */
@@ -12,6 +12,8 @@ export function applyEvent(qc: QueryClient, event: BoardEvent): void {
   for (const [key, detail] of qc.getQueriesData<TicketDetail>({ queryKey: ['ticket'] })) {
     if (detail) qc.setQueryData(key, patchTicketDetail(detail, event));
   }
+  const bell = qc.getQueryData<Notification[]>(keys.notifications);
+  if (bell) qc.setQueryData(keys.notifications, patchNotifications(bell, event));
   if (event.name === 'project.upserted') void qc.invalidateQueries({ queryKey: keys.projects });
 }
 

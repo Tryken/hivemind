@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { FolderKanban, Plus } from 'lucide-react';
@@ -69,7 +69,8 @@ function CreateProject({ onDone }: { onDone: () => void }) {
 /** P-08 (list part): projects with a create form. */
 export function ProjectsPage() {
   const projects = useProjects();
-  const [creating, setCreating] = useState(false);
+  const [params] = useSearchParams();
+  const [creating, setCreating] = useState(params.has('neu'));
 
   return (
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-6 px-6 py-8">

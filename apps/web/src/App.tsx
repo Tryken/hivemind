@@ -1,6 +1,6 @@
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, LogOut, ShieldCheck } from 'lucide-react';
+import { ChevronRight, LogOut, Search, ShieldCheck } from 'lucide-react';
 import { authApi, useAuthStatus, useMe } from './api/auth';
 import { ApiError } from './api/client';
 import { useHealth } from './api/health';
@@ -9,6 +9,10 @@ import { LoginPage, SetupPage } from './auth/AuthPages';
 import { SecurityPage } from './auth/SecurityPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { BoardPage } from './pages/BoardPage';
+import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
+import { NotificationBell } from './components/NotificationBell';
+import { CommandPalette } from './components/CommandPalette';
+import { useUi } from './stores/ui';
 import { ThemeToggle } from './components/ThemeToggle';
 import { IconButton, Skeleton } from './ui/components';
 import { Toaster } from './ui/toast';
@@ -28,6 +32,7 @@ function Shell() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { projectKey } = useParams();
+  const openPalette = useUi((s) => s.setPalette);
   useLiveEvents(true);
 
   const logout = async () => {
@@ -53,7 +58,16 @@ function Shell() {
         )}
         <ServerStatus />
         <span className="flex-1" />
+        <button
+          type="button"
+          onClick={() => openPalette(true)}
+          className="inline-flex h-[30px] items-center gap-2 rounded-md border border-line bg-surface-sunken px-3 text-[13px] text-ink-muted transition duration-fast hover:text-ink"
+        >
+          <Search size={14} /> Suchen
+          <kbd className="mono rounded-sm border border-line px-1 text-[11px]">Strg K</kbd>
+        </button>
         <ThemeToggle />
+        <NotificationBell />
         <IconButton
           label="Sicherheit"
           icon={<ShieldCheck size={16} />}
@@ -61,9 +75,10 @@ function Shell() {
         />
         <IconButton label="Abmelden" icon={<LogOut size={16} />} onClick={() => void logout()} />
       </header>
-      <main className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <Outlet />
       </main>
+      <CommandPalette />
     </div>
   );
 }
@@ -99,6 +114,7 @@ export function App() {
           <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
+          <Route path="/p/:projectKey/settings" element={<ProjectSettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

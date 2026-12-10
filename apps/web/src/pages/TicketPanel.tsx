@@ -1,10 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Pencil, X } from 'lucide-react';
-import { STORY_POINTS, type Board } from '@ab/shared';
-import { useAddComment, useTicket, useUpdateTicket } from '../api/board';
+import { FileText, Paperclip, Pencil, X } from 'lucide-react';
+import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { useAddComment, useTicket, useUpdateTicket, useUpload } from '../api/board';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
 const PRIORITIES = [
@@ -13,6 +13,73 @@ const PRIORITIES = [
   [3, 'Mittel'],
   [4, 'Niedrig'],
 ] as const;
+
+const size = (b: number) =>
+  b < 1024
+    ? `${b} B`
+    : b < 1024 * 1024
+      ? `${Math.round(b / 1024)} KB`
+      : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+const isImage = (a: Attachment) => /^image\/(png|jpeg|gif|webp)$/.test(a.mimeType);
+
+function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[] }) {
+  const upload = useUpload(ticketKey);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <h2 className="heading m-0">Anhänge</h2>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Paperclip size={14} />}
+          loading={upload.isPending}
+          onClick={() => input.current?.click()}
+        >
+          Datei anhängen
+        </Button>
+        <input
+          ref={input}
+          type="file"
+          hidden
+          aria-label="Datei auswählen"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) upload.mutate(f);
+            e.target.value = '';
+          }}
+        />
+      </div>
+      {list.length === 0 ? (
+        <p className="small m-0 text-ink-muted">Keine Anhänge. Screenshots der Agenten landen hier.</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {list.map((a) => (
+            <a
+              key={a.id}
+              href={attachmentUrl(a)}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-[10px] rounded-md border border-line bg-surface p-[6px] pr-[10px] text-ink no-underline transition duration-fast hover:-translate-y-px hover:border-control-border"
+            >
+              <span className="grid h-10 w-10 flex-none place-items-center overflow-hidden rounded-sm bg-surface-sunken text-ink-muted">
+                {isImage(a) ? (
+                  <img src={attachmentUrl(a)} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <FileText size={18} />
+                )}
+              </span>
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[13px] font-medium">{a.fileName}</span>
+                <span className="text-[12px] text-ink-muted">{size(a.sizeBytes)}</span>
+              </span>
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -175,6 +242,8 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
               <p className="small m-0 text-ink-muted">Noch keine Beschreibung. Markdown wird unterstützt.</p>
             )}
           </section>
+
+          <Attachments ticketKey={t.key} list={detail.data.attachments} />
 
           <section className="flex flex-col gap-3">
             <h2 className="heading m-0">Verlauf</h2>

@@ -2,6 +2,7 @@
 
 Self-hosted Kanban where AI agents work tickets. Tickets = memory, agents = stateless.
 Spec: `docs/spec.md` (feature IDs F-xx). Plan: `docs/roadmap.md`. State: `docs/progress.md`.
+User docs (German) in `documentation/`: update the matching page when behaviour changes.
 Read docs on demand only, never whole files when a section suffices (grep the ID).
 
 ## Stack

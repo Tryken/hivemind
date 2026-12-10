@@ -26,6 +26,24 @@ const detail = (b: Board): TicketDetail => ({
       createdAt: '2026-12-10T10:00:00Z',
     },
   ],
+  attachments: [
+    {
+      id: 'a1',
+      ticketId: '1',
+      fileName: 'shop.png',
+      mimeType: 'image/png',
+      sizeBytes: 2048,
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+    {
+      id: 'a2',
+      ticketId: '1',
+      fileName: 'log.txt',
+      mimeType: 'text/plain',
+      sizeBytes: 300,
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+  ],
 });
 
 describe('ProjectsPage', () => {

@@ -1,15 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  Attachment,
   Board,
   Column,
   Comment,
   CreateTicketInput,
+  Notification,
   Project,
+  ProjectSettings,
   Ticket,
   TicketDetail,
+  UpdateProjectInput,
   UpdateTicketInput,
 } from '@ab/shared';
-import { api } from './client';
+import { api, ApiError } from './client';
 import { applyMove, upsertTicket } from '../board/logic';
 import { toast } from '../ui/toast';
 
@@ -17,6 +21,8 @@ export const keys = {
   projects: ['projects'] as const,
   board: (projectKey: string) => ['board', projectKey] as const,
   ticket: (ticketKey: string) => ['ticket', ticketKey] as const,
+  notifications: ['notifications'] as const,
+  settings: (projectKey: string) => ['project-settings', projectKey] as const,
 };
 
 export const boardApi = {
@@ -34,6 +40,26 @@ export const boardApi = {
     api<Comment>(`/tickets/${ticketKey}/comments`, { method: 'POST', body: { body } }),
   createColumn: (projectKey: string, name: string) =>
     api<Column>(`/projects/${projectKey}/columns`, { method: 'POST', body: { name } }),
+  updateColumn: (id: string, input: { name?: string; position?: number }) =>
+    api<Column[]>(`/columns/${id}`, { method: 'PATCH', body: input }),
+  deleteColumn: (id: string) => api<void>(`/columns/${id}`, { method: 'DELETE' }),
+  notifications: () => api<Notification[]>('/notifications'),
+  markRead: (ids: string[] | 'all') => api<void>('/notifications/read', { method: 'POST', body: { ids } }),
+  settings: (projectKey: string) => api<ProjectSettings>(`/projects/${projectKey}/settings`),
+  updateProject: (projectKey: string, input: UpdateProjectInput) =>
+    api<Project>(`/projects/${projectKey}`, { method: 'PATCH', body: input }),
+  async upload(ticketKey: string, file: File): Promise<Attachment> {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`/api/tickets/${ticketKey}/attachments`, {
+      method: 'POST',
+      body: form,
+      credentials: 'same-origin',
+    });
+    const data = (await res.json()) as Attachment & { message?: string };
+    if (!res.ok) throw new ApiError(res.status, data.message ?? `Fehler ${res.status}`);
+    return data;
+  },
 };
 
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: boardApi.projects });
@@ -105,5 +131,21 @@ export function useAddComment(ticketKey: string) {
         d && !d.comments.some((x) => x.id === c.id) ? { ...d, comments: [...d.comments, c] } : d,
       ),
     onError: (err) => toast.error('Kommentar nicht gespeichert', (err as Error).message),
+  });
+}
+
+export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: boardApi.notifications });
+export const useProjectSettings = (projectKey: string) =>
+  useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });
+
+export function useUpload(ticketKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => boardApi.upload(ticketKey, file),
+    onSuccess: (a) =>
+      qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) =>
+        d && !d.attachments.some((x) => x.id === a.id) ? { ...d, attachments: [...d.attachments, a] } : d,
+      ),
+    onError: (err) => toast.error('Hochladen fehlgeschlagen', (err as Error).message),
   });
 }
