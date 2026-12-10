@@ -8,7 +8,10 @@ const bool = z
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
-  DATABASE_URL: z.string().url().optional(),
+  DATABASE_URL: z
+    .string()
+    .url('keine gültige Adresse. Sonderzeichen im Passwort? Passwort über PGPASSWORD setzen')
+    .optional(),
   APP_SECRET: z.string().min(32, 'APP_SECRET muss mindestens 32 Zeichen lang sein'),
   COOKIE_SECURE: bool,
   WEB_DIST: z.string().optional(),

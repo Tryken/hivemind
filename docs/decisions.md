@@ -25,3 +25,4 @@
 2026-12-10 · local-agent · token stored with Electron safeStorage (DPAPI), not keytar · no native dep, keytar is archived
 2026-12-10 · deps · local-agent adds ws 8.18.0 (same as server) · browser WebSocket cannot send an Authorization header
 2026-12-10 · tunnel · rejected token (4401/4403) retried every 15 s instead of giving up · registering in the UI connects without restarting the app
+2026-12-10 · deploy · DB password via PGPASSWORD instead of inside DATABASE_URL; secrets as hex · base64 secrets contain / + = and broke the URL in Portainer

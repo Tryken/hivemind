@@ -7,7 +7,9 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://hivemind:${POSTGRES_PASSWORD}@postgres:5432/hivemind
+      # password passed separately so any characters work (pg reads PGPASSWORD)
+      DATABASE_URL: postgres://hivemind@postgres:5432/hivemind
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       APP_SECRET: ${APP_SECRET}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       NEO4J_URL: bolt://neo4j:7687
