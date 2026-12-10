@@ -81,6 +81,36 @@ describe('QueueService edge cases', () => {
     await expect(q.handOver({ ticketId: null } as never)).resolves.toBeUndefined();
   });
 
+  it('pauses for an update without end, notifies once, dispatches nothing and can resume', async () => {
+    const { q, runs, notifications } = make(async () => ({}));
+    const r = runs as unknown as Record<string, unknown>;
+    r.queued = vi.fn(async () => []);
+    r.countAllRunning = vi.fn(async () => 0);
+    await q.pause(null, 'update');
+    await q.pause(null, 'update'); // second call is a no-op
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+    expect(notifications.create).toHaveBeenCalledWith('limit', 'Warteschlange pausiert für das Server-Update', null);
+    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0 });
+    const before = (r.queued as ReturnType<typeof vi.fn>).mock.calls.length;
+    await q.tick();
+    expect(r.queued).toHaveBeenCalledTimes(before); // the pass returned early, no run was looked at
+    await q.resumeFromUpdate();
+    await q.resumeFromUpdate(); // idempotent
+    expect((await q.state()).pausedReason).toBeNull();
+  });
+
+  it('keeps the limit pause as it was: end time, limit text, reason limit', async () => {
+    const { q, runs, notifications } = make(async () => ({}));
+    const r = runs as unknown as Record<string, unknown>;
+    r.queued = vi.fn(async () => []);
+    r.countAllRunning = vi.fn(async () => 0);
+    await q.pause(3_600_000, 'limit');
+    expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('5-Stunden-Limit erreicht'), null);
+    expect(await q.state()).toMatchObject({ pausedUntil: new Date(3_600_000).toISOString(), pausedReason: 'limit' });
+    await q.pause(1000, 'limit'); // an earlier end does not shorten it
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+  });
+
   it('wires and unwires its event subscription and timer', () => {
     const { q } = make(async () => ({}));
     const unsub = vi.fn();

@@ -6,4 +6,5 @@ export * from './health';
 export * from './machines';
 export * from './server-settings';
 export * from './tickets';
+export * from './update';
 export * from './ws';

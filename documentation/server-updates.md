@@ -1,0 +1,45 @@
+# Server-Updates
+
+Admins können den Server aus Hivemind heraus aktualisieren. Du findest die Funktion unter **Server** (Symbol in der Kopfzeile, nur für Admins) → **Server-Updates**.
+
+## Ablauf
+
+1. **Auf Updates prüfen**: Der Server fragt bei GitHub das neueste Release (`releases/latest`) ab und vergleicht es mit der laufenden Version. Es gibt keine automatische Prüfung, nur diesen Button. Das Ergebnis (Version, Zeitpunkt, Fehler) bleibt bis zum Neustart im Speicher.
+2. Gibt es eine neuere Version **und** ist ein Webhook hinterlegt, erscheint **Server aktualisieren**.
+3. Der Dialog nennt die laufenden und die wartenden Runs. Mit **Jetzt aktualisieren** pausiert der Server die Warteschlange (ohne Ende, nichts wird abgebrochen) und ruft danach den Webhook auf.
+4. Die Seite zeigt „Server startet neu …“ und prüft `/api/health`, bis der Server wieder antwortet. Danach steht die neue Version in der Kopfzeile.
+
+Das Update ist nur im **Leerlauf** möglich: Solange ein Run läuft, ist der Button deaktiviert, und der Server lehnt den Aufruf mit 409 ab, weil der Neustart den Run abbrechen würde. Wartende Runs bleiben in der Datenbank und starten nach dem Neustart.
+
+Antwortet der Webhook mit einem Fehler oder gar nicht innerhalb von 10 Sekunden, zeigt die Seite das getrennt an (HTTP-Status bzw. Zeitüberschreitung, nie die Adresse) und hebt die Pause wieder auf.
+
+## Portainer-Webhook anlegen
+
+1. In Portainer den Stack (oder Container) von Hivemind öffnen.
+2. Bei einem Stack: **Webhook** aktivieren („Stack webhook“). Bei einem Container: **Container webhook** aktivieren.
+3. Die angezeigte URL kopieren.
+4. In Hivemind unter **Server** → **Server-Updates** in das Feld **Webhook-Adresse** einfügen und **Webhook speichern** wählen.
+
+Der Webhook zieht das neue Image (Stack: „Pull and redeploy“) und startet den Server neu. Datenbank-Migrationen laufen beim Start automatisch. Verwende im Stack einen Tag wie `latest`, damit der Pull die neue Version holt.
+
+## Sicherheit
+
+- Die Webhook-Adresse ist ein Geheimnis: Sie wird verschlüsselt gespeichert (Schlüssel aus `APP_SECRET`) und nie wieder angezeigt, auch nicht in Logs oder Fehlermeldungen. Die Oberfläche zeigt nur „hinterlegt“ und den Host, z. B. `portainer.lan:9443…`. Ändert sich `APP_SECRET`, gilt der Webhook als nicht hinterlegt und muss neu eingetragen werden.
+- Erlaubt sind `http://` und `https://`. Link-Local- und Metadata-Adressen (169.254.0.0/16, `fd00:ec2::254`, `fe80::/10`) sind gesperrt, private Adressen (LAN) bleiben erlaubt.
+- Alle Endpunkte (`/api/server/update…`) prüfen die Rolle auf dem Server: Wer kein Admin ist, bekommt 403.
+
+## Einstellungen (Umgebung)
+
+| Variable        | Standard           | Bedeutung                                                   |
+| --------------- | ------------------ | ----------------------------------------------------------- |
+| `UPDATE_REPO`   | `Tryken/hivemind`  | GitHub-Repository, dessen neuestes Release gilt             |
+| `UPDATE_TRIGGER`| `webhook`          | Art des Update-Auslösers (bisher nur der Webhook)           |
+
+## API
+
+| Endpunkt                        | Zweck                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /api/server/update`        | Stand: `current`, `latest`, `updateAvailable`, `checkedAt`, `error`, `webhookConfigured`, `webhookMasked`, `running`, `queued` |
+| `POST /api/server/update/check` | Version bei GitHub prüfen und Ergebnis zwischenspeichern                                |
+| `PUT /api/server/update/webhook`| `{ url }` speichern, `{ url: null }` entfernen                                          |
+| `POST /api/server/update/run`   | Queue pausieren, Webhook aufrufen: `{ result: "ok" \| "error" \| "timeout" }`; 409 bei laufenden Runs |

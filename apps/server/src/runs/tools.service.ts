@@ -91,7 +91,7 @@ export class AgentToolsService implements OnModuleInit {
       await this.chat.add(run.projectId, 'orchestrator', text, run.id);
     }
     if (result.status === 'done') await this.queue.handOver(finished);
-    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000);
+    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, 'limit');
     await this.queue.tick();
     return { ok: true };
   }

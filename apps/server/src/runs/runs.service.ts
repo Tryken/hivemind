@@ -138,6 +138,15 @@ export class RunsService {
     return r!.n;
   }
 
+  /** All runs running right now (incl. orchestrator chat): a restart would abort every one. */
+  async countAllRunning(): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentRuns)
+      .where(eq(agentRuns.status, 'running'));
+    return r!.n;
+  }
+
   /** Atomic claim: only one scheduler pass can move a queued run to running. */
   async claim(id: string, machineId: string | null): Promise<RunRow | null> {
     const [row] = await this.db

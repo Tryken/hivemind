@@ -234,7 +234,7 @@ describe('agent runs, queue and board tools', () => {
     const state = (await req('GET', '/queue')).json() as QueueState;
     expect(state.pausedUntil).toBe(new Date(resetsAt).toISOString());
     expect((await runs('HM-2'))[0]!.status).toBe('queued');
-    await queue.pause(resetsAt - 1000); // earlier reset does not shorten the pause
+    await queue.pause(resetsAt - 1000, 'limit'); // earlier reset does not shorten the pause
     expect((await queue.state()).pausedUntil).toBe(new Date(resetsAt).toISOString());
     await queue.tick();
     expect(machine.starts).toHaveLength(6);

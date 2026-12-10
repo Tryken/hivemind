@@ -22,6 +22,7 @@ import { ServerRunnerService } from './server-runner.service';
 
 export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
+export type PauseReason = 'limit' | 'update';
 
 /**
  * F-13 queue. One pass ("tick") hands queued runs to their project's machine while the project is not
@@ -32,6 +33,8 @@ export type Clock = () => number;
 export class QueueService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Queue');
   private pausedUntil: number | null = null;
+  /** HIVE-16: pause for a server update has no end; it lasts until the restart (state is in memory) or resume. */
+  private pausedForUpdate = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
   private ticking: Promise<void> | null = null;
@@ -62,19 +65,36 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   async state(): Promise<QueueState> {
     const queued = await this.runs.queued();
-    let running = 0;
-    for (const id of new Set(queued.map((r) => r.projectId))) running += await this.runs.countRunning(id);
-    return { pausedUntil: this.pausedIso(), running, queued: queued.length };
+    const running = await this.runs.countAllRunning();
+    return { pausedUntil: this.pausedIso(), pausedReason: this.pausedReason(), running, queued: queued.length };
   }
 
-  /** 5h window used up: stop handing out work until `resetsAt` (epoch ms). */
-  async pause(resetsAt: number): Promise<void> {
-    const until = Math.max(resetsAt, this.now() + 60_000);
-    if (this.pausedUntil && this.pausedUntil >= until) return;
-    this.pausedUntil = until;
-    const at = new Date(until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  /**
+   * Stops handing out work; running agents are never stopped. `limit`: 5h window used up, until `until`
+   * (epoch ms). `update`: server update, `until: null` = no end.
+   */
+  async pause(until: number | null, reason: PauseReason): Promise<void> {
+    if (reason === 'update') {
+      if (this.pausedForUpdate) return;
+      this.pausedForUpdate = true;
+      await this.notifications.create('limit', 'Warteschlange pausiert für das Server-Update', null);
+      await this.publishState();
+      return;
+    }
+    const end = Math.max(until ?? 0, this.now() + 60_000);
+    if (this.pausedUntil && this.pausedUntil >= end) return;
+    this.pausedUntil = end;
+    const at = new Date(end).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     await this.notifications.create('limit', `5-Stunden-Limit erreicht, Warteschlange pausiert bis ${at}`, null);
     await this.publishState();
+  }
+
+  /** Lifts the update pause again (the trigger failed, the server keeps running). */
+  async resumeFromUpdate(): Promise<void> {
+    if (!this.pausedForUpdate) return;
+    this.pausedForUpdate = false;
+    await this.publishState();
+    await this.tick();
   }
 
   /** Runs one scheduling pass; concurrent calls are folded into one follow-up pass. */
@@ -93,6 +113,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pass(): Promise<void> {
+    if (this.pausedForUpdate) return;
     if (this.pausedUntil !== null) {
       if (this.now() < this.pausedUntil) return;
       this.pausedUntil = null;
@@ -219,6 +240,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     } else if (e.name === 'project.upserted') {
       await this.tick();
     }
+  }
+
+  private pausedReason(): PauseReason | null {
+    return this.pausedForUpdate ? 'update' : this.pausedUntil !== null ? 'limit' : null;
   }
 
   private pausedIso(): string | null {

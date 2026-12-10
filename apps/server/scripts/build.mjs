@@ -33,6 +33,7 @@ await build({
   format: 'cjs',
   outfile: 'dist/main.js',
   sourcemap: true,
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   external: [...external, '@nestjs/microservices', '@nestjs/websockets', 'class-transformer', 'class-validator'],
   plugins: [swcDecorators],
   logLevel: 'info',

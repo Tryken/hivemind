@@ -14,6 +14,13 @@ const EnvSchema = z.object({
   COOKIE_SECURE: cookieSecure,
   WEB_DIST: z.string().optional(),
   APP_VERSION: z.string().default('0.0.0'),
+  /** HIVE-16: "owner/name" of the GitHub repo whose latest release is the newest version. */
+  UPDATE_REPO: z
+    .string()
+    .regex(/^[\w.-]+\/[\w.-]+$/, 'erwartet owner/name')
+    .default('Tryken/hivemind'),
+  /** HIVE-16: how a server update is triggered. Only the webhook exists so far. */
+  UPDATE_TRIGGER: z.enum(['webhook']).default('webhook'),
   DATA_DIR: z.string().default('./data'),
   /** Neo4j HTTP endpoint (port 7474); the doc graph is off without a password. */
   NEO4J_URL: z.string().url().default('http://neo4j:7474'),
@@ -29,11 +36,17 @@ export interface AppConfig {
   cookieSecure: boolean | 'auto';
   webDist?: string;
   version: string;
+  updateRepo: string;
+  updateTrigger: 'webhook';
   dataDir: string;
   neo4j?: { url: string; user: string; password: string };
 }
 
 export const CONFIG = Symbol('CONFIG');
+
+/** `version` of apps/server/package.json, replaced by esbuild (`define`) at build time; absent in dev and tests. */
+declare const __APP_VERSION__: string | undefined;
+const BUILT_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 
 /** Reads and validates the environment once at startup; fails fast with a readable message. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
@@ -54,7 +67,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         ? 'auto'
         : e.COOKIE_SECURE === 'true' || e.COOKIE_SECURE === '1',
     webDist: e.WEB_DIST,
-    version: e.APP_VERSION,
+    version: BUILT_VERSION !== '0.0.0' ? BUILT_VERSION : e.APP_VERSION,
+    updateRepo: e.UPDATE_REPO,
+    updateTrigger: e.UPDATE_TRIGGER,
     dataDir: e.DATA_DIR,
     neo4j: e.NEO4J_PASSWORD ? { url: e.NEO4J_URL, user: e.NEO4J_USER, password: e.NEO4J_PASSWORD } : undefined,
   };

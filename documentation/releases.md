@@ -25,7 +25,7 @@ Unter Actions → Release → „Run workflow“ entsteht der Installer ohne Tag
 
 ## Server aktualisieren
 
-In Portainer den Stack öffnen und „Pull and redeploy“ wählen. Datenbank-Migrationen laufen beim Start automatisch.
+In Portainer den Stack öffnen und „Pull and redeploy“ wählen. Datenbank-Migrationen laufen beim Start automatisch. Als Admin geht es auch per Knopfdruck in Hivemind, siehe [Server-Updates](server-updates.md).
 
 ## Lokale App aktualisieren
 

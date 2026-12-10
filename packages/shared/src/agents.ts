@@ -178,6 +178,8 @@ export type RunFinished = z.infer<typeof RunFinishedSchema>;
 
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
+  /** why the queue is paused; `update` has no end (pausedUntil stays null) */
+  pausedReason: z.enum(['limit', 'update']).nullable().optional(),
   running: z.number().int(),
   queued: z.number().int(),
 });
