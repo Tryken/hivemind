@@ -24,6 +24,7 @@ Auf der Startseite legst du Projekte an. Das **Kürzel** (z. B. `CBS`) wird aus 
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
+- **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.
 
 ## Ticket-Panel

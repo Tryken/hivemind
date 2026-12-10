@@ -1,6 +1,7 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-10 · web · @tanstack/react-virtual 3.11.2 virtualizes columns with >50 loaded cards · renders only visible cards, headless, works with dnd-kit SortableContext
 2026-12-10 · server · NestJS on Fastify · structure + guards/gateways, fast
 2026-12-10 · db · Postgres + Drizzle; Neo4j Community for doc graph with projectId · typed SQL; graph+vector in one
 2026-12-10 · code index · CodeGraph MCP (not own Tree-sitter) · 25+ languages solved, local, auto-sync
