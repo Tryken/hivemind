@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   test: {
     testTimeout: 20_000,
+    // PGlite start + migrations run in DB hooks; the 10 s default is too tight on Windows
+    hookTimeout: 60_000,
     coverage: {
       ...coverage,
       exclude: [...coverage.exclude, 'src/db/postgres.ts', 'src/test-utils.ts', 'src/db/test-db.ts'],
