@@ -100,3 +100,29 @@ export function updateMessage(info: UpdateInfo): { title: string; detail: string
     detail: plain ? plain.slice(0, 800) : 'Diese Version enthält Verbesserungen und Fehlerbehebungen.',
   };
 }
+
+/** HIVE-49: what a forced update (from the server / connector) needs from the app */
+export interface ForceUpdateDeps {
+  packaged: boolean;
+  autoUpdate: boolean;
+  runningAgents: number;
+  current: string;
+  /** look for a newer version; `download` resolves once it is downloaded */
+  check: () => Promise<{ version: string; download?: Promise<unknown> } | null>;
+  /** quit and install silently (called after the answer went out) */
+  install: () => void;
+}
+
+export type ForceUpdateResult = { result: 'installing' | 'current' | 'busy' | 'disabled' | 'dev'; version?: string };
+
+/** Only with auto-update on and no agent running; installs silently, never with a window. */
+export async function forceUpdate(d: ForceUpdateDeps): Promise<ForceUpdateResult> {
+  if (!d.packaged) return { result: 'dev' };
+  if (!d.autoUpdate) return { result: 'disabled' };
+  if (d.runningAgents > 0) return { result: 'busy' };
+  const found = await d.check();
+  if (!found || !isNewer(found.version, d.current)) return { result: 'current', version: d.current };
+  await found.download;
+  d.install();
+  return { result: 'installing', version: found.version };
+}

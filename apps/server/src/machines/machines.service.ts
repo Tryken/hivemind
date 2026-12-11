@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
-import { MachineInfoSchema, type Machine, type MachineInfo, type PingResult } from '@ab/shared';
+import { AppUpdateResultSchema, MachineInfoSchema, type AppUpdateResult, type Machine, type MachineInfo, type PingResult } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { machines } from '../db/schema';
 import { sha256 } from '../common/crypto';
@@ -97,6 +97,12 @@ export class MachinesService {
     const start = performance.now();
     await this.hub.call(id, 'ping');
     return { roundTripMs: Math.round(performance.now() - start) };
+  }
+
+  /** HIVE-49: asks the app to update now; it refuses unless auto-update is on and no agent runs */
+  async updateApp(id: string): Promise<AppUpdateResult> {
+    await this.get(id);
+    return AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', undefined, 5 * 60_000));
   }
 
   async info(id: string): Promise<MachineInfo> {

@@ -14,7 +14,7 @@ import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
 import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
-import { decideUpdate, updateInterval, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
+import { decideUpdate, forceUpdate, updateInterval, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
@@ -123,6 +123,19 @@ function startTunnel() {
         },
         machineTokenSet: token.length > 0,
       }),
+      'app.update': () =>
+        forceUpdate({
+          packaged: app.isPackaged,
+          autoUpdate: settings.autoUpdate,
+          runningAgents,
+          current: app.getVersion(),
+          check: async () => {
+            const r = await autoUpdater.checkForUpdates();
+            return r ? { version: r.updateInfo.version, download: r.downloadPromise ?? undefined } : null;
+          },
+          // give the answer a moment to reach the server before the app quits
+          install: () => setTimeout(() => installSilently(), 1500),
+        }),
       'run.start': (params) => runner.start(params),
       'run.stop': (params) => runner.stop(params),
     },
@@ -167,6 +180,11 @@ function openSettings() {
   win.on('closed', () => (win = null));
 }
 
+/** silent NSIS install (no installer window), app restarts afterwards */
+function installSilently() {
+  autoUpdater.quitAndInstall(true, true);
+}
+
 async function promptUpdate(info: UpdateInfo) {
   const { title, detail } = updateMessage(info);
   const { response } = await dialog.showMessageBox({
@@ -178,7 +196,7 @@ async function promptUpdate(info: UpdateInfo) {
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) autoUpdater.quitAndInstall();
+  if (response === 0) installSilently();
 }
 
 let updatePhase: UpdatePhase = { phase: 'idle' };
@@ -204,7 +222,7 @@ function setupUpdater() {
     setUpdatePhase({ phase: 'ready', version: info.version });
     const decision = decideUpdate(app.getVersion(), info, runningAgents, undefined, settings.autoUpdate);
     if (decision === 'prompt') void promptUpdate(info);
-    if (decision === 'install') autoUpdater.quitAndInstall(true, true);
+    if (decision === 'install') installSilently();
     if (decision === 'wait-for-agents') pendingUpdate = info;
   });
   if (app.isPackaged) {
@@ -244,7 +262,7 @@ ipcMain.handle('update:install', async () => {
     });
     if (response !== 0) return;
   }
-  autoUpdater.quitAndInstall();
+  installSilently();
 });
 
 /** Called by the runner (M4) when the last agent finished. */
@@ -252,7 +270,7 @@ export function onAgentsIdle() {
   const next = pendingUpdate;
   pendingUpdate = null;
   if (!next) return;
-  if (settings.autoUpdate) autoUpdater.quitAndInstall(true, true);
+  if (settings.autoUpdate) installSilently();
   else void promptUpdate(next);
 }
 
@@ -275,7 +293,7 @@ ipcMain.handle('settings:save', (_e, input: unknown) => {
   startTunnel();
   if (app.isPackaged) scheduleUpdateChecks();
   // switched auto-update on while a downloaded version waits: install now if nothing runs
-  if (settings.autoUpdate && updatePhase.phase === 'ready' && runningAgents === 0) autoUpdater.quitAndInstall(true, true);
+  if (settings.autoUpdate && updatePhase.phase === 'ready' && runningAgents === 0) installSilently();
   return result;
 });
 

@@ -391,4 +391,13 @@ describe('agent runs, queue and board tools', () => {
       app2.handle(machineId, 'board.create_tickets', { runId: consultant.runId, tickets: [{ title: 'x' }] }),
     ).rejects.toThrow();
   });
+
+  it('starts no run for a ticket created in "In Arbeit" and moved to "Bereit zum Testen" (HIVE-44)', async () => {
+    const before = machine.starts.length;
+    const created = (await req('POST', '/projects/HM/tickets', { title: 'Geist', columnId: col('In Arbeit').id })).json();
+    await req('POST', `/tickets/${created.key}/move`, { columnId: col('Bereit zum Testen').id, position: 0 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await runs(created.key)).toEqual([]);
+    expect(machine.starts.length).toBe(before);
+  });
 });
