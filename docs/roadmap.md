@@ -73,3 +73,17 @@ M7 Delivery (F-50..F-53, P-08, P-09, P-11)
       DoD: fresh install from docs on Portainer + Windows works.
 
 M8 Mobile + polish (F-44, P-13): PWA, push, responsive views, a11y pass.
+
+M9 Agent flow v2 (concept agreed with Sven 2026-12-11, not built yet; WIP of the first part on branch `wip/freigabe-tags`)
+
+- [ ] Approvals: developer calls `request_permission(command, reason)` instead of giving up; you click Erlauben (prefix added to project commands) or Ablehnen. Default commands gain pnpm install/i/add/build/test:cov/db:generate, pnpm exec playwright.
+- [ ] One column "Rückfrage / Freigabe"; ticket tags (system tags Rückfrage, Freigabe; own tags editable, filterable).
+- [ ] Dependencies: "blocked by" 1..n tickets, queue starts only when all are done and merged; set by orchestrator, consultant, you; cycle check; lock badge "wartet auf HIVE-12"; "Trotzdem starten" override, logged.
+- [ ] Reviewer role: developer pushes only its branch; reviewer (Haiku, Sonnet from ~5 points) checks diff against acceptance criteria, runs test:cov, merges to base, deletes worktree + branch; findings → back to developer with comment.
+- [ ] Model by story points per role (e.g. developer Sonnet, Opus from 8 points), configurable per project.
+- [ ] Orchestrator: get_ticket (tiered: summary first, full thread on demand, attachments as reference only) and update_ticket (description, tags, dependencies).
+- [ ] Design area: drafts + tokens in repo `design/`, synced by the local app to the server, shown in a sandboxed iframe with previews. Ticket refs like "Design: P-02"; developer reads only that draft + tokens, never edits design files; screenshot of the result next to the draft.
+- [ ] Designer role: only role (besides you) that changes design files; new or changed pages go designer → your approval (with change requests looping back, before/after view) → developer. Design questions from the developer go to the designer first, only real decisions to you.
+- [ ] Central Claude token: stored once on the server (encrypted), sent over the tunnel to registered, non-revoked machines, kept in memory only, passed to claude.exe as env; switchable per machine; own machines only.
+- [ ] Hard token budget per ticket: stop and ask when far above the estimate.
+- [ ] Hivemind MCP server over HTTPS (list/read/create/comment/move tickets, dependencies). Auth via OAuth (authorization code + PKCE, login with password + 2FA, consent page, revocable) so it works as a custom connector in the Claude app; API token variant for Claude Code.
