@@ -72,7 +72,12 @@ function DecisionsSection({ project }: { project: string }) {
         <Loading label="Entscheidungen laden" />
       ) : q.isError ? (
         <ErrorState message={message(q.error)} onRetry={() => void q.refetch()} />
-      ) : q.data.length === 0 ? (
+      ) : q.data.state === 'unavailable' ? (
+        <ErrorState
+          message="Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung."
+          onRetry={() => void q.refetch()}
+        />
+      ) : q.data.items.length === 0 ? (
         <EmptyState
           icon={<Gavel size={18} />}
           title="Noch keine Entscheidungen"
@@ -80,7 +85,7 @@ function DecisionsSection({ project }: { project: string }) {
         />
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
-          {q.data.map((d) => (
+          {q.data.items.map((d) => (
             <li key={d.id} className="flex flex-col gap-1 border-b border-line px-4 py-3 last:border-b-0">
               <div className="flex items-center gap-2">
                 <span className="font-medium">{d.title}</span>

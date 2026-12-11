@@ -38,6 +38,25 @@ Hivemind immer über die https-Adresse aufrufen. `COOKIE_SECURE=auto` (Standard)
 
 Beim ersten Aufruf im Browser legst du dein Konto an. Danach führt Hivemind dich direkt zur Zwei-Faktor-Einrichtung. Ein zweites Konto lässt sich nicht anlegen.
 
+## Claude-Connector (MCP)
+
+Damit Claude (Chat, Desktop, App und Claude Code) dein Board bedienen kann, hat Hivemind einen MCP-Server unter `https://<deine-adresse>/api/mcp`.
+
+Voraussetzungen:
+
+- Hivemind ist per **https aus dem Internet** erreichbar. Claude ruft den Server aus Anthropics Cloud auf (Absender-Adressen `160.79.104.0/21`), nicht von deinem Rechner. Eine Firewall oder ein Zugriffsschutz vor Nginx muss diese Adressen durchlassen, für `/api/mcp`, `/api/oauth/*` und `/.well-known/*`.
+- Optional `PUBLIC_URL=https://hivemind.example.de` im Stack setzen. Ohne nimmt Hivemind die Adresse aus der Anfrage (über die `X-Forwarded-*`-Header von Nginx), das reicht mit der Nginx-Vorlage oben.
+
+Einrichten in Claude:
+
+1. In Claude unter Einstellungen › Connectors auf „Connector hinzufügen“ › Custom › Web.
+2. Als URL `https://<deine-adresse>/api/mcp` eintragen. Erweiterte Einstellungen leer lassen, Claude registriert sich selbst.
+3. „Verbinden“ klicken. Es öffnet sich Hivemind: anmelden (mit Zwei-Faktor-Code), Projekte wählen, **Zugriff erlauben**.
+
+Das machst du einmal, danach steht der Connector in jedem Chat zur Verfügung. Unter Sicherheit › Verbundene Apps siehst du jede Verbindung und kannst sie trennen.
+
+Claude Code: `claude mcp add --transport http hivemind https://<deine-adresse>/api/mcp`, dann in Claude Code `/mcp` aufrufen und anmelden.
+
 ## Lokale App (Windows)
 
 Installer `Hivemind-Setup-<version>.exe` vom GitHub-Release laden und starten. Ohne Code-Signing-Zertifikat zeigt Windows beim ersten Start eine SmartScreen-Warnung („Weitere Informationen“ → „Trotzdem ausführen“). Die App fragt vor jedem Update nach.
