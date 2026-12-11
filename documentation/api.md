@@ -78,7 +78,7 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 | `GET /projects/:key/chat`  | `{ messages, busy }`                        |
 | `POST /projects/:key/chat` | `{ body }`, startet einen Orchestrator-Lauf |
 | `GET /projects/:key/docs` | `{ projectDoc }` |
-| `GET /projects/:key/docs/decisions` | Entscheidungen mit `ticketKey` und `symbols` |
+| `GET /projects/:key/docs/decisions` | `{ state: 'ok' \| 'empty' \| 'unavailable', items }`, Einträge mit `ticketKey` und `symbols`. `unavailable`, wenn Neo4j nicht erreichbar ist (Status 200, Ursache im Server-Log) |
 | `GET /projects/:key/docs/search?q=` | `{ hits, stub }`. **Platzhalter:** `hits` ist leer und `stub` true, bis F-21 angebunden ist |
 | `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt |
 

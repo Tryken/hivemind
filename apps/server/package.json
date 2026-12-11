@@ -6,6 +6,7 @@
     "dev": "node --watch -r @swc-node/register src/main.ts",
     "test": "vitest run",
     "test:cov": "vitest run --coverage",
+    "test:neo4j": "node scripts/test-neo4j.mjs",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "build": "node scripts/build.mjs",

@@ -1,6 +1,7 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-11 · doc-graph errors · GET docs/decisions answers 200 `{state: ok|empty|unavailable, items}`; cause (HTTP status / Neo4j code, never the password) goes to the server log; schema is retried on next access; real-Neo4j test via `pnpm --filter @ab/server test:neo4j` with plain docker (no testcontainers dep), skipped in `pnpm test` · raw errors reached the UI, one-shot ensureSchema never recovered, FakeGraph tests hid Cypher problems
 2026-12-10 · web · @tanstack/react-virtual 3.11.2 virtualizes columns with >50 loaded cards · renders only visible cards, headless, works with dnd-kit SortableContext
 2026-12-10 · server · NestJS on Fastify · structure + guards/gateways, fast
 2026-12-10 · db · Postgres + Drizzle; Neo4j Community for doc graph with projectId · typed SQL; graph+vector in one
