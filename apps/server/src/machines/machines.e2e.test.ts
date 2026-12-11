@@ -88,7 +88,11 @@ describe('machines', () => {
     expect((await req('POST', `/machines/${m.id}/ping`)).statusCode).toBe(503);
 
     const { ws } = await connect(token('b'), (method) =>
-      method === 'machine.info' ? { appVersion: '0.4.0', platform: 'win32', hostname: 'LAPTOP' } : { pong: true },
+      method === 'machine.info'
+        ? { appVersion: '0.4.0', platform: 'win32', hostname: 'LAPTOP' }
+        : method === 'app.update'
+          ? { result: 'installing', version: '0.5.0' }
+          : { pong: true },
     );
     await until(async () => (await machine(m.id)).online);
 
@@ -107,6 +111,10 @@ describe('machines', () => {
       platform: 'win32',
       hostname: 'LAPTOP',
     });
+    expect(await app.get(MachinesService).updateApp(m.id)).toEqual({ result: 'installing', version: '0.5.0' });
+    const upd = await req('POST', `/machines/${m.id}/update`);
+    expect(upd.statusCode).toBe(200);
+    expect(upd.json()).toEqual({ result: 'installing', version: '0.5.0' });
 
     ws.close();
     await until(async () => !(await machine(m.id)).online);

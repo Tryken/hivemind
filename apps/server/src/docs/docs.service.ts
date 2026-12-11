@@ -30,11 +30,28 @@ export class DocsService implements OnModuleInit {
     this.repo = new DocGraphRepository(graph);
   }
 
+  private schemaReady = false;
+  private schemaPending: Promise<void> | null = null;
+
   async onModuleInit(): Promise<void> {
-    // Neo4j may start later than the server; the graph tools then report the error per call.
-    await this.repo.ensureSchema().catch((e: unknown) => {
+    // Neo4j may start later than the server: never fail the start, `ensureReady` retries on the next access.
+    await this.ensureReady().catch((e: unknown) => {
       console.warn(`Doc-Graph nicht bereit: ${e instanceof Error ? e.message : String(e)}`);
     });
+  }
+
+  /** Sets the schema once; a failed attempt is retried by the next caller. Concurrent callers share one attempt. */
+  ensureReady(): Promise<void> {
+    if (this.schemaReady) return Promise.resolve();
+    this.schemaPending ??= this.repo
+      .ensureSchema()
+      .then(() => {
+        this.schemaReady = true;
+      })
+      .finally(() => {
+        this.schemaPending = null;
+      });
+    return this.schemaPending;
   }
 
   /** Entry points: top-k by vector similarity, summaries only. */

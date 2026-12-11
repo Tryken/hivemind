@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkCommand, decide, type PermissionContext } from './permissions';
+import { builtinCommands, checkCommand, decide, pushTargetFor, type PermissionContext } from './permissions';
 
 const dev: PermissionContext = {
   root: '/work/hm',
@@ -77,11 +77,55 @@ describe('agent permissions', () => {
     });
   });
 
-  it('allows exactly the push to the base branch when auto-merge is on', () => {
-    const merge = { ...dev, commands: ['git'], pushTarget: 'dev' };
-    expect(checkCommand(merge, 'git push origin HEAD:dev')).toEqual(ok);
-    for (const c of ['git push origin HEAD:main', 'git push --force origin HEAD:dev', 'git push origin dev', 'git push'])
-      expect(checkCommand(merge, c)).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/HEAD:dev/) });
+  it('lets the developer push only the ticket branch, never the base branch', () => {
+    const d = { ...dev, commands: ['git'], pushTarget: 'HM-1-x', baseBranch: 'dev' };
+    expect(checkCommand(d, 'git push origin HEAD:HM-1-x')).toEqual(ok);
+    for (const c of ['git push origin HEAD:dev', 'git push --force origin HEAD:HM-1-x', 'git push origin HM-1-x', 'git push'])
+      expect(checkCommand(d, c)).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/HEAD:HM-1-x/) });
+    // misconfigured: target equals the base branch -> still denied for the developer
+    expect(checkCommand({ ...d, pushTarget: 'dev' }, 'git push origin HEAD:dev').behavior).toBe('deny');
+    expect(checkCommand({ ...dev, commands: ['git'] }, 'git push origin HEAD:dev')).toMatchObject({
+      message: 'git push macht der Mensch',
+    });
+  });
+
+  it('lets only the reviewer push the base branch', () => {
+    const rev: PermissionContext = { ...dev, role: 'reviewer', tools: ['Read', 'Bash'], commands: ['git'], pushTarget: 'dev', baseBranch: 'dev' };
+    expect(checkCommand(rev, 'git push origin HEAD:dev')).toEqual(ok);
+    expect(decide(rev, 'Bash', { command: 'git push origin HEAD:dev' })).toEqual(ok);
+    for (const c of ['git push origin HEAD:HM-1-x', 'git push --force origin HEAD:dev', 'git push'])
+      expect(checkCommand(rev, c).behavior).toBe('deny');
+    for (const role of ['consultant', 'orchestrator'] as const)
+      expect(checkCommand({ ...rev, role }, 'git push origin HEAD:dev').behavior).toBe('deny');
+    expect(checkCommand({ ...rev, role: 'developer' }, 'git push origin HEAD:dev').behavior).toBe('deny');
+  });
+
+  it('always lets developer and reviewer fetch, merge the base and reinstall, whatever the config lists', () => {
+    for (const role of ['developer', 'reviewer'] as const) {
+      const c: PermissionContext = { ...dev, role, commands: [], baseBranch: 'dev' };
+      for (const cmd of ['git fetch origin', 'git merge origin/dev', 'git merge --abort', 'pnpm install --frozen-lockfile', 'pnpm i'])
+        expect(checkCommand(c, cmd)).toEqual(ok);
+      for (const cmd of ['git merge origin/main', 'git merge HM-2-y', 'pnpm install lodash', 'pnpm add lodash'])
+        expect(checkCommand(c, cmd).behavior).toBe('deny');
+    }
+    expect(builtinCommands({ role: 'developer' })).not.toContain('git merge origin/undefined');
+    expect(builtinCommands({ role: 'developer' })).toContain('git fetch');
+    for (const role of ['consultant', 'orchestrator'] as const) expect(builtinCommands({ role, baseBranch: 'dev' })).toEqual([]);
+  });
+
+  it('reviewer may run commands but not edit files', () => {
+    const rev: PermissionContext = { ...dev, role: 'reviewer', tools: ['Read', 'Edit', 'Bash'] };
+    expect(decide(rev, 'Bash', { command: 'pnpm test' })).toEqual(ok);
+    expect(decide(rev, 'Edit', { file_path: 'a.ts' }).behavior).toBe('deny');
+  });
+
+  it('derives the push target per role', () => {
+    expect(pushTargetFor('developer', 'HM-1-x', 'dev')).toBe('HM-1-x');
+    expect(pushTargetFor('developer', '', 'dev')).toBeUndefined();
+    expect(pushTargetFor('developer', 'dev', 'dev')).toBeUndefined();
+    expect(pushTargetFor('reviewer', 'HM-1-x', 'dev')).toBe('dev');
+    expect(pushTargetFor('consultant', 'HM-1-x', 'dev')).toBeUndefined();
+    expect(pushTargetFor('orchestrator', '', 'dev')).toBeUndefined();
   });
 
   it('works with Windows paths and the default path module', () => {

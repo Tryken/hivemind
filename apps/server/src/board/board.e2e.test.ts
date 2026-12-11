@@ -75,6 +75,7 @@ describe('board api', () => {
       'Rückfrage',
       'Bereit',
       'In Arbeit',
+      'Review',
       'Bereit zum Testen',
       'Fertig',
     ]);
@@ -185,12 +186,12 @@ describe('board api', () => {
   });
 
   it('manages columns: add, rename, reorder, delete', async () => {
-    const added = await json<{ id: string; position: number }>('POST', '/projects/COZY/columns', { name: 'Review' });
-    expect(added.position).toBe(6);
+    const added = await json<{ id: string; position: number }>('POST', '/projects/COZY/columns', { name: 'Extra' });
+    expect(added.position).toBe(7);
     await json('PATCH', `/columns/${added.id}`, { name: 'Code-Review', position: 0 });
     let b = await board();
     expect(b.columns.map((c) => c.name).slice(0, 2)).toEqual(['Code-Review', 'Neu']);
-    expect(b.columns.map((c) => c.position)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(b.columns.map((c) => c.position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     await json('PATCH', `/columns/${added.id}`, { position: 50 });
     b = await board();
     expect(b.columns.at(-1)!.name).toBe('Code-Review');

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { compareVersions, decideUpdate, isNewer, updateLabel, updateMessage } from './update';
+import { describe, expect, it, vi } from 'vitest';
+import { compareVersions, decideUpdate, forceUpdate, isNewer, updateInterval, updateLabel, updateMessage } from './update';
 import { statusLabel } from './status';
 
 describe('update decision', () => {
@@ -15,6 +15,14 @@ describe('update decision', () => {
     expect(decideUpdate('0.1.0', { version: '0.2.0' }, 2)).toBe('wait-for-agents');
     expect(decideUpdate('0.2.0', { version: '0.2.0' }, 0)).toBe('ignore');
     expect(decideUpdate('0.1.0', { version: '0.2.0' }, 0, '0.2.0')).toBe('ignore');
+  });
+
+  it('auto-update installs without asking, but only when no agent runs (HIVE-49)', () => {
+    expect(decideUpdate('0.1.0-dev.1', { version: '0.1.0-dev.2' }, 0, undefined, true)).toBe('install');
+    expect(decideUpdate('0.1.0-dev.1', { version: '0.1.0-dev.2' }, 1, undefined, true)).toBe('wait-for-agents');
+    expect(decideUpdate('0.1.0-dev.2', { version: '0.1.0-dev.2' }, 0, undefined, true)).toBe('ignore');
+    expect(updateInterval(true)).toBe(5 * 60 * 1000);
+    expect(updateInterval(false)).toBe(6 * 60 * 60 * 1000);
   });
 
   it('builds a plain dialog text from release notes', () => {
@@ -65,5 +73,27 @@ describe('status labels', () => {
     expect(statusLabel('online', 3)).toBe('Verbunden · 3 Agenten aktiv');
     expect(statusLabel('offline')).toBe('Server nicht erreichbar');
     expect(statusLabel('unauthorized')).toBe('Token im Server noch nicht eingetragen');
+  });
+});
+
+describe('forced update (HIVE-49)', () => {
+  const base = { packaged: true, autoUpdate: true, requireAutoUpdate: true, runningAgents: 0, current: '0.1.0-dev.16' };
+  it('refuses in dev builds, without auto-update and while agents run', async () => {
+    const check = vi.fn();
+    expect(await forceUpdate({ ...base, packaged: false, check, install: vi.fn() })).toEqual({ result: 'dev' });
+    expect(await forceUpdate({ ...base, autoUpdate: false, check, install: vi.fn() })).toEqual({ result: 'disabled' });
+    // a person in the server UI may update without the switch
+    expect(await forceUpdate({ ...base, autoUpdate: false, requireAutoUpdate: false, check: async () => null, install: vi.fn() })).toMatchObject({ result: 'current' });
+    expect(await forceUpdate({ ...base, runningAgents: 1, check, install: vi.fn() })).toEqual({ result: 'busy' });
+    expect(check).not.toHaveBeenCalled();
+  });
+  it('reports current, or downloads and installs silently', async () => {
+    const install = vi.fn();
+    expect(await forceUpdate({ ...base, check: async () => null, install })).toEqual({ result: 'current', version: base.current });
+    expect(await forceUpdate({ ...base, check: async () => ({ version: base.current }), install })).toMatchObject({ result: 'current' });
+    expect(install).not.toHaveBeenCalled();
+    const r = await forceUpdate({ ...base, check: async () => ({ version: '0.1.0-dev.17', download: Promise.resolve() }), install });
+    expect(r).toEqual({ result: 'installing', version: '0.1.0-dev.17' });
+    expect(install).toHaveBeenCalledOnce();
   });
 });

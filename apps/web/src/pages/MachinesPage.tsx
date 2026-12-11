@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Monitor, Plus, Radio, Ban, Pencil } from 'lucide-react';
+import { Check, Download, Monitor, Plus, Radio, Ban, Pencil } from 'lucide-react';
 import { RegisterMachineInputSchema, type Machine } from '@ab/shared';
 import { machinesApi, sortMachines, useMachineMutation, useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
@@ -80,6 +80,7 @@ function AddMachine({ onDone }: { onDone: () => void }) {
 function MachineRow({ m }: { m: Machine }) {
   const [editing, setEditing] = useState(false);
   const [pinging, setPinging] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const rename = useMachineMutation(machinesApi.rename);
   const revoke = useMachineMutation(machinesApi.revoke);
 
@@ -92,6 +93,22 @@ function MachineRow({ m }: { m: Machine }) {
       toast.error(`${m.name} antwortet nicht`, message(e));
     } finally {
       setPinging(false);
+    }
+  };
+
+  // HIVE-49: silent update of the tray app; it refuses while agents run there
+  const updateApp = async () => {
+    setUpdating(true);
+    try {
+      const r = await machinesApi.updateApp(m.id);
+      if (r.result === 'installing') toast.success(`${m.name} aktualisiert auf v${r.version}`, 'Die App startet gleich neu.');
+      else if (r.result === 'current') toast.success(`${m.name} ist aktuell`, r.version ? `v${r.version}` : undefined);
+      else if (r.result === 'busy') toast.error(`${m.name} arbeitet gerade`, 'Es laufen Agenten. Versuche es später erneut.');
+      else toast.error(`${m.name} kann sich nicht aktualisieren`, 'Updates gibt es nur in der installierten App.');
+    } catch (e) {
+      toast.error(`${m.name} antwortet nicht`, message(e));
+    } finally {
+      setUpdating(false);
     }
   };
 
@@ -144,6 +161,16 @@ function MachineRow({ m }: { m: Machine }) {
               onClick={() => void ping()}
             >
               Verbindung testen
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Download size={14} />}
+              loading={updating}
+              disabled={!m.online}
+              onClick={() => void updateApp()}
+            >
+              App aktualisieren
             </Button>
             <IconButton label="Umbenennen" icon={<Pencil size={14} />} onClick={() => setEditing(true)} />
             <IconButton label="Sperren" icon={<Ban size={14} />} onClick={doRevoke} />

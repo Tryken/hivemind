@@ -94,8 +94,7 @@ function withToken(sdk: SdkLike, token: string): SdkLike {
     ...sdk,
     tool: (...a) => sdk.tool(...a),
     createSdkMcpServer: (o) => sdk.createSdkMcpServer(o),
-    query: ({ prompt, options }) =>
-      sdk.query({ prompt, options: { ...options, env: childEnv(token) } }),
+    query: ({ prompt, options }) => sdk.query({ prompt, options: { ...options, env: childEnv(token) } }),
   };
 }
 
