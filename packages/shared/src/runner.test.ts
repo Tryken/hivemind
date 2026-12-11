@@ -128,6 +128,39 @@ describe('RunManager', () => {
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
   });
 
+  it('HIVE-23: checkpoints a failed developer run once, with the last step; done and consultant runs do not', async () => {
+    const cp = { files: ['a.ts'], pushed: true, commit: 'abc' };
+    const run = async (role: 'developer' | 'consultant', fail: boolean, checkpoint?: () => Promise<unknown>) => {
+      const { mgr, deps, finished } = setup(async function* () {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'a.ts' } }] },
+        };
+        yield fail
+          ? { type: 'result', subtype: 'error_during_execution', is_error: true, result: 'kaputt' }
+          : { type: 'result', subtype: 'success', usage: {} };
+      });
+      const spy = vi.fn(checkpoint ?? (async () => cp));
+      (deps as { checkpoint?: unknown }).checkpoint = spy;
+      mgr.start(start({ role, config: DEFAULT_AGENT_CONFIG[role] }));
+      return { result: await finished, spy };
+    };
+    const failed = await run('developer', true);
+    expect(failed.result).toMatchObject({ status: 'failed', checkpoint: cp });
+    expect(failed.spy).toHaveBeenCalledTimes(1);
+    expect(failed.spy).toHaveBeenCalledWith('/wt/HM-1-x', 'HM-1', 'HM-1-x', 'dev', 'Edit a.ts');
+    const done = await run('developer', false);
+    expect(done.result.checkpoint).toBeUndefined();
+    expect(done.spy).not.toHaveBeenCalled();
+    const server = await run('consultant', true);
+    expect(server.spy).not.toHaveBeenCalled();
+    const broken = await run('developer', true, async () => {
+      throw new Error('boom');
+    });
+    expect(broken.result.status).toBe('failed');
+    expect((broken.result.checkpoint as { error: string }).error).toContain('boom');
+  });
+
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
     const { mgr, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect((await tools.comment!.handler({ body: 'hallo' })).content[0]!.text).toBe('{"ok":true}');

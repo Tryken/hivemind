@@ -163,8 +163,24 @@ export const RunUsageSchema = z.object({
 });
 export type RunUsage = z.infer<typeof RunUsageSchema>;
 
+/** HIVE-23: state saved by the app when a run ends early (WIP commit + push of the ticket branch) */
+export const CheckpointSchema = z.object({
+  /** WIP commit; absent when there was nothing to commit or committing failed */
+  commit: z.string().max(64).optional(),
+  files: z.array(z.string().max(300)).max(50),
+  /** last tool the agent used, e.g. "Edit src/a.ts" */
+  lastStep: z.string().max(300).optional(),
+  pushed: z.boolean(),
+  /** why commit or push did not work (German, for the hand-over comment) */
+  error: z.string().max(500).optional(),
+  /** files left out of the commit because they look like secrets */
+  skipped: z.array(z.string().max(300)).max(20).optional(),
+});
+export type Checkpoint = z.infer<typeof CheckpointSchema>;
+
 /** machine → server `run.finished` */
 export const RunFinishedSchema = z.object({
+  checkpoint: CheckpointSchema.optional(),
   runId: z.string(),
   status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited']),
   usage: RunUsageSchema,
