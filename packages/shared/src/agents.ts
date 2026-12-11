@@ -124,6 +124,19 @@ export const RunStatusSchema = z.enum(['queued', 'running', 'waiting', 'done', '
 export type RunStatus = z.infer<typeof RunStatusSchema>;
 export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'running'];
 
+/** HIVE-51: progress an agent reports between steps (stored in `agent_runs.live`) */
+export const ReportProgressInputSchema = z.object({
+  percent: z.number().int().min(0).max(100),
+  doing: z.string().trim().min(1).max(200),
+  next: z.string().trim().min(1).max(200),
+});
+export type ReportProgressInput = z.infer<typeof ReportProgressInputSchema>;
+export const RunLiveSchema = ReportProgressInputSchema.extend({ at: z.string() });
+export type RunLive = z.infer<typeof RunLiveSchema>;
+/** kinds of run log entries (`run_log.kind`) */
+export const RUN_LOG_KINDS = ['progress'] as const;
+export type RunLogKind = (typeof RUN_LOG_KINDS)[number];
+
 export const AgentRunSchema = z.object({
   id: z.string(),
   ticketId: z.string().nullable(),
@@ -138,8 +151,9 @@ export const AgentRunSchema = z.object({
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   createdAt: z.string(),
+  live: RunLiveSchema.nullable().optional(),
 });
-export type AgentRun = z.infer<typeof AgentRunSchema>;
+export type AgentRun= z.infer<typeof AgentRunSchema>;
 
 /** server → machine `run.start` */
 export const RunStartSchema = z.object({
@@ -255,6 +269,7 @@ export const BoardToolSchemas = {
     dataBase64: z.string().max(28_000_000),
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
+  'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   // orchestrator tools (F-15)
   'board.list_tickets': z.object({ runId: z.string(), column: z.string().max(40).optional() }),

@@ -10,7 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { USER_ROLES } from '@ab/shared';
+import { USER_ROLES, type RunLive, type RunLogKind } from '@ab/shared';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -194,9 +194,25 @@ export const agentRuns = pgTable(
     cacheTokens: integer('cache_tokens').notNull().default(0),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    live: jsonb('live').$type<RunLive>(),
     createdAt: createdAt(),
   },
   (t) => [index('agent_runs_ticket_idx').on(t.ticketId)],
+);
+
+/** HIVE-51: run log, one row per entry (kind `progress` = agent progress report) */
+export const runLog = pgTable(
+  'run_log',
+  {
+    id: id(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<RunLogKind>().notNull(),
+    data: jsonb('data').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('run_log_run_idx').on(t.runId)],
 );
 
 /** F-07 */

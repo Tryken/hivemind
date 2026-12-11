@@ -12,6 +12,7 @@ import {
   BoardToolSchemas,
   type BoardToolMethod,
   type RecordDecisionInput,
+  type ReportProgressInput,
   type RunFinished,
   type RunnableRole,
 } from '@ab/shared';
@@ -240,6 +241,11 @@ export class AgentToolsService implements OnModuleInit {
           data: Buffer.from(f.dataBase64, 'base64'),
         });
         return { id: a.id, fileName: a.fileName };
+      }
+      case 'board.report_progress': {
+        const { runId: _r, ...progress } = input as ReportProgressInput & { runId: string };
+        await this.runs.reportProgress(run, progress);
+        return { ok: true };
       }
       case 'board.ask_user': {
         const { runId: _r, ...question } = input as { runId: string; title: string; questions: never[] };

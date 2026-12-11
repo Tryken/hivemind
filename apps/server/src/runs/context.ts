@@ -5,7 +5,9 @@ import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/sha
  * the ticket (description, comments, answers) is the memory. Prompts are English (cheaper, clearer for the
  * model); everything the agent writes for the user is German.
  */
-const ROLE_PROMPTS: Record<RunnableRole, string> = {
+const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
+
+const ROLE_PROMPTS:Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
 1. Read the ticket (already below) and only the code you need (Glob/Grep/Read, stay brief).
@@ -13,7 +15,8 @@ Steps:
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
-Never edit files. Never run commands.`,
+Never edit files. Never run commands.
+${PROGRESS_RULE}`,
   developer: `You are the Developer agent of a Kanban board. You implement exactly one ticket in the current git worktree (its own branch).
 Rules:
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
@@ -21,7 +24,8 @@ Rules:
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
-- When done: comment in German (what changed, how to test, open points), then move_status to "Bereit zum Testen".`,
+- When done: comment in German (what changed, how to test, open points), then move_status to "Bereit zum Testen".
+${PROGRESS_RULE}`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.

@@ -4,13 +4,15 @@ import {
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   type AgentRun,
+  type ReportProgressInput,
   type RunFinished,
+  type RunLive,
   type RunnableRole,
   type RunRole,
   type RunStatus,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, projects, tickets } from '../db/schema';
+import { agentRuns, projects, runLog, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
@@ -32,6 +34,7 @@ export const toRun = (r: RunRow): AgentRun => ({
   startedAt: iso(r.startedAt),
   finishedAt: iso(r.finishedAt),
   createdAt: r.createdAt.toISOString(),
+  live: r.live ?? null,
 });
 
 /** F-14 run records. Status changes always go through here so the board sees them live. */
@@ -230,6 +233,14 @@ export class RunsService {
         `Agent fehlgeschlagen: ${result.error ?? 'unbekannter Fehler'}`,
         run.ticketId,
       );
+    return this.publish(row!);
+  }
+
+  /** HIVE-51: store the reported progress in `live`, append a `progress` log entry, tell the board. */
+  async reportProgress(run: RunRow, input: ReportProgressInput): Promise<RunRow> {
+    const live: RunLive = { percent: input.percent, doing: input.doing, next: input.next, at: new Date().toISOString() };
+    const [row] = await this.db.update(agentRuns).set({ live }).where(eq(agentRuns.id, run.id)).returning();
+    await this.db.insert(runLog).values({ runId: run.id, kind: 'progress', data: live });
     return this.publish(row!);
   }
 

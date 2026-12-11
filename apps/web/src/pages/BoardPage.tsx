@@ -38,6 +38,7 @@ import {
   ErrorState,
   IconButton,
   Input,
+  RunProgress,
   Skeleton,
   StoryPoints,
 } from '../ui/components';
@@ -94,6 +95,7 @@ export function TicketCard({
           )}
         </div>
       )}
+      {state === 'working' && <RunProgress live={run?.live} />}
     </article>
   );
 }

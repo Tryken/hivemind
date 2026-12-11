@@ -1,7 +1,7 @@
 import { Play, Square } from 'lucide-react';
 import type { AgentRun } from '@ab/shared';
 import { runState, useStartRun, useStopRun, useTicketRuns } from '../api/runs';
-import { AgentAvatar, AgentStatus, Button, Skeleton } from '../ui/components';
+import { AgentAvatar, AgentStatus, Button, RunProgress, Skeleton } from '../ui/components';
 import { ago } from '../ui/time';
 
 const ROLE: Record<AgentRun['role'], string> = {
@@ -58,8 +58,9 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
             {list.slice(0, 5).map((r) => (
               <li
                 key={r.id}
-                className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-[13px]"
+                className="flex flex-col gap-2 rounded-md border border-line bg-surface px-3 py-2 text-[13px]"
               >
+                <div className="flex items-center gap-2">
                 <AgentAvatar role={r.role} small />
                 <span className="font-medium">{ROLE[r.role]}</span>
                 <span className="mono text-ink-muted">{r.model}</span>
@@ -72,6 +73,11 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
                 <span className="mono text-ink-muted">{fmt(tokensOf(r))}</span>
                 <AgentStatus state={runState(r)!} />
                 <span className="text-[12px] text-ink-muted">{ago(r.createdAt)}</span>
+                </div>
+                {r.status === 'running' && <RunProgress live={r.live} />}
+                {r.status === 'running' && r.live && (
+                  <p className="small m-0 text-ink-muted">Noch offen: {r.live.next}</p>
+                )}
               </li>
             ))}
           </ul>

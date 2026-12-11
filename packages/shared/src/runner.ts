@@ -1,6 +1,6 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
+import { AskUserInputSchema, ReportProgressInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
 import { decide } from './permissions';
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
@@ -54,6 +54,7 @@ const BOARD_TOOLS = [
   'move_status',
   'attach_file',
   'ask_user',
+  'report_progress',
   'search_docs',
   'expand_doc',
   'record_decision',
@@ -328,6 +329,12 @@ export class RunManager {
             dataBase64: data.toString('base64'),
           });
         },
+      ),
+      sdk.tool(
+        'report_progress',
+        'Report progress: percent (0-100, estimated), doing (one sentence), next (one sentence, what is still missing).',
+        ReportProgressInputSchema.shape,
+        (a) => call('board.report_progress', a),
       ),
       sdk.tool(
         'search_docs',
