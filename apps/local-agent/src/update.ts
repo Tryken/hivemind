@@ -4,17 +4,23 @@ export interface UpdateInfo {
   releaseNotes?: string | { note: string | null }[] | null;
 }
 
-export type UpdateDecision = 'prompt' | 'wait-for-agents' | 'ignore';
+export type UpdateDecision = 'prompt' | 'install' | 'wait-for-agents' | 'ignore';
 
+/** HIVE-49: with auto-update on, a downloaded version installs without asking, but never while agents run. */
 export function decideUpdate(
   current: string,
   info: UpdateInfo,
   runningAgents: number,
   skippedVersion?: string,
+  autoUpdate = false,
 ): UpdateDecision {
   if (!isNewer(info.version, current) || info.version === skippedVersion) return 'ignore';
-  return runningAgents > 0 ? 'wait-for-agents' : 'prompt';
+  if (runningAgents > 0) return 'wait-for-agents';
+  return autoUpdate ? 'install' : 'prompt';
 }
+
+/** How often the app looks for updates: hourly with auto-update (dev builds come often), else every 6 hours. */
+export const updateInterval = (autoUpdate: boolean): number => (autoUpdate ? 60 : 6 * 60) * 60 * 1000;
 
 /** Semver compare incl. pre-releases: 0.1.0-dev.2 > 0.1.0-dev.1, 0.1.0 > 0.1.0-dev.9. */
 export function isNewer(candidate: string, current: string): boolean {

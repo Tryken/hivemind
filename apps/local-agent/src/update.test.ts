@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, decideUpdate, isNewer, updateLabel, updateMessage } from './update';
+import { compareVersions, decideUpdate, isNewer, updateInterval, updateLabel, updateMessage } from './update';
 import { statusLabel } from './status';
 
 describe('update decision', () => {
@@ -15,6 +15,14 @@ describe('update decision', () => {
     expect(decideUpdate('0.1.0', { version: '0.2.0' }, 2)).toBe('wait-for-agents');
     expect(decideUpdate('0.2.0', { version: '0.2.0' }, 0)).toBe('ignore');
     expect(decideUpdate('0.1.0', { version: '0.2.0' }, 0, '0.2.0')).toBe('ignore');
+  });
+
+  it('auto-update installs without asking, but only when no agent runs (HIVE-49)', () => {
+    expect(decideUpdate('0.1.0-dev.1', { version: '0.1.0-dev.2' }, 0, undefined, true)).toBe('install');
+    expect(decideUpdate('0.1.0-dev.1', { version: '0.1.0-dev.2' }, 1, undefined, true)).toBe('wait-for-agents');
+    expect(decideUpdate('0.1.0-dev.2', { version: '0.1.0-dev.2' }, 0, undefined, true)).toBe('ignore');
+    expect(updateInterval(true)).toBe(60 * 60 * 1000);
+    expect(updateInterval(false)).toBe(6 * 60 * 60 * 1000);
   });
 
   it('builds a plain dialog text from release notes', () => {

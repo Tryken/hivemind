@@ -1,0 +1,51 @@
+name: Auto dev release
+# After a green CI run on dev: start the Release workflow with bump=dev (it picks version and tag itself).
+# Disable with the repo variable AUTO_DEV_RELEASE=false. At most one release per 30 minutes.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: auto-dev-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      vars.AUTO_DEV_RELEASE != 'false' && vars.AUTO_DEV_RELEASE != '0'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+      - name: Check dev head and release rate
+        id: gate
+        run: |
+          git fetch origin dev --tags --force
+          head=$(git rev-parse origin/dev)
+          if [ "$head" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            echo "dev has newer commits, their CI run decides"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          prev=$(git tag --list 'v*-dev.*' --sort=-creatordate | head -1)
+          if [ -n "$prev" ]; then
+            if [ "$(git rev-parse "$prev^{commit}")" = "$head" ]; then
+              echo "no new commits since $prev"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            last=$(git log -1 --format=%ct "$prev^{commit}")
+            if [ $(( $(date +%s) - last )) -lt 1800 ]; then
+              echo "$prev is younger than 30 minutes"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+      - name: Start release
+        if: steps.gate.outputs.skip != 'true'
+        run: gh workflow run release.yml --ref dev -f bump=dev

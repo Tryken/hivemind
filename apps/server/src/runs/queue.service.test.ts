@@ -68,6 +68,48 @@ describe('QueueService edge cases', () => {
     expect(hubCall).toHaveBeenCalledWith('m', 'run.stop', { runId: 'l1' }, 5_000);
   });
 
+  it('moves a started developer ticket to "In Arbeit" only when needed', async () => {
+    const { q, dispatch, runs } = make(async () => ({}));
+    const board = {
+      columnByName: vi.fn(async () => null as { id: string } | null),
+      ticketByKey: vi.fn(async () => ({ ticket: { columnId: 'c-work' } })),
+      moveTicket: vi.fn(async () => ({})),
+    };
+    (q as unknown as { board: typeof board }).board = board;
+    (runs as unknown as { ticketKeyOf: () => Promise<string> }).ticketKeyOf = async () => 'HM-1';
+    const dev = { ...run, role: 'developer', projectId: 'p' };
+    expect(await dispatch(dev, project)).toBe(true); // board without such a column
+    expect(board.ticketByKey).not.toHaveBeenCalled();
+    board.columnByName.mockResolvedValue({ id: 'c-work' });
+    expect(await dispatch(dev, project)).toBe(true); // already there
+    expect(board.moveTicket).not.toHaveBeenCalled();
+    board.ticketByKey.mockResolvedValue({ ticket: { columnId: 'c-ready' } });
+    expect(await dispatch(dev, project)).toBe(true);
+    expect(board.moveTicket).toHaveBeenCalledWith('HM-1', { columnId: 'c-work', position: 0 });
+  });
+
+  it('explains why a queued run waits', async () => {
+    const online = vi.fn(() => true);
+    const runsStub = { queued: async () => [], countAllRunning: async () => 0 };
+    const q = new QueueService({} as never, () => 0, runsStub as never, { hub: { isOnline: online } } as never, {} as never, { emit: vi.fn(), subscribe: vi.fn() } as never, { create: vi.fn(async () => ({})) } as never, {} as never, {} as never);
+    const p = { machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, maxParallelAgents: 2 } as never;
+    const r = (over: object = {}) => ({ status: 'queued', role: 'developer', ...over }) as never;
+    expect(q.waitReason(r({ status: 'running' }), p, 0)).toBeNull();
+    expect(q.waitReason(r(), p, 0)).toBe('startet gleich');
+    expect(q.waitReason(r(), p, 2)).toBe('Limit 2/2 erreicht');
+    expect(q.waitReason(r(), { ...(p as object), paused: true } as never, 0)).toBe('Projekt pausiert');
+    expect(q.waitReason(r({ role: 'orchestrator' }), { ...(p as object), paused: true } as never, 9)).toBe('startet gleich');
+    expect(q.waitReason(r(), { ...(p as object), repoPath: null } as never, 0)).toMatch(/Kein Rechner/);
+    // server runs need no machine
+    expect(q.waitReason(r({ role: 'consultant' }), { ...(p as object), runLocation: 'server', machineId: null } as never, 0)).toBe('startet gleich');
+    online.mockReturnValue(false);
+    expect(q.waitReason(r(), p, 0)).toBe('Rechner offline');
+    await q.pause(3_600_000, 'limit');
+    expect(q.waitReason(r(), p, 0)).toMatch(/^5h-Limit, weiter um \d\d:\d\d$/);
+    await q.pause(null, 'update');
+    expect(q.waitReason(r(), p, 0)).toMatch(/Server-Update/);
+  });
+
   it('skips queued runs whose project is gone', async () => {
     const { q, runs } = make(async () => ({}));
     (runs as unknown as { queued: () => Promise<object[]> }).queued = async () => [{ projectId: 'weg' }];
@@ -79,6 +121,47 @@ describe('QueueService edge cases', () => {
   it('hands over nothing for runs without a ticket', async () => {
     const { q } = make(async () => ({}));
     await expect(q.handOver({ ticketId: null } as never)).resolves.toBeUndefined();
+  });
+
+  it('pauses for an update without end, notifies once, dispatches nothing and can resume', async () => {
+    const { q, runs, notifications } = make(async () => ({}));
+    const r = runs as unknown as Record<string, unknown>;
+    r.queued = vi.fn(async () => []);
+    r.countAllRunning = vi.fn(async () => 0);
+    await q.pause(null, 'update');
+    await q.pause(null, 'update'); // second call is a no-op
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+    expect(notifications.create).toHaveBeenCalledWith('limit', 'Warteschlange pausiert für das Server-Update', null);
+    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0 });
+    const before = (r.queued as ReturnType<typeof vi.fn>).mock.calls.length;
+    await q.tick();
+    expect(r.queued).toHaveBeenCalledTimes(before); // the pass returned early, no run was looked at
+    await q.resumeFromUpdate();
+    await q.resumeFromUpdate(); // idempotent
+    expect((await q.state()).pausedReason).toBeNull();
+  });
+
+  it('keeps the limit pause as it was: end time, limit text, reason limit', async () => {
+    const { q, runs, notifications } = make(async () => ({}));
+    const r = runs as unknown as Record<string, unknown>;
+    r.queued = vi.fn(async () => []);
+    r.countAllRunning = vi.fn(async () => 0);
+    await q.pause(3_600_000, 'limit');
+    expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('5-Stunden-Limit erreicht'), null);
+    expect(await q.state()).toMatchObject({ pausedUntil: new Date(3_600_000).toISOString(), pausedReason: 'limit' });
+    await q.pause(1000, 'limit'); // an earlier end does not shorten it
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses a limit without known end for at least a minute', async () => {
+    const { q, runs } = make(async () => ({}));
+    const r = runs as unknown as Record<string, unknown>;
+    r.queued = vi.fn(async () => []);
+    r.countAllRunning = vi.fn(async () => 0);
+    await q.pause(null, 'limit');
+    const state = await q.state();
+    expect(state.pausedReason).toBe('limit');
+    expect(Date.parse(state.pausedUntil!)).toBeGreaterThan(0);
   });
 
   it('wires and unwires its event subscription and timer', () => {
