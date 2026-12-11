@@ -99,10 +99,13 @@ export class MachinesService {
     return { roundTripMs: Math.round(performance.now() - start) };
   }
 
-  /** HIVE-49: asks the app to update now; it refuses unless auto-update is on and no agent runs */
-  async updateApp(id: string): Promise<AppUpdateResult> {
+  /**
+   * HIVE-49: asks the app to update now (silent install, restart). It refuses while agents run; with
+   * `requireAutoUpdate` (connector) also unless auto-update is switched on in the app.
+   */
+  async updateApp(id: string, requireAutoUpdate = true): Promise<AppUpdateResult> {
     await this.get(id);
-    return AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', undefined, 5 * 60_000));
+    return AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', { requireAutoUpdate }, 5 * 60_000));
   }
 
   async info(id: string): Promise<MachineInfo> {

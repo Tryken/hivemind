@@ -43,6 +43,7 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `PATCH /machines/:id`     | `{ name }`                                                                  |
 | `DELETE /machines/:id`    | Sperren, trennt sofort                                                      |
 | `POST /machines/:id/ping` | `{ roundTripMs }`, 503 offline, 504 keine Antwort                           |
+| `POST /machines/:id/update` | App jetzt still aktualisieren: `{ result: installing\|current\|busy\|dev, version? }` |
 | `GET /machines/:id/info`  | `{ appVersion, platform, hostname }` vom Rechner                            |
 
 Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Server schickt `request` (`{ method, params }`), die App antwortet mit `response` (`{ ok, result }` oder `{ ok: false, error }`). Die App meldet sich mit `hello` (`{ appVersion }`) und hält die Verbindung mit `ping` offen. Schließcodes: 4401 Token unbekannt, 4403 gesperrt, 4409 durch neue Verbindung ersetzt.
