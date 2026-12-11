@@ -93,11 +93,11 @@ describe('ActivityRecorder', () => {
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ runId: 'run1', step: 'Lauf gestartet', turns: 0 }));
 
     const usage = { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 5000, cache_creation_input_tokens: 10 };
-    rec.feed({ type: 'assistant', message: { id: 'm1', usage, content: [{ type: 'text', text: 'Ich schaue mir das an.' }] } });
-    // the same API message again (next content block): counted once
+    rec.feed({ type: 'assistant', message: { id: 'm1', usage: { ...usage, output_tokens: 1 }, content: [{ type: 'text', text: 'Ich schaue mir das an.' }] } });
+    // the same API message again (next content block): counted once, with its latest numbers
     rec.feed({
       type: 'assistant',
-      message: { id: 'm1', usage, content: [{ type: 'tool_use', id: 'tu1', name: 'Read', input: { file_path: `${ROOT}\\.env` } }] },
+      message: { id: 'm1', usage: { ...usage, output_tokens: 20 }, content: [{ type: 'tool_use', id: 'tu1', name: 'Read', input: { file_path: `${ROOT}\\.env` } }] },
     });
     rec.feed({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'SECRET=1' }] } });
     rec.feed({ type: 'assistant', message: { id: 'm2', content: [{ type: 'tool_use', id: 'tu2', name: 'Bash', input: { command: 'pnpm test' } }, { type: 'text', text: '  ' }] } });
@@ -116,7 +116,7 @@ describe('ActivityRecorder', () => {
     expect(send).toHaveBeenCalledTimes(2);
     const p = (send.mock.calls[1] as unknown as [{ usage: object; turns: number; step: string; entries: { kind: string; summary: string; detail?: string; ok?: boolean; tool?: string }[] }])[0];
     expect(p.usage).toEqual({ inputTokens: 100, outputTokens: 20, cacheTokens: 5010 });
-    expect(p.turns).toBe(3);
+    expect(p.turns).toBe(1); // only m1 reported usage
     expect(p.step).toBe('denkt nach');
     expect(p.entries.map((e) => [e.kind, e.summary])).toEqual([
       ['text', 'Ich schaue mir das an.'],

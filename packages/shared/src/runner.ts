@@ -72,9 +72,8 @@ export const PROGRESS_INTERVAL_MS = 1500;
 export class ActivityRecorder {
   private buffer: RunActivity[] = [];
   private readonly toolsById = new Map<string, { name: string; hidden: boolean }>();
-  private readonly seen = new Set<string>();
-  private readonly usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
-  private turns = 0;
+  /** per API message the latest usage: the SDK repeats a message once per content block, early copies undercount */
+  private readonly usageById = new Map<string, RawUsage>();
   private step: string | null = 'startet';
   private lastSent = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
@@ -116,11 +115,7 @@ export class ActivityRecorder {
     const blocks = Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : [];
     if (m.type === 'assistant') {
       const id = message?.id;
-      if (id && !this.seen.has(id)) {
-        this.seen.add(id);
-        this.turns++;
-        addUsage(this.usage, message?.usage);
-      }
+      if (id && message?.usage) this.usageById.set(id, message.usage);
       for (const b of blocks) {
         if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
           const text = b.text.trim();
@@ -156,10 +151,12 @@ export class ActivityRecorder {
     const t = this.now();
     if (!force && t - this.lastSent < PROGRESS_INTERVAL_MS) return this.queue;
     this.lastSent = t;
+    const usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+    for (const u of this.usageById.values()) addUsage(usage, u);
     const progress: RunProgress = {
       runId: this.runId,
-      usage: { ...this.usage },
-      turns: this.turns,
+      usage,
+      turns: this.usageById.size,
       step: this.step,
       entries: this.buffer.splice(0, 500),
     };
