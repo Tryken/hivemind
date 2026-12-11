@@ -4,6 +4,8 @@ import {
   BOARD_PAGE_SIZE,
   COMMENT_PAGE_SIZE,
   answersAsText,
+  DEFAULT_AGENT_CONFIG,
+  mergeAgentConfig,
   type AgentRole,
   type Answers,
   type StoredQuestion,
@@ -486,16 +488,32 @@ export class BoardService {
     const question = row.question as StoredQuestion;
     const [updated] = await this.db.update(comments).set({ answers }).where(eq(comments.id, commentId)).returning();
     const [user] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId));
-    await this.addComment(
-      key,
-      { role: 'human', name: user?.username ?? 'Du' },
-      `Antworten:\n${answersAsText(question, answers)}`,
-    );
+    const permission = question.permission;
+    let text = `Antworten:\n${answersAsText(question, answers)}`;
+    if (permission) {
+      if (answers.decision === 'allow') {
+        await this.allowCommand(ticket.projectId, permission.prefix);
+        text = `Freigabe erteilt: „${permission.prefix}“ ist ab jetzt erlaubt.`;
+      } else {
+        text = `Freigabe abgelehnt: „${permission.command}“ ist nicht erlaubt. Mach ohne diesen Befehl weiter.`;
+      }
+    }
+    await this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, text);
     if (question.returnColumnId) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));
       if (col) await this.moveTicket(key, { columnId: col.id, position: 0 });
     }
     return toComment(updated!);
+  }
+
+  /** Adds an approved command prefix to the developer's `commands`; the next run start sees it (RunStart.config). */
+  private async allowCommand(projectId: string, prefix: string): Promise<void> {
+    const project = await this.projectById(projectId);
+    const stored = (project.agentConfig ?? {}) as { developer?: { commands?: string[] } };
+    const current = mergeAgentConfig(DEFAULT_AGENT_CONFIG, stored).developer.commands;
+    if (current.includes(prefix)) return;
+    const next = { ...stored, developer: { ...stored.developer, commands: [...current, prefix] } };
+    await this.db.update(projects).set({ agentConfig: next }).where(eq(projects.id, projectId));
   }
 
   /** Column of a project by name, case-insensitive (agents move tickets by status name). */

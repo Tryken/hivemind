@@ -1,6 +1,6 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
+import { AskUserInputSchema, RequestPermissionInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
 import { decide, pushTargetFor } from './permissions';
 import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
@@ -203,6 +203,7 @@ const BOARD_TOOLS = [
   'move_status',
   'attach_file',
   'ask_user',
+  'request_permission',
   'report_progress',
   'search_docs',
   'expand_doc',
@@ -614,6 +615,19 @@ export class RunManager {
         AskUserInputSchema.shape,
         async (a) => {
           const r = await call('board.ask_user', a);
+          if (!r.isError) {
+            entry.reason = 'waiting';
+            setTimeout(() => entry.abort.abort(), 0);
+          }
+          return r;
+        },
+      ),
+      sdk.tool(
+        'request_permission',
+        'Developer: ask the human to allow a blocked command (e.g. "pnpm add zod"). Not possible for chained or redirected commands or git push. The run ends after this call; you continue in a new run with the answer.',
+        RequestPermissionInputSchema.shape,
+        async (a) => {
+          const r = await call('board.request_permission', a);
           if (!r.isError) {
             entry.reason = 'waiting';
             setTimeout(() => entry.abort.abort(), 0);

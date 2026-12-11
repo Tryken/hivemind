@@ -15,6 +15,7 @@ import {
 import { hasOlderComments } from '../board/logic';
 import { AgentRuns } from '../components/AgentRuns';
 import { QuestionForm } from '../components/QuestionForm';
+import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
@@ -232,14 +233,23 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
 
           {detail.data.comments
             .filter((c) => c.question && !c.answers)
-            .map((c) => (
-              <QuestionForm
-                key={c.id}
-                comment={c as typeof c & { question: StoredQuestion }}
-                busy={answer.isPending}
-                onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
-              />
-            ))}
+            .map((c) =>
+              isPermissionComment(c) ? (
+                <PermissionCard
+                  key={c.id}
+                  comment={c}
+                  busy={answer.isPending}
+                  onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
+                />
+              ) : (
+                <QuestionForm
+                  key={c.id}
+                  comment={c as typeof c & { question: StoredQuestion }}
+                  busy={answer.isPending}
+                  onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
+                />
+              ),
+            )}
 
           <AgentRuns ticketId={t.id} ticketKey={t.key} />
 
@@ -331,7 +341,9 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
                     <span className="text-[13px] font-semibold">{c.authorName}</span>
                     <span className="text-[12px] text-ink-muted">{time(c.createdAt)}</span>
                   </div>
-                  {c.question && c.answers ? (
+                  {isPermissionComment(c) && c.answers ? (
+                    <PermissionCard comment={c} onSubmit={() => undefined} />
+                  ) : c.question && c.answers ? (
                     <QuestionForm comment={c as typeof c & { question: StoredQuestion }} onSubmit={() => undefined} />
                   ) : c.question ? (
                     <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
