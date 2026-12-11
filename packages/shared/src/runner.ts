@@ -49,6 +49,8 @@ export interface RunnerDeps {
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
   ensureWorktree: (repoPath: string, branch: string, base: string, note?: (text: string) => void) => Promise<string>;
+  /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
+  baseWorktree?: (repoPath: string, base: string, note?: (text: string) => void) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
@@ -277,6 +279,14 @@ export class RunManager {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
         cwd = await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch, (text) => {
+          log.system(text);
+          void log.flush(true);
+        });
+        log.setRoot(cwd);
+      } else if (p.role === 'consultant' && this.deps.baseWorktree) {
+        log.system('holt den aktuellen Stand');
+        void log.flush(true);
+        cwd = await this.deps.baseWorktree(p.repoPath, p.baseBranch, (text) => {
           log.system(text);
           void log.flush(true);
         });

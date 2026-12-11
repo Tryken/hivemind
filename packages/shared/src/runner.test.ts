@@ -91,7 +91,7 @@ describe('RunManager', () => {
   });
 
   it('runs a consultant in the repo, enforces permissions and reports usage', async () => {
-    const { mgr, seen, finished, deps, changes } = setup(async function* ({ options }) {
+    const { mgr, seen, finished, deps, changes, request } = setup(async function* ({ options }) {
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Edit', { file_path: 'a.ts' })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
@@ -105,6 +105,11 @@ describe('RunManager', () => {
       };
       yield { type: 'assistant', message: { usage: { input_tokens: 99 } } }; // after result: ignored
     });
+    const baseWorktree = vi.fn(async (repo: string, _base: string, note?: (t: string) => void) => {
+      note?.('Fetch fehlgeschlagen');
+      return repo;
+    });
+    (deps as { baseWorktree?: unknown }).baseWorktree = baseWorktree;
     expect(mgr.start(start())).toEqual({ accepted: true });
     expect(() => mgr.start(start())).toThrow('Lauf läuft bereits');
     expect(mgr.running).toBe(1);
@@ -115,6 +120,9 @@ describe('RunManager', () => {
       error: undefined,
       resetsAt: undefined,
     });
+    expect(baseWorktree).toHaveBeenCalledWith('/work/hm', 'dev', expect.any(Function));
+    // setup notes go to the run log, not into ticket comments
+    expect(request).not.toHaveBeenCalledWith('board.comment', expect.objectContaining({ body: 'Fetch fehlgeschlagen' }));
     expect(seen.options).toMatchObject({
       cwd: '/work/hm',
       model: 'haiku',

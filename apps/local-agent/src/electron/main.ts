@@ -8,7 +8,7 @@ import { parseStored, tunnelUrl, validateSettings, type Settings } from '../sett
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
-import { cleanupMergedWorktree, ensureWorktree } from '../git';
+import { cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
@@ -80,7 +80,7 @@ const runner = new RunManager({
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
   ensureWorktree: async (repo, branch, base, note) => {
-    const dir = await ensureWorktree(repo, branch, base);
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note);
     const problem = await installDeps(dir, undefined, undefined, undefined, note);
     if (problem) {
       console.warn(problem);
@@ -88,6 +88,7 @@ const runner = new RunManager({
     }
     return dir;
   },
+  baseWorktree: (repo, base, note) => ensureBaseWorktree(repo, base, undefined, undefined, note),
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
