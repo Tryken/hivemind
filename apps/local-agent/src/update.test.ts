@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { compareVersions, decideUpdate, isNewer, updateInterval, updateLabel, updateMessage } from './update';
+import { describe, expect, it, vi } from 'vitest';
+import { compareVersions, decideUpdate, forceUpdate, isNewer, updateInterval, updateLabel, updateMessage } from './update';
 import { statusLabel } from './status';
 
 describe('update decision', () => {
@@ -73,5 +73,25 @@ describe('status labels', () => {
     expect(statusLabel('online', 3)).toBe('Verbunden · 3 Agenten aktiv');
     expect(statusLabel('offline')).toBe('Server nicht erreichbar');
     expect(statusLabel('unauthorized')).toBe('Token im Server noch nicht eingetragen');
+  });
+});
+
+describe('forced update (HIVE-49)', () => {
+  const base = { packaged: true, autoUpdate: true, runningAgents: 0, current: '0.1.0-dev.16' };
+  it('refuses in dev builds, without auto-update and while agents run', async () => {
+    const check = vi.fn();
+    expect(await forceUpdate({ ...base, packaged: false, check, install: vi.fn() })).toEqual({ result: 'dev' });
+    expect(await forceUpdate({ ...base, autoUpdate: false, check, install: vi.fn() })).toEqual({ result: 'disabled' });
+    expect(await forceUpdate({ ...base, runningAgents: 1, check, install: vi.fn() })).toEqual({ result: 'busy' });
+    expect(check).not.toHaveBeenCalled();
+  });
+  it('reports current, or downloads and installs silently', async () => {
+    const install = vi.fn();
+    expect(await forceUpdate({ ...base, check: async () => null, install })).toEqual({ result: 'current', version: base.current });
+    expect(await forceUpdate({ ...base, check: async () => ({ version: base.current }), install })).toMatchObject({ result: 'current' });
+    expect(install).not.toHaveBeenCalled();
+    const r = await forceUpdate({ ...base, check: async () => ({ version: '0.1.0-dev.17', download: Promise.resolve() }), install });
+    expect(r).toEqual({ result: 'installing', version: '0.1.0-dev.17' });
+    expect(install).toHaveBeenCalledOnce();
   });
 });
