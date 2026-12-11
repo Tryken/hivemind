@@ -21,7 +21,7 @@ describe('update decision', () => {
     expect(decideUpdate('0.1.0-dev.1', { version: '0.1.0-dev.2' }, 0, undefined, true)).toBe('install');
     expect(decideUpdate('0.1.0-dev.1', { version: '0.1.0-dev.2' }, 1, undefined, true)).toBe('wait-for-agents');
     expect(decideUpdate('0.1.0-dev.2', { version: '0.1.0-dev.2' }, 0, undefined, true)).toBe('ignore');
-    expect(updateInterval(true)).toBe(60 * 60 * 1000);
+    expect(updateInterval(true)).toBe(5 * 60 * 1000);
     expect(updateInterval(false)).toBe(6 * 60 * 60 * 1000);
   });
 
@@ -77,11 +77,13 @@ describe('status labels', () => {
 });
 
 describe('forced update (HIVE-49)', () => {
-  const base = { packaged: true, autoUpdate: true, runningAgents: 0, current: '0.1.0-dev.16' };
+  const base = { packaged: true, autoUpdate: true, requireAutoUpdate: true, runningAgents: 0, current: '0.1.0-dev.16' };
   it('refuses in dev builds, without auto-update and while agents run', async () => {
     const check = vi.fn();
     expect(await forceUpdate({ ...base, packaged: false, check, install: vi.fn() })).toEqual({ result: 'dev' });
     expect(await forceUpdate({ ...base, autoUpdate: false, check, install: vi.fn() })).toEqual({ result: 'disabled' });
+    // a person in the server UI may update without the switch
+    expect(await forceUpdate({ ...base, autoUpdate: false, requireAutoUpdate: false, check: async () => null, install: vi.fn() })).toMatchObject({ result: 'current' });
     expect(await forceUpdate({ ...base, runningAgents: 1, check, install: vi.fn() })).toEqual({ result: 'busy' });
     expect(check).not.toHaveBeenCalled();
   });
