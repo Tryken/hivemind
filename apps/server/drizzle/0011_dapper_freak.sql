@@ -1,0 +1,1 @@
+ALTER TABLE "server_settings" ADD COLUMN "auto_update" boolean DEFAULT false NOT NULL;

@@ -72,6 +72,16 @@ export const DecisionItemSchema = z.object({
 export type DecisionItem = z.infer<typeof DecisionItemSchema>;
 
 /**
+ * Decisions response. `unavailable`: the knowledge graph (Neo4j) cannot be reached or rejected the query
+ * (cause is only in the server log); `empty`: graph reachable, no decisions yet.
+ */
+export const DecisionsResultSchema = z.object({
+  state: z.enum(['ok', 'empty', 'unavailable']),
+  items: z.array(DecisionItemSchema),
+});
+export type DecisionsResult = z.infer<typeof DecisionsResultSchema>;
+
+/**
  * Search response. `stub: true` marks the placeholder implementation (hits always empty).
  * TODO(F-21): drop the flag once search_docs runs on the Neo4j graph with local embeddings.
  */

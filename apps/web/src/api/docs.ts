@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { DecisionItem, DocDetail, DocSearchResult, DocsProjectDoc } from '@ab/shared';
+import type { DecisionsResult, DocDetail, DocSearchResult, DocsProjectDoc } from '@ab/shared';
 import { api } from './client';
 
 export const docsKeys = {
@@ -13,7 +13,7 @@ const base = (project: string) => `/projects/${encodeURIComponent(project)}/docs
 
 export const docsApi = {
   doc: (project: string) => api<DocsProjectDoc>(base(project)),
-  decisions: (project: string) => api<DecisionItem[]>(`${base(project)}/decisions`),
+  decisions: (project: string) => api<DecisionsResult>(`${base(project)}/decisions`),
   search: (project: string, q: string) => api<DocSearchResult>(`${base(project)}/search?q=${encodeURIComponent(q)}`),
   detail: (project: string, id: string) => api<DocDetail>(`${base(project)}/nodes/${encodeURIComponent(id)}`),
 };

@@ -1,12 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { NOT_SIGNED_IN, SetupInputSchema } from '@ab/shared';
 import { authApi } from '../api/auth';
 import { ApiError } from '../api/client';
 import { Button, Field, Input } from '../ui/components';
 
-function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <main className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-[380px] rounded-xl border border-line bg-surface-raised p-6 shadow-pop">
@@ -47,13 +47,15 @@ async function confirmSession(qc: QueryClient): Promise<void> {
 export function LoginPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const from = (useLocation().state as { from?: string } | null)?.from;
   const [step, setStep] = useState<'password' | 'code'>('password');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
+  // back to where the login was asked for (e.g. the connector consent), never to another site
   const done = async () => {
     await confirmSession(qc);
-    navigate('/', { replace: true });
+    navigate(from?.startsWith('/') && !from.startsWith('//') ? from : '/', { replace: true });
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {

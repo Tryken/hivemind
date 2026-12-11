@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DocGraphRepository, type GraphPort } from './doc-graph.repository';
+import { Logger } from '@nestjs/common';
 import { DocsService } from './docs.service';
+import { GraphError, Neo4jHttp } from './neo4j-http';
 import { createTestApp, signIn } from '../test-utils';
 
 describe('DocGraphRepository.decisions', () => {
@@ -16,6 +18,60 @@ describe('DocGraphRepository.decisions', () => {
       { id: 'dec:2', title: 'B', summary: '', ticketKey: null, symbols: [] },
     ]);
     expect(run.mock.calls[0]![1]).toMatchObject({ projectId: 'p1' });
+  });
+});
+
+describe('Neo4jHttp errors', () => {
+  const http = (fetchFn: typeof fetch) => new Neo4jHttp('http://x:7474/', 'neo4j', 'geheim-pw', fetchFn);
+  const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+  it('maps rows, and names status / Cypher code without the password', async () => {
+    const ok = http(() => json({ results: [{ columns: ['a'], data: [{ row: [1] }] }] }));
+    expect(await ok.run('RETURN 1', {})).toEqual([{ a: 1 }]);
+    expect(await http(() => json({ results: [] })).run('x', {})).toEqual([]);
+
+    const bad = await http(() => json({}, 401)).run('x', {}).catch((e: unknown) => e);
+    expect(bad).toBeInstanceOf(GraphError);
+    expect((bad as GraphError).status).toBe(401);
+    expect((bad as GraphError).message).toBe('Neo4j antwortet mit HTTP 401');
+
+    const cypher = await http(() => json({ errors: [{ code: 'Neo.ClientError.Statement.SyntaxError', message: 'Invalid input' }] }))
+      .run('x', {})
+      .catch((e: unknown) => e as GraphError);
+    expect((cypher as GraphError).message).toBe('Neo4j Neo.ClientError.Statement.SyntaxError: Invalid input');
+  });
+
+  it('turns network errors into a GraphError without leaking credentials', async () => {
+    const err = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    const e1 = (await http(() => Promise.reject(err)).run('x', {}).catch((e: unknown) => e)) as GraphError;
+    expect(e1.message).toBe('Neo4j nicht erreichbar (ENOTFOUND)');
+    expect(e1.message).not.toContain('geheim-pw');
+    const e2 = (await http(() => Promise.reject(new Error('boom'))).run('x', {}).catch((e: unknown) => e)) as GraphError;
+    expect(e2.message).toBe('Neo4j nicht erreichbar');
+  });
+});
+
+describe('DocsService.ensureReady', () => {
+  it('retries the schema after a failed attempt and sets it only once on success', async () => {
+    const run = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue([]);
+    const svc = new DocsService({ run } as GraphPort, { embed: () => [] } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await svc.onModuleInit(); // does not throw while Neo4j is down
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    await Promise.all([svc.ensureReady(), svc.ensureReady()]);
+    const calls = run.mock.calls.length;
+    await svc.ensureReady();
+    expect(run.mock.calls.length).toBe(calls);
+    expect(calls).toBeGreaterThan(1);
+  });
+
+  it('logs non-Error failures on start', async () => {
+    const svc = new DocsService({ run: () => Promise.reject('nope') } as GraphPort, { embed: () => [] } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await svc.onModuleInit();
+    expect(String(warn.mock.calls[0]![0])).toContain('nope');
+    warn.mockRestore();
   });
 });
 
@@ -50,8 +106,33 @@ describe('docs view endpoints', () => {
 
   it('lists decisions via the repository', async () => {
     const items = [{ id: 'dec:1', title: 'A', summary: 's', ticketKey: 'CBS-1', symbols: [] }];
-    vi.spyOn(app.get(DocsService).repo, 'decisions').mockResolvedValue(items);
-    expect((await get('/decisions')).json()).toEqual(items);
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockResolvedValue();
+    const spy = vi.spyOn(svc.repo, 'decisions').mockResolvedValue(items);
+    expect((await get('/decisions')).json()).toEqual({ state: 'ok', items });
+    spy.mockResolvedValue([]);
+    expect((await get('/decisions')).json()).toEqual({ state: 'empty', items: [] });
+  });
+
+  it('reports an unreachable graph as unavailable and logs the cause without the password', async () => {
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockResolvedValue();
+    vi.spyOn(svc.repo, 'decisions').mockRejectedValue(new GraphError('Neo4j antwortet mit HTTP 401', 401));
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const res = await get('/decisions');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ state: 'unavailable', items: [] });
+    expect(String(log.mock.calls[0]![0])).toContain('HTTP 401');
+    log.mockRestore();
+  });
+
+  it('logs non-Error failures too', async () => {
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockRejectedValue('kaputt');
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    expect((await get('/decisions')).json().state).toBe('unavailable');
+    expect(String(log.mock.calls[0]![0])).toContain('kaputt');
+    log.mockRestore();
   });
 
   it('expands a node and answers 404 for unknown ids', async () => {
