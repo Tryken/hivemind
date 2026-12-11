@@ -58,7 +58,7 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 | `POST /runs/:id/stop`                     | Lauf stoppen                                             |
 | `POST /tickets/:key/comments/:id/answers` | `{ answers }` auf eine Rückfrage, Ticket geht zurück     |
 
-Über den Tunnel: Der Server schickt `run.start` (Ticket-Kontext, Rolle, Modell, Branch) und `run.stop`. Die App ruft `board.get_ticket`, `board.comment`, `board.update_ticket`, `board.set_points`, `board.move_status`, `board.attach_file`, `board.ask_user` und am Ende `run.finished` (`done`, `failed`, `waiting`, `stopped`, `limited` mit `resetsAt`) auf. Jeder Aufruf nennt seinen Lauf; nur ein laufender Lauf dieses Rechners darf sein eigenes Ticket ändern.
+Über den Tunnel: Der Server schickt `run.start` (Ticket-Kontext, Rolle, Modell, Branch) und `run.stop`. Die App ruft `board.get_ticket`, `board.comment`, `board.update_ticket`, `board.set_points`, `board.move_status`, `board.attach_file`, `board.ask_user`, `board.request_permission` (`command`, `reason`; nur Entwickler, endet wartend) und am Ende `run.finished` (`done`, `failed`, `waiting`, `stopped`, `limited` mit `resetsAt`) auf. Jeder Aufruf nennt seinen Lauf; nur ein laufender Lauf dieses Rechners darf sein eigenes Ticket ändern.
 
 ## Server-Token und Run-Location
 

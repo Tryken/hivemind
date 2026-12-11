@@ -19,7 +19,7 @@ export const RoleConfigSchema = z.object({
   maxTurns: z.number().int().min(1).max(500).default(40),
   /** Soft budget: the run is stopped when a ticket used more (0 = no limit). */
   maxTokensPerTicket: z.number().int().min(0).default(0),
-  /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
+  /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. Grows via request_permission (human approves). */
   commands: z.array(z.string()).default([]),
   /** Developer only: after green tests, merge the base branch in and push the result to it (git push origin HEAD:<base>). */
   autoMerge: z.boolean().default(false),
@@ -71,6 +71,13 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git commit',
       'git fetch',
       'git merge',
+      'pnpm install',
+      'pnpm i',
+      'pnpm add',
+      'pnpm build',
+      'pnpm test:cov',
+      'pnpm db:generate',
+      'pnpm exec playwright',
     ],
     autoMerge: true,
   },
@@ -210,8 +217,61 @@ export const AskUserInputSchema = z.object({
 });
 export type AskUserInput = z.infer<typeof AskUserInputSchema>;
 
+/** Developer asks for a blocked command (request_permission). The human answers allow or deny. */
+export const RequestPermissionInputSchema = z.object({
+  command: z.string().trim().min(1).max(500),
+  reason: z.string().trim().min(1).max(2000),
+});
+export type RequestPermissionInput = z.infer<typeof RequestPermissionInputSchema>;
+
+/** Chaining, redirection and sub-shells can never be approved (the permission check enforces it, too). */
+export const SHELL_META = /[;&|`<>\n\r]|\$\(/;
+export const GIT_PUSH = /\bgit\s+push\b/;
+
+/** Why a command can never be approved, or null when it may be requested. */
+export function ungrantableReason(command: string): string | null {
+  const c = command.trim();
+  if (SHELL_META.test(c)) return 'Verkettung, Umleitung und Unterbefehle sind nicht erlaubt';
+  if (GIT_PUSH.test(c)) return 'git push ist nicht freigebbar';
+  return null;
+}
+
+/** Command start = program + subcommand ("pnpm add"), without package names or flags. */
+export function commandPrefix(command: string): string {
+  const [program, sub] = command.trim().split(/\s+/);
+  if (!program) return '';
+  return sub && !sub.startsWith('-') ? `${program} ${sub}` : program;
+}
+
+/** Marks a stored question as a permission request. */
+export const PermissionRequestSchema = RequestPermissionInputSchema.extend({ prefix: z.string() });
+export type PermissionRequest = z.infer<typeof PermissionRequestSchema>;
+
+/** Question form of a permission request: one single choice, allow or deny. */
+export function permissionQuestion(input: RequestPermissionInput): AskUserInput {
+  const prefix = commandPrefix(input.command);
+  return {
+    title: `Freigabe für ${prefix}`,
+    questions: [
+      {
+        id: 'decision',
+        type: 'single',
+        label: `Darf der Entwickler „${input.command}“ ausführen? ${input.reason}`,
+        options: [
+          { value: 'allow', label: 'Erlauben', description: `Gibt „${prefix}“ für dieses Projekt frei` },
+          { value: 'deny', label: 'Ablehnen' },
+        ],
+        allowOther: false,
+      },
+    ],
+  };
+}
+
 /** Stored on the comment; `returnColumnId` is where the ticket goes after the answer. */
-export const StoredQuestionSchema = AskUserInputSchema.extend({ returnColumnId: z.string().nullable() });
+export const StoredQuestionSchema = AskUserInputSchema.extend({
+  returnColumnId: z.string().nullable(),
+  permission: PermissionRequestSchema.optional(),
+});
 export type StoredQuestion = z.infer<typeof StoredQuestionSchema>;
 
 export const AnswersSchema = z.record(
@@ -255,6 +315,7 @@ export const BoardToolSchemas = {
     dataBase64: z.string().max(28_000_000),
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
+  'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   // orchestrator tools (F-15)
   'board.list_tickets': z.object({ runId: z.string(), column: z.string().max(40).optional() }),

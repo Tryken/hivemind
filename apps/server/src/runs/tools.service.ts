@@ -10,6 +10,12 @@ import { ChatService } from './chat.service';
 import { MachinesService } from '../machines/machines.service';
 import {
   BoardToolSchemas,
+  commandPrefix,
+  permissionQuestion,
+  ungrantableReason,
+  type AskUserInput,
+  type PermissionRequest,
+  type RequestPermissionInput,
   type BoardToolMethod,
   type RecordDecisionInput,
   type RunFinished,
@@ -171,6 +177,25 @@ export class AgentToolsService implements OnModuleInit {
     }
   }
 
+  /** Posts a question (or permission request) and moves the ticket to "Rückfrage"; the answer sends it back. */
+  private async askHuman(
+    key: string,
+    author: { role: RunnableRole; name: string },
+    question: AskUserInput,
+    permission?: PermissionRequest,
+  ): Promise<void> {
+    const { ticket } = await this.board.ticketByKey(key);
+    const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
+    await this.board.addComment(key, author, question.title, {
+      ...question,
+      returnColumnId: ticket.columnId,
+      ...(permission ? { permission } : {}),
+    });
+    if (waitCol && waitCol.id !== ticket.columnId)
+      await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
+    await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
+  }
+
   private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {
     const author = { role: run.role as RunnableRole, name: ROLE_NAME[run.role as RunnableRole] };
     // doc graph (F-21/F-22): always scoped to the project of the run, never to anything the agent passes in
@@ -243,13 +268,17 @@ export class AgentToolsService implements OnModuleInit {
       }
       case 'board.ask_user': {
         const { runId: _r, ...question } = input as { runId: string; title: string; questions: never[] };
-        const { ticket } = await this.board.ticketByKey(key);
-        const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
-        await this.board.addComment(key, author, question.title, { ...question, returnColumnId: ticket.columnId });
-        if (waitCol && waitCol.id !== ticket.columnId)
-          await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
-        await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
+        await this.askHuman(key, author, question);
         return { ok: true, note: 'Frage gestellt. Beende den Lauf jetzt.' };
+      }
+      case 'board.request_permission': {
+        if (run.role !== 'developer') throw new ForbiddenException('Freigaben fragt der Entwickler an');
+        const { command, reason } = input as RequestPermissionInput;
+        const blocked = ungrantableReason(command);
+        if (blocked) throw new BadRequestException(`${blocked}. Dafür gibt es keine Freigabe.`);
+        const question = permissionQuestion({ command, reason });
+        await this.askHuman(key, author, question, { command, reason, prefix: commandPrefix(command) });
+        return { ok: true, note: 'Freigabe angefragt. Beende den Lauf jetzt.' };
       }
     }
   }

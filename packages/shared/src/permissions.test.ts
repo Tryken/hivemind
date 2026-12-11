@@ -69,6 +69,14 @@ describe('agent permissions', () => {
     });
   });
 
+  it('points to request_permission for blocked plain commands, but not for chaining or push', () => {
+    expect(checkCommand(dev, 'pnpm remove zod')).toMatchObject({ message: expect.stringMatching(/request_permission/) });
+    expect(checkCommand(dev, 'pnpm test; rm x')).toMatchObject({ message: expect.not.stringMatching(/request_permission/) });
+    expect(checkCommand({ ...dev, commands: ['git'] }, 'git push')).toMatchObject({
+      message: expect.not.stringMatching(/request_permission/),
+    });
+  });
+
   it('allows exactly the push to the base branch when auto-merge is on', () => {
     const merge = { ...dev, commands: ['git'], pushTarget: 'dev' };
     expect(checkCommand(merge, 'git push origin HEAD:dev')).toEqual(ok);

@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { RunRole } from './agents';
+import { GIT_PUSH, SHELL_META, type RunRole } from './agents';
 
 /**
  * Agent permissions (critical, 100% tests). Every tool call of a run goes through `decide`.
@@ -27,8 +27,6 @@ const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** Folders agents never touch: dependencies, git internals, Unity caches. */
 const BLOCKED_DIRS = ['node_modules', '.git', 'Library', 'Temp', 'Logs', 'obj'];
-/** Shell features that could chain or redirect around the allowlist. */
-const SHELL_META = /[;&|`<>\n\r]|\$\(/;
 
 const deny = (message: string): Decision => ({ behavior: 'deny', message });
 const allow: Decision = { behavior: 'allow' };
@@ -53,12 +51,16 @@ export function checkPath(ctx: PermissionContext, p: string, write: boolean): De
 export function checkCommand(ctx: PermissionContext, command: string): Decision {
   const c = command.trim();
   if (SHELL_META.test(c)) return deny('Verkettung, Umleitung und Unterbefehle sind nicht erlaubt');
-  if (/\bgit\s+push\b/.test(c)) {
+  if (GIT_PUSH.test(c)) {
     if (ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
-  return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);
+  return ok
+    ? allow
+    : deny(
+        `Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}. Bitte den Menschen über request_permission um Freigabe.`,
+      );
 }
 
 export function decide(ctx: PermissionContext, tool: string, input: Record<string, unknown>): Decision {
