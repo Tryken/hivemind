@@ -45,6 +45,8 @@ function updateText(s) {
       return 'Version ' + s.version + ' wird geladen … ' + Math.round(s.percent) + ' %';
     case 'ready':
       return 'Version ' + s.version + ' ist bereit.';
+    case 'pending':
+      return 'Update wird noch gebaut.';
     case 'error':
       return 'Update fehlgeschlagen: ' + s.message;
     case 'dev':

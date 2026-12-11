@@ -73,11 +73,20 @@ jobs:
         shell: bash
         run: |
           npm pkg set version="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then npm pkg set 'build.publish[0].releaseType=prerelease'; fi
       - name: Build and publish to the release
         if: startsWith(github.ref, 'refs/tags/v')
         working-directory: apps/local-agent
         run: pnpm release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # electron-builder uploads into a draft (invisible to the updater); publish only when all files are there
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          flag=""
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flag="--prerelease"; fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false $flag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build only

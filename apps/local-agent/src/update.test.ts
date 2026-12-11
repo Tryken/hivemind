@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, decideUpdate, isNewer, updateLabel, updateMessage } from './update';
+import { compareVersions, decideUpdate, isNewer, isReleasePending, updateLabel, updateMessage } from './update';
 import { statusLabel } from './status';
 
 describe('update decision', () => {
@@ -53,6 +53,7 @@ describe('pre-releases and update area', () => {
     expect(updateLabel({ phase: 'ready', version: '0.2.0' })).toBe('Version 0.2.0 ist bereit.');
     expect(updateLabel({ phase: 'error', message: '404' })).toBe('Update fehlgeschlagen: 404');
     expect(updateLabel({ phase: 'dev' })).toMatch(/installierten/);
+    expect(updateLabel({ phase: 'pending' })).toBe('Update wird noch gebaut.');
   });
 });
 
@@ -65,5 +66,17 @@ describe('status labels', () => {
     expect(statusLabel('online', 3)).toBe('Verbunden · 3 Agenten aktiv');
     expect(statusLabel('offline')).toBe('Server nicht erreichbar');
     expect(statusLabel('unauthorized')).toBe('Token im Server noch nicht eingetragen');
+  });
+});
+
+describe('isReleasePending', () => {
+  it('detects 404 on latest.yml or an asset', () => {
+    expect(isReleasePending('Cannot find latest.yml (https://x/latest.yml): HttpError: 404')).toBe(true);
+    expect(isReleasePending('HttpError: 404 Not Found https://github.com/o/r/releases/download/v1/App.exe')).toBe(true);
+  });
+  it('keeps other errors as errors', () => {
+    expect(isReleasePending('net::ERR_INTERNET_DISCONNECTED')).toBe(false);
+    expect(isReleasePending('HttpError: 500 Server Error latest.yml')).toBe(false);
+    expect(isReleasePending('Unexpected error 4041')).toBe(false);
   });
 });
