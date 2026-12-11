@@ -2,7 +2,24 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ensureWorktree, git, worktreePath } from './git';
+import { cleanupMergedWorktree, ensureWorktree, git, worktreePath } from './git';
+
+describe('cleanupMergedWorktree', () => {
+  it('removes worktree and branch only when merged into origin/base', async () => {
+    const calls: string[][] = [];
+    const ok = async (_cwd: string, args: string[]) => (calls.push(args), '');
+    expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', ok)).toBe(true);
+    expect(calls.map((c) => c[0])).toEqual(['fetch', 'merge-base', 'worktree', 'branch']);
+    const notMerged = async (_cwd: string, args: string[]) => {
+      if (args[0] === 'merge-base') throw new Error('nope');
+      calls.push(['x', ...args]);
+      return '';
+    };
+    calls.length = 0;
+    expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', notMerged)).toBe(false);
+    expect(calls.some((c) => c[1] === 'worktree' || c[1] === 'branch')).toBe(false);
+  });
+});
 
 describe('git worktrees', () => {
   it('creates a branch worktree from base, then reuses it; reuses existing branches', async () => {

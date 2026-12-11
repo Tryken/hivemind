@@ -1,7 +1,7 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
-import { decide } from './permissions';
+import { decide, pushTargetFor } from './permissions';
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
 export const CODEGRAPH_SERVER = 'codegraph';
@@ -37,6 +37,8 @@ export interface RunnerDeps {
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   ensureWorktree: (repoPath: string, branch: string, base: string) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
+  /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
+  cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
@@ -133,7 +135,7 @@ export class RunManager {
     try {
       const sdk = await this.deps.sdk();
       const cwd =
-        p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
+        p.role === 'developer' || p.role === 'reviewer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
       const orchestrator = p.role === 'orchestrator';
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
@@ -149,7 +151,8 @@ export class RunManager {
         role: p.role,
         tools: p.config.tools,
         commands: p.config.commands,
-        pushTarget: p.role === 'developer' && p.config.autoMerge ? p.baseBranch : undefined,
+        pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
+        baseBranch: p.baseBranch,
       };
       const messages = sdk.query({
         prompt: p.prompt,
@@ -197,6 +200,9 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    if (p.role === 'reviewer' && status === 'done') {
+      await this.deps.cleanupWorktree?.(p.repoPath, p.branch, p.baseBranch).catch(() => undefined);
+    }
     await this.deliver({
       runId: p.runId,
       status,

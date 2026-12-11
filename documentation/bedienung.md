@@ -23,7 +23,8 @@ Jedes neue Projekt bekommt die Spalten:
 | Rückfrage         | Ein Agent wartet auf deine Antwort                          |
 | Bereit            | Hier startet später der Entwickler                          |
 | In Arbeit         | Ein Agent arbeitet daran                                    |
-| Bereit zum Testen | Fertig umgesetzt, Tests grün, du prüfst                     |
+| Review            | Hier startet der Reviewer, prüft und merged nach `dev`      |
+| Bereit zum Testen | Geprüft und gemerged, Tests grün, du prüfst                 |
 | Fertig            | Abgenommen                                                  |
 
 ## Board
@@ -120,10 +121,12 @@ Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage w
 
 ## Agenten
 
-Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
+Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**, „Review“ den **Reviewer**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
 
 - **Consultant** (Standard: Haiku) liest das Ticket und den nötigen Code, schreibt Ziel und Akzeptanzkriterien in die Beschreibung, schätzt Storypunkte und schiebt das Ticket nach „Bereit“. Ist etwas unklar, stellt er eine Rückfrage.
-- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet und committet. Danach holt er den aktuellen Stand von `dev`, merged ihn in seinen Branch, löst Konflikte, testet erneut und pusht das Ergebnis mit `git push origin HEAD:dev` direkt nach `dev`. Andere Pushes sind gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Bereit zum Testen“. Abschalten kannst du das in der Agenten-Konfiguration mit `developer.autoMerge: false`; dann pusht er nie und du merged selbst.
+- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet, committet und pusht nur seinen Ticket-Branch (`git push origin HEAD:<branch>`). Nach `dev` merged er nie, Pushes auf `dev` sind für ihn gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Review“.
+- **Reviewer** (Standard: Sonnet, eigenes Token-Limit von 500.000 pro Ticket) prüft den Diff gegen die Akzeptanzkriterien und führt `pnpm test:cov` aus. Ist alles grün, merged er nach `dev` (`git push origin HEAD:dev`, nur er darf das), Arbeitsordner und Branch werden danach gelöscht und das Ticket wandert nach „Bereit zum Testen“. Findet er Mängel oder einen Merge-Konflikt, schreibt er einen Kommentar und schiebt das Ticket zurück nach „Bereit“. Der Arbeitsordner bleibt dabei erhalten, der Entwickler macht dort weiter. Der Reviewer ändert keine Dateien.
+- **Umstellung:** `autoMerge` wirkt nicht mehr. Steht in einer bestehenden `agents.yaml` `developer.autoMerge: true`, wird es ignoriert. Den Reviewer konfigurierst du dort unter `reviewer` (Modell, Tools, Limits, Prompt-Zusatz). Bestehende Boards bekommen die Spalte „Review“ beim Serverstart automatisch vor „Bereit zum Testen“.
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.

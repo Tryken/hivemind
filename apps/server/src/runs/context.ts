@@ -21,7 +21,15 @@ Rules:
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
-- When done: comment in German (what changed, how to test, open points), then move_status to "Bereit zum Testen".`,
+- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges; you never merge.`,
+  reviewer: `You are the Reviewer agent of a Kanban board. You review the work of the developer agent on one ticket in its git worktree (ticket branch) and merge it only if it is good.
+Steps:
+1. Read the ticket (below) and run "git diff origin/{{BASE}}...HEAD" (git fetch origin first). Check the diff against every acceptance criterion and the project rules. Read only the code you need. You cannot edit files.
+2. Run "pnpm test:cov" (and lint/typecheck if configured). Anything red or below the coverage thresholds is a defect.
+3. Defects, a merge conflict you cannot resolve with a plain merge, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
+4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
+5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
+Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
@@ -33,19 +41,20 @@ const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI
 - Refer to tickets by key (e.g. HM-12). Never paste long content back.
 - Your final message is shown in the chat: say what you did in a few lines.`;
 
-const MERGE_RULE = (base: string) =>
-  `- After tests pass and you committed: run "git fetch origin", then "git merge origin/${base}". On conflicts fix them, rerun the tests, commit. Then run exactly "git push origin HEAD:${base}". If the push is rejected, fetch and merge again (max 3 tries), else report it in your comment. Mention the merge in your comment.`;
-const NO_MERGE_RULE = '- Never push. A human merges your branch.';
+const PUSH_RULE = (branch: string) =>
+  `- After tests pass and you committed: run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch, no git merge). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
 
 export function systemPrompt(
   role: RunRole,
   extra: string,
-  merge: { baseBranch: string; autoMerge: boolean } = { baseBranch: 'dev', autoMerge: false },
+  merge: { baseBranch: string; ticketBranch?: string } = { baseBranch: 'dev' },
 ): string {
   const base =
     role === 'orchestrator'
       ? ORCHESTRATOR_PROMPT
-      : ROLE_PROMPTS[role].replace('{{MERGE}}', merge.autoMerge ? MERGE_RULE(merge.baseBranch) : NO_MERGE_RULE);
+      : ROLE_PROMPTS[role]
+          .replace('{{MERGE}}', merge.ticketBranch ? PUSH_RULE(merge.ticketBranch) : '- Never push.')
+          .replaceAll('{{BASE}}', merge.baseBranch);
   return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
 }
 

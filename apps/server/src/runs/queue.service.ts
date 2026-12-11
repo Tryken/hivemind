@@ -103,7 +103,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
-      const onServer = project.runLocation === 'server' && run.role !== 'developer';
+      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer';
       if (!onServer) {
         if (!project.machineId || !project.repoPath) continue;
         if (!this.machines.hub.isOnline(project.machineId)) continue;
@@ -166,17 +166,18 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const key = await this.runs.ticketKeyOf(run);
     const detail = await this.board.ticketDetail(key);
     const config = await this.runs.configFor(project.id);
+    const branch = ticketBranch(key, detail.ticket.title);
     return RunStartSchema.parse({
       runId: run.id,
       role,
       ticketKey: key,
       config: config[role],
       baseBranch: config.baseBranch,
-      branch: ticketBranch(key, detail.ticket.title),
+      branch,
       repoPath,
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
-        autoMerge: role === 'developer' && config[role].autoMerge,
+        ticketBranch: role === 'developer' ? branch : undefined,
       }),
       prompt: taskPrompt({
         projectName: project.name,

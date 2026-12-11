@@ -4,10 +4,10 @@ import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
-export const RunnableRoleSchema = z.enum(['consultant', 'developer']);
+export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 /** Every role that can have a run; the orchestrator works on the chat, not on a ticket (F-15). */
-export const RunRoleSchema = z.enum(['consultant', 'developer', 'orchestrator']);
+export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
 export const RoleConfigSchema = z.object({
@@ -21,7 +21,7 @@ export const RoleConfigSchema = z.object({
   maxTokensPerTicket: z.number().int().min(0).default(0),
   /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
   commands: z.array(z.string()).default([]),
-  /** Developer only: after green tests, merge the base branch in and push the result to it (git push origin HEAD:<base>). */
+  /** Deprecated: developers never merge or push to the base branch (only the reviewer does). Forced to false. */
   autoMerge: z.boolean().default(false),
 });
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
@@ -30,6 +30,7 @@ export const AgentConfigSchema = z.object({
   orchestrator: RoleConfigSchema,
   consultant: RoleConfigSchema,
   developer: RoleConfigSchema,
+  reviewer: RoleConfigSchema,
   /** Base branch for ticket branches */
   baseBranch: z.string().min(1).default('dev'),
 });
@@ -70,9 +71,27 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git add',
       'git commit',
       'git fetch',
+    ],
+    autoMerge: false,
+  },
+  reviewer: {
+    model: 'sonnet',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    maxTurns: 40,
+    maxTokensPerTicket: 500_000,
+    commands: [
+      'pnpm test',
+      'pnpm lint',
+      'pnpm typecheck',
+      'pnpm --filter',
+      'git status',
+      'git diff',
+      'git log',
+      'git fetch',
       'git merge',
     ],
-    autoMerge: true,
+    autoMerge: false,
   },
   baseBranch: 'dev',
 };
@@ -83,6 +102,7 @@ export const AgentConfigOverrideSchema = z
     orchestrator: RoleConfigSchema.partial(),
     consultant: RoleConfigSchema.partial(),
     developer: RoleConfigSchema.partial(),
+    reviewer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
   })
   .partial();
@@ -96,7 +116,8 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
     out = {
       orchestrator: { ...out.orchestrator, ...o.data.orchestrator },
       consultant: { ...out.consultant, ...o.data.consultant },
-      developer: { ...out.developer, ...o.data.developer },
+      developer: { ...out.developer, ...o.data.developer, autoMerge: false },
+      reviewer: { ...out.reviewer, ...o.data.reviewer, autoMerge: false },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
     };
   }

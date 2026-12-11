@@ -23,7 +23,11 @@ import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
 import { DocsService } from '../docs/docs.service';
 
-const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
+const ROLE_NAME: Record<RunnableRole, string> = {
+  consultant: 'Consultant',
+  developer: 'Entwickler',
+  reviewer: 'Reviewer',
+};
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',
   'board.list_attachments',

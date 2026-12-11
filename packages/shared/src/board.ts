@@ -79,6 +79,7 @@ export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentR
   { name: 'Rückfrage', triggerRole: null },
   { name: 'Bereit', triggerRole: 'developer' },
   { name: 'In Arbeit', triggerRole: null },
+  { name: 'Review', triggerRole: 'reviewer' },
   { name: 'Bereit zum Testen', triggerRole: null },
   { name: 'Fertig', triggerRole: null },
 ];

@@ -15,7 +15,7 @@ import { USER_ROLES } from '@ab/shared';
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human']);
+export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer']);
 export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 export const userRole = pgEnum('user_role', USER_ROLES);

@@ -18,6 +18,27 @@ export const worktreePath = (repoPath: string, branch: string): string =>
   join(dirname(repoPath), '.hivemind-worktrees', basename(repoPath), branch);
 
 /**
+ * HIVE-28: after the reviewer merged, drop worktree and branch. Only when the branch is really contained in
+ * origin/<base>; otherwise (rejected, aborted) everything stays. Returns whether it cleaned up.
+ */
+export async function cleanupMergedWorktree(
+  repoPath: string,
+  branch: string,
+  base: string,
+  run: Git = git,
+): Promise<boolean> {
+  try {
+    await run(repoPath, ['fetch', 'origin', base]);
+    await run(repoPath, ['merge-base', '--is-ancestor', branch, `origin/${base}`]);
+    await run(repoPath, ['worktree', 'remove', '--force', worktreePath(repoPath, branch)]);
+    await run(repoPath, ['branch', '-D', branch]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
  */

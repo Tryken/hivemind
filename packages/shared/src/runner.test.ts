@@ -128,6 +128,23 @@ describe('RunManager', () => {
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
   });
 
+  it('reviewer pushes only the base branch, cleans up after a done run', async () => {
+    const { mgr, finished, deps } = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      expect((await can('Bash', { command: 'git push origin HEAD:dev' })).behavior).toBe('allow');
+      expect((await can('Bash', { command: 'git push origin HEAD:HM-1-x' })).behavior).toBe('deny');
+      expect((await can('Edit', { file_path: 'a.ts' })).behavior).toBe('deny');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const cleanup = vi.fn(async () => true);
+    const mgr2 = new RunManager({ ...deps, cleanupWorktree: cleanup });
+    void mgr;
+    mgr2.start(start({ role: 'reviewer', config: { ...DEFAULT_AGENT_CONFIG.reviewer, tools: ['Read', 'Edit', 'Bash'], commands: ['git push'] } }));
+    expect(await finished).toMatchObject({ status: 'done' });
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
+    expect(cleanup).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
+  });
+
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
     const { mgr, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect((await tools.comment!.handler({ body: 'hallo' })).content[0]!.text).toBe('{"ok":true}');

@@ -8,6 +8,7 @@ const ROLE: Record<AgentRun['role'], string> = {
   orchestrator: 'Orchestrator',
   consultant: 'Consultant',
   developer: 'Entwickler',
+  reviewer: 'Reviewer',
 };
 const fmt = (n: number) => n.toLocaleString('de-DE');
 export const tokensOf = (r: AgentRun) => r.inputTokens + r.outputTokens + r.cacheTokens;
@@ -42,6 +43,9 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
             </Button>
             <Button size="sm" icon={<Play size={13} />} onClick={() => start.mutate('developer')}>
               Entwickler starten
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Play size={13} />} onClick={() => start.mutate('reviewer')}>
+              Reviewer starten
             </Button>
           </>
         )}
