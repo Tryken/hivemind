@@ -1,13 +1,20 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
-import { AnswersSchema, RunnableRoleSchema, type AgentRun, type Comment, type QueueState } from '@ab/shared';
+import {
+  AnswersSchema,
+  RunnableRoleSchema,
+  type ActiveRun,
+  type AgentRun,
+  type Comment,
+  type QueueState,
+  type RunActivity,
+} from '@ab/shared';
 import { parseBody } from '../common/zod';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from '../board/board.service';
-import { MachinesService } from '../machines/machines.service';
-import { RunsService, toRun } from './runs.service';
+import { RunsService } from './runs.service';
 import { QueueService } from './queue.service';
-import { ServerRunnerService } from './server-runner.service';
+import { RunControlService } from './run-control.service';
 
 @Controller()
 export class RunsController {
@@ -15,8 +22,7 @@ export class RunsController {
     private readonly runs: RunsService,
     private readonly queue: QueueService,
     private readonly board: BoardService,
-    private readonly machines: MachinesService,
-    private readonly serverRunner: ServerRunnerService,
+    private readonly control: RunControlService,
   ) {}
 
   @Get('queue')
@@ -37,23 +43,26 @@ export class RunsController {
 
   /** Manual start, e.g. "Agent starten" in the ticket panel. */
   @Post('tickets/:key/runs')
-  async start(@Param('key') key: string, @Body() body: unknown): Promise<{ queued: boolean }> {
+  start(@Param('key') key: string, @Body() body: unknown): Promise<{ queued: boolean }> {
     const { role } = parseBody(z.object({ role: RunnableRoleSchema }), body);
-    const { ticket } = await this.board.ticketByKey(key);
-    const run = await this.runs.enqueue(ticket.id, role);
-    await this.queue.tick();
-    return { queued: !!run };
+    return this.control.start(key, role);
+  }
+
+  /** HIVE-24: Agenten overview, optionally one project */
+  @Get('runs/active')
+  overview(@Query('project') project?: string): Promise<ActiveRun[]> {
+    return this.control.overview(project);
+  }
+
+  /** HIVE-24: log of one run, oldest first; `after` = last known line id */
+  @Get('runs/:id/activity')
+  activity(@Param('id', ParseUUIDPipe) id: string, @Query('after') after?: string): Promise<RunActivity[]> {
+    return this.runs.activity(id, Number(after) || 0);
   }
 
   @Post('runs/:id/stop')
-  async stop(@Param('id', ParseUUIDPipe) id: string): Promise<AgentRun> {
-    const run = await this.runs.get(id);
-    if (run.status === 'running' && run.machineId)
-      await this.machines.hub.call(run.machineId, 'run.stop', { runId: id }, 5_000).catch(() => undefined);
-    else if (run.status === 'running') this.serverRunner.stop(id); // F-16: server run
-    if (run.status === 'queued' || run.status === 'running' || run.status === 'waiting')
-      return toRun(await this.runs.setStatus(id, 'stopped'));
-    return toRun(run);
+  stop(@Param('id', ParseUUIDPipe) id: string): Promise<AgentRun> {
+    return this.control.stop(id);
   }
 
   @Post('tickets/:key/comments/:id/answers')
