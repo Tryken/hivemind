@@ -5,6 +5,8 @@ import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/sha
  * the ticket (description, comments, answers) is the memory. Prompts are English (cheaper, clearer for the
  * model); everything the agent writes for the user is German.
  */
+const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
+
 const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
@@ -13,7 +15,8 @@ Steps:
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
-Never edit files. Never run commands.`,
+Never edit files. Never run commands.
+${PROGRESS_RULE}`,
   developer: `You are the Developer agent of a Kanban board. You implement exactly one ticket in the current git worktree (its own branch).
 Rules:
 - Explore code with CodeGraph first (codegraph_explore); only then Glob/Grep/Read.
@@ -26,7 +29,8 @@ Rules:
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
-- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.`,
+- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
+${PROGRESS_RULE}`,
   reviewer: `You are the Reviewer agent of a Kanban board. You review the work of the developer agent on one ticket in its git worktree (ticket branch) and merge it only if it is good.
 {{BASH}}
 Steps:
@@ -35,7 +39,8 @@ Steps:
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
-Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.`,
+Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
+${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.

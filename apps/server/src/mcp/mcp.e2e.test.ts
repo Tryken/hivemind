@@ -364,6 +364,10 @@ describe('MCP connector (OAuth + tools)', () => {
     ]);
     const live = await call<{ step: string; tokens: { neu: number; cache: number } }[]>('list_runs');
     expect(live[0]).toMatchObject({ step: 'liest a.ts', tokens: { neu: 15, cache: 900 } });
+    // HIVE-51: list_runs hands out live incl. the reported progress
+    const progress = { percent: 30, doing: 'Tests', next: 'Doku', at: new Date().toISOString() };
+    await db.update(agentRuns).set({ live: { inputTokens: 10, outputTokens: 5, cacheTokens: 900, turns: 2, step: 'liest a.ts', at: progress.at, progress } });
+    expect((await call<{ live: { progress: unknown } }[]>('list_runs'))[0]!.live.progress).toEqual(progress);
     const log = await call<{ run: { step: string }; entries: { text: string; detail?: string; ok?: boolean }[] }>('get_run_activity', { ticket: created.key });
     expect(log.run.step).toBe('liest a.ts');
     expect(log.entries.map((e) => e.text)).toEqual(['liest a.ts', 'ok', 'abgelehnt']);

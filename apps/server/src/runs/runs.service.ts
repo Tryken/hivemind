@@ -2,9 +2,12 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import {
   DEFAULT_AGENT_CONFIG,
+  SUMMARY_MAX,
   mergeAgentConfig,
   type AgentRun,
+  type ReportProgressInput,
   type RunFinished,
+  type RunLive,
   type RunnableRole,
   type RunRole,
   type RunStatus,
@@ -18,6 +21,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
 
 export type RunRow = typeof agentRuns.$inferSelect;
+
+/** HIVE-51: a queued/waiting run drops its counters but keeps the last progress report. */
+const keepProgress = sql`CASE WHEN ${agentRuns.live}->'progress' IS NULL THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'progress'->'at', 'progress', ${agentRuns.live}->'progress') END`;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 export const toRun = (r: RunRow): AgentRun => ({
@@ -195,7 +201,7 @@ export class RunsService {
         status,
         error,
         finishedAt: done,
-        ...(status === 'running' ? {} : { live: null }),
+        ...(status === 'running' ? {} : { live: status === 'queued' || status === 'waiting' ? keepProgress : null }),
         ...(status === 'queued' ? { startedAt: null, machineId: null } : {}),
       })
       .where(eq(agentRuns.id, id))
@@ -220,7 +226,7 @@ export class RunsService {
   async requeueMachine(machineId: string): Promise<number> {
     const rows = await this.db
       .update(agentRuns)
-      .set({ status: 'queued', startedAt: null, machineId: null, live: null })
+      .set({ status: 'queued', startedAt: null, machineId: null, live: keepProgress })
       .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running')))
       .returning();
     for (const r of rows) this.publish(r);
@@ -231,7 +237,7 @@ export class RunsService {
   async requeueServerRuns(): Promise<number> {
     const rows = await this.db
       .update(agentRuns)
-      .set({ status: 'queued', startedAt: null, live: null })
+      .set({ status: 'queued', startedAt: null, live: keepProgress })
       .where(and(eq(agentRuns.location, 'server'), eq(agentRuns.status, 'running')))
       .returning();
     for (const r of rows) this.publish(r);
@@ -258,7 +264,7 @@ export class RunsService {
         outputTokens: run.outputTokens + result.usage.outputTokens,
         cacheTokens: run.cacheTokens + result.usage.cacheTokens,
         finishedAt: status === 'queued' ? null : new Date(),
-        live: null,
+        live: status === 'queued' ? keepProgress : null,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),
       })
       .where(eq(agentRuns.id, run.id))
@@ -274,7 +280,13 @@ export class RunsService {
 
   /** HIVE-24: live numbers and new log lines of a running run; old lines beyond the cap are dropped. */
   async progress(run: RunRow, p: RunProgress): Promise<void> {
-    const live = { ...p.usage, turns: p.turns, step: p.step, at: new Date().toISOString() };
+    const live: RunLive = {
+      ...p.usage,
+      turns: p.turns,
+      step: p.step,
+      at: new Date().toISOString(),
+      progress: run.live?.progress ?? null,
+    };
     const [row] = await this.db.update(agentRuns).set({ live }).where(eq(agentRuns.id, run.id)).returning();
     this.publish(row!);
     if (p.entries.length === 0) return;
@@ -304,6 +316,35 @@ export class RunsService {
       name: 'run.activity',
       data: { runId: run.id, ticketId: run.ticketId, projectId: run.projectId, entries: inserted.map(toActivity) },
     });
+  }
+
+  /** HIVE-51: the agent reports how far it is; kept in `live.progress` and logged as kind `progress`. */
+  async reportProgress(run: RunRow, p: ReportProgressInput): Promise<RunRow> {
+    const at = new Date();
+    const progress = { ...p, at: at.toISOString() };
+    const base = run.live ?? { inputTokens: 0, outputTokens: 0, cacheTokens: 0, turns: 0, step: null, at: progress.at };
+    const [row] = await this.db
+      .update(agentRuns)
+      .set({ live: { ...base, progress } })
+      .where(eq(agentRuns.id, run.id))
+      .returning();
+    const [entry] = await this.db
+      .insert(runActivity)
+      .values({
+        runId: run.id,
+        at,
+        kind: 'progress',
+        tool: 'report_progress',
+        summary: `ca. ${p.percent} %: ${p.doing}`.slice(0, SUMMARY_MAX),
+        detail: `Als Nächstes: ${p.next}`,
+        ok: true,
+      })
+      .returning();
+    this.events.emit({
+      name: 'run.activity',
+      data: { runId: run.id, ticketId: run.ticketId, projectId: run.projectId, entries: [toActivity(entry!)] },
+    });
+    return this.publish(row!);
   }
 
   /** Log of a run, oldest first; `after` continues from a known line. */

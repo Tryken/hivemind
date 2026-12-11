@@ -134,6 +134,31 @@ const STATUS: Record<AgentState, [string, string]> = {
   done: ['Fertig', 'text-done'],
   error: ['Fehler', 'text-error'],
 };
+/** HIVE-51: reported progress ("ca." = the agent estimates); renders nothing without a report */
+export function RunProgress({ live }: { live?: { percent: number; doing: string; next: string } | null }) {
+  if (!live) return null;
+  return (
+    <div className="flex flex-col gap-1" data-testid="run-progress">
+      <div className="flex items-center gap-2 text-[12px] text-ink-muted">
+        <span className="mono text-ink">{`ca. ${live.percent} %`}</span>
+        <span className="truncate" title={`Noch offen: ${live.next}`}>
+          {live.doing}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Fortschritt (geschätzt)"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={live.percent}
+        className="h-1 overflow-hidden rounded-full bg-line"
+      >
+        <div className="h-full bg-accent" style={{ width: `${live.percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function AgentStatus({ state }: { state: AgentState }) {
   const [label, tone] = STATUS[state];
   return (

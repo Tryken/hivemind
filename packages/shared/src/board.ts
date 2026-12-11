@@ -182,7 +182,7 @@ export const parseAttachmentRef = (text: string): AttachmentRef | null => {
   return m ? { ticketKey: m[1]!.toUpperCase(), id: m[2]!.toLowerCase() } : null;
 };
 export const formatAttachmentRef = (ticketKey: string, id: string): string => `attachment:${ticketKey}/${id}`;
-export const MAX_ATTACHMENT_BYTES =20 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 export const TicketDetailSchema = z.object({
   ticket: TicketSchema,

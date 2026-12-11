@@ -62,7 +62,12 @@ describe('QueueService edge cases', () => {
     const hubCall = (q as unknown as { machines: { hub: { call: ReturnType<typeof vi.fn> } } }).machines.hub.call;
     await (q as unknown as { onEvent: (e: object) => Promise<void> }).onEvent({
       name: 'runs.cancel',
-      data: { runs: [{ id: 's1', machineId: null }, { id: 'l1', machineId: 'm' }] },
+      data: {
+        runs: [
+          { id: 's1', machineId: null },
+          { id: 'l1', machineId: 'm' },
+        ],
+      },
     });
     expect(serverRunner.stop).toHaveBeenCalledWith('s1');
     expect(hubCall).toHaveBeenCalledWith('m', 'run.stop', { runId: 'l1' }, 5_000);

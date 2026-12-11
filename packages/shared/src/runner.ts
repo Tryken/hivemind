@@ -11,6 +11,7 @@ import {
   stepOf,
   clip,
   SUMMARY_MAX,
+  ReportProgressInputSchema,
   type RunActivity,
   type RunProgress,
 } from './activity';
@@ -177,6 +178,7 @@ const BOARD_TOOLS = [
   'move_status',
   'attach_file',
   'ask_user',
+  'report_progress',
   'search_docs',
   'expand_doc',
   'record_decision',
@@ -507,6 +509,12 @@ export class RunManager {
             dataBase64: data.toString('base64'),
           });
         },
+      ),
+      sdk.tool(
+        'report_progress',
+        'Report progress: percent (0-100, estimated), doing (one sentence), next (one sentence, what is still missing).',
+        ReportProgressInputSchema.shape,
+        (a) => call('board.report_progress', a),
       ),
       sdk.tool(
         'search_docs',

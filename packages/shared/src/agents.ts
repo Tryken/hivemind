@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RunLiveSchema, RunProgressSchema, RunUsageSchema } from './activity';
+import { ReportProgressInputSchema, RunLiveSchema,RunProgressSchema, RunUsageSchema } from './activity';
 import { STORY_POINTS } from './tickets';
 import { DocToolSchemas } from './docs';
 
@@ -148,6 +148,7 @@ export const RunStatusSchema = z.enum(['queued', 'running', 'waiting', 'done', '
 export type RunStatus = z.infer<typeof RunStatusSchema>;
 export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'running'];
 
+
 export const AgentRunSchema = z.object({
   id: z.string(),
   ticketId: z.string().nullable(),
@@ -290,6 +291,7 @@ export const BoardToolSchemas = {
     dataBase64: z.string().max(28_000_000),
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
+  'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight, Play, Square } from 'lucide-react';
 import type { AgentRun } from '@ab/shared';
 import { runState, useStartRun, useStopRun, useTicketRuns } from '../api/runs';
-import { AgentAvatar, AgentStatus, Button, Skeleton } from '../ui/components';
+import { AgentAvatar, AgentStatus, Button, ErrorState, RunProgress, Skeleton } from '../ui/components';
 import { ago } from '../ui/time';
 import { RunActivityLog } from './RunActivityLog';
 import { RunTimer, RunTokens } from './RunInfo';
@@ -18,6 +18,8 @@ export const tokensOf = (r: AgentRun) => r.inputTokens + r.outputTokens + r.cach
 
 function RunRow({ r, open, onToggle }: { r: AgentRun; open: boolean; onToggle: () => void }) {
   const step = r.status === 'running' ? r.live?.step : null;
+  const active = r.status === 'running' || r.status === 'queued' || r.status === 'waiting';
+  const progress = active ? r.live?.progress : null;
   return (
     <li className="flex flex-col rounded-md border border-line bg-surface text-[13px]">
       <button
@@ -42,6 +44,12 @@ function RunRow({ r, open, onToggle }: { r: AgentRun; open: boolean; onToggle: (
         <span className="text-[12px] text-ink-muted">{ago(r.createdAt)}</span>
       </button>
       {step && <p className="small m-0 truncate px-3 pb-2 pl-9 text-ink-muted">{step}</p>}
+      {progress && (
+        <div className="flex flex-col gap-1 px-3 pb-2 pl-9">
+          <RunProgress live={progress} />
+          <p className="small m-0 text-ink-muted">Noch offen: {progress.next}</p>
+        </div>
+      )}
       {open && (
         <div className="border-t border-line p-2">
           <RunActivityLog runId={r.id} live={r.status === 'running'} />
@@ -93,6 +101,8 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
       </div>
       {runs.isPending ? (
         <Skeleton className="h-8 w-full" />
+      ) : runs.isError ? (
+        <ErrorState message="Die Läufe konnten nicht geladen werden." onRetry={() => void runs.refetch()} />
       ) : list.length === 0 ? (
         <p className="small m-0 text-ink-muted">
           Noch kein Lauf. Agenten starten von selbst, wenn das Ticket in „Neu“ oder „Bereit“ landet.

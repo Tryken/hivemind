@@ -16,6 +16,7 @@ export const ActivityKindSchema = z.enum([
   'command',
   'board',
   'result', // answer of a tool call
+  'progress', // HIVE-51: progress report of the agent
   'denied', // refused by the permission check
   'system', // run started, waiting, finished …
 ]);
@@ -36,8 +37,21 @@ export const RunActivitySchema = z.object({
 });
 export type RunActivity = z.infer<typeof RunActivitySchema>;
 
+/** HIVE-51: input of the board tool `report_progress` (percent is an estimate) */
+export const ReportProgressInputSchema = z.object({
+  percent: z.number().int().min(0).max(100),
+  doing: z.string().trim().min(1).max(200),
+  next: z.string().trim().min(1).max(200),
+});
+export type ReportProgressInput = z.infer<typeof ReportProgressInputSchema>;
+/** last progress report of a run (AgentRun.live.progress) */
+export const RunProgressReportSchema = ReportProgressInputSchema.extend({ at: z.string() });
+export type RunProgressReport = z.infer<typeof RunProgressReportSchema>;
+
 /** Numbers of a run while it works (AgentRun.live); null once it ended. */
 export const RunLiveSchema = z.object({
+  /** HIVE-51: last report_progress of the agent */
+  progress: RunProgressReportSchema.nullable().optional(),
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
   cacheTokens: z.number().int(),
