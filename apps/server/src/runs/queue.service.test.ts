@@ -128,6 +128,63 @@ describe('QueueService edge cases', () => {
     await expect(q.handOver({ ticketId: null } as never)).resolves.toBeUndefined();
   });
 
+  describe('ticket.entered guard', () => {
+    /** Column lookup comes first, ticket lookup second. */
+    function enter(col: object | undefined, ticket: object | undefined, enqueued = true) {
+      const { q, runs } = make(async () => ({}));
+      const enqueue = vi.fn(async () => enqueued);
+      (runs as unknown as { enqueue: unknown }).enqueue = enqueue;
+      const rows = [col ? [col] : [], ticket ? [ticket] : []];
+      let n = 0;
+      (q as unknown as { db: object }).db = { select: () => ({ from: () => ({ where: async () => rows[n++] ?? [] }) }) };
+      const tick = vi.spyOn(q, 'tick').mockResolvedValue(undefined as never);
+      const fire = () =>
+        (q as unknown as { onEvent: (e: object) => Promise<void> }).onEvent({
+          name: 'ticket.entered',
+          data: { ticketId: 't', columnId: 'c1' },
+        });
+      return { fire, enqueue, tick };
+    }
+    const trigger = { triggerRole: 'developer' };
+
+    it('enqueues when the ticket is still in the trigger column', async () => {
+      const { fire, enqueue, tick } = enter(trigger, { columnId: 'c1', archivedAt: null });
+      await fire();
+      expect(enqueue).toHaveBeenCalledWith('t', 'developer');
+      expect(tick).toHaveBeenCalled();
+    });
+
+    it('does not tick when nothing was enqueued', async () => {
+      const { fire, tick } = enter(trigger, { columnId: 'c1', archivedAt: null }, false);
+      await fire();
+      expect(tick).not.toHaveBeenCalled();
+    });
+
+    it('ignores columns without trigger role', async () => {
+      const { fire, enqueue } = enter({ triggerRole: null }, { columnId: 'c1', archivedAt: null });
+      await fire();
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('ignores a stale event when the ticket moved on', async () => {
+      const { fire, enqueue } = enter(trigger, { columnId: 'c2', archivedAt: null });
+      await fire();
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('ignores an archived ticket', async () => {
+      const { fire, enqueue } = enter(trigger, { columnId: 'c1', archivedAt: new Date() });
+      await fire();
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('ignores a deleted ticket', async () => {
+      const { fire, enqueue } = enter(trigger, undefined);
+      await fire();
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+  });
+
   it('pauses for an update without end, notifies once, dispatches nothing and can resume', async () => {
     const { q, runs, notifications } = make(async () => ({}));
     const r = runs as unknown as Record<string, unknown>;
