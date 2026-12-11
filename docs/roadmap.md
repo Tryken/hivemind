@@ -74,7 +74,7 @@ M7 Delivery (F-50..F-53, P-08, P-09, P-11)
 
 M8 Mobile + polish (F-44, P-13): PWA, push, responsive views, a11y pass.
 
-M9 Agent flow v2 (concept agreed with Sven 2026-12-11, not built yet; WIP of the first part on branch `wip/freigabe-tags`)
+M9 Agent flow v2 (concept: docs/konzept-m9.md, order there; MCP connector first)
 
 - [ ] Approvals: developer calls `request_permission(command, reason)` instead of giving up; you click Erlauben (prefix added to project commands) or Ablehnen. Default commands gain pnpm install/i/add/build/test:cov/db:generate, pnpm exec playwright.
 - [ ] One column "Rückfrage / Freigabe"; ticket tags (system tags Rückfrage, Freigabe; own tags editable, filterable).
