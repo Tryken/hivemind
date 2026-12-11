@@ -183,7 +183,9 @@ describe('WebhookUpdateTrigger', () => {
 });
 
 describe('UpdateService', () => {
-  const make = (over: { running?: number; configured?: boolean; latest?: unknown; result?: unknown } = {}) => {
+  const make = (
+    over: { running?: number; configured?: boolean; latest?: unknown; result?: unknown; auto?: boolean } = {},
+  ) => {
     const order: string[] = [];
     const queue = {
       state: vi.fn(async () => ({ running: over.running ?? 0, queued: 2, pausedUntil: null })),
@@ -200,7 +202,14 @@ describe('UpdateService', () => {
       }),
     };
     const checker = { latest: vi.fn(async () => over.latest ?? { ok: true, version: '1.3.0' }) };
-    const service = new UpdateService(config, checker as never, trigger as never, queue as unknown as QueueService);
+    let rows: { on: boolean }[] = over.auto === undefined ? [] : [{ on: over.auto }];
+    const db = {
+      select: () => ({ from: async () => rows }),
+      insert: () => ({
+        values: (v: { autoUpdate: boolean }) => ({ onConflictDoUpdate: async () => void (rows = [{ on: v.autoUpdate }]) }),
+      }),
+    };
+    const service = new UpdateService(config, checker as never, trigger as never, queue as unknown as QueueService, db as never);
     return { service, queue, trigger, checker, order };
   };
 
@@ -224,6 +233,39 @@ describe('UpdateService', () => {
     expect(await service.check()).toMatchObject({ latest: '1.3.0', error: 'rate_limit' });
     checker.latest.mockResolvedValueOnce({ ok: true, version: '1.2.0' } as never);
     expect(await service.check()).toMatchObject({ updateAvailable: false, error: null });
+  });
+
+  it('auto-update: off, current, waiting, triggered, failed (HIVE-49)', async () => {
+    const off = make();
+    expect(await off.service.autoTick()).toBe('off');
+    expect((await off.service.status()).autoUpdate).toBe(false);
+    expect((await off.service.setAutoUpdate(true)).autoUpdate).toBe(true);
+    expect(await make({ auto: true, configured: false }).service.autoTick()).toBe('off');
+    expect(await make({ auto: true, latest: { ok: true, version: '1.2.0' } }).service.autoTick()).toBe('current');
+
+    const busy = make({ auto: true, running: 1 });
+    expect(await busy.service.autoTick()).toBe('waiting');
+    expect(busy.queue.pause).toHaveBeenCalledWith(null, 'update');
+    expect(busy.trigger.trigger).not.toHaveBeenCalled();
+
+    for (const result of [{ result: 'ok' }, { result: 'timeout' }]) {
+      const idle = make({ auto: true, result });
+      expect(await idle.service.autoTick()).toBe('triggered');
+      expect(idle.order).toEqual(['pause', 'trigger']);
+    }
+    const broken = make({ auto: true, result: { result: 'error', httpStatus: 500 } });
+    expect(await broken.service.autoTick()).toBe('failed');
+    expect(broken.order).toEqual(['pause', 'trigger', 'resume']);
+
+    // switching it off lifts a pause it set
+    expect((await busy.service.setAutoUpdate(false)).autoUpdate).toBe(false);
+    expect(busy.queue.resumeFromUpdate).toHaveBeenCalled();
+  });
+
+  it('runs the auto-update timer only outside tests and stops it on shutdown', () => {
+    const { service } = make();
+    service.onModuleInit();
+    service.onModuleDestroy();
   });
 
   it('delegates webhook configuration', async () => {

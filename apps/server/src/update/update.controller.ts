@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post, Put, UseGuards } from '@nestjs/common';
-import { SetUpdateWebhookInputSchema, type UpdateStatus, type UpdateTriggerResult } from '@ab/shared';
+import { SetAutoUpdateInputSchema, SetUpdateWebhookInputSchema, type UpdateStatus, type UpdateTriggerResult } from '@ab/shared';
 import { AdminGuard } from '../auth/admin.guard';
 import { parseBody } from '../common/zod';
 import { UpdateService } from './update.service';
@@ -24,6 +24,11 @@ export class UpdateController {
   @Put('webhook')
   webhook(@Body() body: unknown): Promise<UpdateStatus> {
     return this.update.configure(parseBody(SetUpdateWebhookInputSchema, body).url);
+  }
+
+  @Put('auto')
+  auto(@Body() body: unknown): Promise<UpdateStatus> {
+    return this.update.setAutoUpdate(parseBody(SetAutoUpdateInputSchema, body).enabled);
   }
 
   @Post('run')

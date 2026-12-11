@@ -63,6 +63,8 @@ export const serverSettings = pgTable('server_settings', {
   id: integer('id').primaryKey().default(1),
   claudeTokenEnc: text('claude_token_enc'),
   claudeTokenUpdatedAt: timestamp('claude_token_updated_at', { withTimezone: true }),
+  /** HIVE-49 developer setting: install new releases automatically once no agent runs */
+  autoUpdate: boolean('auto_update').notNull().default(false),
 });
 
 /** F-01, F-02 */

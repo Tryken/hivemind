@@ -96,6 +96,44 @@ function WebhookForm({ configured, masked }: { configured: boolean; masked: stri
   );
 }
 
+/** HIVE-49: developer settings, off by default */
+function DevSettings({ autoUpdate, webhookConfigured }: { autoUpdate: boolean; webhookConfigured: boolean }) {
+  const setStatus = useSetUpdateStatus();
+  const [busy, setBusy] = useState(false);
+  const toggle = async (enabled: boolean) => {
+    setBusy(true);
+    try {
+      setStatus(await updateApi.setAuto(enabled));
+      toast.success(enabled ? 'Auto-Update ist an' : 'Auto-Update ist aus');
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="m-0 flex flex-col gap-2 border-0 border-t border-line p-0 pt-4">
+      <legend className="mb-2 text-[13px] font-semibold text-ink">Entwicklereinstellungen</legend>
+      <label className="flex items-center gap-2 text-[14px] text-ink">
+        <input
+          name="autoUpdate"
+          type="checkbox"
+          checked={autoUpdate}
+          disabled={busy}
+          onChange={(e) => void toggle(e.target.checked)}
+          className="h-4 w-4 accent-accent"
+        />
+        Auto-Update
+      </label>
+      <p className="m-0 text-[13px] text-ink-muted">
+        Prüft alle 5 Minuten auf ein neues Release. Gibt es eins, starten keine neuen Agenten mehr, und sobald keiner mehr
+        läuft, aktualisiert sich der Server selbst.
+        {!webhookConfigured && ' Dafür braucht es einen Update-Webhook.'}
+      </p>
+    </fieldset>
+  );
+}
+
 function UpdateCard() {
   const status = useUpdateStatus();
   const setStatus = useSetUpdateStatus();
@@ -206,6 +244,7 @@ function UpdateCard() {
           <div className="border-t border-line pt-4">
             <WebhookForm configured={status.data.webhookConfigured} masked={status.data.webhookMasked} />
           </div>
+          <DevSettings autoUpdate={status.data.autoUpdate} webhookConfigured={status.data.webhookConfigured} />
         </>
       )}
     </section>

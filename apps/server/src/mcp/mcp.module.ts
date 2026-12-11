@@ -4,6 +4,8 @@ import { RunsModule } from '../runs/runs.module';
 import { MachinesModule } from '../machines/machines.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { DocsModule } from '../docs/docs.module';
+import { UpdateModule } from '../update/update.module';
+import { RunnerModule } from '../runner/runner.module';
 import { OAuthController } from '../oauth/oauth.controller';
 import { OAUTH_CLOCK, OAuthService } from '../oauth/oauth.service';
 import { McpController } from './mcp.controller';
@@ -11,7 +13,7 @@ import { McpToolsService } from './mcp-tools.service';
 
 /** M9-A: OAuth authorization server + MCP endpoint for the Claude connector. */
 @Module({
-  imports: [BoardModule, RunsModule, MachinesModule, NotificationsModule, DocsModule],
+  imports: [BoardModule, RunsModule, MachinesModule, NotificationsModule, DocsModule, UpdateModule, RunnerModule],
   controllers: [OAuthController, McpController],
   providers: [OAuthService, McpToolsService, { provide: OAUTH_CLOCK, useValue: () => Date.now() }],
 })

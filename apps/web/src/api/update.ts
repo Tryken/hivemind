@@ -12,6 +12,7 @@ export const updateApi = {
   check: () => api<UpdateStatus>('/server/update/check', { method: 'POST' }),
   setWebhook: (url: string | null) => api<UpdateStatus>('/server/update/webhook', { method: 'PUT', body: { url } }),
   run: () => api<UpdateTriggerResult>('/server/update/run', { method: 'POST' }),
+  setAuto: (enabled: boolean) => api<UpdateStatus>('/server/update/auto', { method: 'PUT', body: { enabled } }),
 };
 
 export const useUpdateStatus = () => useQuery({ queryKey: updateKeys.status, queryFn: updateApi.status });

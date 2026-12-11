@@ -28,5 +28,6 @@ import { WEBHOOK_FETCH, WEBHOOK_RESOLVE, WebhookUpdateTrigger, defaultResolve } 
       },
     },
   ],
+  exports: [UpdateService],
 })
 export class UpdateModule {}

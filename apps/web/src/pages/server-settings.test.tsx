@@ -18,6 +18,7 @@ const base = {
   webhookMasked: null as string | null,
   running: 0,
   queued: 0,
+  autoUpdate: false,
 };
 const health = () => ({ status: 'ok', version: '1.0.0', uptimeSeconds: 5 });
 
@@ -35,6 +36,36 @@ describe('ServerSettingsPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Auf Updates prüfen' }));
     expect(await screen.findByText('Der Server ist aktuell')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Server aktualisieren' })).toBeNull();
+  });
+
+  it('switches auto-update in the developer settings (HIVE-49)', async () => {
+    let s = { ...base };
+    const calls = mockApi({
+      'GET /auth/me': admin,
+      'GET /health': health,
+      'GET /server/update': () => s,
+      'PUT /server/update/auto': () => (s = { ...s, autoUpdate: !s.autoUpdate }),
+    });
+    renderAt(<ServerSettingsPage />, '/');
+    const box = await screen.findByRole('checkbox', { name: 'Auto-Update' });
+    expect(screen.getByText(/braucht es einen Update-Webhook/)).toBeTruthy();
+    await userEvent.click(box);
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Auto-Update' }) as HTMLInputElement).checked).toBe(true));
+    expect(calls.find((c) => c.path === '/server/update/auto')?.body).toEqual({ enabled: true });
+  });
+
+  it('keeps the switch off when saving fails', async () => {
+    const calls = mockApi({
+      'GET /auth/me': admin,
+      'GET /health': health,
+      'GET /server/update': () => ({ ...base, webhookConfigured: true }),
+      'PUT /server/update/auto': () => status(500, 'kaputt'),
+    });
+    renderAt(<ServerSettingsPage />, '/');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Auto-Update' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/server/update/auto')).toBe(true));
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Auto-Update' }) as HTMLInputElement).disabled).toBe(false));
+    expect((screen.getByRole('checkbox', { name: 'Auto-Update' }) as HTMLInputElement).checked).toBe(false);
   });
 
   it('hides the button without webhook, shows it with webhook and confirms with counts', async () => {

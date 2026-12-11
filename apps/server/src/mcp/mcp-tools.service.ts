@@ -23,6 +23,9 @@ import { ArchiveService } from '../board/archive.service';
 import { MachinesService } from '../machines/machines.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
+import { UpdateService } from '../update/update.service';
+import { TokenService } from '../runner/token.service';
+import { CONFIG, type AppConfig } from '../config';
 
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
@@ -43,6 +46,9 @@ export class McpToolsService {
     private readonly machines: MachinesService,
     private readonly notifications: NotificationsService,
     private readonly docs: DocsService,
+    private readonly updates: UpdateService,
+    private readonly claudeToken: TokenService,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
   /** A fresh server per request (stateless transport); every tool checks the principal's project list. */
@@ -313,6 +319,63 @@ export class McpToolsService {
         (await this.machines.list())
           .filter((m) => !m.revokedAt)
           .map((m) => ({ name: m.name, online: m.online, appVersion: m.appVersion, lastSeenAt: m.lastSeenAt })),
+      true,
+    );
+    tool(
+      'versions',
+      'Laufende Versionen: Server (installiert, neuestes Release, Update verfügbar) und App-Version jedes Rechners. Prüft das neueste Release frisch.',
+      {},
+      async () => {
+        const s = await this.updates.check();
+        const machines = (await this.machines.list()).filter((m) => !m.revokedAt);
+        return {
+          server: { current: s.current, latest: s.latest, updateAvailable: s.updateAvailable, checkError: s.error },
+          machines: machines.map((m) => ({
+            name: m.name,
+            online: m.online,
+            appVersion: m.appVersion,
+            upToDate: m.appVersion !== null && s.latest !== null ? m.appVersion === s.latest : null,
+            lastSeenAt: m.lastSeenAt,
+          })),
+        };
+      },
+      true,
+    );
+    tool(
+      'server_settings',
+      'Einstellungen des Servers (nur lesen): Version, Adressen, Update, Neo4j, Agenten-Konfiguration je Projekt. Von Tokens und Passwörtern nur, ob sie gesetzt sind.',
+      {},
+      async () => {
+        const c = this.config;
+        const update = await this.updates.status();
+        const projects = (await this.board.listProjects()).filter((p) => this.allowed(who, p.id));
+        return {
+          version: c.version,
+          env: c.env,
+          publicUrl: c.publicUrl ?? null,
+          cookieSecure: c.cookieSecure,
+          dataDir: c.dataDir,
+          update: { repo: c.updateRepo, trigger: c.updateTrigger, webhookConfigured: update.webhookConfigured },
+          neo4j: c.neo4j ? { url: c.neo4j.url, user: c.neo4j.user, passwordSet: true } : { passwordSet: false },
+          databaseConfigured: Boolean(c.databaseUrl),
+          appSecretSet: Boolean(c.appSecret),
+          claudeTokenSet: (await this.claudeToken.status()).present,
+          projects: await Promise.all(
+            projects.map(async (p) => ({ key: p.key, agentConfig: await this.runs.configFor(p.id) })),
+          ),
+        };
+      },
+      true,
+    );
+    tool(
+      'machine_info',
+      'Fragt einen Rechner direkt (per Name): App-Version, System, Einstellungen der App. Vom Maschinen-Token nur, ob er gesetzt ist.',
+      { machine: z.string().min(1).max(80) },
+      async (a) => {
+        const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+        if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+        return { name: m.name, ...(await this.machines.info(m.id)) };
+      },
       true,
     );
     tool('ping_machine', 'Prüft die Verbindung zu einem Rechner (per Name).', { machine: z.string().min(1).max(80) }, async (a) => {

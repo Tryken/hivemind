@@ -20,6 +20,8 @@ export const UpdateStatusSchema = UpdateSettingsSchema.extend({
   /** for the confirm dialog: runs that would be affected right now */
   running: z.number().int().nonnegative(),
   queued: z.number().int().nonnegative(),
+  /** HIVE-49: install new releases automatically once no agent runs */
+  autoUpdate: z.boolean(),
 });
 export type UpdateStatus = z.infer<typeof UpdateStatusSchema>;
 
@@ -28,6 +30,12 @@ export const SetUpdateWebhookInputSchema = z.object({
   url: z.string().trim().max(2000, 'Adresse ist zu lang').nullable(),
 });
 export type SetUpdateWebhookInput = z.infer<typeof SetUpdateWebhookInputSchema>;
+
+export const SetAutoUpdateInputSchema = z.object({ enabled: z.boolean() });
+export type SetAutoUpdateInput = z.infer<typeof SetAutoUpdateInputSchema>;
+
+/** HIVE-49: what one auto-update pass did */
+export type AutoUpdateOutcome = 'off' | 'current' | 'waiting' | 'triggered' | 'failed';
 
 /** Result of the trigger call: ok, an HTTP error (status only) or a timeout. */
 export const UpdateTriggerResultSchema = z.discriminatedUnion('result', [

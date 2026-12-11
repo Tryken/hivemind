@@ -1,12 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { eq } from 'drizzle-orm';
 import type { Project, Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, comments, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { UpdateService } from '../update/update.service';
+import { MachinesService } from '../machines/machines.service';
+import { CONFIG, type AppConfig } from '../config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
 import { createTestApp, signIn } from '../test-utils';
@@ -392,6 +395,42 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('list_machines')).toEqual([expect.objectContaining({ name: 'PC', online: false })]);
     await expect(call('ping_machine', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     await expect(call('ping_machine', { machine: 'pc' })).rejects.toThrow();
+    await expect(call('machine_info', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
+    await expect(call('machine_info', { machine: 'pc' })).rejects.toThrow();
+    vi.spyOn(app.get(MachinesService), 'info').mockResolvedValueOnce({
+      appVersion: '0.1.0-dev.15',
+      platform: 'win32',
+      hostname: 'PC',
+      settings: { serverUrl: 'https://hm.example', machineName: 'PC', autostart: true, autoUpdate: true },
+      machineTokenSet: true,
+    });
+    expect(await call('machine_info', { machine: 'PC' })).toMatchObject({ name: 'PC', machineTokenSet: true, settings: { autoUpdate: true } });
+    const updates = app.get(UpdateService);
+    const status = await updates.status();
+    const check = vi.spyOn(updates, 'check').mockResolvedValue({ ...status, latest: '9.9.9', updateAvailable: true });
+    expect(await call('versions')).toMatchObject({
+      server: { latest: '9.9.9', updateAvailable: true },
+      machines: [{ name: 'PC', appVersion: null, upToDate: null }],
+    });
+    await db.update(machines).set({ appVersion: '9.9.9' }).where(eq(machines.id, machine.id));
+    expect(await call('versions')).toMatchObject({ machines: [{ appVersion: '9.9.9', upToDate: true }] });
+    check.mockRestore();
+    const settings = await call<Record<string, unknown>>('server_settings');
+    expect(settings).toMatchObject({
+      update: { webhookConfigured: false },
+      neo4j: { passwordSet: false },
+      appSecretSet: true,
+      claudeTokenSet: false,
+      projects: [{ key: 'COZY', agentConfig: { baseBranch: 'dev' } }],
+    });
+    expect(JSON.stringify(settings)).not.toContain(app.get<AppConfig>(CONFIG).appSecret);
+    const config = app.get<AppConfig>(CONFIG);
+    const before = { neo4j: config.neo4j, publicUrl: config.publicUrl };
+    Object.assign(config, { neo4j: { url: 'http://graph:7474', user: 'neo4j', password: 'geheim-123' }, publicUrl: 'https://hm.example' });
+    const withGraph = await call('server_settings');
+    Object.assign(config, before);
+    expect(withGraph).toMatchObject({ publicUrl: 'https://hm.example', neo4j: { url: 'http://graph:7474', passwordSet: true } });
+    expect(JSON.stringify(withGraph)).not.toContain('geheim-123');
 
     expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });

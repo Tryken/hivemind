@@ -13,6 +13,12 @@ Das Update ist nur im **Leerlauf** möglich: Solange ein Run läuft, ist der But
 
 Antwortet der Webhook mit einem Fehler oder gar nicht innerhalb von 10 Sekunden, zeigt die Seite das getrennt an (HTTP-Status bzw. Zeitüberschreitung, nie die Adresse) und hebt die Pause wieder auf.
 
+## Auto-Update (Entwicklereinstellungen)
+
+Unter Server-Einstellungen › Entwicklereinstellungen schaltest du **Auto-Update** ein (standardmäßig aus). Der Server sucht dann alle 5 Minuten nach einem neuen Release. Gibt es eins, startet er keine neuen Agenten mehr. Sobald keiner mehr läuft, löst er den Update-Webhook selbst aus und startet neu. Meldet der Webhook einen Fehler, läuft die Warteschlange weiter und der nächste Durchgang versucht es erneut. Vorabversionen kommen nur, wenn schon eine Vorabversion installiert ist. Dafür braucht es einen hinterlegten Webhook.
+
+Die Windows-App hat denselben Schalter in ihren Einstellungen: „Updates automatisch installieren, sobald kein Agent läuft“. Sie sucht dann stündlich statt alle 6 Stunden und installiert ohne Nachfrage.
+
 ## Portainer-Webhook anlegen
 
 1. In Portainer den Stack (oder Container) von Hivemind öffnen.
