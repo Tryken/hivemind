@@ -78,6 +78,7 @@ M9 Agent flow v2 (concept agreed with Sven 2026-12-11, not built yet; WIP of the
 
 - [ ] Approvals: developer calls `request_permission(command, reason)` instead of giving up; you click Erlauben (prefix added to project commands) or Ablehnen. Default commands gain pnpm install/i/add/build/test:cov/db:generate, pnpm exec playwright.
 - [ ] One column "Rückfrage / Freigabe"; ticket tags (system tags Rückfrage, Freigabe; own tags editable, filterable).
+- [ ] Ticket type: Story or Bug (icon + colour on the card, filter). Bugs get repro steps, expected/actual in the template; consultant and orchestrator set the type; developer writes a failing test first for bugs.
 - [ ] Dependencies: "blocked by" 1..n tickets, queue starts only when all are done and merged; set by orchestrator, consultant, you; cycle check; lock badge "wartet auf HIVE-12"; "Trotzdem starten" override, logged.
 - [ ] Reviewer role: developer pushes only its branch; reviewer (Haiku, Sonnet from ~5 points) checks diff against acceptance criteria, runs test:cov, merges to base, deletes worktree + branch; findings → back to developer with comment.
 - [ ] Model by story points per role (e.g. developer Sonnet, Opus from 8 points), configurable per project.
