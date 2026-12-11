@@ -13,6 +13,9 @@ import {
 import { createTestApp, signIn } from '../test-utils';
 import { QueueService } from './queue.service';
 import { AgentToolsService } from './tools.service';
+import { eq } from 'drizzle-orm';
+import { DB, type Db } from '../db/db';
+import { runLog } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 
 const token = MACHINE_TOKEN_PREFIX + 'r'.repeat(43);
@@ -230,7 +233,19 @@ describe('agent runs, queue and board tools', () => {
     await until(() => machine.starts.length === 6, 'start');
     const id = machine.starts[5]!.runId;
     const resetsAt = Date.now() + 2 * 60 * 60_000;
+    // HIVE-51: progress is stored in live + run_log and kept across the limit pause
+    expect((await runs('HM-2'))[0]!.live).toBeNull();
+    expect(
+      (await machine.call('board.report_progress', { runId: id, percent: 40, doing: 'Tests', next: 'Doku' })).ok,
+    ).toBe(true);
+    expect((await machine.call('board.report_progress', { runId: id, percent: 101, doing: 'x', next: 'y' })).ok).toBe(
+      false,
+    );
+    const logged = await app.get<Db>(DB).select().from(runLog).where(eq(runLog.runId, id));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ kind: 'progress', data: { percent: 40, doing: 'Tests', next: 'Doku' } });
     await finish(id, 'limited', { resetsAt });
+    expect((await runs('HM-2'))[0]!.live).toMatchObject({ percent: 40, doing: 'Tests', next: 'Doku' });
     const state = (await req('GET', '/queue')).json() as QueueState;
     expect(state.pausedUntil).toBe(new Date(resetsAt).toISOString());
     expect((await runs('HM-2'))[0]!.status).toBe('queued');
@@ -244,6 +259,7 @@ describe('agent runs, queue and board tools', () => {
     (queue as unknown as { now: () => number }).now = () => resetsAt + 1;
     await queue.tick();
     await until(() => machine.starts.length === 7, 'resumed');
+    expect((await runs('HM-2'))[0]!.live).toMatchObject({ percent: 40 });
     expect((await queue.state()).pausedUntil).toBeNull();
     // limited without reset time: default pause of an hour
     await finish(machine.starts[6]!.runId, 'limited');

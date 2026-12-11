@@ -238,7 +238,12 @@ export class RunsService {
 
   /** HIVE-51: store the reported progress in `live`, append a `progress` log entry, tell the board. */
   async reportProgress(run: RunRow, input: ReportProgressInput): Promise<RunRow> {
-    const live: RunLive = { percent: input.percent, doing: input.doing, next: input.next, at: new Date().toISOString() };
+    const live: RunLive = {
+      percent: input.percent,
+      doing: input.doing,
+      next: input.next,
+      at: new Date().toISOString(),
+    };
     const [row] = await this.db.update(agentRuns).set({ live }).where(eq(agentRuns.id, run.id)).returning();
     await this.db.insert(runLog).values({ runId: run.id, kind: 'progress', data: live });
     return this.publish(row!);

@@ -55,7 +55,9 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
   if (SHELL_META.test(c)) return deny('Verkettung, Umleitung und Unterbefehle sind nicht erlaubt');
   if (/\bgit\s+push\b/.test(c)) {
     if (ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
-    return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
+    return deny(
+      ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch',
+    );
   }
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);

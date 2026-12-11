@@ -1,6 +1,13 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { AskUserInputSchema, ReportProgressInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
+import {
+  AskUserInputSchema,
+  ReportProgressInputSchema,
+  RunStartSchema,
+  type RunFinished,
+  type RunStart,
+  type RunUsage,
+} from './agents';
 import { decide } from './permissions';
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
@@ -140,9 +147,9 @@ export class RunManager {
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
-        codegraph = await this.deps.codegraph(cwd).catch(
-          (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
-        );
+        codegraph = await this.deps
+          .codegraph(cwd)
+          .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }));
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
       }
       const ctx = {

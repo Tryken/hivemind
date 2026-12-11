@@ -8,7 +8,10 @@ import { ServerRunnerService } from './server-runner.service';
 
 const TOKEN = 'sk-ant-oat01-' + 'Z'.repeat(40);
 
-type Tool = { name: string; handler: (a: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }> };
+type Tool = {
+  name: string;
+  handler: (a: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>;
+};
 
 function setup(script: (tools: Record<string, Tool>) => AsyncGenerator<Record<string, unknown>>) {
   let tools: Record<string, Tool> = {};

@@ -9,6 +9,14 @@ describe('systemPrompt', () => {
     expect(p).not.toContain('{{MERGE}}');
   });
 
+  it('asks consultant and developer to report progress, not the orchestrator', () => {
+    for (const r of ['consultant', 'developer'] as const) {
+      expect(systemPrompt(r, '')).toContain('report_progress');
+      expect(systemPrompt(r, '')).toContain('every 10 turns');
+    }
+    expect(systemPrompt('orchestrator', '')).not.toContain('report_progress');
+  });
+
   it('forbids pushing without auto-merge and appends project rules', () => {
     const p = systemPrompt('developer', ' Use tabs ');
     expect(p).toContain('Never push');

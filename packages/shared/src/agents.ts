@@ -153,7 +153,7 @@ export const AgentRunSchema = z.object({
   createdAt: z.string(),
   live: RunLiveSchema.nullable().optional(),
 });
-export type AgentRun= z.infer<typeof AgentRunSchema>;
+export type AgentRun = z.infer<typeof AgentRunSchema>;
 
 /** server → machine `run.start` */
 export const RunStartSchema = z.object({

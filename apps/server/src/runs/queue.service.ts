@@ -142,7 +142,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async payload(run: RunRow, project: typeof projects.$inferSelect, repoPath: string | null): Promise<RunStart> {
+  private async payload(
+    run: RunRow,
+    project: typeof projects.$inferSelect,
+    repoPath: string | null,
+  ): Promise<RunStart> {
     if (run.role === 'orchestrator') {
       const config = await this.runs.configFor(project.id);
       return RunStartSchema.parse({

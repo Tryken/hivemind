@@ -1,4 +1,9 @@
-import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentToolsService } from './tools.service';
 
@@ -10,7 +15,12 @@ function setup(role: string, projectId = 'p1') {
     expand: vi.fn().mockResolvedValue({ node: { id: 'n' }, related: [] }),
     recordDecision: vi.fn(),
   };
-  const runs = { runningOn: vi.fn().mockResolvedValue(run), ticketKeyOf: vi.fn().mockResolvedValue('HM-1') };
+  const reportProgress = vi.fn().mockResolvedValue(run);
+  const runs = {
+    runningOn: vi.fn().mockResolvedValue(run),
+    ticketKeyOf: vi.fn().mockResolvedValue('HM-1'),
+    reportProgress,
+  };
   const svc = new AgentToolsService(
     {} as never,
     runs as never,
@@ -22,8 +32,36 @@ function setup(role: string, projectId = 'p1') {
     {} as never,
     docs as never,
   );
-  return { svc, board, docs };
+  return { svc, board, docs, reportProgress };
 }
+
+describe('board.report_progress (HIVE-51)', () => {
+  const ok = { runId: 'r1', percent: 40, doing: 'Tests schreiben', next: 'Doku' };
+
+  it('stores the report for developer and consultant runs', async () => {
+    for (const role of ['developer', 'consultant']) {
+      const { svc, reportProgress } = setup(role);
+      expect(await svc.handle('m', 'board.report_progress', ok)).toEqual({ ok: true });
+      expect(reportProgress).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), {
+        percent: 40,
+        doing: 'Tests schreiben',
+        next: 'Doku',
+      });
+    }
+  });
+
+  it('rejects invalid input and the orchestrator', async () => {
+    const { svc, reportProgress } = setup('developer');
+    await expect(svc.handle('m', 'board.report_progress', { ...ok, percent: 101 })).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(svc.handle('m', 'board.report_progress', { ...ok, doing: '' })).rejects.toThrow(BadRequestException);
+    const orch = setup('orchestrator');
+    await expect(orch.svc.handle('m', 'board.report_progress', ok)).rejects.toThrow(ForbiddenException);
+    expect(reportProgress).not.toHaveBeenCalled();
+    expect(orch.reportProgress).not.toHaveBeenCalled();
+  });
+});
 
 describe('orchestrator doc tools', () => {
   it('searches only the project of the run and never loads the board', async () => {
@@ -43,9 +81,9 @@ describe('orchestrator doc tools', () => {
 
   it('rejects record_decision for the orchestrator', async () => {
     const { svc, docs } = setup('orchestrator');
-    await expect(
-      svc.handle('m', 'docs.record_decision', { runId: 'r1', title: 't', summary: 's' }),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(svc.handle('m', 'docs.record_decision', { runId: 'r1', title: 't', summary: 's' })).rejects.toThrow(
+      ForbiddenException,
+    );
     expect(docs.recordDecision).not.toHaveBeenCalled();
   });
 
@@ -68,8 +106,6 @@ describe('orchestrator doc tools', () => {
     const { svc, docs } = setup('developer');
     await svc.handle('m', 'docs.search', { runId: 'r1', query: 'x' });
     expect(docs.search).toHaveBeenCalledWith('p1', 'x', undefined);
-    await expect(
-      svc.handle('m', 'board.list_tickets', { runId: 'r1' }),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(svc.handle('m', 'board.list_tickets', { runId: 'r1' })).rejects.toThrow(ForbiddenException);
   });
 });

@@ -7,7 +7,7 @@ import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/sha
  */
 const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
 
-const ROLE_PROMPTS:Record<RunnableRole, string> = {
+const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
 1. Read the ticket (already below) and only the code you need (Glob/Grep/Read, stay brief).

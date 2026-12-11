@@ -71,8 +71,7 @@ export class AgentToolsService implements OnModuleInit {
     const allowed = orchestrator
       ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
       : !ORCHESTRATOR_TOOLS.has(method);
-    if (!allowed)
-      throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
+    if (!allowed) throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
     if (orchestrator) return this.orchestrate(method, parsed.data, run);
     const key = await this.runs.ticketKeyOf(run);
     return this.dispatch(method, parsed.data, run, key);

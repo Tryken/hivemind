@@ -76,9 +76,9 @@ describe('server runner (F-16)', () => {
 
     expect((await req('GET', '/server/claude-token')).json()).toEqual({ present: false, updatedAt: null });
     expect((await req('PUT', '/server/claude-token', { token: 'kurz' })).statusCode).toBe(400);
-    expect((await req('PUT', '/server/claude-token', { token: 'mit leerzeichen drin, aber lang genug' })).statusCode).toBe(
-      400,
-    );
+    expect(
+      (await req('PUT', '/server/claude-token', { token: 'mit leerzeichen drin, aber lang genug' })).statusCode,
+    ).toBe(400);
 
     const put = await req('PUT', '/server/claude-token', { token: TOKEN });
     expect(put.statusCode).toBe(200);
@@ -274,7 +274,13 @@ describe('server runner (F-16)', () => {
 
 describe('childEnv', () => {
   it('passes only what the child process needs plus the token, never server secrets', () => {
-    const env = childEnv('tok', { PATH: '/bin', HOME: '/root', APP_SECRET: 's', DATABASE_URL: 'd', NEO4J_PASSWORD: 'n' });
+    const env = childEnv('tok', {
+      PATH: '/bin',
+      HOME: '/root',
+      APP_SECRET: 's',
+      DATABASE_URL: 'd',
+      NEO4J_PASSWORD: 'n',
+    });
     expect(env).toEqual({ PATH: '/bin', HOME: '/root', CLAUDE_CODE_OAUTH_TOKEN: 'tok' });
     expect(childEnv('tok').CLAUDE_CODE_OAUTH_TOKEN).toBe('tok');
   });
