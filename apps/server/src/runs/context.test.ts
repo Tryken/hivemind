@@ -24,6 +24,14 @@ describe('systemPrompt', () => {
     expect(systemPrompt('consultant', '')).not.toContain('push');
   });
 
+  it('tells the developer to merge the base into the ticket branch and to use one plain command per call', () => {
+    const p = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HM-1-x' });
+    expect(p).toContain('git merge origin/dev');
+    expect(p.indexOf('git merge origin/dev')).toBeLessThan(p.indexOf('git push origin HEAD:HM-1-x'));
+    expect(p).toContain('one plain command per call');
+    expect(systemPrompt('reviewer', '', { baseBranch: 'dev' })).toContain('one after another');
+  });
+
   it('tells the reviewer to test, merge into the base branch and send defects back', () => {
     const p = systemPrompt('reviewer', '', { baseBranch: 'main' });
     expect(p).toContain('pnpm test:cov');

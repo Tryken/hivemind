@@ -130,7 +130,7 @@ Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „N
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
-- Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
+- Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`). Entwickler und Reviewer dürfen außerdem immer `git fetch`, `git merge origin/<Basis-Branch>`, `git merge --abort` und `pnpm install` (ohne Paketnamen) ausführen, damit sie ihren Ticket-Branch auf den neuesten Stand bringen können. Pro Aufruf läuft genau ein Befehl, Verkettungen wie `&&` oder `;` werden abgelehnt.
 
 ## Agenten live verfolgen
 

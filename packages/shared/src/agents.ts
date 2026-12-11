@@ -72,6 +72,8 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git add',
       'git commit',
       'git fetch',
+      'git merge',
+      'git log',
     ],
     autoMerge: false,
   },

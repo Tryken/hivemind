@@ -67,8 +67,33 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
     if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
+  if (builtinCommands(ctx).includes(c)) return allow;
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);
+}
+
+/**
+ * Exact commands developer and reviewer always need to bring a ticket branch up to date, whatever the
+ * project config lists: fetch, merge the base in (or abort it) and reinstall from the lockfile.
+ * Exact matches only, so `pnpm install <pkg>` (adds a dependency) stays behind the allowlist.
+ */
+export function builtinCommands(ctx: Pick<PermissionContext, 'role' | 'baseBranch'>): string[] {
+  if (ctx.role !== 'developer' && ctx.role !== 'reviewer') return [];
+  const base = ctx.baseBranch ? [`git merge origin/${ctx.baseBranch}`, `git merge --no-edit origin/${ctx.baseBranch}`] : [];
+  return [
+    'git fetch',
+    'git fetch origin',
+    ...(ctx.baseBranch ? [`git fetch origin ${ctx.baseBranch}`] : []),
+    ...base,
+    'git merge --abort',
+    'git status',
+    'git log',
+    'pnpm install',
+    'pnpm i',
+    'pnpm install --frozen-lockfile',
+    'pnpm i --frozen-lockfile',
+    'pnpm install --frozen-lockfile --prefer-offline',
+  ];
 }
 
 export function decide(ctx: PermissionContext, tool: string, input: Record<string, unknown>): Decision {

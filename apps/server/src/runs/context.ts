@@ -21,16 +21,18 @@ Rules:
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
 - While working, test narrowly: "pnpm --filter <package> test <file>". Run the full checks (lint, typecheck, test:cov) once at the end.
 - Test, lint, build and install output is condensed to a summary plus failures. Don't rerun a command to see more; narrow it instead.
+{{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
-- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges; you never merge.`,
+- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.`,
   reviewer: `You are the Reviewer agent of a Kanban board. You review the work of the developer agent on one ticket in its git worktree (ticket branch) and merge it only if it is good.
+{{BASH}}
 Steps:
 1. Read the ticket (below) and run "git diff origin/{{BASE}}...HEAD" (git fetch origin first). Check the diff against every acceptance criterion and the project rules. Read only the code you need. You cannot edit files.
-2. Run "pnpm test:cov" (and lint/typecheck if configured). Anything red or below the coverage thresholds is a defect.
-3. Defects, a merge conflict you cannot resolve with a plain merge, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
+2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run "pnpm test:cov", then lint, then typecheck, one after another (never in parallel). Anything red or below the coverage thresholds is a defect.
+3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
 Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.`,
@@ -46,7 +48,11 @@ const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI
 - Your final message is shown in the chat: say what you did in a few lines.`;
 
 const PUSH_RULE = (branch: string) =>
-  `- After tests pass and you committed: run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch, no git merge). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
+  `- Before pushing: "git fetch origin", then "git merge origin/{{BASE}}" into your ticket branch. Resolve conflicts keeping both sides, run "pnpm install --frozen-lockfile" if pnpm-lock.yaml changed, rerun the affected tests, commit.
+- Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
+
+const BASH_RULE =
+  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write.';
 
 export function systemPrompt(
   role: RunRole,
@@ -58,6 +64,7 @@ export function systemPrompt(
       ? ORCHESTRATOR_PROMPT
       : ROLE_PROMPTS[role]
           .replace('{{MERGE}}', merge.ticketBranch ? PUSH_RULE(merge.ticketBranch) : '- Never push.')
+          .replace('{{BASH}}', BASH_RULE)
           .replaceAll('{{BASE}}', merge.baseBranch);
   return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
 }

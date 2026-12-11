@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkCommand, decide, pushTargetFor, type PermissionContext } from './permissions';
+import { builtinCommands, checkCommand, decide, pushTargetFor, type PermissionContext } from './permissions';
 
 const dev: PermissionContext = {
   root: '/work/hm',
@@ -90,6 +90,19 @@ describe('agent permissions', () => {
     for (const role of ['consultant', 'orchestrator'] as const)
       expect(checkCommand({ ...rev, role }, 'git push origin HEAD:dev').behavior).toBe('deny');
     expect(checkCommand({ ...rev, role: 'developer' }, 'git push origin HEAD:dev').behavior).toBe('deny');
+  });
+
+  it('always lets developer and reviewer fetch, merge the base and reinstall, whatever the config lists', () => {
+    for (const role of ['developer', 'reviewer'] as const) {
+      const c: PermissionContext = { ...dev, role, commands: [], baseBranch: 'dev' };
+      for (const cmd of ['git fetch origin', 'git merge origin/dev', 'git merge --abort', 'pnpm install --frozen-lockfile', 'pnpm i'])
+        expect(checkCommand(c, cmd)).toEqual(ok);
+      for (const cmd of ['git merge origin/main', 'git merge HM-2-y', 'pnpm install lodash', 'pnpm add lodash'])
+        expect(checkCommand(c, cmd).behavior).toBe('deny');
+    }
+    expect(builtinCommands({ role: 'developer' })).not.toContain('git merge origin/undefined');
+    expect(builtinCommands({ role: 'developer' })).toContain('git fetch');
+    for (const role of ['consultant', 'orchestrator'] as const) expect(builtinCommands({ role, baseBranch: 'dev' })).toEqual([]);
   });
 
   it('reviewer may run commands but not edit files', () => {
