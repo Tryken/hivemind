@@ -397,6 +397,10 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('ping_machine', { machine: 'pc' })).rejects.toThrow();
     await expect(call('machine_info', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     await expect(call('machine_info', { machine: 'pc' })).rejects.toThrow();
+    await expect(call('update_app', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
+    vi.spyOn(app.get(MachinesService), 'updateApp').mockResolvedValueOnce({ result: 'disabled' });
+    expect(await call('update_app', { machine: 'pc' })).toEqual({ machine: 'PC', result: 'disabled' });
+    expect(await call('update_server')).toEqual({ outcome: 'off' });
     vi.spyOn(app.get(MachinesService), 'info').mockResolvedValueOnce({
       appVersion: '0.1.0-dev.15',
       platform: 'win32',

@@ -161,7 +161,7 @@ Claude kann damit in allen freigegebenen Projekten:
 - mit dem Orchestrator schreiben und seine Antworten lesen
 - das Board betreiben: Projekt pausieren und fortsetzen, Zahl paralleler Agenten ändern, Spalten anlegen, umbenennen, verschieben und leere löschen, Tickets löschen, suchen und aus dem Archiv holen
 - Rechner-Status sehen und anpingen, Benachrichtigungen lesen und abhaken, Doku und Entscheidungen durchsuchen
-- Versionen prüfen (Server, neuestes Release, App-Version jedes Rechners) und Einstellungen lesen: die des Servers samt Agenten-Konfiguration je Projekt und die der App auf einem Rechner
+- Versionen prüfen (Server, neuestes Release, App-Version jedes Rechners), Updates von Server und App anstoßen (nur mit eingeschaltetem Auto-Update) und Einstellungen lesen: die des Servers samt Agenten-Konfiguration je Projekt und die der App auf einem Rechner
 
 Bewusst nicht: Tokens und Passwörter sehen oder ändern (Rechner, Claude, Connector, Neo4j). Claude sieht nur, ob einer gesetzt ist und die Konfiguration ändern (Agenten-Einstellungen, Repo-Pfad, Rechner-Zuordnung, Webhook, Nutzer).
 
