@@ -1,0 +1,455 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { eq } from 'drizzle-orm';
+import type { Project, Ticket } from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { agentRuns, comments, oauthGrants, runActivity, tickets } from '../db/schema';
+import { NotificationsService } from '../notifications/notifications.service';
+import { DocsService } from '../docs/docs.service';
+import { createTestApp, signIn } from '../test-utils';
+import { BoardService } from '../board/board.service';
+
+const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+
+describe('MCP connector (OAuth + tools)', () => {
+  let app: NestFastifyApplication;
+  let cookies: Record<string, string>;
+  let cozy: Project;
+  let other: Project;
+
+  const inject = (method: 'GET' | 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown, headers?: Record<string, string>) =>
+    app.inject({ method, url, payload: body as object, cookies, headers });
+  const form = (body: Record<string, string>) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/oauth/token',
+      payload: new URLSearchParams(body).toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+
+  const pkce = () => {
+    const verifier = randomBytes(32).toString('base64url');
+    return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
+  };
+
+  async function register(redirects = [CALLBACK, 'http://localhost/callback']) {
+    const res = await inject('POST', '/api/oauth/register', { client_name: 'Claude', redirect_uris: redirects });
+    expect(res.statusCode, res.body).toBe(201);
+    return res.json<{ client_id: string }>().client_id;
+  }
+
+  function params(clientId: string, challenge: string, redirect = CALLBACK) {
+    return {
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: redirect,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'xyz',
+    };
+  }
+
+  /** Full flow up to tokens; `projectIds` null = all projects. */
+  async function connect(projectIds: string[] | null = null) {
+    const clientId = await register();
+    const { verifier, challenge } = pkce();
+    const p = params(clientId, challenge);
+    const res = await inject('POST', '/api/oauth/consent', { params: p, allow: true, projectIds });
+    expect(res.statusCode, res.body).toBe(200);
+    const back = new URL(res.json<{ redirect: string }>().redirect);
+    expect(back.searchParams.get('state')).toBe('xyz');
+    const tok = await form({
+      grant_type: 'authorization_code',
+      code: back.searchParams.get('code')!,
+      code_verifier: verifier,
+      client_id: clientId,
+      redirect_uri: CALLBACK,
+    });
+    expect(tok.statusCode, tok.body).toBe(200);
+    return { clientId, ...tok.json<{ access_token: string; refresh_token: string; expires_in: number }>() };
+  }
+
+  async function mcp(token: string) {
+    await app.listen(0, '127.0.0.1');
+    const address = (await app.getUrl()).replace('[::1]', '127.0.0.1');
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${address}/api/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${token}` } },
+      }),
+    );
+    const call = async <T = unknown>(name: string, args: Record<string, unknown> = {}) => {
+      const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+      if (r.isError) throw new Error(r.content[0]!.text);
+      return JSON.parse(r.content[0]!.text) as T;
+    };
+    return { client, call };
+  }
+
+  beforeEach(async () => {
+    app = await createTestApp();
+    cookies = await signIn(app);
+    cozy = (await inject('POST', '/api/projects', { name: 'Cozy Business', key: 'cozy' })).json();
+    other = (await inject('POST', '/api/projects', { name: 'Geheim', key: 'geh' })).json();
+  });
+  afterEach(() => app.close());
+
+  it('serves discovery metadata and answers 401 with a resource_metadata pointer', async () => {
+    const pr = (await inject('GET', '/.well-known/oauth-protected-resource/api/mcp')).json();
+    expect(pr).toMatchObject({ resource: 'http://localhost:80/api/mcp', authorization_servers: ['http://localhost:80'] });
+    expect((await inject('GET', '/.well-known/oauth-protected-resource')).json()).toEqual(pr);
+    const as = (await inject('GET', '/.well-known/oauth-authorization-server')).json();
+    expect(as).toMatchObject({
+      issuer: 'http://localhost:80',
+      registration_endpoint: 'http://localhost:80/api/oauth/register',
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'],
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/mcp', payload: {} });
+    expect(res.statusCode).toBe(401);
+    expect(res.headers['www-authenticate']).toBe(
+      'Bearer resource_metadata="http://localhost:80/.well-known/oauth-protected-resource/api/mcp", scope="hivemind"',
+    );
+    const bad = await app.inject({ method: 'POST', url: '/api/mcp', headers: { authorization: 'Bearer nope' } });
+    expect(bad.statusCode).toBe(401);
+  });
+
+  it('uses PUBLIC_URL when set', async () => {
+    await app.close();
+    app = await createTestApp({ publicUrl: 'https://hive.example.com/' });
+    const pr = (await app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource' })).json();
+    expect(pr.resource).toBe('https://hive.example.com/api/mcp');
+  });
+
+  it('registers clients and validates the authorize request before redirecting', async () => {
+    const bad = await inject('POST', '/api/oauth/register', { redirect_uris: ['http://evil.example/cb'] });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toBe('invalid_client_metadata');
+    const unnamed = (await inject('POST', '/api/oauth/register', { redirect_uris: [CALLBACK] })).json();
+    expect(unnamed.client_name).toBe('MCP-Client');
+
+    const clientId = await register();
+    const { challenge } = pkce();
+    const qs = (p: Record<string, string>) => new URLSearchParams(p).toString();
+    const ok = await inject('GET', `/api/oauth/authorize?${qs(params(clientId, challenge))}`);
+    expect(ok.statusCode).toBe(302);
+    expect(ok.headers.location).toMatch(/^\/oauth\/consent\?response_type=code&client_id=/);
+    // Claude Code: loopback on any port
+    const loop = await inject('GET', `/api/oauth/authorize?${qs(params(clientId, challenge, 'http://localhost:5123/callback'))}`);
+    expect(loop.statusCode).toBe(302);
+    const wrong = await inject('GET', `/api/oauth/authorize?${qs(params(clientId, challenge, 'https://evil.example/cb'))}`);
+    expect(wrong.statusCode).toBe(400);
+    const unknown = await inject('GET', `/api/oauth/authorize?${qs(params('hm_c_nope', challenge))}`);
+    expect(unknown.statusCode).toBe(404);
+    const plain = await inject('GET', `/api/oauth/authorize?${qs({ ...params(clientId, challenge), code_challenge_method: 'plain' })}`);
+    expect(plain.statusCode).toBe(400);
+
+    const info = (await inject('GET', `/api/oauth/consent?${qs(params(clientId, challenge))}`)).json();
+    expect(info).toMatchObject({ clientName: 'Claude', redirectHost: 'claude.ai', loopbackOnly: false });
+    expect(info.projects.map((p: { key: string }) => p.key)).toEqual(['COZY', 'GEH']);
+    const anon = await app.inject({ method: 'GET', url: `/api/oauth/consent?${qs(params(clientId, challenge))}` });
+    expect(anon.statusCode).toBe(401);
+  });
+
+  it('flags clients that only have loopback redirects', async () => {
+    const clientId = await register(['http://127.0.0.1/callback']);
+    const { challenge } = pkce();
+    const q = new URLSearchParams(params(clientId, challenge, 'http://127.0.0.1:9999/callback')).toString();
+    expect((await inject('GET', `/api/oauth/consent?${q}`)).json().loopbackOnly).toBe(true);
+  });
+
+  it('denies, checks PKCE, refuses replays and unknown projects', async () => {
+    const clientId = await register();
+    const { verifier, challenge } = pkce();
+    const p = params(clientId, challenge);
+    const denied = (await inject('POST', '/api/oauth/consent', { params: p, allow: false, projectIds: null })).json();
+    expect(denied.redirect).toBe(`${CALLBACK}?state=xyz&error=access_denied`);
+    const ghost = await inject('POST', '/api/oauth/consent', {
+      params: p,
+      allow: true,
+      projectIds: ['00000000-0000-4000-8000-000000000000'],
+    });
+    expect(ghost.statusCode).toBe(400);
+
+    const codeOf = async () =>
+      new URL((await inject('POST', '/api/oauth/consent', { params: p, allow: true, projectIds: null })).json().redirect)
+        .searchParams.get('code')!;
+    const exchange = (code: string, extra: Record<string, string> = {}) =>
+      form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: CALLBACK, ...extra });
+
+    const wrongVerifier = await exchange(await codeOf(), { code_verifier: 'x'.repeat(43) });
+    expect(wrongVerifier.json()).toMatchObject({ error: 'invalid_grant' });
+    const wrongRedirect = await exchange(await codeOf(), { redirect_uri: 'http://localhost/callback' });
+    expect(wrongRedirect.json().error).toBe('invalid_grant');
+    const code = await codeOf();
+    const ok = await exchange(code);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers['cache-control']).toBe('no-store');
+    expect(ok.json()).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'hivemind' });
+    expect((await exchange(code)).statusCode).toBe(400); // single use
+    expect((await form({ grant_type: 'authorization_code' })).json().error).toBe('invalid_request');
+    expect((await form({ grant_type: 'password' })).json().error).toBe('unsupported_grant_type');
+    expect((await app.inject({ method: 'POST', url: '/api/oauth/token' })).json().error).toBe('unsupported_grant_type');
+    expect((await form({ grant_type: 'refresh_token' })).json().error).toBe('invalid_request');
+  });
+
+  it('lets only one of two parallel refreshes with the same token win', async () => {
+    const t = await connect();
+    expect((await inject('GET', '/api/oauth/grants')).json()[0].lastUsedAt).toBeNull();
+    const both = await Promise.all(
+      [1, 2].map(() => form({ grant_type: 'refresh_token', refresh_token: t.refresh_token })),
+    );
+    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 400]);
+  });
+
+  it('rotates refresh tokens and revokes the grant from the settings', async () => {
+    const t = await connect();
+    const next = await form({ grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id: t.clientId });
+    expect(next.statusCode, next.body).toBe(200);
+    const fresh = next.json<{ access_token: string; refresh_token: string }>();
+    expect(fresh.refresh_token).not.toBe(t.refresh_token);
+    expect((await form({ grant_type: 'refresh_token', refresh_token: t.refresh_token })).json().error).toBe('invalid_grant');
+    const otherClient = await form({ grant_type: 'refresh_token', refresh_token: fresh.refresh_token, client_id: 'hm_c_x' });
+    expect(otherClient.json().error).toBe('invalid_grant');
+
+    const ping = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${fresh.access_token}`, accept: 'application/json, text/event-stream' },
+        payload: { jsonrpc: '2.0', id: 1, method: 'ping' },
+      });
+    expect((await ping()).statusCode).toBe(200);
+
+    const grants = (await inject('GET', '/api/oauth/grants')).json();
+    expect(grants).toEqual([expect.objectContaining({ clientName: 'Claude', projects: null })]);
+    expect(grants[0].lastUsedAt).not.toBeNull();
+    expect((await inject('DELETE', `/api/oauth/grants/${grants[0].id}`)).statusCode).toBe(204);
+    expect((await inject('DELETE', `/api/oauth/grants/${grants[0].id}`)).statusCode).toBe(404);
+    expect((await ping()).statusCode).toBe(401);
+    expect((await inject('GET', '/api/oauth/grants')).json()).toEqual([]);
+    expect((await form({ grant_type: 'refresh_token', refresh_token: fresh.refresh_token })).json().error).toBe('invalid_grant');
+  });
+
+  it('rejects expired access tokens', async () => {
+    const t = await connect();
+    await app.get<Db>(DB).update(oauthGrants).set({ accessExpiresAt: new Date(0) });
+    const res = await app.inject({ method: 'POST', url: '/api/mcp', headers: { authorization: `Bearer ${t.access_token}` } });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('works the board through the MCP tools, limited to the allowed projects', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const names = (await client.listTools()).tools.map((x) => x.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['list_projects', 'get_board', 'create_ticket', 'answer_question', 'ask_orchestrator']),
+    );
+
+    const created = await call<{ key: string }>('create_ticket', {
+      project: 'cozy',
+      title: 'Login-Seite',
+      description: 'Formular bauen',
+      column: 'Bereit',
+      storyPoints: 3,
+    });
+    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', points: 3 });
+    await call('create_ticket', { project: 'COZY', title: 'Zweites' });
+    await expect(call('create_ticket', { project: 'GEH', title: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
+    await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Neu/);
+
+    const projectsList = await call<{ key: string; tickets: number; openQuestions: number }[]>('list_projects');
+    expect(projectsList).toEqual([{ key: 'COZY', name: 'Cozy Business', tickets: 2, openQuestions: 0 }]);
+
+    const board = await call<{ columns: { name: string; tickets: { key: string; agent: string | null }[] }[] }>('get_board', {
+      project: 'COZY',
+    });
+    const bereit = board.columns.find((c) => c.name === 'Bereit')!;
+    expect(bereit.tickets.map((x) => x.key)).toEqual(['COZY-1']);
+    expect(bereit.tickets[0]!.agent).toBe('developer: queued');
+    await expect(call('get_board', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+
+    await call('update_ticket', { ticket: 'COZY-1', title: 'Login-Seite bauen', storyPoints: null });
+    await expect(call('update_ticket', { ticket: 'COZY-1' })).rejects.toThrow(/Nichts zu ändern/);
+    await call('comment_ticket', { ticket: 'COZY-1', text: 'Bitte mit 2FA' });
+    const brief = await call<{ title: string; comments: { by: string; text: string }[]; column: string; runs: unknown[] }>(
+      'get_ticket',
+      { ticket: 'COZY-1' },
+    );
+    expect(brief).toMatchObject({ title: 'Login-Seite bauen', column: 'Bereit', points: null });
+    expect(brief.comments).toEqual([expect.objectContaining({ by: 'Claude (Connector)', text: 'Bitte mit 2FA' })]);
+    expect(brief.runs).toHaveLength(1);
+
+    expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
+    expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
+    expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toEqual({ queued: false });
+    expect(await call('queue_state')).toMatchObject({ pausedUntil: null });
+
+    // an agent question, answered through the connector
+    const boardSvc = app.get(BoardService);
+    const wait = (await call<{ columns: { name: string }[] }>('get_board', { project: 'COZY' })).columns.find(
+      (c) => c.name === 'Rückfrage',
+    );
+    expect(wait).toBeDefined();
+    await boardSvc.addComment('COZY-1', { role: 'developer', name: 'Entwickler' }, 'Frage', {
+      title: 'Welches Login?',
+      questions: [
+        {
+          id: 'kind',
+          type: 'single',
+          label: 'Art',
+          options: [
+            { value: 'pw', label: 'Passwort' },
+            { value: 'sso', label: 'SSO' },
+          ],
+        },
+      ],
+      returnColumnId: bereit && (await boardSvc.columnByName(cozy.id, 'Bereit'))!.id,
+    } as never);
+    const open = await call<{ ticket: string; title: string; questions: { id: string }[] }[]>('list_open_questions');
+    expect(open).toEqual([expect.objectContaining({ ticket: 'COZY-1', title: 'Welches Login?', askedBy: 'Entwickler' })]);
+    expect(await call('list_open_questions', { project: 'COZY' })).toHaveLength(1);
+    expect((await call<{ openQuestion: { title: string } }>('get_ticket', { ticket: 'COZY-1', full: true })).openQuestion.title).toBe(
+      'Welches Login?',
+    );
+    expect(await call('answer_question', { ticket: 'COZY-1', answers: { kind: 'pw' } })).toEqual({ answered: true });
+    await expect(call('answer_question', { ticket: 'COZY-1', answers: { kind: 'pw' } })).rejects.toThrow(/keine offene Rückfrage/);
+    expect(await call('list_open_questions')).toEqual([]);
+    const [answered] = await app.get<Db>(DB).select().from(comments).where(eq(comments.body, 'Frage'));
+    expect(answered!.answers).toEqual({ kind: 'pw' });
+
+    const moved = await call<Ticket>('move_ticket', { ticket: 'COZY-2', column: 'in arbeit' });
+    expect(moved.key).toBe('COZY-2');
+    await expect(call('move_ticket', { ticket: 'COZY-2', column: 'Weg' })).rejects.toThrow(/gibt es nicht/);
+
+    expect(await call('ask_orchestrator', { project: 'COZY', message: 'Was ist offen?' })).toHaveProperty('id');
+    const chat = await call<{ busy: boolean; messages: { role: string; text: string }[] }>('read_orchestrator_chat', {
+      project: 'COZY',
+      limit: 5,
+    });
+    expect(chat.messages).toEqual([expect.objectContaining({ role: 'user', text: 'Was ist offen?' })]);
+    expect(await call('read_orchestrator_chat', { project: 'COZY' })).toHaveProperty('busy');
+    await expect(call('ask_orchestrator', { project: 'GEH', message: 'x' })).rejects.toThrow(/Kein Zugriff/);
+    await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    await expect(call('comment_ticket', { ticket: 'GEH-1', text: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
+    expect(other.key).toBe('GEH');
+    await client.close();
+  });
+
+  it('tells what the agents are doing right now', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const created = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Login' });
+    await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    const runs = await call<{ ticket: string; status: string; waitReason: string; tokens: unknown }[]>('list_runs');
+    expect(runs).toEqual([expect.objectContaining({ ticket: created.key, status: 'queued', tokens: null })]);
+    expect(runs[0]!.waitReason).toMatch(/Kein Rechner/);
+    expect(await call('list_runs', { project: 'COZY' })).toHaveLength(1);
+    await expect(call('list_runs', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+
+    // a log with numbers
+    const db = app.get<Db>(DB);
+    const [run] = await db.select().from(agentRuns);
+    await db.update(agentRuns).set({ status: 'running', live: { inputTokens: 10, outputTokens: 5, cacheTokens: 900, turns: 2, step: 'liest a.ts', at: new Date().toISOString() } });
+    await db.insert(runActivity).values([
+      { runId: run!.id, at: new Date(), kind: 'read', summary: 'liest a.ts', tool: 'Read' },
+      { runId: run!.id, at: new Date(), kind: 'result', summary: 'ok', detail: 'export const a = 1', ok: true },
+      { runId: run!.id, at: new Date(), kind: 'denied', summary: 'abgelehnt', ok: false },
+    ]);
+    const live = await call<{ step: string; tokens: { neu: number; cache: number } }[]>('list_runs');
+    expect(live[0]).toMatchObject({ step: 'liest a.ts', tokens: { neu: 15, cache: 900 } });
+    const log = await call<{ run: { step: string }; entries: { text: string; detail?: string; ok?: boolean }[] }>('get_run_activity', { ticket: created.key });
+    expect(log.run.step).toBe('liest a.ts');
+    expect(log.entries.map((e) => e.text)).toEqual(['liest a.ts', 'ok', 'abgelehnt']);
+    expect(log.entries[1]).not.toHaveProperty('detail');
+    expect(log.entries[2]!.ok).toBe(false);
+    const detailed = await call<{ entries: { detail?: string }[] }>('get_run_activity', { ticket: created.key, detail: true, last: 2 });
+    expect(detailed.entries).toHaveLength(2);
+    expect(detailed.entries[0]!.detail).toBe('export const a = 1');
+    await db.update(agentRuns).set({ live: null });
+    expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
+    // a ticket without runs
+    await db.delete(agentRuns);
+    expect(await call('get_run_activity', { ticket: created.key })).toEqual({ run: null, entries: [] });
+    await client.close();
+  });
+
+  it('runs the board: pause, agent count, columns, delete, archive, machines, notifications, docs', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const db = app.get<Db>(DB);
+
+    expect(await call('get_project', { project: 'COZY' })).toMatchObject({ key: 'COZY', paused: false, machine: null });
+    const machine = (await inject('POST', '/api/machines', { name: 'PC', token: 'hm_mt_' + 'z'.repeat(43) })).json();
+    await inject('POST', '/api/machines', { name: 'Alt', token: 'hm_mt_' + 'y'.repeat(43) });
+    const old = (await inject('GET', '/api/machines')).json().find((m: { name: string }) => m.name === 'Alt');
+    await inject('DELETE', `/api/machines/${old.id}`);
+    await inject('PATCH', '/api/projects/COZY', { machineId: machine.id });
+    expect(await call('get_project', { project: 'COZY' })).toMatchObject({ machine: { name: 'PC', online: false } });
+    expect(await call('list_machines')).toEqual([expect.objectContaining({ name: 'PC', online: false })]);
+    await expect(call('ping_machine', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
+    await expect(call('ping_machine', { machine: 'pc' })).rejects.toThrow();
+
+    expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
+    expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3 });
+    await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
+
+    expect(await call('create_column', { project: 'COZY', name: 'Parkplatz' })).toMatchObject({ name: 'Parkplatz' });
+    expect(await call<string[]>('update_column', { project: 'COZY', column: 'parkplatz', name: 'Später' })).toContain('Später');
+    expect((await call<string[]>('update_column', { project: 'COZY', column: 'Später', position: 0 }))[0]).toBe('Später');
+    await expect(call('update_column', { project: 'COZY', column: 'Später' })).rejects.toThrow(/Nichts zu ändern/);
+    expect(await call('delete_column', { project: 'COZY', column: 'Später' })).toEqual({ deleted: 'Später' });
+
+    const doomed = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Weg damit' });
+    const kept = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Login archiviert' });
+    expect(await call('delete_ticket', { ticket: doomed.key })).toEqual({ deleted: doomed.key });
+    await db.update(tickets).set({ archivedAt: new Date() }).where(eq(tickets.title, 'Login archiviert'));
+    expect(await call<{ archived: boolean }[]>('search_tickets', { project: 'COZY', query: 'Login' })).toEqual([
+      expect.objectContaining({ key: kept.key, archived: true }),
+    ]);
+    expect(await call('search_tickets', { project: 'COZY', query: 'Login', scope: 'active' })).toEqual([]);
+    expect(await call('restore_ticket', { ticket: kept.key })).toMatchObject({ key: kept.key });
+
+    const notes = app.get(NotificationsService);
+    await notes.create('ready', 'Fertig', null);
+    const geh = await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    await notes.create('question', 'Geheime Frage', geh.id);
+    const list = await call<{ id: string; title: string; read: boolean }[]>('list_notifications');
+    expect(list.map((n) => n.title)).toContain('Fertig');
+    expect(list.map((n) => n.title)).not.toContain('Geheime Frage');
+    expect(await call('mark_notifications_read', { ids: [list[0]!.id] })).toEqual({ ok: true });
+    expect((await call<unknown[]>('list_notifications', { unreadOnly: true })).length).toBe(list.length - 1);
+    await call('mark_notifications_read');
+    expect(await call('list_notifications', { unreadOnly: true })).toEqual([]);
+
+    const docs = app.get(DocsService) as unknown as { search: unknown; expand: unknown };
+    docs.search = async () => [{ id: 'd1', title: 'Entscheidung', score: 0.9 }];
+    docs.expand = async (_p: string, id: string) => (id === 'd1' ? { node: { id: 'd1' }, related: [] } : null);
+    expect(await call('search_docs', { project: 'COZY', query: 'Login' })).toEqual([expect.objectContaining({ id: 'd1' })]);
+    expect(await call('expand_doc', { project: 'COZY', id: 'd1' })).toMatchObject({ node: { id: 'd1' } });
+    await expect(call('expand_doc', { project: 'COZY', id: 'nope' })).rejects.toThrow(/nicht gefunden/);
+    await client.close();
+  });
+
+  it('sees every project when access is not limited', async () => {
+    const t = await connect(null);
+    const { client, call } = await mcp(t.access_token);
+    await call('create_ticket', { project: 'GEH', title: 'Auch hier' });
+    expect((await call<{ key: string }[]>('list_projects')).map((p) => p.key)).toEqual(['COZY', 'GEH']);
+    expect(await call('list_open_questions')).toEqual([]);
+    await client.close();
+  });
+
+  it('returns no questions for a grant whose project list is empty', async () => {
+    const t = await connect([cozy.id]);
+    await app.get<Db>(DB).update(oauthGrants).set({ projectIds: [] });
+    const { client, call } = await mcp(t.access_token);
+    expect(await call('list_open_questions')).toEqual([]);
+    expect((await inject('GET', '/api/oauth/grants')).json()[0].projects).toEqual([]);
+    await client.close();
+  });
+});

@@ -18,6 +18,27 @@ export const worktreePath = (repoPath: string, branch: string): string =>
   join(dirname(repoPath), '.hivemind-worktrees', basename(repoPath), branch);
 
 /**
+ * HIVE-28: after the reviewer merged, drop worktree and branch. Only when the branch is really contained in
+ * origin/<base>; otherwise (rejected, aborted) everything stays. Returns whether it cleaned up.
+ */
+export async function cleanupMergedWorktree(
+  repoPath: string,
+  branch: string,
+  base: string,
+  run: Git = git,
+): Promise<boolean> {
+  try {
+    await run(repoPath, ['fetch', 'origin', base]);
+    await run(repoPath, ['merge-base', '--is-ancestor', branch, `origin/${base}`]);
+    await run(repoPath, ['worktree', 'remove', '--force', worktreePath(repoPath, branch)]);
+    await run(repoPath, ['branch', '-D', branch]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
  */
@@ -64,20 +85,30 @@ export async function fetchBase(repoPath: string, base: string, run: Git = git):
   }
 }
 
+/** HIVE-43: the consultant's read-only checkout of origin/<base>, next to the ticket worktrees. */
+export const baseWorktreePath = (repoPath: string): string => worktreePath(repoPath, '_base');
+
 /**
- * Consultant works in the user's own checkout: fetch, but never pull. Returns notes for the run log
- * (fetch failure, checkout behind origin).
+ * HIVE-43: the consultant never reads the user's own (maybe stale) checkout. It gets a detached worktree
+ * that is set to the freshly fetched origin/<base> before every run. The user's checkout is never touched.
+ * Fetch failures are noted and the last state is used.
  */
-export async function checkRepoFresh(repoPath: string, base: string, run: Git = git): Promise<string[]> {
-  const notes: string[] = [];
-  const warning = await fetchBase(repoPath, base, run);
-  if (warning) notes.push(warning);
-  const behind = await run(repoPath, ['rev-list', '--count', `HEAD..origin/${base}`]).catch(() => '0');
-  const n = Number.parseInt(behind.trim(), 10);
-  if (n > 0) {
-    notes.push(
-      `Der Checkout liegt ${n} Commit(s) hinter origin/${base}. Es wird nicht automatisch gepullt, Dateien können veraltet sein.`,
-    );
-  }
-  return notes;
+export async function ensureBaseWorktree(
+  repoPath: string,
+  base: string,
+  run: Git = git,
+  exists: (p: string) => boolean = existsSync,
+  note: (msg: string) => void | Promise<void> = () => undefined,
+): Promise<string> {
+  const dir = baseWorktreePath(repoPath);
+  const fetched = await fetchBase(repoPath, base, run);
+  if (fetched) await note(fetched);
+  const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]).then(
+    () => true,
+    () => false,
+  );
+  const target = hasRemote ? `origin/${base}` : base;
+  if (exists(dir)) await run(dir, ['checkout', '--detach', '--force', target]);
+  else await run(repoPath, ['worktree', 'add', '--detach', dir, target]);
+  return dir;
 }

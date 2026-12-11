@@ -8,9 +8,11 @@ import { parseStored, tunnelUrl, validateSettings, type Settings } from '../sett
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
-import { checkRepoFresh, ensureWorktree } from '../git';
+import { cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
+import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
+import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
 import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
 
@@ -56,14 +58,39 @@ function setState(next: ConnectionState) {
   win?.webContents.send('tunnel:state', state);
 }
 
+/** HIVE-40: output filter for noisy commands, written next to the settings (a real file outside app.asar). */
+let filterPath: string | undefined;
+function outputFilter(): string | undefined {
+  if (filterPath) return filterPath;
+  try {
+    const p = join(app.getPath('userData'), 'hm-output-filter.cjs');
+    writeFileSync(p, FILTER_SCRIPT);
+    filterPath = p;
+  } catch (e) {
+    console.warn('Ausgabe-Filter nicht geschrieben:', e);
+  }
+  return filterPath;
+}
+
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
-  ensureWorktree: (repo, branch, base, warn) => ensureWorktree(repo, branch, base, undefined, undefined, warn),
-  checkRepo: (repo, base) => checkRepoFresh(repo, base),
+  cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
+  // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
+  ensureWorktree: async (repo, branch, base, note) => {
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note);
+    if (problem) {
+      console.warn(problem);
+      note?.(problem);
+    }
+    return dir;
+  },
+  baseWorktree: (repo, base, note) => ensureBaseWorktree(repo, base, undefined, undefined, note),
   readFile: (p) => readFile(p),
+  filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;

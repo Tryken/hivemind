@@ -155,7 +155,7 @@ export class DocGraphRepository {
         `OPTIONAL MATCH (d)-[:BELONGS_TO {projectId: $projectId}]->(t:Ticket {projectId: $projectId}) ` +
         `OPTIONAL MATCH (d)-[c:REFERS_TO_CODE {projectId: $projectId}]->(s:CodeSymbol {projectId: $projectId}) ` +
         `RETURN d.id AS id, d.title AS title, d.summary AS summary, t.title AS ticket, ` +
-        `collect(DISTINCT c.path + '#' + coalesce(c.symbol, '')) AS symbols ORDER BY d.title LIMIT $limit`,
+        `collect(DISTINCT c.path + '#' + coalesce(c.symbol, '')) AS symbols ORDER BY title LIMIT $limit`,
       { limit: 200 },
     );
     return rows.map((r) => ({

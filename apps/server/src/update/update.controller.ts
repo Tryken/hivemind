@@ -1,0 +1,34 @@
+import { Body, Controller, Get, HttpCode, Post, Put, UseGuards } from '@nestjs/common';
+import { SetUpdateWebhookInputSchema, type UpdateStatus, type UpdateTriggerResult } from '@ab/shared';
+import { AdminGuard } from '../auth/admin.guard';
+import { parseBody } from '../common/zod';
+import { UpdateService } from './update.service';
+
+/** HIVE-16: every route is admin-only (AdminGuard after the global AuthGuard). */
+@Controller('server/update')
+@UseGuards(AdminGuard)
+export class UpdateController {
+  constructor(private readonly update: UpdateService) {}
+
+  @Get()
+  status(): Promise<UpdateStatus> {
+    return this.update.status();
+  }
+
+  @Post('check')
+  @HttpCode(200)
+  check(): Promise<UpdateStatus> {
+    return this.update.check();
+  }
+
+  @Put('webhook')
+  webhook(@Body() body: unknown): Promise<UpdateStatus> {
+    return this.update.configure(parseBody(SetUpdateWebhookInputSchema, body).url);
+  }
+
+  @Post('run')
+  @HttpCode(200)
+  run(): Promise<UpdateTriggerResult> {
+    return this.update.run();
+  }
+}

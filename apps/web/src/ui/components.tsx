@@ -161,6 +161,7 @@ const ROLE: Record<AgentRole, [string, string, string]> = {
   orchestrator: ['O', 'Orchestrator', 'bg-accent text-on-accent'],
   consultant: ['C', 'Consultant', 'bg-wait-soft text-wait'],
   developer: ['E', 'Entwickler', 'bg-run-soft text-run'],
+  reviewer: ['R', 'Reviewer', 'bg-accent-soft text-accent'],
   human: ['Du', 'Du', 'bg-ink text-bg'],
 };
 export function AgentAvatar({ role, initials, small }: { role: AgentRole; initials?: string; small?: boolean }) {

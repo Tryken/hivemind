@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import {
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
@@ -8,9 +8,11 @@ import {
   type RunnableRole,
   type RunRole,
   type RunStatus,
+  type RunActivity,
+  type RunProgress,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, projects, tickets } from '../db/schema';
+import { agentRuns, projects, runActivity, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
@@ -32,6 +34,20 @@ export const toRun = (r: RunRow): AgentRun => ({
   startedAt: iso(r.startedAt),
   finishedAt: iso(r.finishedAt),
   createdAt: r.createdAt.toISOString(),
+  live: r.live ?? null,
+});
+
+export const ACTIVITY_MAX_PER_RUN = 2000;
+export const ACTIVITY_KEEP_DAYS = 30;
+type ActivityRow = typeof runActivity.$inferSelect;
+export const toActivity = (a: ActivityRow): RunActivity => ({
+  id: a.id,
+  at: a.at.toISOString(),
+  kind: a.kind as RunActivity['kind'],
+  ...(a.tool ? { tool: a.tool } : {}),
+  summary: a.summary,
+  ...(a.detail !== null ? { detail: a.detail } : {}),
+  ...(a.ok !== null ? { ok: a.ok } : {}),
 });
 
 /** F-14 run records. Status changes always go through here so the board sees them live. */
@@ -124,8 +140,15 @@ export class RunsService {
     return row;
   }
 
+  /** Start order: orchestrator chats first, then by ticket priority (1 dringend … 4 niedrig), then oldest first. */
   async queued(): Promise<RunRow[]> {
-    return this.db.select().from(agentRuns).where(eq(agentRuns.status, 'queued')).orderBy(asc(agentRuns.createdAt));
+    const rows = await this.db
+      .select({ run: agentRuns })
+      .from(agentRuns)
+      .leftJoin(tickets, eq(tickets.id, agentRuns.ticketId))
+      .where(eq(agentRuns.status, 'queued'))
+      .orderBy(asc(sql`coalesce(${tickets.priority}, 0)`), asc(agentRuns.createdAt));
+    return rows.map((r) => r.run);
   }
 
   async countRunning(projectId: string): Promise<number> {
@@ -135,6 +158,15 @@ export class RunsService {
       .where(
         and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running'), ne(agentRuns.role, 'orchestrator')),
       );
+    return r!.n;
+  }
+
+  /** All runs running right now (incl. orchestrator chat): a restart would abort every one. */
+  async countAllRunning(): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentRuns)
+      .where(eq(agentRuns.status, 'running'));
     return r!.n;
   }
 
@@ -159,7 +191,13 @@ export class RunsService {
     const done = status === 'queued' || status === 'running' ? null : new Date();
     const [row] = await this.db
       .update(agentRuns)
-      .set({ status, error, finishedAt: done, ...(status === 'queued' ? { startedAt: null, machineId: null } : {}) })
+      .set({
+        status,
+        error,
+        finishedAt: done,
+        ...(status === 'running' ? {} : { live: null }),
+        ...(status === 'queued' ? { startedAt: null, machineId: null } : {}),
+      })
       .where(eq(agentRuns.id, id))
       .returning();
     return this.publish(row!);
@@ -182,7 +220,7 @@ export class RunsService {
   async requeueMachine(machineId: string): Promise<number> {
     const rows = await this.db
       .update(agentRuns)
-      .set({ status: 'queued', startedAt: null, machineId: null })
+      .set({ status: 'queued', startedAt: null, machineId: null, live: null })
       .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running')))
       .returning();
     for (const r of rows) this.publish(r);
@@ -193,7 +231,7 @@ export class RunsService {
   async requeueServerRuns(): Promise<number> {
     const rows = await this.db
       .update(agentRuns)
-      .set({ status: 'queued', startedAt: null })
+      .set({ status: 'queued', startedAt: null, live: null })
       .where(and(eq(agentRuns.location, 'server'), eq(agentRuns.status, 'running')))
       .returning();
     for (const r of rows) this.publish(r);
@@ -220,6 +258,7 @@ export class RunsService {
         outputTokens: run.outputTokens + result.usage.outputTokens,
         cacheTokens: run.cacheTokens + result.usage.cacheTokens,
         finishedAt: status === 'queued' ? null : new Date(),
+        live: null,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),
       })
       .where(eq(agentRuns.id, run.id))
@@ -231,6 +270,70 @@ export class RunsService {
         run.ticketId,
       );
     return this.publish(row!);
+  }
+
+  /** HIVE-24: live numbers and new log lines of a running run; old lines beyond the cap are dropped. */
+  async progress(run: RunRow, p: RunProgress): Promise<void> {
+    const live = { ...p.usage, turns: p.turns, step: p.step, at: new Date().toISOString() };
+    const [row] = await this.db.update(agentRuns).set({ live }).where(eq(agentRuns.id, run.id)).returning();
+    this.publish(row!);
+    if (p.entries.length === 0) return;
+    const inserted = await this.db
+      .insert(runActivity)
+      .values(
+        p.entries.map((e) => ({
+          runId: run.id,
+          at: new Date(e.at),
+          kind: e.kind,
+          tool: e.tool ?? null,
+          summary: e.summary,
+          detail: e.detail ?? null,
+          ok: e.ok ?? null,
+        })),
+      )
+      .returning();
+    const [edge] = await this.db
+      .select({ id: runActivity.id })
+      .from(runActivity)
+      .where(eq(runActivity.runId, run.id))
+      .orderBy(desc(runActivity.id))
+      .offset(ACTIVITY_MAX_PER_RUN)
+      .limit(1);
+    if (edge) await this.db.delete(runActivity).where(and(eq(runActivity.runId, run.id), lte(runActivity.id, edge.id)));
+    this.events.emit({
+      name: 'run.activity',
+      data: { runId: run.id, ticketId: run.ticketId, projectId: run.projectId, entries: inserted.map(toActivity) },
+    });
+  }
+
+  /** Log of a run, oldest first; `after` continues from a known line. */
+  async activity(runId: string, after = 0, limit = 500): Promise<RunActivity[]> {
+    await this.get(runId);
+    const rows = await this.db
+      .select()
+      .from(runActivity)
+      .where(and(eq(runActivity.runId, runId), gt(runActivity.id, after)))
+      .orderBy(asc(runActivity.id))
+      .limit(limit);
+    return rows.map(toActivity);
+  }
+
+  /** Logs of runs that ended more than ACTIVITY_KEEP_DAYS ago go away. */
+  async purgeActivity(now = Date.now()): Promise<void> {
+    const old = this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(lt(agentRuns.finishedAt, new Date(now - ACTIVITY_KEEP_DAYS * 86_400_000)));
+    await this.db.delete(runActivity).where(inArray(runActivity.runId, old));
+  }
+
+  /** Runs that are queued, running or waiting, over all projects (Agenten overview). */
+  async active(): Promise<RunRow[]> {
+    return this.db
+      .select()
+      .from(agentRuns)
+      .where(inArray(agentRuns.status, ['queued', 'running', 'waiting']))
+      .orderBy(asc(agentRuns.createdAt));
   }
 
   async ticketKeyOf(run: RunRow): Promise<string> {
