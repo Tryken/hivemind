@@ -19,6 +19,10 @@ import { RunControlService } from '../runs/run-control.service';
 import { QueueService } from '../runs/queue.service';
 import { ChatService } from '../runs/chat.service';
 import type { McpPrincipal } from '../oauth/oauth.service';
+import { ArchiveService } from '../board/archive.service';
+import { MachinesService } from '../machines/machines.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { DocsService } from '../docs/docs.service';
 
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
@@ -35,6 +39,10 @@ export class McpToolsService {
     private readonly control: RunControlService,
     private readonly queue: QueueService,
     private readonly chat: ChatService,
+    private readonly archive: ArchiveService,
+    private readonly machines: MachinesService,
+    private readonly notifications: NotificationsService,
+    private readonly docs: DocsService,
   ) {}
 
   /** A fresh server per request (stateless transport); every tool checks the principal's project list. */
@@ -211,6 +219,133 @@ export class McpToolsService {
       },
       true,
     );
+    // ---------- board operation (allowed: run the board; not allowed: tokens and configuration) ----------
+    tool(
+      'get_project',
+      'Stand eines Projekts: pausiert, Limit paralleler Agenten, Ausführungsort, Rechner, Projektdokument. Keine Tokens.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const machine = p.machineId ? (await this.machines.list()).find((m) => m.id === p.machineId) : undefined;
+        return {
+          key: p.key,
+          name: p.name,
+          paused: p.paused,
+          maxParallelAgents: p.maxParallelAgents,
+          runLocation: p.runLocation,
+          machine: machine ? { name: machine.name, online: machine.online, appVersion: machine.appVersion } : null,
+          projectDoc: p.projectDoc,
+        };
+      },
+      true,
+    );
+    tool('pause_project', 'Hält ein Projekt an (keine neuen Agenten) oder setzt es fort. Laufende Agenten laufen weiter.', { project: projectArg, paused: z.boolean() }, async (a) => {
+      const p = await this.project(who, a.project);
+      await this.board.updateProject(p.key, { paused: a.paused });
+      if (!a.paused) await this.queue.tick();
+      return { project: p.key, paused: a.paused };
+    });
+    tool(
+      'set_parallel_agents',
+      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
+      { project: projectArg, count: z.number().int().min(1).max(8) },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        await this.board.updateProject(p.key, { maxParallelAgents: a.count });
+        await this.queue.tick();
+        return { project: p.key, maxParallelAgents: a.count };
+      },
+    );
+    tool('create_column', 'Neue Spalte am Ende des Boards (ohne Agent).', { project: projectArg, name: z.string().trim().min(1).max(40) }, async (a) => {
+      const p = await this.project(who, a.project);
+      const c = await this.board.createColumn(p.key, { name: a.name });
+      return { name: c.name, position: c.position };
+    });
+    tool(
+      'update_column',
+      'Spalte umbenennen und/oder verschieben (Position ab 0).',
+      { project: projectArg, column: z.string().min(1).max(40), name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const col = await this.column(p.id, a.column);
+        if (a.name === undefined && a.position === undefined) throw new Error('Nichts zu ändern');
+        const cols = await this.board.updateColumn(col.id, { ...(a.name ? { name: a.name } : {}), ...(a.position !== undefined ? { position: a.position } : {}) });
+        return cols.map((c) => c.name);
+      },
+    );
+    tool('delete_column', 'Löscht eine leere Spalte.', { project: projectArg, column: z.string().min(1).max(40) }, async (a) => {
+      const p = await this.project(who, a.project);
+      await this.board.deleteColumn((await this.column(p.id, a.column)).id);
+      return { deleted: a.column };
+    });
+    s.registerTool(
+      'delete_ticket',
+      {
+        description: 'Löscht ein Ticket endgültig (mit Kommentaren und Anhängen). Ein laufender Agent wird gestoppt. Nur auf ausdrücklichen Wunsch.',
+        inputSchema: { ticket: ticketArg },
+        annotations: { destructiveHint: true },
+      },
+      (async (a: { ticket: string }) => {
+        await this.ticket(who, a.ticket);
+        await this.board.deleteTicket(a.ticket);
+        return text({ deleted: a.ticket });
+      }) as never,
+    );
+    tool('restore_ticket', 'Holt ein archiviertes Ticket zurück aufs Board.', { ticket: ticketArg }, async (a) => {
+      await this.ticket(who, a.ticket);
+      return brief(await this.archive.restore(a.ticket));
+    });
+    tool(
+      'search_tickets',
+      'Sucht Tickets eines Projekts nach Text (Titel, Beschreibung), auch im Archiv.',
+      { project: projectArg, query: z.string().trim().min(1).max(200), scope: z.enum(['all', 'active', 'archived']).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return (await this.archive.search(p.key, a.query, a.scope ?? 'all', 30)).map((t) => ({ ...brief(t), archived: !!t.archivedAt }));
+      },
+      true,
+    );
+    tool(
+      'list_machines',
+      'Verbundene Rechner: Name, online, App-Version, zuletzt gesehen. Keine Tokens.',
+      {},
+      async () =>
+        (await this.machines.list())
+          .filter((m) => !m.revokedAt)
+          .map((m) => ({ name: m.name, online: m.online, appVersion: m.appVersion, lastSeenAt: m.lastSeenAt })),
+      true,
+    );
+    tool('ping_machine', 'Prüft die Verbindung zu einem Rechner (per Name).', { machine: z.string().min(1).max(80) }, async (a) => {
+      const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+      if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+      return this.machines.ping(m.id);
+    });
+    tool(
+      'list_notifications',
+      'Benachrichtigungen (Rückfragen, fertige Tickets, Fehler, Limit), neueste zuerst.',
+      { unreadOnly: z.boolean().optional() },
+      async (a) => {
+        const keys = new Set((await this.board.listProjects()).filter((p) => this.allowed(who, p.id)).map((p) => p.key));
+        return (await this.notifications.list(50))
+          .filter((n) => (!a.unreadOnly || !n.read) && (n.projectKey === null || keys.has(n.projectKey)))
+          .map((n) => ({ id: n.id, kind: n.kind, title: n.title, ticket: n.ticketKey, at: n.createdAt, read: n.read }));
+      },
+      true,
+    );
+    tool('mark_notifications_read', 'Markiert Benachrichtigungen als gelesen (ohne ids: alle).', { ids: z.array(z.string().uuid()).max(100).optional() }, async (a) => {
+      await this.notifications.markRead(a.ids ?? 'all');
+      return { ok: true };
+    });
+    tool('search_docs', 'Sucht in der Projektdoku und den festgehaltenen Entscheidungen.', { project: projectArg, query: z.string().trim().min(1).max(300) }, async (a) => {
+      const p = await this.project(who, a.project);
+      return this.docs.search(p.id, a.query);
+    }, true);
+    tool('expand_doc', 'Details zu einem Treffer aus search_docs.', { project: projectArg, id: z.string().min(1).max(200) }, async (a) => {
+      const p = await this.project(who, a.project);
+      const node = await this.docs.expand(p.id, a.id);
+      if (!node) throw new NotFoundException('Eintrag nicht gefunden');
+      return node;
+    }, true);
     return s;
   }
 

@@ -6,7 +6,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import type { Project, Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, comments, oauthGrants, runActivity } from '../db/schema';
+import { agentRuns, comments, oauthGrants, runActivity, tickets } from '../db/schema';
+import { NotificationsService } from '../notifications/notifications.service';
+import { DocsService } from '../docs/docs.service';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
 
@@ -18,7 +20,7 @@ describe('MCP connector (OAuth + tools)', () => {
   let cozy: Project;
   let other: Project;
 
-  const inject = (method: 'GET' | 'POST' | 'DELETE', url: string, body?: unknown, headers?: Record<string, string>) =>
+  const inject = (method: 'GET' | 'POST' | 'DELETE' | 'PATCH', url: string, body?: unknown, headers?: Record<string, string>) =>
     app.inject({ method, url, payload: body as object, cookies, headers });
   const form = (body: Record<string, string>) =>
     app.inject({
@@ -372,6 +374,64 @@ describe('MCP connector (OAuth + tools)', () => {
     // a ticket without runs
     await db.delete(agentRuns);
     expect(await call('get_run_activity', { ticket: created.key })).toEqual({ run: null, entries: [] });
+    await client.close();
+  });
+
+  it('runs the board: pause, agent count, columns, delete, archive, machines, notifications, docs', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const db = app.get<Db>(DB);
+
+    expect(await call('get_project', { project: 'COZY' })).toMatchObject({ key: 'COZY', paused: false, machine: null });
+    const machine = (await inject('POST', '/api/machines', { name: 'PC', token: 'hm_mt_' + 'z'.repeat(43) })).json();
+    await inject('POST', '/api/machines', { name: 'Alt', token: 'hm_mt_' + 'y'.repeat(43) });
+    const old = (await inject('GET', '/api/machines')).json().find((m: { name: string }) => m.name === 'Alt');
+    await inject('DELETE', `/api/machines/${old.id}`);
+    await inject('PATCH', '/api/projects/COZY', { machineId: machine.id });
+    expect(await call('get_project', { project: 'COZY' })).toMatchObject({ machine: { name: 'PC', online: false } });
+    expect(await call('list_machines')).toEqual([expect.objectContaining({ name: 'PC', online: false })]);
+    await expect(call('ping_machine', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
+    await expect(call('ping_machine', { machine: 'pc' })).rejects.toThrow();
+
+    expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
+    expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3 });
+    await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
+
+    expect(await call('create_column', { project: 'COZY', name: 'Parkplatz' })).toMatchObject({ name: 'Parkplatz' });
+    expect(await call<string[]>('update_column', { project: 'COZY', column: 'parkplatz', name: 'Später' })).toContain('Später');
+    expect((await call<string[]>('update_column', { project: 'COZY', column: 'Später', position: 0 }))[0]).toBe('Später');
+    await expect(call('update_column', { project: 'COZY', column: 'Später' })).rejects.toThrow(/Nichts zu ändern/);
+    expect(await call('delete_column', { project: 'COZY', column: 'Später' })).toEqual({ deleted: 'Später' });
+
+    const doomed = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Weg damit' });
+    const kept = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Login archiviert' });
+    expect(await call('delete_ticket', { ticket: doomed.key })).toEqual({ deleted: doomed.key });
+    await db.update(tickets).set({ archivedAt: new Date() }).where(eq(tickets.title, 'Login archiviert'));
+    expect(await call<{ archived: boolean }[]>('search_tickets', { project: 'COZY', query: 'Login' })).toEqual([
+      expect.objectContaining({ key: kept.key, archived: true }),
+    ]);
+    expect(await call('search_tickets', { project: 'COZY', query: 'Login', scope: 'active' })).toEqual([]);
+    expect(await call('restore_ticket', { ticket: kept.key })).toMatchObject({ key: kept.key });
+
+    const notes = app.get(NotificationsService);
+    await notes.create('ready', 'Fertig', null);
+    const geh = await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    await notes.create('question', 'Geheime Frage', geh.id);
+    const list = await call<{ id: string; title: string; read: boolean }[]>('list_notifications');
+    expect(list.map((n) => n.title)).toContain('Fertig');
+    expect(list.map((n) => n.title)).not.toContain('Geheime Frage');
+    expect(await call('mark_notifications_read', { ids: [list[0]!.id] })).toEqual({ ok: true });
+    expect((await call<unknown[]>('list_notifications', { unreadOnly: true })).length).toBe(list.length - 1);
+    await call('mark_notifications_read');
+    expect(await call('list_notifications', { unreadOnly: true })).toEqual([]);
+
+    const docs = app.get(DocsService) as unknown as { search: unknown; expand: unknown };
+    docs.search = async () => [{ id: 'd1', title: 'Entscheidung', score: 0.9 }];
+    docs.expand = async (_p: string, id: string) => (id === 'd1' ? { node: { id: 'd1' }, related: [] } : null);
+    expect(await call('search_docs', { project: 'COZY', query: 'Login' })).toEqual([expect.objectContaining({ id: 'd1' })]);
+    expect(await call('expand_doc', { project: 'COZY', id: 'd1' })).toMatchObject({ node: { id: 'd1' } });
+    await expect(call('expand_doc', { project: 'COZY', id: 'nope' })).rejects.toThrow(/nicht gefunden/);
     await client.close();
   });
 
