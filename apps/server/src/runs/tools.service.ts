@@ -14,6 +14,7 @@ import {
   type RecordDecisionInput,
   type ReportProgressInput,
   type RunFinished,
+  type RunProgress,
   type RunnableRole,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
@@ -24,7 +25,11 @@ import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
 import { DocsService } from '../docs/docs.service';
 
-const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
+const ROLE_NAME: Record<RunnableRole, string> = {
+  consultant: 'Consultant',
+  developer: 'Entwickler',
+  reviewer: 'Reviewer',
+};
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',
   'board.list_attachments',
@@ -67,6 +72,10 @@ export class AgentToolsService implements OnModuleInit {
     const input = parsed.data as { runId: string };
     const run = await this.runs.runningOn(machineId, input.runId);
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
+    if (method === 'run.progress') {
+      await this.runs.progress(run, parsed.data as RunProgress);
+      return { ok: true };
+    }
     const orchestrator = run.role === 'orchestrator';
     const allowed = orchestrator
       ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
@@ -79,6 +88,7 @@ export class AgentToolsService implements OnModuleInit {
 
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
+    await this.runs.purgeActivity();
     if (run.role === 'orchestrator') {
       const text =
         result.status === 'done'
@@ -91,7 +101,7 @@ export class AgentToolsService implements OnModuleInit {
       await this.chat.add(run.projectId, 'orchestrator', text, run.id);
     }
     if (result.status === 'done') await this.queue.handOver(finished);
-    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000);
+    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, 'limit');
     await this.queue.tick();
     return { ok: true };
   }
@@ -250,7 +260,10 @@ export class AgentToolsService implements OnModuleInit {
         const { runId: _r, ...question } = input as { runId: string; title: string; questions: never[] };
         const { ticket } = await this.board.ticketByKey(key);
         const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
-        await this.board.addComment(key, author, question.title, { ...question, returnColumnId: ticket.columnId });
+        // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
+        // not "In Arbeit", which starts nobody); boards without such a column keep the old place
+        const back = (await this.board.columnForRole(ticket.projectId, run.role))?.id ?? ticket.columnId;
+        await this.board.addComment(key, author, question.title, { ...question, returnColumnId: back });
         if (waitCol && waitCol.id !== ticket.columnId)
           await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
         await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);

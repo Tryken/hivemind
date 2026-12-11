@@ -136,6 +136,7 @@ describe('agent runs, queue and board tools', () => {
       ['consultant', 'done'],
     ]);
     expect(r[1]).toMatchObject({ inputTokens: 100, outputTokens: 20, cacheTokens: 5 });
+    await until(async () => (await detail('HM-1')).ticket.columnId === col('In Arbeit').id, 'ticket in Arbeit');
   });
 
   it('developer attaches, asks, gets an answer and continues', async () => {
@@ -161,6 +162,7 @@ describe('agent runs, queue and board tools', () => {
     let d = await detail('HM-1');
     expect(d.ticket.columnId).toBe(col('Rückfrage').id);
     const q = d.comments.find((c) => c.question)!;
+    // back to "Bereit" (starts the developer again), not to "In Arbeit" where it was
     expect(q.question).toMatchObject({ title: 'Wie summieren?', returnColumnId: col('Bereit').id });
     const bell = (await req('GET', '/notifications')).json() as Notification[];
     expect(bell.map((n) => n.kind)).toContain('question');
@@ -249,7 +251,7 @@ describe('agent runs, queue and board tools', () => {
     const state = (await req('GET', '/queue')).json() as QueueState;
     expect(state.pausedUntil).toBe(new Date(resetsAt).toISOString());
     expect((await runs('HM-2'))[0]!.status).toBe('queued');
-    await queue.pause(resetsAt - 1000); // earlier reset does not shorten the pause
+    await queue.pause(resetsAt - 1000, 'limit'); // earlier reset does not shorten the pause
     expect((await queue.state()).pausedUntil).toBe(new Date(resetsAt).toISOString());
     await queue.tick();
     expect(machine.starts).toHaveLength(6);

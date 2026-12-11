@@ -246,7 +246,8 @@ describe('server runner (F-16)', () => {
     expect(stopped.json().status).toBe('stopped');
     release();
     await until(() => f.seen.length === 1);
-    expect(app.get(ServerRunnerService).stop(run.id)).toBe(false); // already gone after finishing
+    // already gone once the run has reported back (after its last progress report)
+    await until(() => app.get(ServerRunnerService).stop(run.id) === false, 'run gone');
 
     // restart: a "running" server run goes back to the queue
     await db.update(agentRuns).set({ status: 'running', location: 'server', machineId: null });

@@ -18,6 +18,27 @@ export const worktreePath = (repoPath: string, branch: string): string =>
   join(dirname(repoPath), '.hivemind-worktrees', basename(repoPath), branch);
 
 /**
+ * HIVE-28: after the reviewer merged, drop worktree and branch. Only when the branch is really contained in
+ * origin/<base>; otherwise (rejected, aborted) everything stays. Returns whether it cleaned up.
+ */
+export async function cleanupMergedWorktree(
+  repoPath: string,
+  branch: string,
+  base: string,
+  run: Git = git,
+): Promise<boolean> {
+  try {
+    await run(repoPath, ['fetch', 'origin', base]);
+    await run(repoPath, ['merge-base', '--is-ancestor', branch, `origin/${base}`]);
+    await run(repoPath, ['worktree', 'remove', '--force', worktreePath(repoPath, branch)]);
+    await run(repoPath, ['branch', '-D', branch]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
  */
@@ -27,6 +48,7 @@ export async function ensureWorktree(
   base: string,
   run: Git = git,
   exists: (p: string) => boolean = existsSync,
+  warn: (msg: string) => void | Promise<void> = () => undefined,
 ): Promise<string> {
   const dir = worktreePath(repoPath, branch);
   // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
@@ -36,7 +58,57 @@ export async function ensureWorktree(
     throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
   }
   const known = await run(repoPath, ['branch', '--list', branch]);
-  if (known.trim()) await run(repoPath, ['worktree', 'add', dir, branch]);
-  else await run(repoPath, ['worktree', 'add', '-b', branch, dir, base]);
+  // Existing ticket branches stay untouched (no reset, no rebase)
+  if (known.trim()) {
+    await run(repoPath, ['worktree', 'add', dir, branch]);
+    return dir;
+  }
+  // New branches start from the freshly fetched origin/<base>, not the possibly stale local branch
+  const fetched = await fetchBase(repoPath, base, run);
+  if (fetched) await warn(fetched);
+  const remote = `origin/${base}`;
+  const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}`]).then(
+    () => true,
+    () => false,
+  );
+  await run(repoPath, ['worktree', 'add', '--no-track', '-b', branch, dir, hasRemote ? remote : base]);
+  return dir;
+}
+
+/** `git fetch origin <base>`; returns a warning text on failure (callers continue with the local state). */
+export async function fetchBase(repoPath: string, base: string, run: Git = git): Promise<string | null> {
+  try {
+    await run(repoPath, ['fetch', 'origin', base]);
+    return null;
+  } catch (e) {
+    return `git fetch origin ${base} fehlgeschlagen, es wird mit dem lokalen Stand gearbeitet: ${(e as Error).message}`;
+  }
+}
+
+/** HIVE-43: the consultant's read-only checkout of origin/<base>, next to the ticket worktrees. */
+export const baseWorktreePath = (repoPath: string): string => worktreePath(repoPath, '_base');
+
+/**
+ * HIVE-43: the consultant never reads the user's own (maybe stale) checkout. It gets a detached worktree
+ * that is set to the freshly fetched origin/<base> before every run. The user's checkout is never touched.
+ * Fetch failures are noted and the last state is used.
+ */
+export async function ensureBaseWorktree(
+  repoPath: string,
+  base: string,
+  run: Git = git,
+  exists: (p: string) => boolean = existsSync,
+  note: (msg: string) => void | Promise<void> = () => undefined,
+): Promise<string> {
+  const dir = baseWorktreePath(repoPath);
+  const fetched = await fetchBase(repoPath, base, run);
+  if (fetched) await note(fetched);
+  const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]).then(
+    () => true,
+    () => false,
+  );
+  const target = hasRemote ? `origin/${base}` : base;
+  if (exists(dir)) await run(dir, ['checkout', '--detach', '--force', target]);
+  else await run(repoPath, ['worktree', 'add', '--detach', dir, target]);
   return dir;
 }
