@@ -34,8 +34,10 @@ export async function installDeps(
   run: Exec = exec,
   exists: (p: string) => boolean = existsSync,
   platform: NodeJS.Platform = process.platform,
+  note: (text: string) => void = () => undefined,
 ): Promise<string | null> {
   if (!exists(join(dir, 'pnpm-lock.yaml')) || exists(join(dir, 'node_modules'))) return null;
+  note('installiert Abhängigkeiten (pnpm install), das kann beim ersten Mal ein paar Minuten dauern');
   const win = platform === 'win32';
   try {
     await run(win ? 'pnpm.cmd' : 'pnpm', INSTALL_ARGS, {
@@ -44,6 +46,7 @@ export async function installDeps(
       shell: win,
       env: { ...process.env, CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
     });
+    note('Abhängigkeiten installiert');
     return null;
   } catch (e) {
     return `pnpm install im Arbeitsordner fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`;

@@ -9,7 +9,9 @@ const has =
 describe('installDeps', () => {
   it('installs once in a fresh pnpm worktree, without the electron download', async () => {
     const run = vi.fn(async () => undefined);
-    expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux')).toBeNull();
+    const notes: string[] = [];
+    expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t))).toBeNull();
+    expect(notes).toEqual([expect.stringMatching(/^installiert Abhängigkeiten/), 'Abhängigkeiten installiert']);
     expect(run).toHaveBeenCalledWith('pnpm', INSTALL_ARGS, expect.objectContaining({ cwd: '/w', shell: false }));
     const env = (run.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
     expect(env).toMatchObject({ CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' });

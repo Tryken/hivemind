@@ -78,10 +78,13 @@ const runner = new RunManager({
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
-  ensureWorktree: async (repo, branch, base) => {
+  ensureWorktree: async (repo, branch, base, note) => {
     const dir = await ensureWorktree(repo, branch, base);
-    const problem = await installDeps(dir);
-    if (problem) console.warn(problem);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note);
+    if (problem) {
+      console.warn(problem);
+      note?.(problem);
+    }
     return dir;
   },
   readFile: (p) => readFile(p),

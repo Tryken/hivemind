@@ -47,7 +47,8 @@ export interface RunnerDeps {
   sdk: () => Promise<SdkLike>;
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
-  ensureWorktree: (repoPath: string, branch: string, base: string) => Promise<string>;
+  /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
+  ensureWorktree: (repoPath: string, branch: string, base: string, note?: (text: string) => void) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
@@ -80,10 +81,15 @@ export class ActivityRecorder {
 
   constructor(
     private readonly runId: string,
-    private readonly root: string,
+    private root: string,
     private readonly send: (p: RunProgress) => Promise<unknown>,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** the work folder is known only after the worktree exists; paths are shown relative to it */
+  setRoot(root: string): void {
+    this.root = root;
+  }
 
   private push(e: Omit<RunActivity, 'at'>): void {
     this.buffer.push({ at: new Date(this.now()).toISOString(), ...e });
@@ -96,7 +102,13 @@ export class ActivityRecorder {
 
   denied(name: string, input: Record<string, unknown>, reason: string): void {
     const d = describeToolUse(name, input, this.root);
-    this.push({ kind: 'denied', tool: name, summary: `abgelehnt: ${d.summary}`.slice(0, SUMMARY_MAX), detail: clip(reason), ok: false });
+    this.push({
+      kind: 'denied',
+      tool: name,
+      summary: `abgelehnt: ${d.summary}`.slice(0, SUMMARY_MAX),
+      detail: clip(reason),
+      ok: false,
+    });
   }
 
   feed(m: Record<string, unknown>): void {
@@ -112,7 +124,11 @@ export class ActivityRecorder {
       for (const b of blocks) {
         if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
           const text = b.text.trim();
-          this.push({ kind: 'text', summary: clip(text.split('\n')[0]!, SUMMARY_MAX), detail: text.includes('\n') || text.length > SUMMARY_MAX ? clip(text) : undefined });
+          this.push({
+            kind: 'text',
+            summary: clip(text.split('\n')[0]!, SUMMARY_MAX),
+            detail: text.includes('\n') || text.length > SUMMARY_MAX ? clip(text) : undefined,
+          });
           this.step = stepOf('text', '');
         }
         if (b.type === 'tool_use' && typeof b.name === 'string') {
@@ -246,23 +262,40 @@ export class RunManager {
     let reply: string | undefined;
     let rec: ActivityRecorder | undefined;
     try {
+      // the log starts right away, before the (possibly slow) worktree setup
+      rec = new ActivityRecorder(
+        p.runId,
+        p.repoPath,
+        (progress) => this.deps.request('run.progress', progress, 10_000),
+        this.deps.now,
+      );
+      const log = rec;
+      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
+      void log.flush(true);
       const sdk = await this.deps.sdk();
-      const cwd =
-        p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
+      let cwd = p.repoPath;
+      if (p.role === 'developer') {
+        log.system('richtet den Arbeitsordner ein');
+        void log.flush(true);
+        cwd = await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch, (text) => {
+          log.system(text);
+          void log.flush(true);
+        });
+        log.setRoot(cwd);
+      }
       const orchestrator = p.role === 'orchestrator';
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
-        codegraph = await this.deps.codegraph(cwd).catch(
-          (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
-        );
+        codegraph = await this.deps
+          .codegraph(cwd)
+          .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }));
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
       }
-      rec = new ActivityRecorder(p.runId, cwd, (progress) => this.deps.request('run.progress', progress, 10_000), this.deps.now);
-      rec.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
-      void rec.flush(true);
-      const recorder = rec;
+      log.system('Agent startet');
+      void log.flush(true);
+      const recorder = log;
       const ctx = {
         root: cwd,
         role: p.role,
