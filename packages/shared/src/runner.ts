@@ -43,7 +43,7 @@ export interface RunnerDeps {
   /** native Claude Code binary to use (packaged app: app.asar.unpacked) */
   claudePath?: () => string | undefined;
   /** CodeGraph availability check; without it no CodeGraph server is offered (server runs have no repo) */
-  codegraph?: (cwd: string) => Promise<CodegraphResult>;
+  codegraph?: (cwd: string, repoPath: string) => Promise<CodegraphResult>;
 }
 
 const BOARD_TOOLS = [
@@ -139,7 +139,7 @@ export class RunManager {
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
-        codegraph = await this.deps.codegraph(cwd).catch(
+        codegraph = await this.deps.codegraph(cwd, p.repoPath).catch(
           (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
         );
         if (!codegraph.ok) await this.warn(p, codegraph.warning);

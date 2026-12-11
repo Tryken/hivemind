@@ -54,6 +54,8 @@ Damit Agenten auf dem Rechner laufen, muss dort einmal Claude Code angemeldet se
 
 Optional, aber empfohlen: CodeGraph für die Code-Suche der Agenten. Einmal `npm i -g @colbymchenry/codegraph` ausführen und im Projektordner `codegraph init`. Developer und Consultant nutzen CodeGraph dann automatisch. Fehlt CodeGraph oder ist der Ordner nicht initialisiert, läuft der Agent trotzdem weiter und schreibt einen Hinweis als Kommentar ins Ticket.
 
+Vor jedem Lauf bereitet die App den Index automatisch vor: Fehlt `.codegraph` im Projektordner, führt sie dort einmal `codegraph init` aus (das ändert nur den ignorierten Ordner `.codegraph`). Für Developer-Läufe wird der Index in den Ticket-Worktree kopiert beziehungsweise per `codegraph sync` aktualisiert. Der Consultant nutzt den Index im Projektordner.
+
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
 
 ## Neue Version veröffentlichen
