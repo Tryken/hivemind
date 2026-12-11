@@ -13,6 +13,7 @@ describe('loadConfig', () => {
     });
     expect(c).toMatchObject({ env: 'production', port: 8080, cookieSecure: 'auto', version: '0.0.0' });
     const base = { APP_SECRET: SECRET, DATABASE_URL: 'postgres://db/x' };
+    expect(loadConfig({ ...base, APP_VERSION: 'v0.1.0-dev.9' }).version).toBe('0.1.0-dev.9');
     expect(loadConfig({ ...base, COOKIE_SECURE: 'true' }).cookieSecure).toBe(true);
     expect(loadConfig({ ...base, COOKIE_SECURE: '1' }).cookieSecure).toBe(true);
     expect(loadConfig({ ...base, COOKIE_SECURE: 'auto' }).cookieSecure).toBe('auto');

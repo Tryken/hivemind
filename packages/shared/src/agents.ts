@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RunLiveSchema, RunProgressSchema, RunUsageSchema } from './activity';
 import { STORY_POINTS } from './tickets';
 import { DocToolSchemas } from './docs';
 
@@ -50,7 +51,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     model: 'haiku',
     prompt: '',
     tools: ['Read', 'Glob', 'Grep'],
-    maxTurns: 25,
+    maxTurns: 10,
     maxTokensPerTicket: 0,
     commands: [],
     autoMerge: false,
@@ -159,8 +160,21 @@ export const AgentRunSchema = z.object({
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** HIVE-24: live numbers of the running attempt */
+  live: RunLiveSchema.nullable().optional(),
 });
 export type AgentRun = z.infer<typeof AgentRunSchema>;
+
+/** HIVE-24: one line of the "Agenten" overview (all projects). */
+export const ActiveRunSchema = AgentRunSchema.extend({
+  ticketKey: z.string().nullable(),
+  ticketTitle: z.string().nullable(),
+  projectKey: z.string(),
+  machineName: z.string().nullable(),
+  /** why a queued run does not start yet */
+  waitReason: z.string().nullable(),
+});
+export type ActiveRun = z.infer<typeof ActiveRunSchema>;
 
 /** server → machine `run.start` */
 export const RunStartSchema = z.object({
@@ -177,12 +191,8 @@ export const RunStartSchema = z.object({
 });
 export type RunStart = z.infer<typeof RunStartSchema>;
 
-export const RunUsageSchema = z.object({
-  inputTokens: z.number().int().nonnegative(),
-  outputTokens: z.number().int().nonnegative(),
-  cacheTokens: z.number().int().nonnegative(),
-});
-export type RunUsage = z.infer<typeof RunUsageSchema>;
+// RunUsage lives in activity.ts (no import cycle); re-exported for existing imports
+export { RunUsageSchema, type RunUsage } from './activity';
 
 /** machine → server `run.finished` */
 export const RunFinishedSchema = z.object({
@@ -199,6 +209,8 @@ export type RunFinished = z.infer<typeof RunFinishedSchema>;
 
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
+  /** why the queue is paused; `update` has no end (pausedUntil stays null) */
+  pausedReason: z.enum(['limit', 'update']).nullable().optional(),
   running: z.number().int(),
   queued: z.number().int(),
 });
@@ -277,6 +289,7 @@ export const BoardToolSchemas = {
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
+  'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)
   'board.list_tickets': z.object({ runId: z.string(), column: z.string().max(40).optional() }),
   'board.create_tickets': z.object({

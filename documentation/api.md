@@ -84,6 +84,31 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 
 Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
 
+## Agenten live (HIVE-24)
+
+| Endpunkt | Zweck |
+| --- | --- |
+| `GET /runs/active?project=KEY` | laufende und wartende Läufe aller (oder eines) Projekte mit `ticketKey`, `machineName`, `waitReason`, `live` (Tokens, Schritte, aktueller Schritt) |
+| `GET /runs/:id/activity?after=ID` | Verlauf eines Laufs, älteste zuerst, ab einer bekannten Zeile |
+
+Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Einträgen, etwa alle 1,5 Sekunden. Live-Events: `run.upserted` (mit `live`) und `run.activity` (neue Einträge).
+
+## Connector (MCP und OAuth)
+
+| Endpunkt | Zweck |
+| --- | --- |
+| `POST /mcp` | MCP über Streamable HTTP (zustandslos). Nur mit `Authorization: Bearer hm_at_…`, sonst `401` mit `WWW-Authenticate: Bearer resource_metadata=…` |
+| `GET /.well-known/oauth-protected-resource[/api/mcp]` | RFC 9728, ohne `/api`-Präfix |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414, ohne `/api`-Präfix |
+| `POST /oauth/register` | Dynamic Client Registration (RFC 7591), nur öffentliche Clients. Redirects: https oder Loopback |
+| `GET /oauth/authorize` | prüft Client und Redirect, leitet auf die Seite `/oauth/consent` |
+| `GET /oauth/consent?…` | Anzeige für die Zustimmung (Sitzung nötig) |
+| `POST /oauth/consent` | `{ params, allow, projectIds }` → `{ redirect }` mit `code` oder `error=access_denied` |
+| `POST /oauth/token` | form-urlencoded: `authorization_code` (PKCE S256 Pflicht, Code 10 min, einmalig) oder `refresh_token` (rotiert). Access-Token 1 h, Refresh 30 Tage |
+| `GET /oauth/grants`, `DELETE /oauth/grants/:id` | Verbundene Apps, trennen |
+
+MCP-Werkzeuge: `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+
 ## Live-Events
 
 WebSocket `/api/events`, gleiche Sitzung wie die API. Nachrichten haben die Form `{ id, type: "event", payload: { name, data } }`:

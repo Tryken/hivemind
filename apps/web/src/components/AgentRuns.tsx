@@ -1,8 +1,11 @@
-import { Play, Square } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronRight, Play, Square } from 'lucide-react';
 import type { AgentRun } from '@ab/shared';
 import { runState, useStartRun, useStopRun, useTicketRuns } from '../api/runs';
 import { AgentAvatar, AgentStatus, Button, Skeleton } from '../ui/components';
 import { ago } from '../ui/time';
+import { RunActivityLog } from './RunActivityLog';
+import { RunTimer, RunTokens } from './RunInfo';
 
 const ROLE: Record<AgentRun['role'], string> = {
   orchestrator: 'Orchestrator',
@@ -13,6 +16,41 @@ const ROLE: Record<AgentRun['role'], string> = {
 const fmt = (n: number) => n.toLocaleString('de-DE');
 export const tokensOf = (r: AgentRun) => r.inputTokens + r.outputTokens + r.cacheTokens;
 
+function RunRow({ r, open, onToggle }: { r: AgentRun; open: boolean; onToggle: () => void }) {
+  const step = r.status === 'running' ? r.live?.step : null;
+  return (
+    <li className="flex flex-col rounded-md border border-line bg-surface text-[13px]">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left"
+      >
+        {open ? <ChevronDown size={14} className="text-ink-muted" /> : <ChevronRight size={14} className="text-ink-muted" />}
+        <AgentAvatar role={r.role} small />
+        <span className="font-medium">{ROLE[r.role]}</span>
+        <span className="mono text-ink-muted">{r.model}</span>
+        <span className="flex-1" />
+        {r.error && (
+          <span className="max-w-[180px] truncate text-error" title={r.error}>
+            {r.error}
+          </span>
+        )}
+        <RunTokens run={r} compact />
+        <RunTimer run={r} />
+        <AgentStatus state={runState(r)!} />
+        <span className="text-[12px] text-ink-muted">{ago(r.createdAt)}</span>
+      </button>
+      {step && <p className="small m-0 truncate px-3 pb-2 pl-9 text-ink-muted">{step}</p>}
+      {open && (
+        <div className="border-t border-line p-2">
+          <RunActivityLog runId={r.id} live={r.status === 'running'} />
+        </div>
+      )}
+    </li>
+  );
+}
+
 /** F-11/F-14 in the ticket: who works on it, start/stop, tokens per run and in total. */
 export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey: string }) {
   const runs = useTicketRuns(ticketId, ticketKey);
@@ -21,6 +59,9 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
   const list = runs.data ?? [];
   const active = list.find((r) => r.status === 'queued' || r.status === 'running');
   const total = list.reduce((n, r) => n + tokensOf(r), 0);
+  // the newest run is open by default; a click toggles any run
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const isOpen = (r: AgentRun, i: number) => toggled[r.id] ?? i === 0;
 
   return (
     <section className="flex flex-col gap-3" aria-label="Agenten">
@@ -59,24 +100,8 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
       ) : (
         <>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {list.slice(0, 5).map((r) => (
-              <li
-                key={r.id}
-                className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-[13px]"
-              >
-                <AgentAvatar role={r.role} small />
-                <span className="font-medium">{ROLE[r.role]}</span>
-                <span className="mono text-ink-muted">{r.model}</span>
-                <span className="flex-1" />
-                {r.error && (
-                  <span className="max-w-[180px] truncate text-error" title={r.error}>
-                    {r.error}
-                  </span>
-                )}
-                <span className="mono text-ink-muted">{fmt(tokensOf(r))}</span>
-                <AgentStatus state={runState(r)!} />
-                <span className="text-[12px] text-ink-muted">{ago(r.createdAt)}</span>
-              </li>
+            {list.slice(0, 5).map((r, i) => (
+              <RunRow key={r.id} r={r} open={isOpen(r, i)} onToggle={() => setToggled((t) => ({ ...t, [r.id]: !isOpen(r, i) }))} />
             ))}
           </ul>
           <p className="small m-0 text-ink-muted">
