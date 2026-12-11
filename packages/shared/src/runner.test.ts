@@ -62,7 +62,10 @@ function setup(script: Script, request = vi.fn(async (_m: string, _p: unknown) =
   const deps = {
     sdk: async () => sdk,
     request,
-    ensureWorktree: vi.fn(async () => '/wt/HM-1-x'),
+    ensureWorktree: vi.fn(async (_r: string, _b: string, _base: string, note?: (t: string) => void) => {
+      note?.('installiert Abhängigkeiten');
+      return '/wt/HM-1-x';
+    }),
     readFile: vi.fn(async () => Buffer.from('png')),
     sleep: async () => undefined,
     onChange: (n: number) => changes.push(n),
@@ -88,7 +91,7 @@ describe('RunManager', () => {
   });
 
   it('runs a consultant in the repo, enforces permissions and reports usage', async () => {
-    const { mgr, seen, finished, deps, changes } = setup(async function* ({ options }) {
+    const { mgr, seen, finished, deps, changes, request } = setup(async function* ({ options }) {
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Edit', { file_path: 'a.ts' })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
@@ -102,6 +105,11 @@ describe('RunManager', () => {
       };
       yield { type: 'assistant', message: { usage: { input_tokens: 99 } } }; // after result: ignored
     });
+    const baseWorktree = vi.fn(async (repo: string, _base: string, note?: (t: string) => void) => {
+      note?.('Fetch fehlgeschlagen');
+      return repo;
+    });
+    (deps as { baseWorktree?: unknown }).baseWorktree = baseWorktree;
     expect(mgr.start(start())).toEqual({ accepted: true });
     expect(() => mgr.start(start())).toThrow('Lauf läuft bereits');
     expect(mgr.running).toBe(1);
@@ -112,11 +120,14 @@ describe('RunManager', () => {
       error: undefined,
       resetsAt: undefined,
     });
+    expect(baseWorktree).toHaveBeenCalledWith('/work/hm', 'dev', expect.any(Function));
+    // setup notes go to the run log, not into ticket comments
+    expect(request).not.toHaveBeenCalledWith('board.comment', expect.objectContaining({ body: 'Fetch fehlgeschlagen' }));
     expect(seen.options).toMatchObject({
       cwd: '/work/hm',
       model: 'haiku',
       systemPrompt: 'sys',
-      maxTurns: 25,
+      maxTurns: 10,
       allowedTools: [...boardToolNames, 'mcp__codegraph'],
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
@@ -126,6 +137,23 @@ describe('RunManager', () => {
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
     expect(seen.options!.pathToClaudeCodeExecutable).toBeUndefined();
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
+  });
+
+  it('reviewer pushes only the base branch, cleans up after a done run', async () => {
+    const { mgr, finished, deps } = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      expect((await can('Bash', { command: 'git push origin HEAD:dev' })).behavior).toBe('allow');
+      expect((await can('Bash', { command: 'git push origin HEAD:HM-1-x' })).behavior).toBe('deny');
+      expect((await can('Edit', { file_path: 'a.ts' })).behavior).toBe('deny');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const cleanup = vi.fn(async () => true);
+    const mgr2 = new RunManager({ ...deps, cleanupWorktree: cleanup });
+    void mgr;
+    mgr2.start(start({ role: 'reviewer', config: { ...DEFAULT_AGENT_CONFIG.reviewer, tools: ['Read', 'Edit', 'Bash'], commands: ['git push'] } }));
+    expect(await finished).toMatchObject({ status: 'done' });
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function));
+    expect(cleanup).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
   });
 
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
@@ -143,7 +171,7 @@ describe('RunManager', () => {
     mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
     const result = await finished;
     expect(result).toMatchObject({ status: 'waiting', usage: { inputTokens: 2, outputTokens: 2, cacheTokens: 0 } });
-    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function));
     expect(deps.readFile).toHaveBeenCalledWith(join('/wt/HM-1-x', 'shots/a.png'));
     const attach = request.mock.calls.find((c) => c[0] === 'board.attach_file')![1];
     expect(attach).toMatchObject({
@@ -252,7 +280,7 @@ describe('RunManager', () => {
     const mgr = new RunManager({ sdk: async () => sdk, request, ensureWorktree: vi.fn(), readFile: vi.fn() });
     mgr.start(start());
     await vi.advanceTimersByTimeAsync(360 * 5000);
-    expect(request).toHaveBeenCalledTimes(360);
+    expect(request.mock.calls.filter((c) => (c as unknown[])[0] === 'run.finished')).toHaveLength(360);
     vi.useRealTimers();
   });
 });
@@ -299,6 +327,20 @@ describe('RunManager codegraph fallback', () => {
     expect(await s.finished).toMatchObject({ status: 'done' });
   });
 
+  it('routes noisy developer commands through the output filter (HIVE-40)', async () => {
+    const s = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string; updatedInput?: { command: string } }>;
+      const test = await can('Bash', { command: 'pnpm --filter @ab/shared test src/a.test.ts' });
+      expect(test.updatedInput?.command).toBe(`node 'C:/hm/filter.cjs' ${Buffer.from('pnpm --filter @ab/shared test src/a.test.ts').toString('base64')}`);
+      expect((await can('Bash', { command: 'git status' })).updatedInput).toBeUndefined();
+      expect((await can('Bash', { command: 'pnpm test; rm -rf /' })).behavior).toBe('deny');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    (s.deps as { filterScript?: () => string }).filterScript = () => 'C:\\hm\\filter.cjs';
+    s.mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
+    expect(await s.finished).toMatchObject({ status: 'done' });
+  });
+
   it('offers no codegraph at all when the host provides none (server runs)', async () => {
     const s = setup(async function* () {
       yield { type: 'result', subtype: 'success', usage: {} };
@@ -341,7 +383,7 @@ describe('RunManager orchestrator', () => {
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
     expect(deps.codegraph).not.toHaveBeenCalled();
     expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board']);
-    expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
+    expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished' && m !== 'run.progress')).toEqual([
       'board.list_tickets',
       'board.list_attachments',
       'board.create_tickets',

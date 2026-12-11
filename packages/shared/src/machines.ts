@@ -43,6 +43,11 @@ export const MachineInfoSchema = z.object({
   appVersion: z.string(),
   platform: z.string(),
   hostname: z.string(),
+  /** what the user set in the app; never the machine token itself (optional: older apps don't send it) */
+  settings: z
+    .object({ serverUrl: z.string(), machineName: z.string(), autostart: z.boolean(), autoUpdate: z.boolean().optional() })
+    .optional(),
+  machineTokenSet: z.boolean().optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfoSchema>;
 

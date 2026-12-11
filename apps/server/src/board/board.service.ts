@@ -499,6 +499,12 @@ export class BoardService {
   }
 
   /** Column of a project by name, case-insensitive (agents move tickets by status name). */
+  /** The column whose trigger starts `role` (e.g. "Bereit" for the developer). */
+  async columnForRole(projectId: string, role: string): Promise<ColumnRow | null> {
+    const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
+    return cols.find((c) => c.triggerRole === role) ?? null;
+  }
+
   async columnByName(projectId: string, name: string): Promise<ColumnRow | null> {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
     return cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
