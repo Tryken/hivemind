@@ -71,6 +71,13 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git commit',
       'git fetch',
       'git merge',
+      'pnpm install',
+      'pnpm i',
+      'pnpm add',
+      'pnpm build',
+      'pnpm test:cov',
+      'pnpm db:generate',
+      'pnpm exec playwright',
     ],
     autoMerge: true,
   },
@@ -212,8 +219,27 @@ export const AskUserInputSchema = z.object({
 });
 export type AskUserInput = z.infer<typeof AskUserInputSchema>;
 
+/** Developer asks to unlock a Bash command prefix for the project (shown as "Freigabe"). */
+export const RequestPermissionInputSchema = z.object({
+  command: z
+    .string()
+    .trim()
+    .min(2)
+    .max(80)
+    .refine((c) => !/[;&|`<>\n\r]|\$\(/.test(c), 'Nur ein einzelner Befehl ohne Verkettung')
+    .refine((c) => !/\bgit\s+push\b/.test(c), 'git push lässt sich nicht freigeben'),
+  reason: z.string().trim().min(1).max(300),
+});
+export type RequestPermissionInput = z.infer<typeof RequestPermissionInputSchema>;
+export const APPROVAL_QUESTION_ID = 'decision';
+export const APPROVAL_ALLOW = 'allow';
+
 /** Stored on the comment; `returnColumnId` is where the ticket goes after the answer. */
-export const StoredQuestionSchema = AskUserInputSchema.extend({ returnColumnId: z.string().nullable() });
+export const StoredQuestionSchema = AskUserInputSchema.extend({
+  returnColumnId: z.string().nullable(),
+  /** set for approvals: the command prefix that "Erlauben" adds to the project's developer commands */
+  permission: z.object({ command: z.string() }).optional(),
+});
 export type StoredQuestion = z.infer<typeof StoredQuestionSchema>;
 
 export const AnswersSchema = z.record(
@@ -257,6 +283,7 @@ export const BoardToolSchemas = {
     dataBase64: z.string().max(28_000_000),
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
+  'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   // orchestrator tools (F-15)
   'board.list_tickets': z.object({ runId: z.string(), column: z.string().max(40).optional() }),

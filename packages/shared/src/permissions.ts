@@ -58,7 +58,9 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
-  return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);
+  if (ok) return allow;
+  const hint = ctx.role === 'developer' ? ' Wenn du ihn brauchst: request_permission aufrufen.' : '';
+  return deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}.${hint}`);
 }
 
 export function decide(ctx: PermissionContext, tool: string, input: Record<string, unknown>): Decision {

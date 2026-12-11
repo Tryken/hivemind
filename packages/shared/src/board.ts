@@ -73,10 +73,19 @@ export const UpdateColumnInputSchema = z
 export type CreateColumnInput = z.infer<typeof CreateColumnInputSchema>;
 export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 
+/** Column for questions and approvals (F-08); older boards call it just "Rückfrage". */
+export const WAIT_COLUMN = 'Rückfrage / Freigabe';
+export const isWaitColumn = (name: string): boolean => /^rückfrage\b/i.test(name.trim());
+
+/** Ticket tags. The board sets `Rückfrage` and `Freigabe` itself while an agent waits for you. */
+export const TAG_QUESTION = 'Rückfrage';
+export const TAG_APPROVAL = 'Freigabe';
+export const TagsSchema = z.array(z.string().trim().min(1).max(30)).max(10);
+
 /** Default board for a new project; the first and third columns start agents. */
 export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentRoleSchema> | null }[] = [
   { name: 'Neu', triggerRole: 'consultant' },
-  { name: 'Rückfrage', triggerRole: null },
+  { name: WAIT_COLUMN, triggerRole: null },
   { name: 'Bereit', triggerRole: 'developer' },
   { name: 'In Arbeit', triggerRole: null },
   { name: 'Bereit zum Testen', triggerRole: null },
@@ -98,6 +107,7 @@ export const TicketSchema = z.object({
   storyPoints: StoryPointsSchema.nullable(),
   assignedRole: AgentRoleSchema.nullable(),
   commentCount: z.number().int(),
+  tags: z.array(z.string()).default([]),
   createdAt: iso,
   updatedAt: iso,
   /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */
@@ -123,6 +133,7 @@ export const UpdateTicketInputSchema = z
     priority: PrioritySchema,
     storyPoints: StoryPointsSchema.nullable(),
     assignedRole: AgentRoleSchema.nullable(),
+    tags: TagsSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
