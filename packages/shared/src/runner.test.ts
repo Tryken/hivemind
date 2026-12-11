@@ -128,6 +128,22 @@ describe('RunManager', () => {
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
   });
 
+  it('installs deps in the worktree before a developer run; failures only warn', async () => {
+    const { mgr, finished, request, deps } = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const install = vi.fn(async (_dir: string, log: (m: string) => Promise<void>) => {
+      await log('Abhängigkeiten werden installiert');
+      throw new Error('boom');
+    });
+    (deps as { installDeps?: typeof install }).installDeps = install;
+    mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
+    expect(await finished).toMatchObject({ status: 'done' });
+    expect(install).toHaveBeenCalledWith('/wt/HM-1-x', expect.any(Function));
+    const bodies = request.mock.calls.filter((c) => c[0] === 'board.comment').map((c) => (c[1] as { body: string }).body);
+    expect(bodies).toEqual(['Abhängigkeiten werden installiert', 'Abhängigkeiten konnten nicht installiert werden: boom']);
+  });
+
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
     const { mgr, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect((await tools.comment!.handler({ body: 'hallo' })).content[0]!.text).toBe('{"ok":true}');

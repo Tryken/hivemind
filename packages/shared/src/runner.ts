@@ -37,6 +37,8 @@ export interface RunnerDeps {
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   ensureWorktree: (repoPath: string, branch: string, base: string) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
+  /** installs dependencies in the worktree when the lockfile changed; `log` writes a protocol note */
+  installDeps?: (worktreeDir: string, log: (message: string) => Promise<void>) => Promise<void>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
@@ -135,6 +137,14 @@ export class RunManager {
       const cwd =
         p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
       const orchestrator = p.role === 'orchestrator';
+      if (p.role === 'developer' && this.deps.installDeps) {
+        // a failed install only warns, the run starts anyway
+        await this.deps
+          .installDeps(cwd, (msg) => this.warn(p, msg))
+          .catch((e: unknown) =>
+            this.warn(p, `Abhängigkeiten konnten nicht installiert werden: ${e instanceof Error ? e.message : String(e)}`),
+          );
+      }
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };

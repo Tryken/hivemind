@@ -127,6 +127,7 @@ Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „N
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
+- **Abhängigkeiten:** Vor dem Start installiert der Entwickler die Abhängigkeiten automatisch nach (`pnpm install`), wenn sich `pnpm-lock.yaml` seit der letzten Installation geändert hat oder noch nie installiert wurde. Schlägt der Install fehl, erscheint nur eine Warnung im Protokoll, der Lauf startet trotzdem.
 - Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
 
 ## Rechner
