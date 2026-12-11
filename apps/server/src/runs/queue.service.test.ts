@@ -111,6 +111,17 @@ describe('QueueService edge cases', () => {
     expect(notifications.create).toHaveBeenCalledTimes(1);
   });
 
+  it('pauses a limit without known end for at least a minute', async () => {
+    const { q, runs } = make(async () => ({}));
+    const r = runs as unknown as Record<string, unknown>;
+    r.queued = vi.fn(async () => []);
+    r.countAllRunning = vi.fn(async () => 0);
+    await q.pause(null, 'limit');
+    const state = await q.state();
+    expect(state.pausedReason).toBe('limit');
+    expect(Date.parse(state.pausedUntil!)).toBeGreaterThan(0);
+  });
+
   it('wires and unwires its event subscription and timer', () => {
     const { q } = make(async () => ({}));
     const unsub = vi.fn();
