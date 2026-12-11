@@ -121,6 +121,8 @@ describe('RunManager', () => {
       resetsAt: undefined,
     });
     expect(baseWorktree).toHaveBeenCalledWith('/work/hm', 'dev', expect.any(Function));
+    // setup notes go to the run log, not into ticket comments
+    expect(request).not.toHaveBeenCalledWith('board.comment', expect.objectContaining({ body: 'Fetch fehlgeschlagen' }));
     expect(seen.options).toMatchObject({
       cwd: '/work/hm',
       model: 'haiku',
