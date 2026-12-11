@@ -378,6 +378,22 @@ export class McpToolsService {
       },
       true,
     );
+    tool(
+      'update_app',
+      'Startet das Update der Windows-App auf einem Rechner (per Name). Nur wenn dort Auto-Update an ist und kein Agent läuft; installiert still und startet die App neu.',
+      { machine: z.string().min(1).max(80) },
+      async (a) => {
+        const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+        if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+        return { machine: m.name, ...(await this.machines.updateApp(m.id)) };
+      },
+    );
+    tool(
+      'update_server',
+      'Aktualisiert den Server jetzt, wenn Auto-Update an ist: sucht das neueste Release, pausiert neue Starts und löst den Update-Webhook aus, sobald kein Agent mehr läuft. Ergebnis: off, current, waiting, triggered oder failed.',
+      {},
+      async () => ({ outcome: await this.updates.autoTick() }),
+    );
     tool('ping_machine', 'Prüft die Verbindung zu einem Rechner (per Name).', { machine: z.string().min(1).max(80) }, async (a) => {
       const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
       if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);

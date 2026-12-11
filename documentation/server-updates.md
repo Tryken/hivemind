@@ -17,7 +17,9 @@ Antwortet der Webhook mit einem Fehler oder gar nicht innerhalb von 10 Sekunden,
 
 Unter Server-Einstellungen › Entwicklereinstellungen schaltest du **Auto-Update** ein (standardmäßig aus). Der Server sucht dann alle 5 Minuten nach einem neuen Release. Gibt es eins, startet er keine neuen Agenten mehr. Sobald keiner mehr läuft, löst er den Update-Webhook selbst aus und startet neu. Meldet der Webhook einen Fehler, läuft die Warteschlange weiter und der nächste Durchgang versucht es erneut. Vorabversionen kommen nur, wenn schon eine Vorabversion installiert ist. Dafür braucht es einen hinterlegten Webhook.
 
-Die Windows-App hat denselben Schalter in ihren Einstellungen: „Updates automatisch installieren, sobald kein Agent läuft“. Sie sucht dann stündlich statt alle 6 Stunden und installiert ohne Nachfrage.
+Die Windows-App hat denselben Schalter in ihren Einstellungen: „Updates automatisch installieren, sobald kein Agent läuft“. Sie sucht dann stündlich statt alle 6 Stunden und installiert ohne Nachfrage. Updates der App laufen immer still, ohne Installationsfenster; die App startet danach von selbst neu.
+
+Über den Claude-Connector kann Claude ein Update auch sofort anstoßen (`update_server`, `update_app`), aber nur, wenn der jeweilige Auto-Update-Schalter an ist und kein Agent läuft.
 
 ## Portainer-Webhook anlegen
 
