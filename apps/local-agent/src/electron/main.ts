@@ -8,11 +8,13 @@ import { parseStored, tunnelUrl, validateSettings, type Settings } from '../sett
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
-import { checkpoint, ensureWorktree } from '../git';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
+import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
+import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
-import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
+import { decideUpdate, forceUpdate, updateInterval, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
@@ -56,14 +58,40 @@ function setState(next: ConnectionState) {
   win?.webContents.send('tunnel:state', state);
 }
 
+/** HIVE-40: output filter for noisy commands, written next to the settings (a real file outside app.asar). */
+let filterPath: string | undefined;
+function outputFilter(): string | undefined {
+  if (filterPath) return filterPath;
+  try {
+    const p = join(app.getPath('userData'), 'hm-output-filter.cjs');
+    writeFileSync(p, FILTER_SCRIPT);
+    filterPath = p;
+  } catch (e) {
+    console.warn('Ausgabe-Filter nicht geschrieben:', e);
+  }
+  return filterPath;
+}
+
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
-  ensureWorktree: (repo, branch, base) => ensureWorktree(repo, branch, base),
   checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
+  cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
+  // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
+  ensureWorktree: async (repo, branch, base, note) => {
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note);
+    if (problem) {
+      console.warn(problem);
+      note?.(problem);
+    }
+    return dir;
+  },
+  baseWorktree: (repo, base, note) => ensureBaseWorktree(repo, base, undefined, undefined, note),
   readFile: (p) => readFile(p),
+  filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;
@@ -84,7 +112,32 @@ function startTunnel() {
     connect: (url, headers) => new WebSocket(url, { headers }) as unknown as TunnelSocket,
     handlers: {
       ping: () => ({ pong: true }),
-      'machine.info': () => ({ appVersion: app.getVersion(), platform: platform(), hostname: settings.machineName }),
+      'machine.info': () => ({
+        appVersion: app.getVersion(),
+        platform: platform(),
+        hostname: settings.machineName,
+        settings: {
+          serverUrl: settings.serverUrl,
+          machineName: settings.machineName,
+          autostart: settings.autostart,
+          autoUpdate: settings.autoUpdate,
+        },
+        machineTokenSet: token.length > 0,
+      }),
+      'app.update': (params) =>
+        forceUpdate({
+          packaged: app.isPackaged,
+          autoUpdate: settings.autoUpdate,
+          requireAutoUpdate: (params as { requireAutoUpdate?: boolean } | undefined)?.requireAutoUpdate !== false,
+          runningAgents,
+          current: app.getVersion(),
+          check: async () => {
+            const r = await autoUpdater.checkForUpdates();
+            return r ? { version: r.updateInfo.version, download: r.downloadPromise ?? undefined } : null;
+          },
+          // give the answer a moment to reach the server before the app quits
+          install: () => setTimeout(() => installSilently(), 1500),
+        }),
       'run.start': (params) => runner.start(params),
       'run.stop': (params) => runner.stop(params),
     },
@@ -129,6 +182,11 @@ function openSettings() {
   win.on('closed', () => (win = null));
 }
 
+/** silent NSIS install (no installer window), app restarts afterwards */
+function installSilently() {
+  autoUpdater.quitAndInstall(true, true);
+}
+
 async function promptUpdate(info: UpdateInfo) {
   const { title, detail } = updateMessage(info);
   const { response } = await dialog.showMessageBox({
@@ -140,7 +198,7 @@ async function promptUpdate(info: UpdateInfo) {
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) autoUpdater.quitAndInstall();
+  if (response === 0) installSilently();
 }
 
 let updatePhase: UpdatePhase = { phase: 'idle' };
@@ -164,14 +222,22 @@ function setupUpdater() {
   autoUpdater.on('error', (err) => setUpdatePhase({ phase: 'error', message: err.message.split('\n')[0]! }));
   autoUpdater.on('update-downloaded', (info) => {
     setUpdatePhase({ phase: 'ready', version: info.version });
-    const decision = decideUpdate(app.getVersion(), info, runningAgents);
+    const decision = decideUpdate(app.getVersion(), info, runningAgents, undefined, settings.autoUpdate);
     if (decision === 'prompt') void promptUpdate(info);
+    if (decision === 'install') installSilently();
     if (decision === 'wait-for-agents') pendingUpdate = info;
   });
   if (app.isPackaged) {
     void autoUpdater.checkForUpdates();
-    setInterval(() => void autoUpdater.checkForUpdates(), 6 * 60 * 60 * 1000);
+    scheduleUpdateChecks();
   }
+}
+
+let updateTimer: NodeJS.Timeout | undefined;
+/** re-armed when the auto-update setting changes */
+function scheduleUpdateChecks() {
+  if (updateTimer) clearInterval(updateTimer);
+  updateTimer = setInterval(() => void autoUpdater.checkForUpdates(), updateInterval(settings.autoUpdate));
 }
 
 function pendingVersion(): string {
@@ -198,13 +264,16 @@ ipcMain.handle('update:install', async () => {
     });
     if (response !== 0) return;
   }
-  autoUpdater.quitAndInstall();
+  installSilently();
 });
 
 /** Called by the runner (M4) when the last agent finished. */
 export function onAgentsIdle() {
-  if (pendingUpdate) void promptUpdate(pendingUpdate);
+  const next = pendingUpdate;
   pendingUpdate = null;
+  if (!next) return;
+  if (settings.autoUpdate) installSilently();
+  else void promptUpdate(next);
 }
 
 ipcMain.handle('settings:load', () => settings);
@@ -224,6 +293,9 @@ ipcMain.handle('settings:save', (_e, input: unknown) => {
   writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
   applyAutostart();
   startTunnel();
+  if (app.isPackaged) scheduleUpdateChecks();
+  // switched auto-update on while a downloaded version waits: install now if nothing runs
+  if (settings.autoUpdate && updatePhase.phase === 'ready' && runningAgents === 0) installSilently();
   return result;
 });
 

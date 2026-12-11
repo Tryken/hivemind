@@ -4,6 +4,7 @@ import {
   Delete,
   GatewayTimeoutException,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -13,6 +14,7 @@ import {
 import {
   RegisterMachineInputSchema,
   UpdateMachineInputSchema,
+  type AppUpdateResult,
   type Machine,
   type MachineInfo,
   type PingResult,
@@ -62,6 +64,13 @@ export class MachinesController {
   @Post(':id/ping')
   ping(@Param('id', ParseUUIDPipe) id: string): Promise<PingResult> {
     return relay(() => this.machines.ping(id));
+  }
+
+  /** HIVE-49: a person updates the app from the machines page (no auto-update switch needed) */
+  @Post(':id/update')
+  @HttpCode(200)
+  updateApp(@Param('id', ParseUUIDPipe) id: string): Promise<AppUpdateResult> {
+    return relay(() => this.machines.updateApp(id, false));
   }
 
   @Get(':id/info')

@@ -12,15 +12,18 @@ describe('DocsPage', () => {
   it('shows skeletons while loading, then doc and decisions', async () => {
     mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: '# Titel\n\nText <script>alert(1)</script>' }),
-      'GET /projects/CBS/docs/decisions': () => [
-        {
-          id: 'dec:1',
-          title: 'Neo4j nutzen',
-          summary: 'Graph',
-          ticketKey: 'CBS-9',
-          symbols: [{ path: 'a.ts', symbol: 'foo' }, { path: 'b.ts' }],
-        },
-      ],
+      'GET /projects/CBS/docs/decisions': () => ({
+        state: 'ok',
+        items: [
+          {
+            id: 'dec:1',
+            title: 'Neo4j nutzen',
+            summary: 'Graph',
+            ticketKey: 'CBS-9',
+            symbols: [{ path: 'a.ts', symbol: 'foo' }, { path: 'b.ts' }],
+          },
+        ],
+      }),
     });
     open();
     expect(screen.getByRole('status', { name: 'Projektdokument lädt' })).toBeTruthy();
@@ -32,10 +35,24 @@ describe('DocsPage', () => {
     expect(screen.getByText('b.ts')).toBeTruthy();
   });
 
+  it('shows a German hint when the knowledge graph is unavailable, with retry', async () => {
+    let down = true;
+    mockApi({
+      'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/decisions': () =>
+        down ? { state: 'unavailable', items: [] } : { state: 'empty', items: [] },
+    });
+    open();
+    expect(await screen.findByText(/Der Wissensgraph ist gerade nicht erreichbar/)).toBeTruthy();
+    down = false;
+    await userEvent.click(screen.getAllByRole('button', { name: 'Erneut versuchen' })[0]!);
+    expect(await screen.findByText('Noch keine Entscheidungen')).toBeTruthy();
+  });
+
   it('shows empty states', async () => {
     mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: '  ' }),
-      'GET /projects/CBS/docs/decisions': () => [],
+      'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
     });
     open();
     expect(await screen.findByText('Noch keine Projektdokumentation')).toBeTruthy();
@@ -59,7 +76,7 @@ describe('DocsPage', () => {
   it('search stub: placeholder note and empty state, no fake hits', async () => {
     const calls = mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
-      'GET /projects/CBS/docs/decisions': () => [],
+      'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
       'GET /projects/CBS/docs/search.*': () => ({ hits: [], stub: true }),
     });
     open();
@@ -74,7 +91,7 @@ describe('DocsPage', () => {
     let failSearch = true;
     mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
-      'GET /projects/CBS/docs/decisions': () => [],
+      'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
       'GET /projects/CBS/docs/search.*': () =>
         failSearch
           ? status(500, 'Suche kaputt')

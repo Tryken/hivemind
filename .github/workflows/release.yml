@@ -1,11 +1,20 @@
 name: Release
-# Tag a version (git tag v0.1.0 && git push --tags) → server image on ghcr.io + Windows installer on the GitHub release.
-# A tag with a suffix (v0.2.0-dev.1, built from dev) is a pre-release: image tag "dev" instead of "latest",
-# GitHub release marked as pre-release. Manual run without a tag builds the installer as a workflow artifact only.
+# Two ways to release:
+# - Manual run ("Run workflow", pick the branch, usually dev): picks the next version from the existing tags
+#   (dev: next pre-release, patch / minor / major: next final version), creates the tag and builds.
+# - Pushing a tag yourself (git tag v0.1.0 && git push --tags) still works.
+# A version with a suffix (v0.2.0-dev.1) is a pre-release: image tag "dev" instead of "latest", GitHub release
+# marked as pre-release. Server image on ghcr.io, Windows installer on the GitHub release.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Welche Version? dev = Pre-Release hochzählen (0.1.0-dev.12 → dev.13), patch = 0.1.0 → 0.1.1, minor = 0.2.0, major = 1.0.0'
+        type: choice
+        options: [dev, patch, minor, major]
+        default: dev
 permissions:
   contents: write
   packages: write
@@ -13,24 +22,54 @@ env:
   TURBO_TELEMETRY_DISABLED: 1
 
 jobs:
-  check-tag:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - name: Tag must look like v1.2.3 or v1.2.3-dev.4
-        if: startsWith(github.ref, 'refs/tags/')
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Next version (manual run) or the pushed tag
+        id: tag
+        shell: bash
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-            echo "::error::Tag '$GITHUB_REF_NAME' ist keine gültige Version. Beispiel: v0.1.0 oder v0.1.0-dev.1"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            git fetch --tags --force
+            TAG=$(node .github/scripts/next-version.mjs "$BUMP" $(git tag -l 'v*'))
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "::error::Tag $TAG gibt es schon"
+              exit 1
+            fi
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Tag '$TAG' ist keine gültige Version. Beispiel: v0.1.0 oder v0.1.0-dev.1"
             exit 1
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "### Release $TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Create the tag (manual run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        shell: bash
+        run: |
+          # a tag pushed with GITHUB_TOKEN does not start this workflow again
+          git tag "${{ steps.tag.outputs.tag }}" "$GITHUB_SHA"
+          git push origin "refs/tags/${{ steps.tag.outputs.tag }}"
 
   server-image:
-    needs: check-tag
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -41,25 +80,27 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/hivemind
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-            type=raw,value=dev,enable=${{ contains(github.ref_name, '-') }}
+            type=semver,pattern={{version}},value=${{ needs.version.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.tag }}
+            type=raw,value=latest,enable=${{ !contains(needs.version.outputs.tag, '-') }}
+            type=raw,value=dev,enable=${{ contains(needs.version.outputs.tag, '-') }}
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: APP_VERSION=${{ github.ref_name }}
+          build-args: APP_VERSION=${{ needs.version.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   windows-installer:
-    needs: check-tag
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -68,22 +109,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/local-agent test
       - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
         working-directory: apps/local-agent
         shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          npm pkg set version="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then npm pkg set 'build.publish[0].releaseType=prerelease'; fi
+          npm pkg set version="${TAG#v}"
+          if [[ "$TAG" == *-* ]]; then npm pkg set 'build.publish[0].releaseType=prerelease'; fi
       - name: Build and publish to the release
-        if: startsWith(github.ref, 'refs/tags/v')
         working-directory: apps/local-agent
         run: pnpm release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build only
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        working-directory: apps/local-agent
-        run: pnpm dist:win
       - uses: actions/upload-artifact@v4
         with:
           name: hivemind-windows

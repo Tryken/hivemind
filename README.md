@@ -47,6 +47,7 @@ Der Server ist Board, Datenbank und Oberfläche. Die eigentliche Arbeit am Code 
 | [Architektur](documentation/architektur.md)   | Bausteine, Datenfluss, Sicherheit, warum Tickets das Gedächtnis sind |
 | [Entwicklung](documentation/entwicklung.md)   | Lokal starten, Tests, Codestruktur, Arbeiten mit Claude Code         |
 | [Releases](documentation/releases.md)         | Version taggen, Docker-Image, Windows-Installer, Updates             |
+| [Server-Updates](documentation/server-updates.md) | Update-Button, Portainer-Webhook, Sicherheit                     |
 | [API](documentation/api.md)                   | REST-Endpunkte und Live-Events                                       |
 
 ## Lizenz

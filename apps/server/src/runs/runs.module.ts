@@ -10,6 +10,7 @@ import { QUEUE_CLOCK, QueueService } from './queue.service';
 import { AgentToolsService } from './tools.service';
 import { SERVER_SDK, ServerRunnerService, type SdkLoader } from './server-runner.service';
 import { RunnerModule } from '../runner/runner.module';
+import { RunControlService } from './run-control.service';
 
 const loadAgentSdk: SdkLoader = async () =>
   (await import('@anthropic-ai/claude-agent-sdk')) as unknown as Awaited<ReturnType<SdkLoader>>;
@@ -22,10 +23,11 @@ const loadAgentSdk: SdkLoader = async () =>
     ChatService,
     QueueService,
     AgentToolsService,
+    RunControlService,
     ServerRunnerService,
     { provide: SERVER_SDK, useValue: loadAgentSdk },
     { provide: QUEUE_CLOCK, useValue: () => Date.now() },
   ],
-  exports: [RunsService, QueueService],
+  exports: [RunsService, QueueService, RunControlService, ChatService],
 })
 export class RunsModule {}

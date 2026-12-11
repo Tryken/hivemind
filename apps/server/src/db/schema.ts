@@ -10,12 +10,12 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { USER_ROLES } from '@ab/shared';
+import { USER_ROLES, type RunLive } from '@ab/shared';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human']);
+export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer']);
 export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 export const userRole = pgEnum('user_role', USER_ROLES);
@@ -63,6 +63,8 @@ export const serverSettings = pgTable('server_settings', {
   id: integer('id').primaryKey().default(1),
   claudeTokenEnc: text('claude_token_enc'),
   claudeTokenUpdatedAt: timestamp('claude_token_updated_at', { withTimezone: true }),
+  /** HIVE-49 developer setting: install new releases automatically once no agent runs */
+  autoUpdate: boolean('auto_update').notNull().default(false),
 });
 
 /** F-01, F-02 */
@@ -192,11 +194,31 @@ export const agentRuns = pgTable(
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     cacheTokens: integer('cache_tokens').notNull().default(0),
+    /** HIVE-24: numbers of the running attempt (cleared when it ends; the totals above get the final usage) */
+    live: jsonb('live').$type<RunLive | null>(),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index('agent_runs_ticket_idx').on(t.ticketId)],
+);
+
+/** HIVE-24: what a run did, step by step (capped per run, purged 30 days after it ended). */
+export const runActivity = pgTable(
+  'run_activity',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: 'cascade' }),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    kind: text('kind').notNull(),
+    tool: text('tool'),
+    summary: text('summary').notNull(),
+    detail: text('detail'),
+    ok: boolean('ok'),
+  },
+  (t) => [index('run_activity_run_idx').on(t.runId, t.id)],
 );
 
 /** F-07 */
@@ -227,4 +249,51 @@ export const chatMessages = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('chat_project_idx').on(t.projectId, t.createdAt)],
+);
+
+/** M9-A: OAuth clients registered by MCP clients (Claude) via Dynamic Client Registration (RFC 7591). */
+export const oauthClients = pgTable('oauth_clients', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  createdAt: createdAt(),
+});
+
+/** Authorization codes: sha256 only, single use, short-lived; PKCE S256 challenge stored alongside. */
+export const oauthCodes = pgTable('oauth_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  clientId: text('client_id')
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  redirectUri: text('redirect_uri').notNull(),
+  codeChallenge: text('code_challenge').notNull(),
+  /** null = all projects */
+  projectIds: jsonb('project_ids').$type<string[] | null>(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
+/** One row per connected app (consent); access + refresh token stored as sha256, refresh rotates. */
+export const oauthGrants = pgTable(
+  'oauth_grants',
+  {
+    id: id(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectIds: jsonb('project_ids').$type<string[] | null>(),
+    accessHash: text('access_hash').notNull().unique(),
+    accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }).notNull(),
+    refreshHash: text('refresh_hash').notNull().unique(),
+    refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('oauth_grants_user_idx').on(t.userId)],
 );

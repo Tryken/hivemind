@@ -1,0 +1,91 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { installDeps, INSTALL_ARGS, type HashIo } from './deps';
+
+const has =
+  (...files: string[]) =>
+  (p: string) =>
+    files.some((f) => p.replace(/\\/g, '/').endsWith(f));
+
+const LOCK = 'lockfileVersion: 9';
+const HASH = createHash('sha256').update(LOCK).digest('hex');
+
+/** in-memory files keyed by basename */
+const memIo = (files: Record<string, string>): HashIo & { files: Record<string, string> } => ({
+  files,
+  read: (p) => files[p.replace(/\\/g, '/').split('/').pop()!] ?? null,
+  write: (p, d) => {
+    files[p.replace(/\\/g, '/').split('/').pop()!] = d;
+  },
+});
+
+describe('installDeps', () => {
+  it('installs without hash in a fresh worktree, without the electron download, and stores the hash', async () => {
+    const run = vi.fn(async () => undefined);
+    const io = memIo({ 'pnpm-lock.yaml': LOCK });
+    const notes: string[] = [];
+    expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), io)).toBeNull();
+    expect(notes).toEqual([expect.stringMatching(/^installiert Abhängigkeiten/), 'Abhängigkeiten installiert']);
+    expect(run).toHaveBeenCalledWith('pnpm', INSTALL_ARGS, expect.objectContaining({ cwd: '/w', shell: false }));
+    const env = (run.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
+    expect(env).toMatchObject({ CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' });
+    expect(io.files['.hm-lock-hash']).toBe(HASH);
+  });
+
+  it('uses pnpm.cmd through a shell on Windows', async () => {
+    const run = vi.fn(async () => undefined);
+    await installDeps('C:\\w', run, has('pnpm-lock.yaml'), 'win32', undefined, memIo({ 'pnpm-lock.yaml': LOCK }));
+    expect(run).toHaveBeenCalledWith('pnpm.cmd', INSTALL_ARGS, expect.objectContaining({ shell: true }));
+  });
+
+  it('skips the install when the stored hash equals the lockfile hash', async () => {
+    const run = vi.fn(async () => undefined);
+    const io = memIo({ 'pnpm-lock.yaml': LOCK, '.hm-lock-hash': HASH });
+    expect(await installDeps('/w', run, has('pnpm-lock.yaml', 'node_modules'), 'linux', undefined, io)).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('reinstalls with a note and a new hash when the lockfile changed', async () => {
+    const run = vi.fn(async () => undefined);
+    const io = memIo({ 'pnpm-lock.yaml': LOCK, '.hm-lock-hash': 'old' });
+    const notes: string[] = [];
+    await installDeps('/w', run, has('pnpm-lock.yaml', 'node_modules'), 'linux', (t) => notes.push(t), io);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(notes[0]).toMatch(/Lockfile hat sich geändert/);
+    expect(io.files['.hm-lock-hash']).toBe(HASH);
+  });
+
+  it('installs when node_modules exists but no hash is stored', async () => {
+    const run = vi.fn(async () => undefined);
+    const io = memIo({ 'pnpm-lock.yaml': LOCK });
+    await installDeps('/w', run, has('pnpm-lock.yaml', 'node_modules'), 'linux', undefined, io);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(io.files['.hm-lock-hash']).toBe(HASH);
+  });
+
+  it('does nothing without a pnpm-lock.yaml', async () => {
+    const run = vi.fn(async () => undefined);
+    expect(await installDeps('/w', run, has('package.json'), 'linux', undefined, memIo({}))).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('reports failures without throwing and keeps the old hash', async () => {
+    const io = memIo({ 'pnpm-lock.yaml': LOCK, '.hm-lock-hash': 'old' });
+    const ex = has('pnpm-lock.yaml', 'node_modules');
+    expect(await installDeps('/w', () => Promise.reject(new Error('offline')), ex, 'linux', undefined, io)).toMatch(
+      /fehlgeschlagen: offline/,
+    );
+    expect(await installDeps('/w', () => Promise.reject('kaputt'), ex, 'linux', undefined, io)).toMatch(/kaputt/);
+    expect(io.files['.hm-lock-hash']).toBe('old');
+  });
+
+  it('ignores a failing hash write', async () => {
+    const io: HashIo = {
+      read: (p) => (p.endsWith('pnpm-lock.yaml') ? LOCK : null),
+      write: () => {
+        throw new Error('read-only');
+      },
+    };
+    expect(await installDeps('/w', async () => undefined, has('pnpm-lock.yaml'), 'linux', undefined, io)).toBeNull();
+  });
+});

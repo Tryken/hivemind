@@ -10,7 +10,7 @@ const valid = {
 describe('settings', () => {
   it('accepts valid input and trims the trailing slash', () => {
     const r = validateSettings(valid);
-    expect(r).toEqual({ ok: true, settings: { ...valid, serverUrl: 'https://hm.example.de' } });
+    expect(r).toEqual({ ok: true, settings: { ...valid, serverUrl: 'https://hm.example.de', autoUpdate: false } });
   });
 
   it('allows plain http only for localhost', () => {
@@ -38,6 +38,8 @@ describe('settings', () => {
     expect(parseStored(null, 'pc')).toEqual(defaultSettings('pc'));
     expect(parseStored('{oops', 'pc')).toEqual(defaultSettings('pc'));
     expect(parseStored('{"autostart":"yes"}', 'pc')).toEqual(defaultSettings('pc'));
+    expect(defaultSettings('pc').autoUpdate).toBe(false);
+    expect(parseStored('{"autoUpdate":true}', 'pc').autoUpdate).toBe(true);
     expect(parseStored('{"machineName":"Laptop","autostart":false}', 'pc')).toMatchObject({
       machineName: 'Laptop',
       autostart: false,
