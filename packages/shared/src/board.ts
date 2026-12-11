@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { MachineEvent } from './machines';
 import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
+import type { RunActivityEvent } from './activity';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 import { RunLocationSchema } from './server-settings';
 
@@ -207,6 +208,7 @@ export type BoardEvent =
   | { name: 'notifications.read'; data: { ids: string[] | 'all' } }
   | MachineEvent
   | { name: 'run.upserted'; data: AgentRun }
+  | { name: 'run.activity'; data: RunActivityEvent }
   | { name: 'queue.changed'; data: QueueState }
   | { name: 'chat.message'; data: ChatMessage }
   /** internal: agents of a deleted ticket must stop on their machines; browsers ignore it */

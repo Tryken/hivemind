@@ -13,6 +13,7 @@ import {
   type BoardToolMethod,
   type RecordDecisionInput,
   type RunFinished,
+  type RunProgress,
   type RunnableRole,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
@@ -66,6 +67,10 @@ export class AgentToolsService implements OnModuleInit {
     const input = parsed.data as { runId: string };
     const run = await this.runs.runningOn(machineId, input.runId);
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
+    if (method === 'run.progress') {
+      await this.runs.progress(run, parsed.data as RunProgress);
+      return { ok: true };
+    }
     const orchestrator = run.role === 'orchestrator';
     const allowed = orchestrator
       ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
@@ -79,6 +84,7 @@ export class AgentToolsService implements OnModuleInit {
 
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
+    await this.runs.purgeActivity();
     if (run.role === 'orchestrator') {
       const text =
         result.status === 'done'

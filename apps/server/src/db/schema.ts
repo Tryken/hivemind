@@ -192,11 +192,31 @@ export const agentRuns = pgTable(
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     cacheTokens: integer('cache_tokens').notNull().default(0),
+    /** HIVE-24: numbers of the running attempt (cleared when it ends; the totals above get the final usage) */
+    live: jsonb('live').$type<{ inputTokens: number; outputTokens: number; cacheTokens: number; turns: number; step: string | null; at: string } | null>(),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index('agent_runs_ticket_idx').on(t.ticketId)],
+);
+
+/** HIVE-24: what a run did, step by step (capped per run, purged 30 days after it ended). */
+export const runActivity = pgTable(
+  'run_activity',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: 'cascade' }),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    kind: text('kind').notNull(),
+    tool: text('tool'),
+    summary: text('summary').notNull(),
+    detail: text('detail'),
+    ok: boolean('ok'),
+  },
+  (t) => [index('run_activity_run_idx').on(t.runId, t.id)],
 );
 
 /** F-07 */

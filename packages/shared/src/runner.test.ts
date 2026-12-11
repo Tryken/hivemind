@@ -252,7 +252,7 @@ describe('RunManager', () => {
     const mgr = new RunManager({ sdk: async () => sdk, request, ensureWorktree: vi.fn(), readFile: vi.fn() });
     mgr.start(start());
     await vi.advanceTimersByTimeAsync(360 * 5000);
-    expect(request).toHaveBeenCalledTimes(360);
+    expect(request.mock.calls.filter((c) => (c as unknown[])[0] === 'run.finished')).toHaveLength(360);
     vi.useRealTimers();
   });
 });
@@ -341,7 +341,7 @@ describe('RunManager orchestrator', () => {
     expect(deps.ensureWorktree).not.toHaveBeenCalled();
     expect(deps.codegraph).not.toHaveBeenCalled();
     expect(Object.keys(seen.options!.mcpServers as object)).toEqual(['board']);
-    expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished')).toEqual([
+    expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished' && m !== 'run.progress')).toEqual([
       'board.list_tickets',
       'board.list_attachments',
       'board.create_tickets',

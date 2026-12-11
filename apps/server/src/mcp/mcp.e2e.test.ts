@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import type { Project, Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { comments, oauthGrants } from '../db/schema';
+import { agentRuns, comments, oauthGrants, runActivity } from '../db/schema';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
 
@@ -334,6 +334,44 @@ describe('MCP connector (OAuth + tools)', () => {
     await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
     await expect(call('comment_ticket', { ticket: 'GEH-1', text: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
     expect(other.key).toBe('GEH');
+    await client.close();
+  });
+
+  it('tells what the agents are doing right now', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const created = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Login' });
+    await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    const runs = await call<{ ticket: string; status: string; waitReason: string; tokens: unknown }[]>('list_runs');
+    expect(runs).toEqual([expect.objectContaining({ ticket: created.key, status: 'queued', tokens: null })]);
+    expect(runs[0]!.waitReason).toMatch(/Kein Rechner/);
+    expect(await call('list_runs', { project: 'COZY' })).toHaveLength(1);
+    await expect(call('list_runs', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+
+    // a log with numbers
+    const db = app.get<Db>(DB);
+    const [run] = await db.select().from(agentRuns);
+    await db.update(agentRuns).set({ status: 'running', live: { inputTokens: 10, outputTokens: 5, cacheTokens: 900, turns: 2, step: 'liest a.ts', at: new Date().toISOString() } });
+    await db.insert(runActivity).values([
+      { runId: run!.id, at: new Date(), kind: 'read', summary: 'liest a.ts', tool: 'Read' },
+      { runId: run!.id, at: new Date(), kind: 'result', summary: 'ok', detail: 'export const a = 1', ok: true },
+      { runId: run!.id, at: new Date(), kind: 'denied', summary: 'abgelehnt', ok: false },
+    ]);
+    const live = await call<{ step: string; tokens: { neu: number; cache: number } }[]>('list_runs');
+    expect(live[0]).toMatchObject({ step: 'liest a.ts', tokens: { neu: 15, cache: 900 } });
+    const log = await call<{ run: { step: string }; entries: { text: string; detail?: string; ok?: boolean }[] }>('get_run_activity', { ticket: created.key });
+    expect(log.run.step).toBe('liest a.ts');
+    expect(log.entries.map((e) => e.text)).toEqual(['liest a.ts', 'ok', 'abgelehnt']);
+    expect(log.entries[1]).not.toHaveProperty('detail');
+    expect(log.entries[2]!.ok).toBe(false);
+    const detailed = await call<{ entries: { detail?: string }[] }>('get_run_activity', { ticket: created.key, detail: true, last: 2 });
+    expect(detailed.entries).toHaveLength(2);
+    expect(detailed.entries[0]!.detail).toBe('export const a = 1');
+    await db.update(agentRuns).set({ live: null });
+    expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
+    // a ticket without runs
+    await db.delete(agentRuns);
+    expect(await call('get_run_activity', { ticket: created.key })).toEqual({ run: null, entries: [] });
     await client.close();
   });
 

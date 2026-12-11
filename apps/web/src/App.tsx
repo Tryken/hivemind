@@ -1,6 +1,6 @@
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, LogOut, Monitor, Search, Server, ShieldCheck } from 'lucide-react';
+import { Bot, ChevronRight, LogOut, Monitor, Search, Server, ShieldCheck } from 'lucide-react';
 import { authApi, useAuthStatus, useMe } from './api/auth';
 import { ApiError } from './api/client';
 import { useHealth } from './api/health';
@@ -17,6 +17,7 @@ import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
 import { DocsPage } from './pages/DocsPage';
 import { ConsentPage } from './auth/ConsentPage';
+import { AgentsPage } from './pages/AgentsPage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
 import { useUi } from './stores/ui';
@@ -75,6 +76,7 @@ function Shell() {
         </button>
         <ThemeToggle />
         <NotificationBell />
+        <IconButton label="Agenten" icon={<Bot size={16} />} onClick={() => navigate('/agents')} />
         <IconButton label="Rechner" icon={<Monitor size={16} />} onClick={() => navigate('/machines')} />
         <AdminOnly>
           <IconButton label="Server" icon={<Server size={16} />} onClick={() => navigate('/settings/server')} />
@@ -126,6 +128,7 @@ export function App() {
           <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="/settings/server" element={<ServerSettingsPage />} />
           <Route path="/machines" element={<MachinesPage />} />
+          <Route path="/agents" element={<AgentsPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/settings" element={<ProjectSettingsPage />} />

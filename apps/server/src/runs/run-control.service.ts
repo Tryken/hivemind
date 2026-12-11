@@ -1,5 +1,8 @@
-import { Injectable } from '@nestjs/common';
-import type { AgentRun, RunnableRole } from '@ab/shared';
+import { Inject, Injectable } from '@nestjs/common';
+import { inArray } from 'drizzle-orm';
+import type { ActiveRun, AgentRun, RunnableRole } from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { machines, projects, tickets } from '../db/schema';
 import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { RunsService, toRun } from './runs.service';
@@ -10,6 +13,7 @@ import { ServerRunnerService } from './server-runner.service';
 @Injectable()
 export class RunControlService {
   constructor(
+    @Inject(DB) private readonly db: Db,
     private readonly runs: RunsService,
     private readonly queue: QueueService,
     private readonly board: BoardService,
@@ -32,5 +36,34 @@ export class RunControlService {
     if (run.status === 'queued' || run.status === 'running' || run.status === 'waiting')
       return toRun(await this.runs.setStatus(id, 'stopped'));
     return toRun(run);
+  }
+
+  /** HIVE-24: every queued, running or waiting run with ticket, project, machine and why it waits. */
+  async overview(projectKey?: string): Promise<ActiveRun[]> {
+    let rows = await this.runs.active();
+    const projectRows = await this.db.select().from(projects);
+    const project = new Map(projectRows.map((p) => [p.id, p]));
+    if (projectKey) rows = rows.filter((r) => project.get(r.projectId)?.key === projectKey.toUpperCase());
+    const ticketIds = rows.map((r) => r.ticketId).filter((id): id is string => !!id);
+    const ticketRows = ticketIds.length
+      ? await this.db.select().from(tickets).where(inArray(tickets.id, ticketIds))
+      : [];
+    const ticket = new Map(ticketRows.map((t) => [t.id, t]));
+    const machineName = new Map((await this.db.select().from(machines)).map((m) => [m.id, m.name]));
+    const running = new Map<string, number>();
+    for (const r of rows)
+      if (r.status === 'running' && r.role !== 'orchestrator') running.set(r.projectId, (running.get(r.projectId) ?? 0) + 1);
+    return rows.map((r) => {
+      const p = project.get(r.projectId)!;
+      const t = r.ticketId ? ticket.get(r.ticketId) : undefined;
+      return {
+        ...toRun(r),
+        ticketKey: t ? `${p.key}-${t.number}` : null,
+        ticketTitle: t?.title ?? null,
+        projectKey: p.key,
+        machineName: r.machineId ? (machineName.get(r.machineId) ?? null) : r.status === 'running' ? 'Server' : null,
+        waitReason: this.queue.waitReason(r, p, running.get(r.projectId) ?? 0),
+      };
+    });
   }
 }

@@ -2,6 +2,17 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
 import { decide } from './permissions';
+import {
+  describeToolResult,
+  describeToolUse,
+  isEnvFile,
+  relativePath,
+  stepOf,
+  clip,
+  SUMMARY_MAX,
+  type RunActivity,
+  type RunProgress,
+} from './activity';
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
 export const CODEGRAPH_SERVER = 'codegraph';
@@ -44,6 +55,98 @@ export interface RunnerDeps {
   claudePath?: () => string | undefined;
   /** CodeGraph availability check; without it no CodeGraph server is offered (server runs have no repo) */
   codegraph?: (cwd: string) => Promise<CodegraphResult>;
+  /** clock for the progress throttle (tests) */
+  now?: () => number;
+}
+
+export const PROGRESS_INTERVAL_MS = 1500;
+
+/**
+ * HIVE-24: turns the SDK message stream into a readable log plus live numbers and sends them to the server
+ * as `run.progress`, throttled and in order, without ever blocking the agent. Observation only.
+ */
+export class ActivityRecorder {
+  private buffer: RunActivity[] = [];
+  private readonly toolsById = new Map<string, { name: string; hidden: boolean }>();
+  private readonly seen = new Set<string>();
+  private readonly usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+  private turns = 0;
+  private step: string | null = 'startet';
+  private lastSent = Number.NEGATIVE_INFINITY;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly runId: string,
+    private readonly root: string,
+    private readonly send: (p: RunProgress) => Promise<unknown>,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private push(e: Omit<RunActivity, 'at'>): void {
+    this.buffer.push({ at: new Date(this.now()).toISOString(), ...e });
+  }
+
+  system(summary: string, detail?: string): void {
+    this.push({ kind: 'system', summary: summary.slice(0, SUMMARY_MAX), detail });
+    this.step = summary.slice(0, 200);
+  }
+
+  denied(name: string, input: Record<string, unknown>, reason: string): void {
+    const d = describeToolUse(name, input, this.root);
+    this.push({ kind: 'denied', tool: name, summary: `abgelehnt: ${d.summary}`.slice(0, SUMMARY_MAX), detail: clip(reason), ok: false });
+  }
+
+  feed(m: Record<string, unknown>): void {
+    const message = m.message as { id?: string; content?: unknown; usage?: RawUsage } | undefined;
+    const blocks = Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : [];
+    if (m.type === 'assistant') {
+      const id = message?.id;
+      if (id && !this.seen.has(id)) {
+        this.seen.add(id);
+        this.turns++;
+        addUsage(this.usage, message?.usage);
+      }
+      for (const b of blocks) {
+        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+          const text = b.text.trim();
+          this.push({ kind: 'text', summary: clip(text.split('\n')[0]!, SUMMARY_MAX), detail: text.includes('\n') || text.length > SUMMARY_MAX ? clip(text) : undefined });
+          this.step = stepOf('text', '');
+        }
+        if (b.type === 'tool_use' && typeof b.name === 'string') {
+          const input = (b.input ?? {}) as Record<string, unknown>;
+          const d = describeToolUse(b.name, input, this.root);
+          const file = relativePath(input.file_path ?? input.path, this.root);
+          this.toolsById.set(String(b.id), { name: b.name, hidden: b.name === 'Read' && isEnvFile(file) });
+          this.push({ kind: d.kind, tool: b.name, summary: d.summary, detail: d.detail });
+          this.step = stepOf(d.kind, d.summary);
+        }
+      }
+    }
+    if (m.type === 'user') {
+      for (const b of blocks) {
+        if (b.type !== 'tool_result') continue;
+        const info = this.toolsById.get(String(b.tool_use_id));
+        const r = describeToolResult(b.content, b.is_error === true, info?.hidden ?? false);
+        this.push({ kind: 'result', tool: info?.name, ok: b.is_error !== true, ...r });
+      }
+    }
+  }
+
+  /** Sends what piled up, at most every PROGRESS_INTERVAL_MS unless forced; ordered, errors ignored. */
+  flush(force = false): Promise<unknown> {
+    const t = this.now();
+    if (!force && t - this.lastSent < PROGRESS_INTERVAL_MS) return this.queue;
+    this.lastSent = t;
+    const progress: RunProgress = {
+      runId: this.runId,
+      usage: { ...this.usage },
+      turns: this.turns,
+      step: this.step,
+      entries: this.buffer.splice(0, 500),
+    };
+    this.queue = this.queue.then(() => this.send(progress)).catch(() => undefined);
+    return this.queue;
+  }
 }
 
 const BOARD_TOOLS = [
@@ -89,6 +192,14 @@ export const toMs = (t: number | undefined): number | undefined =>
 
 type Stop = 'stopped' | 'waiting' | 'limited';
 
+const STATUS_TEXT: Record<RunFinished['status'], string> = {
+  done: 'fertig',
+  failed: 'fehlgeschlagen',
+  waiting: 'wartet auf Antwort',
+  stopped: 'gestoppt',
+  limited: '5h-Limit erreicht',
+};
+
 /** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
 export class RunManager {
   private readonly active = new Map<string, { abort: AbortController; reason: Stop | null }>();
@@ -130,6 +241,7 @@ export class RunManager {
     let resetsAt: number | undefined;
     let resultSeen = false;
     let reply: string | undefined;
+    let rec: ActivityRecorder | undefined;
     try {
       const sdk = await this.deps.sdk();
       const cwd =
@@ -144,6 +256,10 @@ export class RunManager {
         );
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
       }
+      rec = new ActivityRecorder(p.runId, cwd, (progress) => this.deps.request('run.progress', progress, 10_000), this.deps.now);
+      rec.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
+      void rec.flush(true);
+      const recorder = rec;
       const ctx = {
         root: cwd,
         role: p.role,
@@ -162,7 +278,11 @@ export class RunManager {
             ? orchestratorToolNames
             : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
-          canUseTool: async (name: string, input: Record<string, unknown>) => decide(ctx, name, input),
+          canUseTool: async (name: string, input: Record<string, unknown>) => {
+            const verdict = decide(ctx, name, input);
+            if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
+            return verdict;
+          },
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
           abortController: entry.abort,
@@ -171,6 +291,8 @@ export class RunManager {
         },
       });
       for await (const m of messages) {
+        recorder.feed(m);
+        void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
@@ -197,6 +319,10 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    if (rec) {
+      rec.system(`Lauf beendet: ${STATUS_TEXT[status]}${error ? ` · ${error.split('\n')[0]}` : ''}`);
+      await rec.flush(true);
+    }
     await this.deliver({
       runId: p.runId,
       status,

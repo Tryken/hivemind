@@ -64,6 +64,13 @@
       "when": 1797012439735,
       "tag": "0008_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797017913442,
+      "tag": "0009_run_activity",
+      "breakpoints": true
     }
   ]
 }

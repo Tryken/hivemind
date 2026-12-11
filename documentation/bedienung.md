@@ -129,6 +129,19 @@ Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „N
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
 - Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
 
+## Agenten live verfolgen
+
+Oben rechts das Roboter-Symbol öffnet **Agenten**: eine Zeile pro laufendem oder wartendem Agenten aus allen Projekten, live.
+
+- Ticket, Rolle, Modell und Rechner, dazu der aktuelle Schritt, z. B. „liest apps/server/src/runs/queue.service.ts“ oder „$ pnpm --filter @ab/server test“.
+- Laufzeit als mitlaufender Timer und Tokens getrennt nach neu und Cache („12k + 340k Cache“). Cache-Tokens kosten etwa ein Zehntel.
+- Bei wartenden Agenten der Grund, z. B. „Limit 2/2 erreicht“, „Rechner offline“ oder „Projekt pausiert“.
+- Der Pfeil vor einer Zeile öffnet den **Verlauf**: was der Agent schreibt, jede Datei, die er liest oder ändert (mit Diff), jeder Befehl mit Ergebnis, abgelehnte Aufrufe und Board-Aktionen. Filter oben, lange Einträge aufklappen. Der Verlauf folgt automatisch; scrollst du hoch, bleibt er stehen, „Zum Neuesten“ springt zurück.
+
+Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Board zeigt den aktuellen Schritt und die Laufzeit. Passwörter, Tokens und Inhalte von `.env`-Dateien werden vor dem Senden unkenntlich gemacht. Verläufe werden 30 Tage nach Ende des Laufs gelöscht, pro Lauf bleiben die letzten 2000 Einträge.
+
+Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
+
 ## Claude-Connector
 
 Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).

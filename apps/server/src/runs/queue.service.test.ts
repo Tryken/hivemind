@@ -88,6 +88,28 @@ describe('QueueService edge cases', () => {
     expect(board.moveTicket).toHaveBeenCalledWith('HM-1', { columnId: 'c-work', position: 0 });
   });
 
+  it('explains why a queued run waits', async () => {
+    const online = vi.fn(() => true);
+    const runsStub = { queued: async () => [], countAllRunning: async () => 0 };
+    const q = new QueueService({} as never, () => 0, runsStub as never, { hub: { isOnline: online } } as never, {} as never, { emit: vi.fn(), subscribe: vi.fn() } as never, { create: vi.fn(async () => ({})) } as never, {} as never, {} as never);
+    const p = { machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, maxParallelAgents: 2 } as never;
+    const r = (over: object = {}) => ({ status: 'queued', role: 'developer', ...over }) as never;
+    expect(q.waitReason(r({ status: 'running' }), p, 0)).toBeNull();
+    expect(q.waitReason(r(), p, 0)).toBe('startet gleich');
+    expect(q.waitReason(r(), p, 2)).toBe('Limit 2/2 erreicht');
+    expect(q.waitReason(r(), { ...(p as object), paused: true } as never, 0)).toBe('Projekt pausiert');
+    expect(q.waitReason(r({ role: 'orchestrator' }), { ...(p as object), paused: true } as never, 9)).toBe('startet gleich');
+    expect(q.waitReason(r(), { ...(p as object), repoPath: null } as never, 0)).toMatch(/Kein Rechner/);
+    // server runs need no machine
+    expect(q.waitReason(r({ role: 'consultant' }), { ...(p as object), runLocation: 'server', machineId: null } as never, 0)).toBe('startet gleich');
+    online.mockReturnValue(false);
+    expect(q.waitReason(r(), p, 0)).toBe('Rechner offline');
+    await q.pause(3_600_000, 'limit');
+    expect(q.waitReason(r(), p, 0)).toMatch(/^5h-Limit, weiter um \d\d:\d\d$/);
+    await q.pause(null, 'update');
+    expect(q.waitReason(r(), p, 0)).toMatch(/Server-Update/);
+  });
+
   it('skips queued runs whose project is gone', async () => {
     const { q, runs } = make(async () => ({}));
     (runs as unknown as { queued: () => Promise<object[]> }).queued = async () => [{ projectId: 'weg' }];

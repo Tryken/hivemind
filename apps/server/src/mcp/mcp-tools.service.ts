@@ -141,6 +141,50 @@ export class McpToolsService {
       for (const r of active) await this.control.stop(r.id);
       return { stopped: active.length };
     });
+    tool(
+      'list_runs',
+      'Woran die Agenten gerade arbeiten: laufende und wartende Läufe mit Ticket, Rolle, Laufzeit, Tokens, aktuellem Schritt und Wartegrund.',
+      { project: projectArg.optional() },
+      async (a) => {
+        if (a.project) await this.project(who, a.project);
+        const list = (await this.control.overview(a.project)).filter((r) => this.allowed(who, r.projectId));
+        return list.map((r) => ({
+          ticket: r.ticketKey,
+          title: r.ticketTitle,
+          role: r.role,
+          status: r.status,
+          machine: r.machineName,
+          startedAt: r.startedAt,
+          step: r.live?.step ?? null,
+          turns: r.live?.turns ?? 0,
+          tokens: r.live ? { neu: r.live.inputTokens + r.live.outputTokens, cache: r.live.cacheTokens } : null,
+          waitReason: r.waitReason,
+        }));
+      },
+      true,
+    );
+    tool(
+      'get_run_activity',
+      'Protokoll des letzten Laufs eines Tickets: was der Agent gesagt, gelesen, geändert und ausgeführt hat. detail=true liefert auch Diffs und Ausgaben (gekürzt).',
+      { ticket: ticketArg, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        const run = (await this.runs.forTicket(a.ticket))[0];
+        if (!run) return { run: null, entries: [] };
+        const entries = (await this.runs.activity(run.id, 0, 2000)).slice(-(a.last ?? 40));
+        return {
+          run: { role: run.role, status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, step: run.live?.step ?? null },
+          entries: entries.map((e) => ({
+            at: e.at,
+            kind: e.kind,
+            text: e.summary,
+            ...(a.detail && e.detail ? { detail: e.detail } : {}),
+            ...(e.ok === false ? { ok: false } : {}),
+          })),
+        };
+      },
+      true,
+    );
     tool('queue_state', 'Warteschlange: laufende und wartende Agenten, Pause wegen 5h-Limit oder Update.', {}, () => this.queue.state(), true);
     tool(
       'ask_orchestrator',

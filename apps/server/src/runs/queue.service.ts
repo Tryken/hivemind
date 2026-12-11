@@ -90,6 +90,21 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     await this.publishState();
   }
 
+  /** HIVE-24: why a queued run does not start yet (same checks as a scheduling pass); null if not queued. */
+  waitReason(run: RunRow, project: typeof projects.$inferSelect, running: number): string | null {
+    if (run.status !== 'queued') return null;
+    if (this.pausedForUpdate) return 'Warteschlange pausiert für das Server-Update';
+    if (this.pausedUntil !== null && this.now() < this.pausedUntil)
+      return `5h-Limit, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
+    const onServer = project.runLocation === 'server' && run.role !== 'developer';
+    if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
+    if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
+    if (run.role === 'orchestrator') return 'startet gleich';
+    if (project.paused) return 'Projekt pausiert';
+    if (running >= project.maxParallelAgents) return `Limit ${running}/${project.maxParallelAgents} erreicht`;
+    return 'startet gleich';
+  }
+
   /** Lifts the update pause again (the trigger failed, the server keeps running). */
   async resumeFromUpdate(): Promise<void> {
     if (!this.pausedForUpdate) return;

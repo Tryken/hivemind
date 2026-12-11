@@ -1,0 +1,121 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Bot, ChevronDown, ChevronRight, Square } from 'lucide-react';
+import type { ActiveRun } from '@ab/shared';
+import { runState, useActiveRuns, useQueue, useStopRun } from '../api/runs';
+import { ApiError } from '../api/client';
+import { AgentAvatar, AgentStatus, Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
+import { RunActivityLog } from '../components/RunActivityLog';
+import { RunTimer, RunTokens } from '../components/RunInfo';
+
+const ROLE: Record<ActiveRun['role'], string> = {
+  orchestrator: 'Orchestrator',
+  consultant: 'Consultant',
+  developer: 'Entwickler',
+};
+const ORDER: Record<ActiveRun['status'], number> = { running: 0, waiting: 1, queued: 2, done: 3, failed: 3, stopped: 3 };
+
+function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () => void }) {
+  const stop = useStopRun();
+  const what = r.status === 'running' ? (r.live?.step ?? 'startet') : r.status === 'waiting' ? 'wartet auf deine Antwort' : r.waitReason;
+  return (
+    <li className="flex flex-col border-b border-line last:border-b-0">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={`Verlauf ${r.ticketKey ?? 'Chat'}`}
+          className="text-ink-muted hover:text-ink"
+        >
+          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        </button>
+        <AgentAvatar role={r.role} small />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 items-center gap-2">
+            {r.ticketKey ? (
+              <Link to={`/p/${r.projectKey}/t/${r.ticketKey}`} className="mono shrink-0">
+                {r.ticketKey}
+              </Link>
+            ) : (
+              <Link to={`/p/${r.projectKey}/chat`} className="mono shrink-0">
+                {r.projectKey} Chat
+              </Link>
+            )}
+            <span className="truncate font-medium">{r.ticketTitle ?? 'Orchestrator'}</span>
+          </div>
+          <span className="small truncate text-ink-muted" title={what ?? undefined}>
+            {ROLE[r.role]} · {r.model}
+            {r.machineName ? ` · ${r.machineName}` : ''} · {what}
+          </span>
+        </div>
+        <RunTokens run={r} compact />
+        <RunTimer run={r} />
+        <AgentStatus state={runState(r)!} />
+        {(r.status === 'running' || r.status === 'queued') && (
+          <Button size="sm" variant="ghost" icon={<Square size={13} />} loading={stop.isPending} onClick={() => stop.mutate(r.id)}>
+            Stoppen
+          </Button>
+        )}
+      </div>
+      {open && (
+        <div className="px-4 pb-4">
+          <RunActivityLog runId={r.id} live={r.status === 'running'} height={420} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** HIVE-24: what every agent is doing right now, over all projects, live. */
+export function AgentsPage() {
+  const runs = useActiveRuns();
+  const queue = useQueue();
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const list = [...(runs.data ?? [])].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+  const running = list.filter((r) => r.status === 'running').length;
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-6 py-8">
+      <div className="flex items-baseline gap-3">
+        <h1 className="title m-0">Agenten</h1>
+        {runs.isSuccess && (
+          <span className="small text-ink-muted">
+            {running} arbeiten, {list.length - running} warten
+            {queue.data?.pausedReason === 'limit' && queue.data.pausedUntil
+              ? ` · 5h-Limit bis ${new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`
+              : queue.data?.pausedReason === 'update'
+                ? ' · pausiert für das Server-Update'
+                : ''}
+          </span>
+        )}
+      </div>
+      <section className="rounded-lg border border-line bg-surface">
+        {runs.isPending ? (
+          <div className="flex flex-col gap-3 p-4" aria-label="Agenten laden">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : runs.isError ? (
+          <ErrorState
+            message={runs.error instanceof ApiError ? runs.error.message : 'Server nicht erreichbar'}
+            onRetry={() => void runs.refetch()}
+          />
+        ) : list.length === 0 ? (
+          <EmptyState icon={<Bot size={18} />} title="Gerade arbeitet kein Agent" description="Laufende und wartende Agenten aller Projekte erscheinen hier live." />
+        ) : (
+          <ul className="m-0 list-none p-0">
+            {list.map((r) => (
+              <Row
+                key={r.id}
+                r={r}
+                open={open[r.id] ?? false}
+                onToggle={() => setOpen((o) => ({ ...o, [r.id]: !(o[r.id] ?? false) }))}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

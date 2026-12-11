@@ -1,6 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
-import { AnswersSchema, RunnableRoleSchema, type AgentRun, type Comment, type QueueState } from '@ab/shared';
+import {
+  AnswersSchema,
+  RunnableRoleSchema,
+  type ActiveRun,
+  type AgentRun,
+  type Comment,
+  type QueueState,
+  type RunActivity,
+} from '@ab/shared';
 import { parseBody } from '../common/zod';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from '../board/board.service';
@@ -38,6 +46,18 @@ export class RunsController {
   start(@Param('key') key: string, @Body() body: unknown): Promise<{ queued: boolean }> {
     const { role } = parseBody(z.object({ role: RunnableRoleSchema }), body);
     return this.control.start(key, role);
+  }
+
+  /** HIVE-24: Agenten overview, optionally one project */
+  @Get('runs/active')
+  overview(@Query('project') project?: string): Promise<ActiveRun[]> {
+    return this.control.overview(project);
+  }
+
+  /** HIVE-24: log of one run, oldest first; `after` = last known line id */
+  @Get('runs/:id/activity')
+  activity(@Param('id', ParseUUIDPipe) id: string, @Query('after') after?: string): Promise<RunActivity[]> {
+    return this.runs.activity(id, Number(after) || 0);
   }
 
   @Post('runs/:id/stop')
