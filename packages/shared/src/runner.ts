@@ -2,6 +2,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
 import { decide } from './permissions';
+import { isNoisy, wrapCommand } from './output-filter';
 import {
   describeToolResult,
   describeToolUse,
@@ -57,6 +58,8 @@ export interface RunnerDeps {
   codegraph?: (cwd: string) => Promise<CodegraphResult>;
   /** clock for the progress throttle (tests) */
   now?: () => number;
+  /** HIVE-40: path of the output filter script (written by the local app); noisy commands run through it */
+  filterScript?: () => string | undefined;
 }
 
 export const PROGRESS_INTERVAL_MS = 1500;
@@ -281,6 +284,10 @@ export class RunManager {
           canUseTool: async (name: string, input: Record<string, unknown>) => {
             const verdict = decide(ctx, name, input);
             if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
+            // HIVE-40: tests, lint, build and install answer with summary + failures only
+            const script = name === 'Bash' && verdict.behavior === 'allow' ? this.deps.filterScript?.() : undefined;
+            if (script && typeof input.command === 'string' && isNoisy(input.command))
+              return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(input.command, script) } };
             return verdict;
           },
           permissionMode: 'default',
@@ -520,3 +527,4 @@ function errorOf(m: Record<string, unknown>): string {
   const errs = m.errors as string[] | undefined;
   return errs?.length ? errs.join('; ') : String(m.result ?? m.subtype);
 }
+export { FILTER_SCRIPT } from './output-filter';

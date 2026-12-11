@@ -12,6 +12,7 @@ import { ensureWorktree } from '../git';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
+import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
 import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
 
@@ -57,6 +58,20 @@ function setState(next: ConnectionState) {
   win?.webContents.send('tunnel:state', state);
 }
 
+/** HIVE-40: output filter for noisy commands, written next to the settings (a real file outside app.asar). */
+let filterPath: string | undefined;
+function outputFilter(): string | undefined {
+  if (filterPath) return filterPath;
+  try {
+    const p = join(app.getPath('userData'), 'hm-output-filter.cjs');
+    writeFileSync(p, FILTER_SCRIPT);
+    filterPath = p;
+  } catch (e) {
+    console.warn('Ausgabe-Filter nicht geschrieben:', e);
+  }
+  return filterPath;
+}
+
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
@@ -70,6 +85,7 @@ const runner = new RunManager({
     return dir;
   },
   readFile: (p) => readFile(p),
+  filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;

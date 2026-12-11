@@ -1,0 +1,77 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { FILTER_SCRIPT, isNoisy, wrapCommand } from './output-filter';
+
+const script = join(mkdtempSync(join(tmpdir(), 'hm-filter-')), 'filter.cjs');
+writeFileSync(script, FILTER_SCRIPT);
+/** runs a node one-liner through the filter, like the agent's Bash tool would */
+const run = (js: string) => {
+  const cmd = `node -e ${JSON.stringify(js)}`;
+  const r = spawnSync('node', [script, Buffer.from(cmd).toString('base64')], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout };
+};
+
+describe('output filter', () => {
+  it('knows which commands are noisy', () => {
+    for (const c of ['pnpm test', 'pnpm --filter @ab/server test src/x.test.ts', 'pnpm -F web lint', 'pnpm run typecheck', 'pnpm test:cov', 'pnpm i', 'pnpm install', 'pnpm add zod', 'pnpm build', 'pnpm exec vitest run', '  pnpm -r test  '])
+      expect(isNoisy(c), c).toBe(true);
+    for (const c of ['git status', 'pnpm dev', 'pnpm exec node x', 'pnpm testing', 'npm test'])
+      expect(isNoisy(c), c).toBe(false);
+    expect(wrapCommand('pnpm test', 'C:\\Users\\a\\f.cjs')).toBe(`node 'C:/Users/a/f.cjs' ${Buffer.from('pnpm test').toString('base64')}`);
+  });
+
+  it('shows only the summary of a green run and keeps the exit code', () => {
+    const noise = Array.from({ length: 500 }, (_, i) => `✓ test ${i} passed`).join('\\n');
+    const { code, out } = run(`console.log("${noise}"); console.log(" Test Files  12 passed (12)"); console.log("      Tests  201 passed (201)")`);
+    expect(code).toBe(0);
+    expect(out).toMatch(/^✓ node -e .* ok/);
+    expect(out).toContain('Tests  201 passed');
+    expect(out).toContain('Test Files  12 passed');
+    expect(out).not.toContain('test 42 passed');
+    expect(out).toMatch(/Ausgabe gekürzt von \d+ Zeilen/);
+  });
+
+  it('keeps failures with context and the location, drops the noise', () => {
+    const lines = [
+      ...Array.from({ length: 300 }, (_, i) => `ok line ${i}`),
+      ' FAIL  src/permissions.test.ts > denies chained commands',
+      'AssertionError: expected allow to equal deny',
+      '- Expected',
+      '+ Received',
+      ' ❯ src/permissions.test.ts:42:7',
+      ...Array.from({ length: 300 }, (_, i) => `more ok ${i}`),
+      '      Tests  1 failed | 200 passed (201)',
+    ];
+    const { code, out } = run(`console.log(${JSON.stringify(lines.join('\n'))}); console.error("\\u001b[31mred\\u001b[0m"); process.exit(1)`);
+    expect(code).toBe(1);
+    expect(out).toContain('fehlgeschlagen (Exit-Code 1)');
+    expect(out).toContain('FAIL  src/permissions.test.ts > denies chained commands');
+    expect(out).toContain('AssertionError');
+    expect(out).toContain('src/permissions.test.ts:42:7');
+    expect(out).toContain('Tests  1 failed');
+    expect(out).not.toContain('ok line 100');
+    expect(out).not.toContain('\u001b[31m');
+    expect(out.split('\n').length).toBeLessThan(40);
+  });
+
+  it('falls back to the tail when a failure has no recognizable lines, and caps very long output', () => {
+    const quiet = run(`console.log("a\\nb\\nc\\nd"); process.exit(3)`);
+    expect(quiet.code).toBe(3);
+    expect(quiet.out).toContain('d');
+    const many = Array.from({ length: 400 }, (_, i) => `Error: boom ${i}`).join('\n');
+    const big = run(`console.log(${JSON.stringify(many)}); process.exit(2)`);
+    expect(big.out).toContain('Zeilen ausgelassen');
+    expect(big.out.split('\n').length).toBeLessThan(170);
+    const long = run(`console.log("Error: " + "x".repeat(1000)); process.exit(1)`);
+    expect(long.out).toContain('…');
+  });
+
+  it('reports a command that cannot start', () => {
+    const r = spawnSync('node', [script, Buffer.from('definitely-not-a-command-xyz').toString('base64')], { encoding: 'utf8' });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain('fehlgeschlagen');
+  });
+});

@@ -116,7 +116,7 @@ describe('RunManager', () => {
       cwd: '/work/hm',
       model: 'haiku',
       systemPrompt: 'sys',
-      maxTurns: 25,
+      maxTurns: 10,
       allowedTools: [...boardToolNames, 'mcp__codegraph'],
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
@@ -296,6 +296,20 @@ describe('RunManager codegraph fallback', () => {
     });
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     s.mgr.start(start());
+    expect(await s.finished).toMatchObject({ status: 'done' });
+  });
+
+  it('routes noisy developer commands through the output filter (HIVE-40)', async () => {
+    const s = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string; updatedInput?: { command: string } }>;
+      const test = await can('Bash', { command: 'pnpm --filter @ab/shared test src/a.test.ts' });
+      expect(test.updatedInput?.command).toBe(`node 'C:/hm/filter.cjs' ${Buffer.from('pnpm --filter @ab/shared test src/a.test.ts').toString('base64')}`);
+      expect((await can('Bash', { command: 'git status' })).updatedInput).toBeUndefined();
+      expect((await can('Bash', { command: 'pnpm test; rm -rf /' })).behavior).toBe('deny');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    (s.deps as { filterScript?: () => string }).filterScript = () => 'C:\\hm\\filter.cjs';
+    s.mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
     expect(await s.finished).toMatchObject({ status: 'done' });
   });
 

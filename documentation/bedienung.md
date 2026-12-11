@@ -140,6 +140,8 @@ Oben rechts das Roboter-Symbol öffnet **Agenten**: eine Zeile pro laufendem ode
 
 Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Board zeigt den aktuellen Schritt und die Laufzeit. Passwörter, Tokens und Inhalte von `.env`-Dateien werden vor dem Senden unkenntlich gemacht. Verläufe werden 30 Tage nach Ende des Laufs gelöscht, pro Lauf bleiben die letzten 2000 Einträge.
 
+**Token sparen:** Test-, Lint-, Typecheck-, Build- und Installationsbefehle der Agenten laufen über einen Filter der App. Der Agent sieht nur die Zusammenfassung und die Fehler (fehlgeschlagene Tests mit Meldung und Stelle, Lint- und Typfehler), nie das komplette Log. Die Prompts verlangen gezieltes Testen (`pnpm --filter <paket> test <datei>`) während der Arbeit, die volle Prüfung einmal am Ende, und Dateien nur ausschnittweise zu lesen. Der Consultant hat höchstens 10 Schritte.
+
 Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
 
 ## Claude-Connector

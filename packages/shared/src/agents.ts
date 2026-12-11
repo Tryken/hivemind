@@ -50,7 +50,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     model: 'haiku',
     prompt: '',
     tools: ['Read', 'Glob', 'Grep'],
-    maxTurns: 25,
+    maxTurns: 10,
     maxTokensPerTicket: 0,
     commands: [],
     autoMerge: false,
