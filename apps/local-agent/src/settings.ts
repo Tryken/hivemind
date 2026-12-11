@@ -15,6 +15,8 @@ export const SettingsSchema = z.object({
     ),
   machineName: z.string().trim().min(1).max(60),
   autostart: z.boolean(),
+  /** HIVE-49 developer setting: install new versions without asking, once no agent runs (default off) */
+  autoUpdate: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -22,6 +24,7 @@ export const defaultSettings = (hostname: string): Settings => ({
   serverUrl: '',
   machineName: hostname,
   autostart: true,
+  autoUpdate: false,
 });
 
 export type SettingsResult = { ok: true; settings: Settings } | { ok: false; errors: Record<string, string> };
