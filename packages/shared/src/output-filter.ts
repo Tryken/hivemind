@@ -10,6 +10,27 @@ export const NOISY_COMMAND =
 
 export const isNoisy = (command: string): boolean => NOISY_COMMAND.test(command.trim());
 
+/** Root scripts that fan out over every package through turbo (no --filter). */
+const TURBO_ROOT = /^pnpm\s+(?:run\s+)?(?:test(?::\w+)?|typecheck|build)(?:\s|$)/;
+
+/**
+ * HIVE-54: in agent runs, turbo tasks run one package at a time. Otherwise every package starts its own
+ * test workers at once and a few agents put 100 node processes on the machine.
+ */
+export function serializeTurbo(command: string): string {
+  const c = command.trim();
+  if (!TURBO_ROOT.test(c) || /--concurrency\b/.test(c)) return command;
+  return `${c} --concurrency=1`;
+}
+
+/** HIVE-54: at most 2 test workers per Vitest run in agent runs (Vitest reads these natively). */
+export const AGENT_TEST_ENV: Record<string, string> = {
+  VITEST_MAX_FORKS: '2',
+  VITEST_MIN_FORKS: '1',
+  VITEST_MAX_THREADS: '2',
+  VITEST_MIN_THREADS: '1',
+};
+
 /** Command that runs `command` through the filter script; the original travels base64-encoded (no quoting issues). */
 export function wrapCommand(command: string, scriptPath: string): string {
   const path = scriptPath.replace(/\\/g, '/');

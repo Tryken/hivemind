@@ -8,6 +8,7 @@ import { parseStored, tunnelUrl, validateSettings, type Settings } from '../sett
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
+import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
 import { cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
@@ -73,8 +74,13 @@ function outputFilter(): string | undefined {
 }
 
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
+// HIVE-54: tracks each run's process tree and kills what is left when it ends
+const reaper = new ProcessReaper({ list: osProcessList(), kill: osKill() });
+
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
+  spawnProcess: (options, runId) => spawnTracked(reaper, options, runId),
+  cleanupProcesses: async (runId) => void (await reaper.reap(runId)),
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
@@ -299,7 +305,15 @@ ipcMain.handle('settings:save', (_e, input: unknown) => {
 });
 
 app.on('second-instance', openSettings);
-app.on('before-quit', () => tunnel?.stop());
+let reaped = false;
+app.on('before-quit', (e) => {
+  tunnel?.stop();
+  // HIVE-54: never leave agent processes behind when the app closes (also before an update installs)
+  if (reaped || !reaper.tracked) return;
+  e.preventDefault();
+  reaped = true;
+  void reaper.reapAll().finally(() => app.quit());
+});
 app.on('window-all-closed', () => {
   /* stay in the tray */
 });
