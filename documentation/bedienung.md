@@ -158,6 +158,10 @@ Claude kann damit in allen freigegebenen Projekten:
 - offene Rückfragen aller Projekte auflisten und beantworten
 - Agenten starten und stoppen, die Warteschlange ansehen
 - mit dem Orchestrator schreiben und seine Antworten lesen
+- das Board betreiben: Projekt pausieren und fortsetzen, Zahl paralleler Agenten ändern, Spalten anlegen, umbenennen, verschieben und leere löschen, Tickets löschen, suchen und aus dem Archiv holen
+- Rechner-Status sehen und anpingen, Benachrichtigungen lesen und abhaken, Doku und Entscheidungen durchsuchen
+
+Bewusst nicht: Tokens sehen oder ändern (Rechner, Claude, Connector) und die Konfiguration ändern (Agenten-Einstellungen, Repo-Pfad, Rechner-Zuordnung, Webhook, Nutzer).
 
 Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. Beim Verbinden legst du fest, ob Claude alle Projekte sieht oder nur ausgewählte. Unter Sicherheit › Verbundene Apps trennst du eine Verbindung, danach funktioniert ihr Zugang sofort nicht mehr.
 

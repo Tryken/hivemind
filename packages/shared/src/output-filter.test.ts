@@ -1,15 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FILTER_SCRIPT, isNoisy, wrapCommand } from './output-filter';
 
 const script = join(mkdtempSync(join(tmpdir(), 'hm-filter-')), 'filter.cjs');
 writeFileSync(script, FILTER_SCRIPT);
-/** runs a node one-liner through the filter, like the agent's Bash tool would */
+/** runs a node script through the filter, like the agent's Bash tool would (a file, so no shell quoting on Windows) */
+let n = 0;
 const run = (js: string) => {
-  const cmd = `node -e ${JSON.stringify(js)}`;
+  const file = join(dirname(script), `child-${n++}.cjs`);
+  writeFileSync(file, js);
+  const cmd = `node "${file}"`;
   const r = spawnSync('node', [script, Buffer.from(cmd).toString('base64')], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout };
 };
@@ -27,7 +30,7 @@ describe('output filter', () => {
     const noise = Array.from({ length: 500 }, (_, i) => `✓ test ${i} passed`).join('\\n');
     const { code, out } = run(`console.log("${noise}"); console.log(" Test Files  12 passed (12)"); console.log("      Tests  201 passed (201)")`);
     expect(code).toBe(0);
-    expect(out).toMatch(/^✓ node -e .* ok/);
+    expect(out).toMatch(/^✓ node .* ok/);
     expect(out).toContain('Tests  201 passed');
     expect(out).toContain('Test Files  12 passed');
     expect(out).not.toContain('test 42 passed');

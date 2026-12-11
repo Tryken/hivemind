@@ -2,12 +2,12 @@ import { sql } from 'drizzle-orm';
 import type { Db } from './db';
 
 /**
- * HIVE-28: adds the `reviewer` role and the "Review" column (before "Bereit zum Testen") to existing databases.
- * Idempotent, runs after the drizzle migrations on every start (the enum value cannot be added inside a migration
- * transaction and used in the same one).
+ * HIVE-28: the "Review" column (before "Bereit zum Testen") for existing boards. The `reviewer` enum value comes
+ * from migration 0010; this data step cannot live in a migration too, because drizzle runs all pending migrations
+ * in one transaction and Postgres does not allow using a freshly added enum value in the transaction that added it.
+ * Idempotent, runs right after the migrations on every start.
  */
 export async function applyReviewerColumn(db: Db): Promise<void> {
-  await db.execute(sql`ALTER TYPE "agent_role" ADD VALUE IF NOT EXISTS 'reviewer'`);
   await db.execute(sql`
     UPDATE "board_columns" c SET "position" = c."position" + 1
     FROM "board_columns" b
