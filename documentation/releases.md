@@ -23,6 +23,14 @@ Alles mit Bindestrich im Tag gilt als Vorabversion: Das Image bekommt die Tags `
 
 Unter Actions → Release → „Run workflow“ entsteht der Installer ohne Tag als Download-Artefakt, zum Testen.
 
+## Automatische Vorabversion
+
+Ist die CI nach einem Push auf `dev` grün, legt der Workflow „Auto dev release“ selbst den nächsten Tag `vX.Y.Z-dev.N` an und startet den Release-Workflow. `X.Y.Z` kommt aus der `version` in `apps/local-agent/package.json`.
+
+- Höchstens ein Release pro 30 Minuten: Merges kurz hintereinander werden zusammengefasst. Die Änderungen gehen mit der nächsten Vorabversion nach einem weiteren grünen Push auf `dev` raus.
+- Abschalten: Repo-Variable `AUTO_DEV_RELEASE` auf `false` setzen (Settings → Variables → Actions).
+- Gilt nur für `dev`, finale Versionen entstehen weiterhin nur per Hand-Tag.
+
 ## Server aktualisieren
 
 In Portainer den Stack öffnen und „Pull and redeploy“ wählen. Datenbank-Migrationen laufen beim Start automatisch.
