@@ -70,7 +70,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         ? 'auto'
         : e.COOKIE_SECURE === 'true' || e.COOKIE_SECURE === '1',
     webDist: e.WEB_DIST,
-    version: BUILT_VERSION !== '0.0.0' ? BUILT_VERSION : e.APP_VERSION,
+    // tags carry a leading v (v0.1.0-dev.9); the UI adds its own
+    version: (BUILT_VERSION !== '0.0.0' ? BUILT_VERSION : e.APP_VERSION).replace(/^v/, ''),
     updateRepo: e.UPDATE_REPO,
     updateTrigger: e.UPDATE_TRIGGER,
     dataDir: e.DATA_DIR,

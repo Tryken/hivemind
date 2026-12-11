@@ -3,7 +3,7 @@ import { UPDATE_REQUIRES_IDLE, type UpdateCheckError, type UpdateStatus, type Up
 import { CONFIG, type AppConfig } from '../config';
 import { QueueService } from '../runs/queue.service';
 import { VERSION_CHECKER, type VersionChecker } from './github-version-checker';
-import { compareSemver } from './semver';
+import { compareSemver, parseSemver } from './semver';
 import { UPDATE_TRIGGER, type UpdateTrigger } from './update-trigger';
 
 interface Cached {
@@ -40,7 +40,7 @@ export class UpdateService {
   }
 
   async check(now = new Date()): Promise<UpdateStatus> {
-    const res = await this.checker.latest();
+    const res = await this.checker.latest((parseSemver(this.config.version)?.pre.length ?? 0) > 0);
     // a failed check keeps the last known version but reports the error
     this.cache = res.ok
       ? { latest: res.version, checkedAt: now.toISOString(), error: null }

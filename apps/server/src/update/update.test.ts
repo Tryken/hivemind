@@ -38,10 +38,22 @@ describe('semver', () => {
 describe('GithubVersionChecker', () => {
   const json = (status: number, body: unknown) => async () =>
     ({ ok: status < 400, status, json: async () => body }) as Response;
-  const check = (f: typeof fetch) => new GithubVersionChecker('o/r', f).latest();
+  const check = (f: typeof fetch, pre = false) => new GithubVersionChecker('o/r', f).latest(pre);
 
-  it('returns the release version without the v prefix', async () => {
-    expect(await check(json(200, { tag_name: 'v1.3.0' }) as never)).toEqual({ ok: true, version: '1.3.0' });
+  it('picks the highest version, pre-releases only for a pre-release server, never drafts', async () => {
+    const list = [
+      { tag_name: 'v0.1.0-dev.9', prerelease: true },
+      { tag_name: 'v0.1.0-dev.10', prerelease: true },
+      { tag_name: 'v0.2.0-dev.1', prerelease: true, draft: true },
+      { tag_name: 'v0.0.9' },
+      { tag_name: 'nightly' },
+      { name: 'ohne tag' },
+    ];
+    expect(await check(json(200, list) as never, true)).toEqual({ ok: true, version: '0.1.0-dev.10' });
+    expect(await check(json(200, list) as never)).toEqual({ ok: true, version: '0.0.9' });
+    expect(await check(json(200, list.slice(0, 2)) as never)).toEqual({ ok: false, error: 'no_release' });
+    expect(await check(json(200, [{ tag_name: 'v1.3.0' }, { tag_name: 'v1.2.0' }]) as never)).toEqual({ ok: true, version: '1.3.0' });
+    expect(await new GithubVersionChecker('o/r', json(200, [{ tag_name: 'v1.0.0' }]) as never).latest()).toEqual({ ok: true, version: '1.0.0' });
   });
 
   it('maps failures to a status instead of throwing', async () => {
@@ -49,7 +61,7 @@ describe('GithubVersionChecker', () => {
     expect(await check(json(429, {}) as never)).toEqual({ ok: false, error: 'rate_limit' });
     expect(await check(json(404, {}) as never)).toEqual({ ok: false, error: 'no_release' });
     expect(await check(json(500, {}) as never)).toEqual({ ok: false, error: 'network' });
-    expect(await check(json(200, { tag_name: 'nightly' }) as never)).toEqual({ ok: false, error: 'invalid_response' });
+    expect(await check(json(200, [{ tag_name: 'nightly' }]) as never)).toEqual({ ok: false, error: 'no_release' });
     expect(await check(json(200, {}) as never)).toEqual({ ok: false, error: 'invalid_response' });
     expect(await check((async () => Promise.reject(new Error('down'))) as never)).toEqual({
       ok: false,
@@ -192,10 +204,21 @@ describe('UpdateService', () => {
     return { service, queue, trigger, checker, order };
   };
 
+  it('lets a pre-release server see pre-releases', async () => {
+    const { service, checker } = make();
+    (service as unknown as { config: { version: string } }).config = { version: '0.1.0-dev.9' };
+    await service.check();
+    expect(checker.latest).toHaveBeenCalledWith(true);
+    (service as unknown as { config: { version: string } }).config = { version: 'kaputt' };
+    await service.check();
+    expect(checker.latest).toHaveBeenLastCalledWith(false);
+  });
+
   it('starts without a result, then caches version, timestamp and error', async () => {
     const { service, checker } = make();
     expect(await service.status()).toMatchObject({ current: '1.2.0', latest: null, updateAvailable: false, checkedAt: null });
     const ok = await service.check(new Date('2026-01-01T00:00:00Z'));
+    expect(checker.latest).toHaveBeenCalledWith(false); // 1.2.0 is a release: no pre-releases
     expect(ok).toMatchObject({ latest: '1.3.0', updateAvailable: true, error: null, checkedAt: '2026-01-01T00:00:00.000Z', running: 0, queued: 2 });
     checker.latest.mockResolvedValueOnce({ ok: false, error: 'rate_limit' } as never);
     expect(await service.check()).toMatchObject({ latest: '1.3.0', error: 'rate_limit' });

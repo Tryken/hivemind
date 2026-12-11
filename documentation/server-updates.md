@@ -4,7 +4,7 @@ Admins können den Server aus Hivemind heraus aktualisieren. Du findest die Funk
 
 ## Ablauf
 
-1. **Auf Updates prüfen**: Der Server fragt bei GitHub das neueste Release (`releases/latest`) ab und vergleicht es mit der laufenden Version. Es gibt keine automatische Prüfung, nur diesen Button. Das Ergebnis (Version, Zeitpunkt, Fehler) bleibt bis zum Neustart im Speicher.
+1. **Auf Updates prüfen**: Der Server liest die Releases auf GitHub und nimmt die höchste Version (Entwürfe nie). Läuft eine Pre-Release-Version (z. B. `0.1.0-dev.9`), zählen auch Pre-Releases mit, sonst nur normale Releases. Die gefundene Version wird mit der laufenden verglichen. Es gibt keine automatische Prüfung, nur diesen Button. Das Ergebnis (Version, Zeitpunkt, Fehler) bleibt bis zum Neustart im Speicher.
 2. Gibt es eine neuere Version **und** ist ein Webhook hinterlegt, erscheint **Server aktualisieren**.
 3. Der Dialog nennt die laufenden und die wartenden Runs. Mit **Jetzt aktualisieren** pausiert der Server die Warteschlange (ohne Ende, nichts wird abgebrochen) und ruft danach den Webhook auf.
 4. Die Seite zeigt „Server startet neu …“ und prüft `/api/health`, bis der Server wieder antwortet. Danach steht die neue Version in der Kopfzeile.
