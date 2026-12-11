@@ -14,6 +14,8 @@ import { useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
+import { AdminOnly } from '../auth/AdminOnly';
+import { useServerUpdate, useServerUpdateInfo } from '../api/server-update';
 import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
 
 /** F-16: write-only Claude token for server runs. Shows only "stored yes/no" and when. */
@@ -257,6 +259,50 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
   );
 }
 
+/** Admin only: triggers the Portainer redeploy and waits until /api/health reports a new version. */
+function ServerUpdateCard() {
+  const info = useServerUpdateInfo();
+  const { state, start } = useServerUpdate(info.data?.version);
+  const busy = state.phase === 'starting' || state.phase === 'restarting';
+  return (
+    <section aria-label="Server aktualisieren" className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5">
+      <h2 className="heading m-0">Server aktualisieren</h2>
+      {info.isPending ? (
+        <Skeleton className="h-8 w-40" />
+      ) : info.isError ? (
+        <ErrorState message={(info.error as Error).message} onRetry={() => void info.refetch()} />
+      ) : (
+        <>
+          <p className="small m-0 text-ink-muted">
+            Aktuelle Version: <span className="mono">{info.data.version}</span>. Zieht das neueste Image und startet den
+            Stack über Portainer neu.
+          </p>
+          {!info.data.configured && (
+            <p className="small m-0 text-ink-muted">
+              Nicht eingerichtet: Setze PORTAINER_WEBHOOK_URL im Stack, um den Button zu aktivieren.
+            </p>
+          )}
+          <div>
+            <Button onClick={() => void start()} disabled={!info.data.configured || busy}>
+              Server aktualisieren
+            </Button>
+          </div>
+          <div role="status" aria-live="polite" className="small">
+            {busy && (
+              <span className="inline-flex items-center gap-2 text-ink-muted">
+                <span aria-hidden className="h-2 w-2 rounded-pill bg-accent motion-safe:animate-pulse" />
+                Server startet neu …
+              </span>
+            )}
+            {state.phase === 'done' && <span className="text-done">Aktualisiert auf Version {state.version}</span>}
+            {state.phase === 'error' && <span className="text-error">{state.message}</span>}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** P-09 (first part): project basics, pause switch, parallel limit, project doc. Agent config follows in M4. */
 export function ProjectSettingsPage() {
   const { projectKey = '' } = useParams();
@@ -282,6 +328,9 @@ export function ProjectSettingsPage() {
         <>
           <SettingsForm settings={settings.data} />
           <ServerTokenCard />
+          <AdminOnly>
+            <ServerUpdateCard />
+          </AdminOnly>
         </>
       )}
     </div>

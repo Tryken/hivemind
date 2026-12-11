@@ -19,6 +19,8 @@ const EnvSchema = z.object({
   NEO4J_URL: z.string().url().default('http://neo4j:7474'),
   NEO4J_USER: z.string().default('neo4j'),
   NEO4J_PASSWORD: z.string().optional(),
+  /** Portainer stack webhook (a secret): server-side only, never logged or sent to the browser. */
+  PORTAINER_WEBHOOK_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url('keine gültige Adresse').optional()),
 });
 
 export interface AppConfig {
@@ -30,6 +32,7 @@ export interface AppConfig {
   webDist?: string;
   version: string;
   dataDir: string;
+  portainerWebhookUrl?: string;
   neo4j?: { url: string; user: string; password: string };
 }
 
@@ -56,6 +59,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     webDist: e.WEB_DIST,
     version: e.APP_VERSION,
     dataDir: e.DATA_DIR,
+    portainerWebhookUrl: e.PORTAINER_WEBHOOK_URL,
     neo4j: e.NEO4J_PASSWORD ? { url: e.NEO4J_URL, user: e.NEO4J_USER, password: e.NEO4J_PASSWORD } : undefined,
   };
 }

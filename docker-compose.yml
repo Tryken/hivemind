@@ -16,6 +16,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       NEO4J_URL: http://neo4j:7474
       NEO4J_PASSWORD: ${NEO4J_PASSWORD}
+      PORTAINER_WEBHOOK_URL: ${PORTAINER_WEBHOOK_URL:-}
     ports:
       - '${HIVEMIND_PORT:-3000}:3000'
     volumes:

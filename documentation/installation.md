@@ -4,7 +4,8 @@
 
 1. In Portainer einen neuen Stack anlegen und `docker-compose.yml` aus dem Repo einfügen.
 2. Variablen aus `.env.example` setzen. Secrets erzeugen mit `openssl rand -hex 32` (nur Buchstaben und Ziffern, ein eigener Wert pro Variable).
-3. Stack starten. Der Server legt die Datenbanktabellen beim ersten Start selbst an.
+3. Optional: Für den Button „Server aktualisieren“ in Portainer unter dem Stack den Webhook aktivieren und dessen URL als `PORTAINER_WEBHOOK_URL` setzen. Die URL ist ein Geheimnis: Nur der Server ruft sie auf, sie steht nie im Browser oder in Logs.
+4. Stack starten. Der Server legt die Datenbanktabellen beim ersten Start selbst an.
 
 Das Image `ghcr.io/tryken/hivemind` entsteht beim Taggen einer Version (siehe unten). Ist das Repo bzw. Paket privat, in Portainer unter Registries `ghcr.io` mit einem GitHub-Token (Recht `read:packages`) hinterlegen.
 

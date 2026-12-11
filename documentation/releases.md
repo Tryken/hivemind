@@ -27,6 +27,8 @@ Unter Actions → Release → „Run workflow“ entsteht der Installer ohne Tag
 
 In Portainer den Stack öffnen und „Pull and redeploy“ wählen. Datenbank-Migrationen laufen beim Start automatisch.
 
+Alternativ als Admin in den Projekteinstellungen auf „Server aktualisieren“ klicken. Voraussetzung ist der Stack-Webhook in `PORTAINER_WEBHOOK_URL` (siehe Installation); ohne ihn ist der Button deaktiviert. Der Server ruft den Webhook auf, die Oberfläche zeigt „Server startet neu …“ und fragt `/api/health` ab, bis eine neue Version antwortet. Dann erscheint die neue Versionsnummer. Nach 5 Minuten ohne neue Version erscheint eine Fehlermeldung: dann den Stack in Portainer prüfen. Antwortet Portainer mit einem Fehler, zeigt die Oberfläche den Grund an. Ein zweites Update innerhalb von 5 Minuten wird abgelehnt.
+
 ## Lokale App aktualisieren
 
 Die App prüft alle sechs Stunden auf neue Versionen, lädt sie im Hintergrund und fragt dann: „Jetzt aktualisieren“ oder „Später“. Laufen gerade Agenten, wartet die Frage, bis sie fertig sind.
