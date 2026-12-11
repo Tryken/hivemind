@@ -6,7 +6,7 @@ import { runState, useActiveRuns, useQueue, useStopRun } from '../api/runs';
 import { ApiError } from '../api/client';
 import { AgentAvatar, AgentStatus, Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
 import { RunActivityLog } from '../components/RunActivityLog';
-import { RunTimer, RunTokens } from '../components/RunInfo';
+import { RunCodegraph, RunTimer, RunTokens } from '../components/RunInfo';
 
 const ROLE: Record<ActiveRun['role'], string> = {
   orchestrator: 'Orchestrator',
@@ -51,6 +51,7 @@ function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () 
           </span>
         </div>
         <RunTokens run={r} compact />
+        <RunCodegraph run={r} />
         <RunTimer run={r} />
         <AgentStatus state={runState(r)!} />
         {(r.status === 'running' || r.status === 'queued') && (

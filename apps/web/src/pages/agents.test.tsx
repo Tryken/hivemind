@@ -5,7 +5,7 @@ import type { ActiveRun, AgentRun, RunActivity } from '@ab/shared';
 import { mockApi, renderAt, status } from '../test-utils';
 import { AgentsPage } from './AgentsPage';
 import { appendActivity, applyRunEvent, patchActiveRuns, runKeys, runTokens } from '../api/runs';
-import { RunTimer, RunTokens } from '../components/RunInfo';
+import { RunCodegraph, RunTimer, RunTokens } from '../components/RunInfo';
 import { RunActivityLog } from '../components/RunActivityLog';
 import { duration } from '../ui/time';
 
@@ -139,6 +139,13 @@ describe('RunActivityLog', () => {
 });
 
 describe('run numbers', () => {
+  it('shows the CodeGraph call count only when known', () => {
+    const { container } = render(<RunCodegraph run={base} />);
+    expect(container.textContent).toBe('');
+    render(<RunCodegraph run={{ live: { ...base.live!, codegraphCalls: 0 } }} />);
+    expect(screen.getByText('CG 0')).toBeTruthy();
+  });
+
   it('splits tokens into new and cache, also while running', () => {
     expect(runTokens(base)).toEqual({ fresh: 1500, cache: 45_000 });
     expect(runTokens({ ...base, live: null, inputTokens: 10, outputTokens: 5, cacheTokens: 7 })).toEqual({ fresh: 15, cache: 7 });

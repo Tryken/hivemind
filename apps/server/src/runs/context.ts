@@ -7,6 +7,9 @@ import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/sha
  */
 const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
 
+/** HIVE-53: the CodeGraph MCP offers one tool, `mcp__codegraph__codegraph_explore`; agents skipped it before. */
+const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns the verbatim source of the relevant symbols plus callers, so you need no separate Read for them. Use Grep/Glob/Read only for what it did not return (configs, docs).`;
+
 const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
@@ -16,10 +19,12 @@ Steps:
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
+${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,
   developer: `You are the Developer agent of a Kanban board. You implement exactly one ticket in the current git worktree (its own branch).
 Rules:
 - Explore code with CodeGraph first (codegraph_explore); only then Glob/Grep/Read.
+${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
 - While working, test narrowly: "pnpm --filter <package> test <file>". Run the full checks (lint, typecheck, test:cov) once at the end.
@@ -40,6 +45,7 @@ Steps:
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
 Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
+${CODEGRAPH_RULE}
 ${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
 };
 

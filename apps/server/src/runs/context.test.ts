@@ -10,6 +10,14 @@ describe('systemPrompt', () => {
     }
   });
 
+  it('gives all three roles the CodeGraph example and the before-first-Grep rule', () => {
+    for (const role of ['consultant', 'developer', 'reviewer'] as const) {
+      const p = systemPrompt(role, '');
+      expect(p).toContain('BEFORE your first Grep or Glob');
+      expect(p).toContain('codegraph_explore("');
+    }
+  });
+
   it('tells the developer to push only the ticket branch', () => {
     const p = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HM-1-x' });
     expect(p).toContain('git push origin HEAD:HM-1-x');

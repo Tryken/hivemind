@@ -7,6 +7,7 @@ import {
   describeToolResult,
   describeToolUse,
   isEnvFile,
+  isCodegraphTool,
   relativePath,
   stepOf,
   clip,
@@ -21,8 +22,15 @@ export const CODEGRAPH_SERVER = 'codegraph';
 /** `mcp__<server>` allows every tool of that server */
 export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}`];
 export type CodegraphResult =
-  | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string } }
+  | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string }; indexedAt?: string; note?: string }
   | { ok: false; warning: string };
+
+/** HIVE-53: one log line about CodeGraph at run start. */
+export function codegraphStatusLine(r: CodegraphResult): string {
+  if (!r.ok) return `CodeGraph nicht verfügbar: ${r.warning}`;
+  const at = r.indexedAt ? new Date(r.indexedAt).toLocaleString('de-DE') : null;
+  return `CodeGraph bereit${at ? ` (Index vom ${at})` : ''}${r.note ? ` · ${r.note}` : ''}`;
+}
 
 /**
  * The Agent SDK run loop. Used by the local agent (all roles) and by the server for orchestrator and
@@ -80,6 +88,7 @@ export class ActivityRecorder {
   /** per API message the latest usage: the SDK repeats a message once per content block, early copies undercount */
   private readonly usageById = new Map<string, RawUsage>();
   private step: string | null = 'startet';
+  private codegraphCalls = 0;
   private lastSent = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -135,6 +144,7 @@ export class ActivityRecorder {
           const input = (b.input ?? {}) as Record<string, unknown>;
           const d = describeToolUse(b.name, input, this.root);
           const file = relativePath(input.file_path ?? input.path, this.root);
+          if (isCodegraphTool(b.name)) this.codegraphCalls++;
           this.toolsById.set(String(b.id), { name: b.name, hidden: b.name === 'Read' && isEnvFile(file) });
           this.push({ kind: d.kind, tool: b.name, summary: d.summary, detail: d.detail });
           this.step = stepOf(d.kind, d.summary);
@@ -163,6 +173,7 @@ export class ActivityRecorder {
       usage,
       turns: this.usageById.size,
       step: this.step,
+      codegraphCalls: this.codegraphCalls,
       entries: this.buffer.splice(0, 500),
     };
     this.queue = this.queue.then(() => this.send(progress)).catch(() => undefined);
@@ -303,6 +314,7 @@ export class RunManager {
           .codegraph(cwd, p.repoPath)
           .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }));
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
+        log.system(codegraphStatusLine(codegraph));
       }
       log.system('Agent startet');
       void log.flush(true);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { describeToolResult, describeToolUse, isEnvFile, maskSecrets, relativePath, stepOf, clip } from './activity';
-import { ActivityRecorder, PROGRESS_INTERVAL_MS } from './runner';
+import { ActivityRecorder, codegraphStatusLine, PROGRESS_INTERVAL_MS } from './runner';
 
 const ROOT = 'C:\\dev\\.hivemind-worktrees\\hivemind\\HIVE-1-x';
 
@@ -61,7 +61,8 @@ describe('activity log helpers', () => {
     const attach = d('mcp__board__attach_file', { runId: 'r', fileName: 'a.png', dataBase64: 'AAAA' });
     expect(attach.detail).not.toContain('AAAA');
     expect(d('mcp__board__get_ticket', { runId: 'r' }).summary).toBe('Board: get_ticket');
-    expect(d('mcp__codegraph__codegraph_explore', { query: 'decide' })).toMatchObject({ kind: 'search', summary: 'codegraph: codegraph_explore decide' });
+    expect(d('mcp__codegraph__codegraph_explore', { query: 'decide' })).toMatchObject({ kind: 'search', summary: 'CodeGraph: explore decide' });
+    expect(d('mcp__codegraph__codegraph_status', {}).summary).toBe('CodeGraph: status');
     expect(d('mcp__x', {}).summary).toBe('x:');
     expect(d('WebFetch', { url: 'https://x' })).toMatchObject({ kind: 'system', summary: 'WebFetch' });
   });
@@ -80,6 +81,25 @@ describe('activity log helpers', () => {
     expect(describeToolResult({ a: 1 }, false, false).summary).toBe('{"a":1}');
     expect(stepOf('text', 'egal')).toBe('denkt nach');
     expect(stepOf('read', 'liest a.ts')).toBe('liest a.ts');
+  });
+});
+
+describe('ActivityRecorder codegraph count (HIVE-53)', () => {
+  it('counts CodeGraph tool calls and reports them', async () => {
+    const send = vi.fn(async () => undefined);
+    const rec = new ActivityRecorder('run1', ROOT, send, () => 0);
+    rec.feed({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 't1', name: 'mcp__codegraph__codegraph_explore', input: { query: 'x' } }] } });
+    rec.feed({ type: 'assistant', message: { id: 'b', content: [{ type: 'tool_use', id: 't2', name: 'Grep', input: { pattern: 'x' } }] } });
+    await rec.flush(true);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ codegraphCalls: 1 }));
+  });
+
+  it('writes the status line', () => {
+    expect(codegraphStatusLine({ ok: false, warning: 'Binary fehlt' })).toBe('CodeGraph nicht verfügbar: Binary fehlt');
+    const srv = { type: 'stdio' as const, command: 'c', args: [], cwd: '/' };
+    expect(codegraphStatusLine({ ok: true, server: srv })).toBe('CodeGraph bereit');
+    const line = codegraphStatusLine({ ok: true, server: srv, indexedAt: '2026-12-11T10:00:00Z', note: 'sync fehlgeschlagen' });
+    expect(line).toMatch(/^CodeGraph bereit \(Index vom .+\) · sync fehlgeschlagen$/);
   });
 });
 

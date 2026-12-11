@@ -68,8 +68,28 @@ describe('prepareCodegraph', () => {
       },
       env: { PATH: '' },
     };
-    await expect(prepareCodegraph(wt, repo, deps)).resolves.toBeUndefined();
-    await expect(prepareAndResolve(wt, repo, deps)).resolves.toMatchObject({ ok: false });
+    await expect(prepareCodegraph(wt, repo, deps)).resolves.toBe('init fehlgeschlagen');
+    await expect(prepareAndResolve(wt, repo, deps)).resolves.toMatchObject({
+      ok: false,
+      warning: expect.stringContaining('init fehlgeschlagen'),
+    });
+  });
+
+  it('reports a failed sync as note and the index date (HIVE-53)', async () => {
+    const deps = {
+      exists: async () => true,
+      exec: async (_cwd: string, args: string[]) => {
+        if (args[0] === 'sync') throw new Error('x');
+        return 'sync';
+      },
+      env: { PATH: '' , CODEGRAPH_COMMAND: '/bin/cg' },
+      mtime: async () => '2026-12-11T10:00:00.000Z',
+    };
+    await expect(prepareAndResolve(repo, repo, deps)).resolves.toMatchObject({
+      ok: true,
+      indexedAt: '2026-12-11T10:00:00.000Z',
+      note: 'sync fehlgeschlagen',
+    });
   });
 });
 

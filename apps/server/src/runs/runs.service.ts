@@ -23,7 +23,9 @@ import { BoardService } from '../board/board.service';
 export type RunRow = typeof agentRuns.$inferSelect;
 
 /** HIVE-51: a queued/waiting run drops its counters but keeps the last progress report. */
-const keepProgress = sql`CASE WHEN ${agentRuns.live}->'progress' IS NULL THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'progress'->'at', 'progress', ${agentRuns.live}->'progress') END`;
+/** HIVE-53: a finished run keeps only its CodeGraph call count (zero tokens, so totals stay right) */
+const keepCalls = sql`CASE WHEN ${agentRuns.live}->'codegraphCalls' IS NULL THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'at', 'codegraphCalls', ${agentRuns.live}->'codegraphCalls') END`;
+const keepProgress =sql`CASE WHEN ${agentRuns.live}->'progress' IS NULL THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'progress'->'at', 'progress', ${agentRuns.live}->'progress') END`;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 export const toRun = (r: RunRow): AgentRun => ({
@@ -264,7 +266,7 @@ export class RunsService {
         outputTokens: run.outputTokens + result.usage.outputTokens,
         cacheTokens: run.cacheTokens + result.usage.cacheTokens,
         finishedAt: status === 'queued' ? null : new Date(),
-        live: status === 'queued' ? keepProgress : null,
+        live: status === 'queued' ? keepProgress : keepCalls,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),
       })
       .where(eq(agentRuns.id, run.id))
@@ -284,6 +286,7 @@ export class RunsService {
       ...p.usage,
       turns: p.turns,
       step: p.step,
+      codegraphCalls: p.codegraphCalls ?? run.live?.codegraphCalls ?? 0,
       at: new Date().toISOString(),
       progress: run.live?.progress ?? null,
     };
