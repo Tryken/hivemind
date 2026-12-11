@@ -11,6 +11,7 @@ export const updateApi = {
   status: () => api<UpdateStatus>('/server/update'),
   check: () => api<UpdateStatus>('/server/update/check', { method: 'POST' }),
   setWebhook: (url: string | null) => api<UpdateStatus>('/server/update/webhook', { method: 'PUT', body: { url } }),
+  abort: () => api<void>('/server/update/abort', { method: 'POST' }),
   run: () => api<UpdateTriggerResult>('/server/update/run', { method: 'POST' }),
   setAuto: (enabled: boolean) => api<UpdateStatus>('/server/update/auto', { method: 'PUT', body: { enabled } }),
 };
@@ -26,7 +27,6 @@ export function useSetUpdateStatus() {
 export type UpdateOutcome =
   | { kind: 'ok' }
   | { kind: 'error'; httpStatus: number | null }
-  | { kind: 'timeout' }
   | { kind: 'restarting' }
   | { kind: 'busy'; message: string };
 
@@ -37,7 +37,7 @@ export async function runUpdate(): Promise<UpdateOutcome> {
     return res.result === 'ok'
       ? { kind: 'ok' }
       : res.result === 'timeout'
-        ? { kind: 'timeout' }
+        ? { kind: 'restarting' } // HIVE-50: no answer in time means the update is under way
         : { kind: 'error', httpStatus: res.httpStatus };
   } catch (err) {
     if (err instanceof ApiError) return { kind: 'busy', message: err.message };
@@ -45,38 +45,56 @@ export async function runUpdate(): Promise<UpdateOutcome> {
   }
 }
 
+/** HIVE-50: Portainer needs a while to pull the image, stop the old and start the new container */
+export const RESTART_WATCH_TIMEOUT_MS = 10 * 60 * 1000;
+
+export interface RestartWatch {
+  done: boolean;
+  timedOut: boolean;
+  elapsedSeconds: number;
+}
+
 /**
- * Polls /api/health while `active`. Done once the server answered again after it was unreachable
- * (or, when it never dropped, after it reports another version than before). Refreshes health + update status.
+ * Polls /api/health while `active`. Done only once the server reports another version than before; a short
+ * outage alone does not count. After `timeoutMs` it gives up (timedOut). Refreshes health + update status.
  */
-export function useRestartWatch(active: boolean, versionBefore: string | undefined, intervalMs = 2000) {
+export function useRestartWatch(
+  active: boolean,
+  versionBefore: string | undefined,
+  intervalMs = 2000,
+  timeoutMs = RESTART_WATCH_TIMEOUT_MS,
+): RestartWatch {
   const qc = useQueryClient();
-  const [done, setDone] = useState(false);
+  const [state, setState] = useState<RestartWatch>({ done: false, timedOut: false, elapsedSeconds: 0 });
   useEffect(() => {
     if (!active) return;
-    setDone(false);
-    let wentDown = false;
+    setState({ done: false, timedOut: false, elapsedSeconds: 0 });
+    const started = Date.now();
     let stopped = false;
     const tick = async () => {
       try {
         const health = await fetchHealth();
         if (stopped) return;
-        if (wentDown || (versionBefore !== undefined && health.version !== versionBefore)) {
-          setDone(true);
+        if (versionBefore !== undefined && health.version !== versionBefore) {
+          setState((s) => ({ ...s, done: true }));
           await qc.invalidateQueries({ queryKey: ['health'] });
           await qc.invalidateQueries({ queryKey: updateKeys.status });
           return;
         }
       } catch {
-        wentDown = true;
+        // the server is down while it restarts: keep waiting
       }
-      if (!stopped) timer = setTimeout(() => void tick(), intervalMs);
+      if (stopped) return;
+      const elapsedSeconds = Math.floor((Date.now() - started) / 1000);
+      if (Date.now() - started >= timeoutMs) return setState((s) => ({ ...s, timedOut: true, elapsedSeconds }));
+      setState((s) => ({ ...s, elapsedSeconds }));
+      timer = setTimeout(() => void tick(), intervalMs);
     };
     let timer = setTimeout(() => void tick(), intervalMs);
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [active, versionBefore, intervalMs, qc]);
-  return done;
+  }, [active, versionBefore, intervalMs, timeoutMs, qc]);
+  return state;
 }

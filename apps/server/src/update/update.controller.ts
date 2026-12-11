@@ -36,4 +36,11 @@ export class UpdateController {
   run(): Promise<UpdateTriggerResult> {
     return this.update.run();
   }
+
+  /** HIVE-50: lifts the update pause after the UI gave up waiting for the restart */
+  @Post('abort')
+  @HttpCode(204)
+  async abort(): Promise<void> {
+    await this.update.abort();
+  }
 }

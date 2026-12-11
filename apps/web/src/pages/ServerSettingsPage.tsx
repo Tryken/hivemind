@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { SetUpdateWebhookInputSchema, type UpdateCheckError } from '@ab/shared';
@@ -29,8 +29,6 @@ const OUTCOME_TEXT = (o: UpdateOutcome): string => {
       return 'Update ausgelöst. Der Server startet gleich neu …';
     case 'restarting':
       return 'Server startet neu …';
-    case 'timeout':
-      return 'Der Webhook hat nicht innerhalb von 10 Sekunden geantwortet. Die Warteschlange läuft wieder.';
     case 'error':
       return o.httpStatus
         ? `Der Webhook hat mit HTTP ${o.httpStatus} geantwortet. Die Warteschlange läuft wieder.`
@@ -39,6 +37,8 @@ const OUTCOME_TEXT = (o: UpdateOutcome): string => {
       return o.message;
   }
 };
+
+const formatElapsed = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
 
 function WebhookForm({ configured, masked }: { configured: boolean; masked: string | null }) {
   const setStatus = useSetUpdateStatus();
@@ -142,8 +142,18 @@ function UpdateCard() {
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
   const [outcome, setOutcome] = useState<UpdateOutcome>();
-  const watching = outcome?.kind === 'ok' || outcome?.kind === 'restarting';
-  const back = useRestartWatch(watching, status.data?.current);
+  const [versionBefore, setVersionBefore] = useState<string>();
+  const [gaveUp, setGaveUp] = useState(false);
+  const watching = (outcome?.kind === 'ok' || outcome?.kind === 'restarting') && !gaveUp;
+  const watch = useRestartWatch(watching, versionBefore);
+  const back = watch.done;
+
+  // HIVE-50: no new version after the watch period: say so and lift the update pause
+  useEffect(() => {
+    if (!watch.timedOut) return;
+    setGaveUp(true);
+    void updateApi.abort().catch(() => undefined);
+  }, [watch.timedOut]);
 
   const check = async () => {
     setChecking(true);
@@ -158,7 +168,9 @@ function UpdateCard() {
 
   const confirm = async () => {
     setRunning(true);
-    await status.refetch(); // counts may have changed while the dialog was open
+    const fresh = await status.refetch(); // counts may have changed while the dialog was open
+    setVersionBefore(fresh.data?.current ?? status.data?.current);
+    setGaveUp(false);
     setOutcome(await runUpdate());
     setConfirming(false);
     setRunning(false);
@@ -234,11 +246,17 @@ function UpdateCard() {
           )}
           {outcome && (
             <p
-              role={outcome.kind === 'error' || outcome.kind === 'timeout' || outcome.kind === 'busy' ? 'alert' : 'status'}
-              className={`m-0 text-[13px] ${outcome.kind === 'error' || outcome.kind === 'timeout' || outcome.kind === 'busy' ? 'text-error' : 'text-ink-muted'}`}
+              role={outcome.kind === 'error' || outcome.kind === 'busy' || gaveUp ? 'alert' : 'status'}
+              className={`m-0 text-[13px] ${outcome.kind === 'error' || outcome.kind === 'busy' || gaveUp ? 'text-error' : 'text-ink-muted'}`}
               data-testid="update-outcome"
             >
-              {back ? `Server ist wieder erreichbar · v${health.data?.version ?? ''}` : OUTCOME_TEXT(outcome)}
+              {back
+                ? `Server ist wieder erreichbar · v${health.data?.version ?? ''}`
+                : gaveUp
+                  ? 'Der Server meldet nach 10 Minuten noch die alte Version. Prüfe das Deployment in Portainer. Die Warteschlange läuft wieder.'
+                  : watching
+                    ? `${OUTCOME_TEXT(outcome)} (${formatElapsed(watch.elapsedSeconds)})`
+                    : OUTCOME_TEXT(outcome)}
             </p>
           )}
           <div className="border-t border-line pt-4">
