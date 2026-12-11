@@ -11,6 +11,7 @@ import {
   stepOf,
   clip,
   SUMMARY_MAX,
+  ReportProgressInputSchema,
   type RunActivity,
   type RunProgress,
 } from './activity';

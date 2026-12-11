@@ -10,7 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { USER_ROLES, type RunLive, type RunLogKind } from '@ab/shared';
+import { USER_ROLES, type RunLive } from '@ab/shared';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -195,10 +195,9 @@ export const agentRuns = pgTable(
     outputTokens: integer('output_tokens').notNull().default(0),
     cacheTokens: integer('cache_tokens').notNull().default(0),
     /** HIVE-24: numbers of the running attempt (cleared when it ends; the totals above get the final usage) */
-    live: jsonb('live').$type<{ inputTokens: number; outputTokens: number; cacheTokens: number; turns: number; step: string | null; at: string } | null>(),
+    live: jsonb('live').$type<RunLive | null>(),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
-    live: jsonb('live').$type<RunLive>(),
     createdAt: createdAt(),
   },
   (t) => [index('agent_runs_ticket_idx').on(t.ticketId)],

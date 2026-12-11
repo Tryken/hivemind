@@ -32,6 +32,16 @@ const run = (over: Partial<AgentRun> = {}): AgentRun => ({
   ...over,
 });
 
+const withProgress = (progress: NonNullable<NonNullable<AgentRun['live']>['progress']>): AgentRun['live'] => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheTokens: 0,
+  turns: 1,
+  step: null,
+  at: progress.at,
+  progress,
+});
+
 describe('run helpers', () => {
   it('maps status and patches lists', () => {
     expect(runState(undefined)).toBeNull();
@@ -205,7 +215,7 @@ describe('BoardPage with agents', () => {
   });
 
   it('shows reported progress on the card, nothing without a report (HIVE-51)', async () => {
-    const live = { percent: 60, doing: 'Tests laufen', next: 'Doku', at: new Date().toISOString() };
+    const live = withProgress({ percent: 60, doing: 'Tests laufen', next: 'Doku', at: new Date().toISOString() });
     mockApi({
       'GET /projects/CBS/board': () => makeBoard(),
       'GET /projects/CBS/runs': () => [run({ ticketId: '1', live }), run({ id: 'r2', ticketId: '2' })],
@@ -220,7 +230,12 @@ describe('BoardPage with agents', () => {
 
 describe('AgentRuns progress (HIVE-51)', () => {
   it('shows percent, sentence and what is left for a running run', async () => {
-    const live = { percent: 25, doing: 'Schema bauen', next: 'Tests schreiben', at: new Date().toISOString() };
+    const live = withProgress({
+      percent: 25,
+      doing: 'Schema bauen',
+      next: 'Tests schreiben',
+      at: new Date().toISOString(),
+    });
     mockApi({ 'GET /tickets/:key/runs': () => [run({ live }), run({ id: 'r3', status: 'done', live })] });
     renderAt(<AgentRuns ticketId="1" ticketKey="CBS-1" />, '/');
     expect(await screen.findByText('ca. 25 %')).toBeTruthy();

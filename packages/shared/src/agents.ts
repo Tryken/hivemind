@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RunLiveSchema, RunProgressSchema, RunUsageSchema } from './activity';
+import { ReportProgressInputSchema, RunLiveSchema,RunProgressSchema, RunUsageSchema } from './activity';
 import { STORY_POINTS } from './tickets';
 import { DocToolSchemas } from './docs';
 
@@ -148,18 +148,6 @@ export const RunStatusSchema = z.enum(['queued', 'running', 'waiting', 'done', '
 export type RunStatus = z.infer<typeof RunStatusSchema>;
 export const ACTIVE_RUN_STATUSES: RunStatus[] = ['queued', 'running'];
 
-/** HIVE-51: progress an agent reports between steps (stored in `agent_runs.live`) */
-export const ReportProgressInputSchema = z.object({
-  percent: z.number().int().min(0).max(100),
-  doing: z.string().trim().min(1).max(200),
-  next: z.string().trim().min(1).max(200),
-});
-export type ReportProgressInput = z.infer<typeof ReportProgressInputSchema>;
-export const RunLiveSchema = ReportProgressInputSchema.extend({ at: z.string() });
-export type RunLive = z.infer<typeof RunLiveSchema>;
-/** kinds of run log entries (`run_log.kind`) */
-export const RUN_LOG_KINDS = ['progress'] as const;
-export type RunLogKind = (typeof RUN_LOG_KINDS)[number];
 
 export const AgentRunSchema = z.object({
   id: z.string(),

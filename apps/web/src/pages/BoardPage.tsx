@@ -96,6 +96,7 @@ export function TicketCard({
           )}
         </div>
       )}
+      {run?.live?.progress && <RunProgress live={run.live.progress} />}
       {run?.status === 'running' && (
         <div className="flex items-center gap-2 text-[12px]">
           <span className="min-w-0 flex-1 truncate text-ink-muted" title={run.live?.step ?? undefined}>

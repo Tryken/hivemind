@@ -29,7 +29,8 @@ Rules:
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
-- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.`,
+- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
+${PROGRESS_RULE}`,
   reviewer: `You are the Reviewer agent of a Kanban board. You review the work of the developer agent on one ticket in its git worktree (ticket branch) and merge it only if it is good.
 {{BASH}}
 Steps:
@@ -38,7 +39,8 @@ Steps:
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
-Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.`,
+Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
+${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.

@@ -5,6 +5,7 @@ import {
   BookOpen,
   CircleCheck,
   CircleX,
+  Gauge,
   Info,
   KanbanSquare,
   MessageSquareText,
@@ -24,6 +25,7 @@ const ICON: Record<ActivityKind, typeof Info> = {
   command: Terminal,
   board: KanbanSquare,
   result: CircleCheck,
+  progress: Gauge,
   denied: Ban,
   system: Info,
 };
