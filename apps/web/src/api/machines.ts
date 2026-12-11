@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BoardEvent, Machine, MachineInfo, PingResult } from '@ab/shared';
+import type { AppUpdateResult, BoardEvent, Machine, MachineInfo, PingResult } from '@ab/shared';
 import { api } from './client';
 
 export const machineKeys = { all: ['machines'] as const };
@@ -11,6 +11,7 @@ export const machinesApi = {
   revoke: (id: string) => api<Machine>(`/machines/${id}`, { method: 'DELETE' }),
   ping: (id: string) => api<PingResult>(`/machines/${id}/ping`, { method: 'POST' }),
   info: (id: string) => api<MachineInfo>(`/machines/${id}/info`),
+  updateApp: (id: string) => api<AppUpdateResult>(`/machines/${id}/update`, { method: 'POST' }),
 };
 
 export const useMachines = () => useQuery({ queryKey: machineKeys.all, queryFn: machinesApi.list });

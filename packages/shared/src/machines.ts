@@ -36,13 +36,25 @@ export type MachineEvent =
   | { name: 'machine.deleted'; data: { id: string } };
 
 /** RPC methods the server may call on a machine. Grows with M4 (agent runs). */
-export const MachineMethodSchema = z.enum(['ping', 'machine.info']);
+export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update']);
+
+/** HIVE-49: result of a forced app update (only with auto-update switched on in the app) */
+export const AppUpdateResultSchema = z.object({
+  result: z.enum(['installing', 'current', 'busy', 'disabled', 'dev']),
+  version: z.string().optional(),
+});
+export type AppUpdateResult = z.infer<typeof AppUpdateResultSchema>;
 export type MachineMethod = z.infer<typeof MachineMethodSchema>;
 
 export const MachineInfoSchema = z.object({
   appVersion: z.string(),
   platform: z.string(),
   hostname: z.string(),
+  /** what the user set in the app; never the machine token itself (optional: older apps don't send it) */
+  settings: z
+    .object({ serverUrl: z.string(), machineName: z.string(), autostart: z.boolean(), autoUpdate: z.boolean().optional() })
+    .optional(),
+  machineTokenSet: z.boolean().optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfoSchema>;
 

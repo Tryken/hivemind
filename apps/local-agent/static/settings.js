@@ -70,6 +70,7 @@ async function init() {
   const s = await window.hivemind.load();
   for (const f of fields) form.elements[f].value = s[f] ?? '';
   form.elements.autostart.checked = s.autostart;
+  form.elements.autoUpdate.checked = Boolean(s.autoUpdate);
   const version = await window.hivemind.version();
   document.getElementById('version').textContent = '';
   document.getElementById('app-version').textContent = version;
@@ -82,6 +83,7 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = Object.fromEntries(fields.map((f) => [f, form.elements[f].value]));
   input.autostart = form.elements.autostart.checked;
+  input.autoUpdate = form.elements.autoUpdate.checked;
   const result = await window.hivemind.save(input);
   for (const el of document.querySelectorAll('.error'))
     el.textContent = result.ok ? '' : (result.errors[el.dataset.for] ?? '');
