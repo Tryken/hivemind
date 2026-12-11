@@ -207,6 +207,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
       const role = RunnableRoleSchema.safeParse(col?.triggerRole);
       if (!role.success) return;
+      // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
+      const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
+      if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;
       if (await this.runs.enqueue(e.data.ticketId, role.data)) await this.tick();
     } else if (e.name === 'machine.upserted') {
       if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
