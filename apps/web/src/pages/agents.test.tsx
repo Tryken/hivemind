@@ -1,16 +1,31 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import type { ActiveRun, AgentRun, RunActivity } from '@ab/shared';
 import { mockApi, renderAt, status } from '../test-utils';
 import { AgentsPage } from './AgentsPage';
-import { appendActivity, applyRunEvent, patchActiveRuns, runKeys, runTokens } from '../api/runs';
+import { appendActivity, applyRunEvent, patchActiveRuns, prependActivity, runKeys, runTokens } from '../api/runs';
 import { RunTimer, RunTokens } from '../components/RunInfo';
 import { RunActivityLog } from '../components/RunActivityLog';
 import { duration } from '../ui/time';
 
+beforeEach(() => {
+  // jsdom has no layout: give the virtual log a 600px viewport
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 600));
+});
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -58,7 +73,7 @@ describe('Agenten overview', () => {
         active({ id: 'w1', status: 'waiting', live: null, ticketKey: null, ticketTitle: null, role: 'orchestrator' }),
       ],
       'GET /queue': () => ({ pausedUntil: '2026-12-11T22:00:00Z', pausedReason: 'limit', running: 1, queued: 1 }),
-      'GET /runs/r1/activity': () => log,
+      'GET /runs/r1/activity\\?.*': () => log,
       'POST /runs/:id/stop': () => ({ ...base, status: 'stopped' }),
     });
     renderAt(<AgentsPage />, '/agents');
@@ -100,7 +115,7 @@ describe('Agenten overview', () => {
 
 describe('RunActivityLog', () => {
   it('filters, expands details and jumps back to the newest line', async () => {
-    mockApi({ 'GET /runs/r1/activity': () => log });
+    mockApi({ 'GET /runs/r1/activity\\?.*': () => log });
     renderAt(<RunActivityLog runId="r1" live />, '/');
     expect(await screen.findByText('liest packages/shared/src/permissions.ts')).toBeTruthy();
     expect(screen.getByText('● live')).toBeTruthy();
@@ -127,12 +142,86 @@ describe('RunActivityLog', () => {
     expect(screen.queryByRole('button', { name: /Zum Neuesten/ })).toBeNull();
   });
 
+  describe('long runs (HIVE-52)', () => {
+    const big: RunActivity[] = Array.from({ length: 2000 }, (_, i) => ({
+      id: i + 1,
+      at: '2026-12-11T19:00:00Z',
+      kind: 'text',
+      summary: `Zeile ${i + 1}`,
+      ...(i + 1 === 1501 ? { detail: 'Details der ersten geladenen Zeile' } : {}),
+    }));
+    /** Server stand-in: `before`/`after`/`limit` over the 2000 lines. */
+    const serve = (path: string) => {
+      const q = new URLSearchParams(path.split('?')[1]);
+      const limit = Number(q.get('limit') ?? 500);
+      if (q.has('before')) {
+        const before = Number(q.get('before')) || 2001;
+        return big.filter((e) => e.id! < before).slice(-limit);
+      }
+      return big.filter((e) => e.id! > Number(q.get('after') ?? 0)).slice(0, limit);
+    };
+
+    it('keeps the newest 500 lines and only a few rows in the DOM', async () => {
+      const calls = mockApi({ 'GET /runs/r1/activity\\?.*': (_b, path) => serve(path) });
+      const { container, unmount } = renderAt(<RunActivityLog runId="r1" />, '/');
+      // jsdom does not scroll to the end: the window starts at the oldest line in memory (1501 of the newest 500)
+      expect(await screen.findByText('Zeile 1501')).toBeTruthy();
+      expect(calls[0]!.path).toContain('before=0&limit=500');
+      expect(container.querySelectorAll('li').length).toBeLessThan(100);
+      expect(screen.queryByText('Zeile 1500')).toBeNull();
+      unmount();
+    });
+
+    it('loads older lines on scroll up, caps memory and pauses live lines while away from the end', async () => {
+      const calls = mockApi({ 'GET /runs/r1/activity\\?.*': (_b, path) => serve(path) });
+      const { container } = renderAt(<RunActivityLog runId="r1" />, '/');
+      await screen.findByText('Zeile 1501');
+      const box = container.querySelector('ol')!.parentElement!;
+      box.scrollTop = 0;
+      fireEvent.scroll(box);
+      await waitFor(() => expect(calls.some((c) => c.path.includes('before=1501&limit=100'))).toBe(true));
+      await waitFor(() => expect(container.querySelector('li')!.textContent).toContain('Zeile 1401'));
+      expect(container.querySelectorAll('li').length).toBeLessThan(100);
+    });
+
+    it('prepends with a cap that drops the newest lines and stops live appends then', () => {
+      const first = big.slice(1500, 2000);
+      const res = prependActivity(first, big.slice(1400, 1500));
+      expect(res.cut).toBe(true);
+      expect(res.list).toHaveLength(500);
+      expect(res.list[0]!.id).toBe(1401);
+      expect(res.list.at(-1)!.id).toBe(1900);
+      expect(prependActivity(big.slice(0, 3), []).cut).toBe(false);
+      expect(appendActivity(first, big.slice(0, 0))).toBe(first);
+      expect(appendActivity(big.slice(1000, 2000), [{ ...big[0]!, id: 3000 }])).toHaveLength(500);
+
+      const qc = new QueryClient();
+      qc.setQueryData(runKeys.activity('r1'), res.list);
+      qc.setQueryData(['run-activity-window', 'r1'], { atStart: false, detached: true });
+      applyRunEvent(qc, { name: 'run.activity', data: { runId: 'r1', ticketId: 't1', projectId: 'p1', entries: [{ ...big[0]!, id: 3000 }] } });
+      expect(qc.getQueryData<RunActivity[]>(runKeys.activity('r1'))!.at(-1)!.id).toBe(1900);
+    });
+
+    it('keeps an opened detail open after its row was scrolled away and back', async () => {
+      mockApi({ 'GET /runs/r1/activity\\?.*': (_b, path) => serve(path) });
+      const { container } = renderAt(<RunActivityLog runId="r1" />, '/');
+      fireEvent.click(await screen.findByText('Zeile 1501'));
+      const details = () => container.querySelector('details')!;
+      await waitFor(() => expect(details().open).toBe(true));
+      // filtered away and back: the row was unmounted in between, the open state stays
+      fireEvent.click(screen.getByRole('button', { name: 'Befehle' }));
+      expect(container.querySelector('details')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Alles' }));
+      expect(container.querySelector('details')!.open).toBe(true);
+    });
+  });
+
   it('shows empty, loading error and retries', async () => {
-    mockApi({ 'GET /runs/r1/activity': () => [] });
+    mockApi({ 'GET /runs/r1/activity\\?.*': () => [] });
     const { unmount } = renderAt(<RunActivityLog runId="r1" />, '/');
     expect(await screen.findByText('Noch keine Einträge')).toBeTruthy();
     unmount();
-    mockApi({ 'GET /runs/r2/activity': () => status(500) });
+    mockApi({ 'GET /runs/r2/activity\\?.*': () => status(500) });
     renderAt(<RunActivityLog runId="r2" />, '/');
     expect(await screen.findByText('Verlauf konnte nicht geladen werden')).toBeTruthy();
   });

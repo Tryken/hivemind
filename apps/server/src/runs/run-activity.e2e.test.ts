@@ -64,6 +64,11 @@ describe('run activity', () => {
     expect(log[0]).not.toHaveProperty('detail');
     expect(log[1]).toMatchObject({ ok: true, detail: 'zeile 1\nzeile 2' });
     expect((await req('GET', `/runs/${runId}/activity?after=${log[1]!.id}`)).json()).toHaveLength(1);
+    // HIVE-52: newest lines first window, then older ones before a known id (still oldest first)
+    const tail = (await req('GET', `/runs/${runId}/activity?before=0&limit=2`)).json() as RunActivity[];
+    expect(tail.map((e) => e.id)).toEqual([log[1]!.id, log[2]!.id]);
+    const older = (await req('GET', `/runs/${runId}/activity?before=${log[1]!.id}&limit=5`)).json() as RunActivity[];
+    expect(older.map((e) => e.id)).toEqual([log[0]!.id]);
     const live = events.find((e) => e.name === 'run.activity');
     expect(live?.data).toMatchObject({ runId, entries: [{ summary: 'liest apps/a.ts' }, {}, {}] });
 

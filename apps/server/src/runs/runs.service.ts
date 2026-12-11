@@ -348,8 +348,18 @@ export class RunsService {
   }
 
   /** Log of a run, oldest first; `after` continues from a known line. */
-  async activity(runId: string, after = 0, limit = 500): Promise<RunActivity[]> {
+  async activity(runId: string, after = 0, limit = 500, before?: number): Promise<RunActivity[]> {
     await this.get(runId);
+    if (before !== undefined) {
+      // HIVE-52: the newest `limit` lines older than `before` (0 = from the end), still oldest first
+      const older = await this.db
+        .select()
+        .from(runActivity)
+        .where(and(eq(runActivity.runId, runId), before > 0 ? lt(runActivity.id, before) : undefined))
+        .orderBy(desc(runActivity.id))
+        .limit(limit);
+      return older.reverse().map(toActivity);
+    }
     const rows = await this.db
       .select()
       .from(runActivity)

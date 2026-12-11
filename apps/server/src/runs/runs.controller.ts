@@ -54,10 +54,19 @@ export class RunsController {
     return this.control.overview(project);
   }
 
-  /** HIVE-24: log of one run, oldest first; `after` = last known line id */
+  /**
+   * HIVE-24: log of one run, oldest first; `after` = last known line id.
+   * HIVE-52: `before` = the newest lines older than that id (0 = the very newest), `limit` max 500.
+   */
   @Get('runs/:id/activity')
-  activity(@Param('id', ParseUUIDPipe) id: string, @Query('after') after?: string): Promise<RunActivity[]> {
-    return this.runs.activity(id, Number(after) || 0);
+  activity(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('after') after?: string,
+    @Query('before') before?: string,
+    @Query('limit') limit?: string,
+  ): Promise<RunActivity[]> {
+    const max = Math.min(Math.max(Math.trunc(Number(limit)) || 500, 1), 500);
+    return this.runs.activity(id, Number(after) || 0, max, before === undefined ? undefined : Math.max(Number(before) || 0, 0));
   }
 
   @Post('runs/:id/stop')
