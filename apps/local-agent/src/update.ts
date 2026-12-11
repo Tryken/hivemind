@@ -19,8 +19,8 @@ export function decideUpdate(
   return autoUpdate ? 'install' : 'prompt';
 }
 
-/** How often the app looks for updates: hourly with auto-update (dev builds come often), else every 6 hours. */
-export const updateInterval = (autoUpdate: boolean): number => (autoUpdate ? 60 : 6 * 60) * 60 * 1000;
+/** How often the app looks for updates: every 5 minutes with auto-update (like the server), else every 6 hours. */
+export const updateInterval = (autoUpdate: boolean): number => (autoUpdate ? 5 : 6 * 60) * 60 * 1000;
 
 /** Semver compare incl. pre-releases: 0.1.0-dev.2 > 0.1.0-dev.1, 0.1.0 > 0.1.0-dev.9. */
 export function isNewer(candidate: string, current: string): boolean {
@@ -105,6 +105,8 @@ export function updateMessage(info: UpdateInfo): { title: string; detail: string
 export interface ForceUpdateDeps {
   packaged: boolean;
   autoUpdate: boolean;
+  /** connector calls need the auto-update switch; a person clicking in the server UI does not */
+  requireAutoUpdate: boolean;
   runningAgents: number;
   current: string;
   /** look for a newer version; `download` resolves once it is downloaded */
@@ -118,7 +120,7 @@ export type ForceUpdateResult = { result: 'installing' | 'current' | 'busy' | 'd
 /** Only with auto-update on and no agent running; installs silently, never with a window. */
 export async function forceUpdate(d: ForceUpdateDeps): Promise<ForceUpdateResult> {
   if (!d.packaged) return { result: 'dev' };
-  if (!d.autoUpdate) return { result: 'disabled' };
+  if (d.requireAutoUpdate && !d.autoUpdate) return { result: 'disabled' };
   if (d.runningAgents > 0) return { result: 'busy' };
   const found = await d.check();
   if (!found || !isNewer(found.version, d.current)) return { result: 'current', version: d.current };

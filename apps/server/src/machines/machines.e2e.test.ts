@@ -112,6 +112,9 @@ describe('machines', () => {
       hostname: 'LAPTOP',
     });
     expect(await app.get(MachinesService).updateApp(m.id)).toEqual({ result: 'installing', version: '0.5.0' });
+    const upd = await req('POST', `/machines/${m.id}/update`);
+    expect(upd.statusCode).toBe(200);
+    expect(upd.json()).toEqual({ result: 'installing', version: '0.5.0' });
 
     ws.close();
     await until(async () => !(await machine(m.id)).online);
