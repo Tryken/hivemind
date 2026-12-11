@@ -16,6 +16,7 @@ import { AdminOnly } from './auth/AdminOnly';
 import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
 import { DocsPage } from './pages/DocsPage';
+import { ConsentPage } from './auth/ConsentPage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
 import { useUi } from './stores/ui';
@@ -108,7 +109,7 @@ function RequireAuth() {
   }
   if (unauth)
     return (
-      <Navigate to={status.data?.setupRequired ? '/setup' : '/login'} replace state={{ from: location.pathname }} />
+      <Navigate to={status.data?.setupRequired ? '/setup' : '/login'} replace state={{ from: location.pathname + location.search }} />
     );
   return <Shell />;
 }
@@ -119,6 +120,7 @@ export function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/setup" element={<SetupPage />} />
+        <Route path="/oauth/consent" element={<ConsentPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/settings/security" element={<SecurityPage />} />

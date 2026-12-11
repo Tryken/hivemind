@@ -22,6 +22,8 @@ const EnvSchema = z.object({
   /** HIVE-16: how a server update is triggered. Only the webhook exists so far. */
   UPDATE_TRIGGER: z.enum(['webhook']).default('webhook'),
   DATA_DIR: z.string().default('./data'),
+  /** M9-A: public https address (e.g. https://hivemind.example.com) for OAuth/MCP discovery; default: from the request. */
+  PUBLIC_URL: z.union([z.string().url(), z.literal('')]).optional(),
   /** Neo4j HTTP endpoint (port 7474); the doc graph is off without a password. */
   NEO4J_URL: z.string().url().default('http://neo4j:7474'),
   NEO4J_USER: z.string().default('neo4j'),
@@ -39,6 +41,7 @@ export interface AppConfig {
   updateRepo: string;
   updateTrigger: 'webhook';
   dataDir: string;
+  publicUrl?: string;
   neo4j?: { url: string; user: string; password: string };
 }
 
@@ -71,6 +74,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     updateRepo: e.UPDATE_REPO,
     updateTrigger: e.UPDATE_TRIGGER,
     dataDir: e.DATA_DIR,
+    publicUrl: e.PUBLIC_URL || undefined,
     neo4j: e.NEO4J_PASSWORD ? { url: e.NEO4J_URL, user: e.NEO4J_USER, password: e.NEO4J_PASSWORD } : undefined,
   };
 }

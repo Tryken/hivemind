@@ -129,6 +129,20 @@ Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „N
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
 - Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
 
+## Claude-Connector
+
+Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).
+
+Claude kann damit in allen freigegebenen Projekten:
+
+- Projekte und Boards lesen, also welche Tickets in welcher Spalte liegen und welcher Agent gerade daran arbeitet
+- Tickets lesen, anlegen, ändern, kommentieren und verschieben
+- offene Rückfragen aller Projekte auflisten und beantworten
+- Agenten starten und stoppen, die Warteschlange ansehen
+- mit dem Orchestrator schreiben und seine Antworten lesen
+
+Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. Beim Verbinden legst du fest, ob Claude alle Projekte sieht oder nur ausgewählte. Unter Sicherheit › Verbundene Apps trennst du eine Verbindung, danach funktioniert ihr Zugang sofort nicht mehr.
+
 ## Rechner
 
 Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit Status (Online, Offline, Gesperrt), App-Version und wann er zuletzt da war. Der Status wechselt live.
