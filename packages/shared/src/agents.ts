@@ -64,6 +64,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTokensPerTicket: 0,
     commands: [
       'pnpm test',
+      'pnpm test:cov',
       'pnpm lint',
       'pnpm typecheck',
       'pnpm --filter',
@@ -92,6 +93,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTokensPerTicket: 500_000,
     commands: [
       'pnpm test',
+      'pnpm test:cov',
       'pnpm lint',
       'pnpm typecheck',
       'pnpm --filter',

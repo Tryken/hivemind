@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FILTER_SCRIPT, isNoisy, wrapCommand } from './output-filter';
+import { FILTER_SCRIPT, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 
 const script = join(mkdtempSync(join(tmpdir(), 'hm-filter-')), 'filter.cjs');
 writeFileSync(script, FILTER_SCRIPT);
@@ -16,6 +16,16 @@ const run = (js: string) => {
   const r = spawnSync('node', [script, Buffer.from(cmd).toString('base64')], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout };
 };
+
+describe('serializeTurbo (HIVE-54)', () => {
+  it('adds --concurrency=1 to root turbo scripts only', () => {
+    expect(serializeTurbo('pnpm test:cov')).toBe('pnpm test:cov --concurrency=1');
+    expect(serializeTurbo(' pnpm run typecheck ')).toBe('pnpm run typecheck --concurrency=1');
+    expect(serializeTurbo('pnpm build')).toBe('pnpm build --concurrency=1');
+    for (const c of ['pnpm --filter @ab/server test', 'pnpm lint', 'pnpm test --concurrency=2', 'git status', 'pnpm testing'])
+      expect(serializeTurbo(c), c).toBe(c);
+  });
+});
 
 describe('output filter', () => {
   it('knows which commands are noisy', () => {

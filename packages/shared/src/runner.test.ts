@@ -355,6 +355,30 @@ describe('RunManager codegraph fallback', () => {
     expect(await s.finished).toMatchObject({ status: 'done' });
   });
 
+  it('runs turbo serially, caps test workers, spawns via the host and cleans up the run (HIVE-54)', async () => {
+    const s = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string; updatedInput?: { command: string } }>;
+      // without a filter script: serialized, not wrapped
+      expect((await can('Bash', { command: 'pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
+      expect((await can('Bash', { command: 'pnpm lint' })).updatedInput).toBeUndefined();
+      expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const spawnProcess = vi.fn(() => ({}));
+    const cleanupProcesses = vi.fn(async () => undefined);
+    Object.assign(s.deps, { spawnProcess, cleanupProcesses });
+    s.mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
+    const res = await s.finished;
+    expect(res.error).toBeUndefined();
+    expect(res).toMatchObject({ status: 'done' });
+    const o = s.seen.options as { env: Record<string, string>; spawnClaudeCodeProcess: (x: unknown) => unknown };
+    expect(o.env.VITEST_MAX_FORKS).toBe('2');
+    const opts = { command: 'node', args: [], env: {}, signal: new AbortController().signal };
+    o.spawnClaudeCodeProcess(opts);
+    expect(spawnProcess).toHaveBeenCalledWith(opts, 'r1');
+    expect(cleanupProcesses).toHaveBeenCalledWith('r1');
+  });
+
   it('offers no codegraph at all when the host provides none (server runs)', async () => {
     const s = setup(async function* () {
       yield { type: 'result', subtype: 'success', usage: {} };

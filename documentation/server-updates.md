@@ -11,7 +11,9 @@ Admins können den Server aus Hivemind heraus aktualisieren. Du findest die Funk
 
 Das Update ist nur im **Leerlauf** möglich: Solange ein Run läuft, ist der Button deaktiviert, und der Server lehnt den Aufruf mit 409 ab, weil der Neustart den Run abbrechen würde. Wartende Runs bleiben in der Datenbank und starten nach dem Neustart.
 
-Antwortet der Webhook mit einem Fehler oder gar nicht innerhalb von 10 Sekunden, zeigt die Seite das getrennt an (HTTP-Status bzw. Zeitüberschreitung, nie die Adresse) und hebt die Pause wieder auf.
+Antwortet der Webhook mit einem Fehler (HTTP-Status oder nicht erreichbar), zeigt die Seite das an (nie die Adresse) und hebt die Pause wieder auf.
+
+Antwortet der Webhook nicht innerhalb von 10 Sekunden, gilt das als „Update läuft“: Portainer antwortet oft erst nach dem Neu-Deployen, bei dem dieser Server selbst neu startet. Die Pause bleibt bestehen, die Seite zeigt „Server startet neu …“ mit der verstrichenen Zeit und fragt `/api/health` ab. Erfolg meldet sie erst, wenn der Server eine andere Version als vorher liefert; ein kurzer Ausfall allein reicht nicht. Nach 10 Minuten ohne neue Version erscheint ein Hinweis (Deployment in Portainer prüfen) und die Pause wird aufgehoben.
 
 ## Auto-Update (Entwicklereinstellungen)
 
@@ -52,4 +54,5 @@ Der Webhook zieht das neue Image (Stack: „Pull and redeploy“) und startet de
 | `GET /api/server/update`        | Stand: `current`, `latest`, `updateAvailable`, `checkedAt`, `error`, `webhookConfigured`, `webhookMasked`, `running`, `queued` |
 | `POST /api/server/update/check` | Version bei GitHub prüfen und Ergebnis zwischenspeichern                                |
 | `PUT /api/server/update/webhook`| `{ url }` speichern, `{ url: null }` entfernen                                          |
-| `POST /api/server/update/run`   | Queue pausieren, Webhook aufrufen: `{ result: "ok" \| "error" \| "timeout" }`; 409 bei laufenden Runs |
+| `POST /api/server/update/run`   | Queue pausieren, Webhook aufrufen: `{ result: "ok" \| "error" \| "timeout" }`; 409 bei laufenden Runs. Bei `timeout` bleibt die Pause |
+| `POST /api/server/update/abort` | Update-Pause aufheben (204), wenn die Oberfläche das Warten aufgibt |

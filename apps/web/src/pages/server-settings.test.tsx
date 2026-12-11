@@ -139,7 +139,7 @@ describe('runUpdate', () => {
     mockApi({ 'POST /server/update/run': () => ({ result: 'ok' }) });
     expect(await runUpdate()).toEqual({ kind: 'ok' });
     mockApi({ 'POST /server/update/run': () => ({ result: 'timeout' }) });
-    expect(await runUpdate()).toEqual({ kind: 'timeout' });
+    expect(await runUpdate()).toEqual({ kind: 'restarting' });
     mockApi({ 'POST /server/update/run': () => ({ result: 'error', httpStatus: 500 }) });
     expect(await runUpdate()).toEqual({ kind: 'error', httpStatus: 500 });
     mockApi({ 'POST /server/update/run': () => status(409, 'Es laufen noch Agenten') });
@@ -148,7 +148,55 @@ describe('runUpdate', () => {
     expect(await runUpdate()).toEqual({ kind: 'restarting' });
   });
 
-  it('polls health after a dropped connection until the server is back', async () => {
+  it('waits for another version: an outage alone is not done, giving up flags timedOut', async () => {
+    const { useRestartWatch } = await import('../api/update');
+    const { renderHook } = await import('@testing-library/react');
+    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+    const { createElement } = await import('react');
+    let n = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        n += 1;
+        if (n === 1) throw new TypeError('down');
+        return new Response(JSON.stringify({ status: 'ok', version: '1.0.0', uptimeSeconds: 1 }), { status: 200 });
+      }),
+    );
+    const client = new QueryClient();
+    const { result } = renderHook(() => useRestartWatch(true, '1.0.0', 10, 80), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    });
+    await waitFor(() => expect(result.current.timedOut).toBe(true));
+    expect(result.current.done).toBe(false);
+    expect(n).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps watching after a webhook timeout and lifts the pause when the old version stays', async () => {
+    const calls = mockApi({
+      'GET /auth/me': admin,
+      'GET /health': health,
+      'GET /server/update': () => ({
+        ...base,
+        latest: '1.1.0',
+        updateAvailable: true,
+        webhookConfigured: true,
+        webhookMasked: 'h…',
+      }),
+      'POST /server/update/run': () => ({ result: 'timeout' }),
+      'POST /server/update/abort': () => new Response(null, { status: 204 }),
+    });
+    const { RESTART_WATCH_TIMEOUT_MS } = await import('../api/update');
+    expect(RESTART_WATCH_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60 * 1000);
+    renderAt(<ServerSettingsPage />, '/');
+    await userEvent.click(await screen.findByRole('button', { name: 'Server aktualisieren' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Jetzt aktualisieren' }));
+    const outcome = await screen.findByTestId('update-outcome');
+    expect(outcome.textContent).toContain('Server startet neu …');
+    expect(outcome.textContent).toContain('0:00 min');
+    expect(calls.some((c) => c.path === '/server/update/abort')).toBe(false);
+  });
+
+  it('polls health after a dropped connection until the new version answers', async () => {
     const { useRestartWatch } = await import('../api/update');
     const { renderHook } = await import('@testing-library/react');
     const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
@@ -166,7 +214,7 @@ describe('runUpdate', () => {
     const { result } = renderHook(() => useRestartWatch(true, '1.0.0', 10), {
       wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
     });
-    await waitFor(() => expect(result.current).toBe(true));
+    await waitFor(() => expect(result.current.done).toBe(true));
     expect(n).toBeGreaterThanOrEqual(2);
   });
 });
