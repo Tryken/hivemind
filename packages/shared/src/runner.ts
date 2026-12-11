@@ -35,7 +35,14 @@ export interface RunnerDeps {
   sdk: () => Promise<SdkLike>;
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
-  ensureWorktree: (repoPath: string, branch: string, base: string) => Promise<string>;
+  ensureWorktree: (
+    repoPath: string,
+    branch: string,
+    base: string,
+    warn?: (msg: string) => void | Promise<void>,
+  ) => Promise<string>;
+  /** consultant: fetch the repo checkout and return notes for the run log (never pulls) */
+  checkRepo?: (repoPath: string, base: string) => Promise<string[]>;
   readFile: (path: string) => Promise<Buffer>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
@@ -133,7 +140,13 @@ export class RunManager {
     try {
       const sdk = await this.deps.sdk();
       const cwd =
-        p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
+        p.role === 'developer'
+          ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch, (m) => this.warn(p, m))
+          : p.repoPath;
+      if (p.role === 'consultant' && this.deps.checkRepo) {
+        const notes = await this.deps.checkRepo(p.repoPath, p.baseBranch).catch(() => [] as string[]);
+        for (const n of notes) await this.warn(p, n);
+      }
       const orchestrator = p.role === 'orchestrator';
       const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });

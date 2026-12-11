@@ -27,6 +27,7 @@ export async function ensureWorktree(
   base: string,
   run: Git = git,
   exists: (p: string) => boolean = existsSync,
+  warn: (msg: string) => void | Promise<void> = () => undefined,
 ): Promise<string> {
   const dir = worktreePath(repoPath, branch);
   // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
@@ -36,7 +37,47 @@ export async function ensureWorktree(
     throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
   }
   const known = await run(repoPath, ['branch', '--list', branch]);
-  if (known.trim()) await run(repoPath, ['worktree', 'add', dir, branch]);
-  else await run(repoPath, ['worktree', 'add', '-b', branch, dir, base]);
+  // Existing ticket branches stay untouched (no reset, no rebase)
+  if (known.trim()) {
+    await run(repoPath, ['worktree', 'add', dir, branch]);
+    return dir;
+  }
+  // New branches start from the freshly fetched origin/<base>, not the possibly stale local branch
+  const fetched = await fetchBase(repoPath, base, run);
+  if (fetched) await warn(fetched);
+  const remote = `origin/${base}`;
+  const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}`]).then(
+    () => true,
+    () => false,
+  );
+  await run(repoPath, ['worktree', 'add', '--no-track', '-b', branch, dir, hasRemote ? remote : base]);
   return dir;
+}
+
+/** `git fetch origin <base>`; returns a warning text on failure (callers continue with the local state). */
+export async function fetchBase(repoPath: string, base: string, run: Git = git): Promise<string | null> {
+  try {
+    await run(repoPath, ['fetch', 'origin', base]);
+    return null;
+  } catch (e) {
+    return `git fetch origin ${base} fehlgeschlagen, es wird mit dem lokalen Stand gearbeitet: ${(e as Error).message}`;
+  }
+}
+
+/**
+ * Consultant works in the user's own checkout: fetch, but never pull. Returns notes for the run log
+ * (fetch failure, checkout behind origin).
+ */
+export async function checkRepoFresh(repoPath: string, base: string, run: Git = git): Promise<string[]> {
+  const notes: string[] = [];
+  const warning = await fetchBase(repoPath, base, run);
+  if (warning) notes.push(warning);
+  const behind = await run(repoPath, ['rev-list', '--count', `HEAD..origin/${base}`]).catch(() => '0');
+  const n = Number.parseInt(behind.trim(), 10);
+  if (n > 0) {
+    notes.push(
+      `Der Checkout liegt ${n} Commit(s) hinter origin/${base}. Es wird nicht automatisch gepullt, Dateien können veraltet sein.`,
+    );
+  }
+  return notes;
 }

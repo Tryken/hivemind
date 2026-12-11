@@ -88,7 +88,7 @@ describe('RunManager', () => {
   });
 
   it('runs a consultant in the repo, enforces permissions and reports usage', async () => {
-    const { mgr, seen, finished, deps, changes } = setup(async function* ({ options }) {
+    const { mgr, seen, finished, deps, changes, request } = setup(async function* ({ options }) {
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Edit', { file_path: 'a.ts' })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
@@ -102,6 +102,7 @@ describe('RunManager', () => {
       };
       yield { type: 'assistant', message: { usage: { input_tokens: 99 } } }; // after result: ignored
     });
+    (deps as { checkRepo?: unknown }).checkRepo = vi.fn(async () => ['Checkout hinter origin']);
     expect(mgr.start(start())).toEqual({ accepted: true });
     expect(() => mgr.start(start())).toThrow('Lauf läuft bereits');
     expect(mgr.running).toBe(1);
@@ -112,6 +113,7 @@ describe('RunManager', () => {
       error: undefined,
       resetsAt: undefined,
     });
+    expect(request).toHaveBeenCalledWith('board.comment', { runId: 'r1', body: 'Checkout hinter origin' });
     expect(seen.options).toMatchObject({
       cwd: '/work/hm',
       model: 'haiku',
@@ -143,7 +145,7 @@ describe('RunManager', () => {
     mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
     const result = await finished;
     expect(result).toMatchObject({ status: 'waiting', usage: { inputTokens: 2, outputTokens: 2, cacheTokens: 0 } });
-    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function));
     expect(deps.readFile).toHaveBeenCalledWith(join('/wt/HM-1-x', 'shots/a.png'));
     const attach = request.mock.calls.find((c) => c[0] === 'board.attach_file')![1];
     expect(attach).toMatchObject({
