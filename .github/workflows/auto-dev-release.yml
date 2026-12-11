@@ -1,5 +1,5 @@
 name: Auto dev release
-# After a green CI run on dev: tag the next vX.Y.Z-dev.N and start the Release workflow for it.
+# After a green CI run on dev: start the Release workflow with bump=dev (it picks version and tag itself).
 # Disable with the repo variable AUTO_DEV_RELEASE=false. At most one release per 30 minutes.
 on:
   workflow_run:
@@ -40,21 +40,12 @@ jobs:
             if [ "$(git rev-parse "$prev^{commit}")" = "$head" ]; then
               echo "no new commits since $prev"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
             fi
-            last=$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$prev")
+            last=$(git log -1 --format=%ct "$prev^{commit}")
             if [ $(( $(date +%s) - last )) -lt 1800 ]; then
               echo "$prev is younger than 30 minutes"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
             fi
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
-      - name: Tag and start release
+      - name: Start release
         if: steps.gate.outputs.skip != 'true'
-        run: |
-          base=$(node -p "require('./apps/local-agent/package.json').version.split('-')[0]")
-          n=$(git tag --list "v${base}-dev.*" | sed 's/.*-dev\.//' | sort -n | tail -1)
-          tag="v${base}-dev.$(( ${n:-0} + 1 ))"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$tag" -m "Auto dev release $tag" origin/dev
-          git push origin "$tag"
-          # Tags pushed with GITHUB_TOKEN start no workflows, workflow_dispatch does.
-          gh workflow run release.yml --ref "$tag"
+        run: gh workflow run release.yml --ref dev -f bump=dev

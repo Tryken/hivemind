@@ -38,7 +38,7 @@ Unter Actions → Release → „Run workflow“ entsteht der Installer ohne Tag
 
 ## Automatische Vorabversion
 
-Ist die CI nach einem Push auf `dev` grün, legt der Workflow „Auto dev release“ selbst den nächsten Tag `vX.Y.Z-dev.N` an und startet den Release-Workflow. `X.Y.Z` kommt aus der `version` in `apps/local-agent/package.json`.
+Ist die CI nach einem Push auf `dev` grün, startet der Workflow „Auto dev release“ den Release-Workflow mit `bump=dev`. Version und Tag bestimmt der Release-Workflow selbst.
 
 - Höchstens ein Release pro 30 Minuten: Merges kurz hintereinander werden zusammengefasst. Die Änderungen gehen mit der nächsten Vorabversion nach einem weiteren grünen Push auf `dev` raus.
 - Abschalten: Repo-Variable `AUTO_DEV_RELEASE` auf `false` setzen (Settings → Variables → Actions).
