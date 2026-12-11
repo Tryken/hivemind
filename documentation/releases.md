@@ -1,5 +1,18 @@
 # Releases
 
+## Release per Knopf
+
+Auf GitHub unter **Actions › Release › Run workflow** den Branch wählen (meist `dev`) und die Art:
+
+| Art | Beispiel |
+| --- | --- |
+| `dev` | `0.1.0-dev.12` → `0.1.0-dev.13` (nach einem fertigen `0.1.0`: `0.1.1-dev.1`) |
+| `patch` | `0.1.0-dev.13` → `0.1.0` (die Vorabversion wird fertig), `0.1.0` → `0.1.1` |
+| `minor` | → `0.2.0` |
+| `major` | → `1.0.0` |
+
+Der Workflow legt den Tag selbst an und baut Server-Image und Windows-App. Claude kann ihn genauso starten (`gh workflow run release.yml --ref dev -f bump=dev`). Von Hand taggen geht weiterhin:
+
 ## Neue Version
 
 ```
