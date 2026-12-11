@@ -129,6 +129,34 @@ describe('MachinesPage', () => {
     await waitFor(() => expect(screen.getAllByText('Gesperrt')).toHaveLength(2));
   });
 
+  it('updates the app of a machine and reports every outcome (HIVE-49)', async () => {
+    const answers: unknown[] = [
+      { result: 'installing', version: '0.2.0' },
+      { result: 'current', version: '0.1.0' },
+      { result: 'current' },
+      { result: 'busy' },
+      { result: 'dev' },
+      status(503, 'Rechner ist offline'),
+    ];
+    mockApi({ 'GET /machines': () => [m()], 'POST /machines/:id/update': () => answers.shift() });
+    render(<Toaster />);
+    renderAt(<MachinesPage />, '/');
+    const row = await screen.findByRole('row', { name: /Werkstatt-PC/ });
+    const click = () => fireEvent.click(within(row).getByRole('button', { name: 'App aktualisieren' }));
+    click();
+    expect(await screen.findByText('Werkstatt-PC aktualisiert auf v0.2.0')).toBeTruthy();
+    click();
+    expect(await screen.findByText('v0.1.0')).toBeTruthy();
+    click();
+    await waitFor(() => expect(screen.getAllByText('Werkstatt-PC ist aktuell').length).toBeGreaterThan(1));
+    click();
+    expect(await screen.findByText('Werkstatt-PC arbeitet gerade')).toBeTruthy();
+    click();
+    expect(await screen.findByText('Werkstatt-PC kann sich nicht aktualisieren')).toBeTruthy();
+    click();
+    expect(await screen.findByText('Werkstatt-PC antwortet nicht')).toBeTruthy();
+  });
+
   it('reports rename and revoke errors', async () => {
     mockApi({
       'GET /machines': () => [m()],

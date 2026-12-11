@@ -123,10 +123,11 @@ function startTunnel() {
         },
         machineTokenSet: token.length > 0,
       }),
-      'app.update': () =>
+      'app.update': (params) =>
         forceUpdate({
           packaged: app.isPackaged,
           autoUpdate: settings.autoUpdate,
+          requireAutoUpdate: (params as { requireAutoUpdate?: boolean } | undefined)?.requireAutoUpdate !== false,
           runningAgents,
           current: app.getVersion(),
           check: async () => {
