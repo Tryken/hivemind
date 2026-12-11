@@ -23,7 +23,8 @@ Jedes neue Projekt bekommt die Spalten:
 | Rückfrage         | Ein Agent wartet auf deine Antwort                          |
 | Bereit            | Hier startet später der Entwickler                          |
 | In Arbeit         | Ein Agent arbeitet daran                                    |
-| Bereit zum Testen | Fertig umgesetzt, Tests grün, du prüfst                     |
+| Review            | Hier startet der Reviewer, prüft und merged nach `dev`      |
+| Bereit zum Testen | Geprüft und gemerged, Tests grün, du prüfst                 |
 | Fertig            | Abgenommen                                                  |
 
 ## Board
@@ -120,14 +121,45 @@ Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage w
 
 ## Agenten
 
-Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
+Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**, „Review“ den **Reviewer**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
 
 - **Consultant** (Standard: Haiku) liest das Ticket und den nötigen Code, schreibt Ziel und Akzeptanzkriterien in die Beschreibung, schätzt Storypunkte und schiebt das Ticket nach „Bereit“. Ist etwas unklar, stellt er eine Rückfrage.
-- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet und committet. Danach holt er den aktuellen Stand von `dev`, merged ihn in seinen Branch, löst Konflikte, testet erneut und pusht das Ergebnis mit `git push origin HEAD:dev` direkt nach `dev`. Andere Pushes sind gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Bereit zum Testen“. Abschalten kannst du das in der Agenten-Konfiguration mit `developer.autoMerge: false`; dann pusht er nie und du merged selbst.
+- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet, committet und pusht nur seinen Ticket-Branch (`git push origin HEAD:<branch>`). Nach `dev` merged er nie, Pushes auf `dev` sind für ihn gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Review“.
+- **Reviewer** (Standard: Sonnet, eigenes Token-Limit von 500.000 pro Ticket) prüft den Diff gegen die Akzeptanzkriterien und führt `pnpm test:cov` aus. Ist alles grün, merged er nach `dev` (`git push origin HEAD:dev`, nur er darf das), Arbeitsordner und Branch werden danach gelöscht und das Ticket wandert nach „Bereit zum Testen“. Findet er Mängel oder einen Merge-Konflikt, schreibt er einen Kommentar und schiebt das Ticket zurück nach „Bereit“. Der Arbeitsordner bleibt dabei erhalten, der Entwickler macht dort weiter. Der Reviewer ändert keine Dateien.
+- **Umstellung:** `autoMerge` wirkt nicht mehr. Steht in einer bestehenden `agents.yaml` `developer.autoMerge: true`, wird es ignoriert. Den Reviewer konfigurierst du dort unter `reviewer` (Modell, Tools, Limits, Prompt-Zusatz). Bestehende Boards bekommen die Spalte „Review“ beim Serverstart automatisch vor „Bereit zum Testen“.
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
 - Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
+
+## Agenten live verfolgen
+
+Oben rechts das Roboter-Symbol öffnet **Agenten**: eine Zeile pro laufendem oder wartendem Agenten aus allen Projekten, live.
+
+- Ticket, Rolle, Modell und Rechner, dazu der aktuelle Schritt, z. B. „liest apps/server/src/runs/queue.service.ts“ oder „$ pnpm --filter @ab/server test“.
+- Laufzeit als mitlaufender Timer und Tokens getrennt nach neu und Cache („12k + 340k Cache“). Cache-Tokens kosten etwa ein Zehntel.
+- Bei wartenden Agenten der Grund, z. B. „Limit 2/2 erreicht“, „Rechner offline“ oder „Projekt pausiert“.
+- Der Pfeil vor einer Zeile öffnet den **Verlauf**: was der Agent schreibt, jede Datei, die er liest oder ändert (mit Diff), jeder Befehl mit Ergebnis, abgelehnte Aufrufe und Board-Aktionen. Filter oben, lange Einträge aufklappen. Der Verlauf folgt automatisch; scrollst du hoch, bleibt er stehen, „Zum Neuesten“ springt zurück.
+
+Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Board zeigt den aktuellen Schritt und die Laufzeit. Passwörter, Tokens und Inhalte von `.env`-Dateien werden vor dem Senden unkenntlich gemacht. Verläufe werden 30 Tage nach Ende des Laufs gelöscht, pro Lauf bleiben die letzten 2000 Einträge.
+
+**Token sparen:** Test-, Lint-, Typecheck-, Build- und Installationsbefehle der Agenten laufen über einen Filter der App. Der Agent sieht nur die Zusammenfassung und die Fehler (fehlgeschlagene Tests mit Meldung und Stelle, Lint- und Typfehler), nie das komplette Log. Die Prompts verlangen gezieltes Testen (`pnpm --filter <paket> test <datei>`) während der Arbeit, die volle Prüfung einmal am Ende, und Dateien nur ausschnittweise zu lesen. Der Consultant hat höchstens 10 Schritte.
+
+Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
+
+## Claude-Connector
+
+Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).
+
+Claude kann damit in allen freigegebenen Projekten:
+
+- Projekte und Boards lesen, also welche Tickets in welcher Spalte liegen und welcher Agent gerade daran arbeitet
+- Tickets lesen, anlegen, ändern, kommentieren und verschieben
+- offene Rückfragen aller Projekte auflisten und beantworten
+- Agenten starten und stoppen, die Warteschlange ansehen
+- mit dem Orchestrator schreiben und seine Antworten lesen
+
+Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. Beim Verbinden legst du fest, ob Claude alle Projekte sieht oder nur ausgewählte. Unter Sicherheit › Verbundene Apps trennst du eine Verbindung, danach funktioniert ihr Zugang sofort nicht mehr.
 
 ## Rechner
 

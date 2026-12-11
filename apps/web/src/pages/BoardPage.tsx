@@ -28,6 +28,7 @@ import { Archive, BookOpen, MessageSquare, Plus, Settings, Trash2 } from 'lucide
 import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
+import { RunTimer } from '../components/RunInfo';
 import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
@@ -92,6 +93,14 @@ export function TicketCard({
               {ticket.commentCount}
             </span>
           )}
+        </div>
+      )}
+      {run?.status === 'running' && (
+        <div className="flex items-center gap-2 text-[12px]">
+          <span className="min-w-0 flex-1 truncate text-ink-muted" title={run.live?.step ?? undefined}>
+            {run.live?.step ?? 'startet'}
+          </span>
+          <RunTimer run={run} />
         </div>
       )}
     </article>

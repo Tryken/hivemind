@@ -1,13 +1,14 @@
 import { z } from 'zod';
+import { RunLiveSchema, RunProgressSchema, RunUsageSchema } from './activity';
 import { STORY_POINTS } from './tickets';
 import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
-export const RunnableRoleSchema = z.enum(['consultant', 'developer']);
+export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 /** Every role that can have a run; the orchestrator works on the chat, not on a ticket (F-15). */
-export const RunRoleSchema = z.enum(['consultant', 'developer', 'orchestrator']);
+export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
 export const RoleConfigSchema = z.object({
@@ -21,7 +22,7 @@ export const RoleConfigSchema = z.object({
   maxTokensPerTicket: z.number().int().min(0).default(0),
   /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
   commands: z.array(z.string()).default([]),
-  /** Developer only: after green tests, merge the base branch in and push the result to it (git push origin HEAD:<base>). */
+  /** Deprecated: developers never merge or push to the base branch (only the reviewer does). Forced to false. */
   autoMerge: z.boolean().default(false),
 });
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
@@ -30,6 +31,7 @@ export const AgentConfigSchema = z.object({
   orchestrator: RoleConfigSchema,
   consultant: RoleConfigSchema,
   developer: RoleConfigSchema,
+  reviewer: RoleConfigSchema,
   /** Base branch for ticket branches */
   baseBranch: z.string().min(1).default('dev'),
 });
@@ -49,7 +51,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     model: 'haiku',
     prompt: '',
     tools: ['Read', 'Glob', 'Grep'],
-    maxTurns: 25,
+    maxTurns: 10,
     maxTokensPerTicket: 0,
     commands: [],
     autoMerge: false,
@@ -70,9 +72,27 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git add',
       'git commit',
       'git fetch',
+    ],
+    autoMerge: false,
+  },
+  reviewer: {
+    model: 'sonnet',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    maxTurns: 40,
+    maxTokensPerTicket: 500_000,
+    commands: [
+      'pnpm test',
+      'pnpm lint',
+      'pnpm typecheck',
+      'pnpm --filter',
+      'git status',
+      'git diff',
+      'git log',
+      'git fetch',
       'git merge',
     ],
-    autoMerge: true,
+    autoMerge: false,
   },
   baseBranch: 'dev',
 };
@@ -83,6 +103,7 @@ export const AgentConfigOverrideSchema = z
     orchestrator: RoleConfigSchema.partial(),
     consultant: RoleConfigSchema.partial(),
     developer: RoleConfigSchema.partial(),
+    reviewer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
   })
   .partial();
@@ -96,7 +117,8 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
     out = {
       orchestrator: { ...out.orchestrator, ...o.data.orchestrator },
       consultant: { ...out.consultant, ...o.data.consultant },
-      developer: { ...out.developer, ...o.data.developer },
+      developer: { ...out.developer, ...o.data.developer, autoMerge: false },
+      reviewer: { ...out.reviewer, ...o.data.reviewer, autoMerge: false },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
     };
   }
@@ -138,8 +160,21 @@ export const AgentRunSchema = z.object({
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** HIVE-24: live numbers of the running attempt */
+  live: RunLiveSchema.nullable().optional(),
 });
 export type AgentRun = z.infer<typeof AgentRunSchema>;
+
+/** HIVE-24: one line of the "Agenten" overview (all projects). */
+export const ActiveRunSchema = AgentRunSchema.extend({
+  ticketKey: z.string().nullable(),
+  ticketTitle: z.string().nullable(),
+  projectKey: z.string(),
+  machineName: z.string().nullable(),
+  /** why a queued run does not start yet */
+  waitReason: z.string().nullable(),
+});
+export type ActiveRun = z.infer<typeof ActiveRunSchema>;
 
 /** server → machine `run.start` */
 export const RunStartSchema = z.object({
@@ -156,12 +191,8 @@ export const RunStartSchema = z.object({
 });
 export type RunStart = z.infer<typeof RunStartSchema>;
 
-export const RunUsageSchema = z.object({
-  inputTokens: z.number().int().nonnegative(),
-  outputTokens: z.number().int().nonnegative(),
-  cacheTokens: z.number().int().nonnegative(),
-});
-export type RunUsage = z.infer<typeof RunUsageSchema>;
+// RunUsage lives in activity.ts (no import cycle); re-exported for existing imports
+export { RunUsageSchema, type RunUsage } from './activity';
 
 /** machine → server `run.finished` */
 export const RunFinishedSchema = z.object({
@@ -178,6 +209,8 @@ export type RunFinished = z.infer<typeof RunFinishedSchema>;
 
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
+  /** why the queue is paused; `update` has no end (pausedUntil stays null) */
+  pausedReason: z.enum(['limit', 'update']).nullable().optional(),
   running: z.number().int(),
   queued: z.number().int(),
 });
@@ -256,6 +289,7 @@ export const BoardToolSchemas = {
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
+  'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)
   'board.list_tickets': z.object({ runId: z.string(), column: z.string().max(40).optional() }),
   'board.create_tickets': z.object({
