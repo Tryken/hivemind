@@ -68,6 +68,26 @@ describe('QueueService edge cases', () => {
     expect(hubCall).toHaveBeenCalledWith('m', 'run.stop', { runId: 'l1' }, 5_000);
   });
 
+  it('moves a started developer ticket to "In Arbeit" only when needed', async () => {
+    const { q, dispatch, runs } = make(async () => ({}));
+    const board = {
+      columnByName: vi.fn(async () => null as { id: string } | null),
+      ticketByKey: vi.fn(async () => ({ ticket: { columnId: 'c-work' } })),
+      moveTicket: vi.fn(async () => ({})),
+    };
+    (q as unknown as { board: typeof board }).board = board;
+    (runs as unknown as { ticketKeyOf: () => Promise<string> }).ticketKeyOf = async () => 'HM-1';
+    const dev = { ...run, role: 'developer', projectId: 'p' };
+    expect(await dispatch(dev, project)).toBe(true); // board without such a column
+    expect(board.ticketByKey).not.toHaveBeenCalled();
+    board.columnByName.mockResolvedValue({ id: 'c-work' });
+    expect(await dispatch(dev, project)).toBe(true); // already there
+    expect(board.moveTicket).not.toHaveBeenCalled();
+    board.ticketByKey.mockResolvedValue({ ticket: { columnId: 'c-ready' } });
+    expect(await dispatch(dev, project)).toBe(true);
+    expect(board.moveTicket).toHaveBeenCalledWith('HM-1', { columnId: 'c-work', position: 0 });
+  });
+
   it('skips queued runs whose project is gone', async () => {
     const { q, runs } = make(async () => ({}));
     (runs as unknown as { queued: () => Promise<object[]> }).queued = async () => [{ projectId: 'weg' }];

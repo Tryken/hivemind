@@ -245,7 +245,10 @@ export class AgentToolsService implements OnModuleInit {
         const { runId: _r, ...question } = input as { runId: string; title: string; questions: never[] };
         const { ticket } = await this.board.ticketByKey(key);
         const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
-        await this.board.addComment(key, author, question.title, { ...question, returnColumnId: ticket.columnId });
+        // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
+        // not "In Arbeit", which starts nobody); boards without such a column keep the old place
+        const back = (await this.board.columnForRole(ticket.projectId, run.role))?.id ?? ticket.columnId;
+        await this.board.addComment(key, author, question.title, { ...question, returnColumnId: back });
         if (waitCol && waitCol.id !== ticket.columnId)
           await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
         await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);

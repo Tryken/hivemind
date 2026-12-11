@@ -9,6 +9,7 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { ensureWorktree } from '../git';
+import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
 import { statusLabel, type ConnectionState } from '../status';
@@ -61,7 +62,13 @@ const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
-  ensureWorktree: (repo, branch, base) => ensureWorktree(repo, branch, base),
+  // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
+  ensureWorktree: async (repo, branch, base) => {
+    const dir = await ensureWorktree(repo, branch, base);
+    const problem = await installDeps(dir);
+    if (problem) console.warn(problem);
+    return dir;
+  },
   readFile: (p) => readFile(p),
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
   onChange: (n) => {

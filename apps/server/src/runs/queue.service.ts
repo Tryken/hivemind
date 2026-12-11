@@ -20,6 +20,7 @@ import { chatPrompt, systemPrompt, taskPrompt } from './context';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
+export const IN_PROGRESS_COLUMN = 'In Arbeit';
 export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
 export type PauseReason = 'limit' | 'update';
@@ -148,6 +149,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     try {
       if (onServer) await this.serverRunner.start(payload);
       else await this.machines.hub.call(project.machineId!, 'run.start', payload, 15_000);
+      if (run.role === 'developer') await this.markInProgress(run);
       return true;
     } catch (e) {
       const rpc = e instanceof MachineRpcError ? e : null;
@@ -161,6 +163,15 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       await this.notifications.create('failed', `Agent konnte nicht starten: ${message}`, run.ticketId);
       return false;
     }
+  }
+
+  /** A started developer run puts its ticket into "In Arbeit" (if the board has that column and it is not there yet). */
+  private async markInProgress(run: RunRow): Promise<void> {
+    const col = await this.board.columnByName(run.projectId, IN_PROGRESS_COLUMN);
+    if (!col) return;
+    const key = await this.runs.ticketKeyOf(run);
+    const { ticket } = await this.board.ticketByKey(key);
+    if (ticket.columnId !== col.id) await this.board.moveTicket(key, { columnId: col.id, position: 0 });
   }
 
   private async payload(run: RunRow, project: typeof projects.$inferSelect, repoPath: string | null): Promise<RunStart> {

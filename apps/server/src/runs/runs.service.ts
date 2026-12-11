@@ -124,8 +124,15 @@ export class RunsService {
     return row;
   }
 
+  /** Start order: orchestrator chats first, then by ticket priority (1 dringend … 4 niedrig), then oldest first. */
   async queued(): Promise<RunRow[]> {
-    return this.db.select().from(agentRuns).where(eq(agentRuns.status, 'queued')).orderBy(asc(agentRuns.createdAt));
+    const rows = await this.db
+      .select({ run: agentRuns })
+      .from(agentRuns)
+      .leftJoin(tickets, eq(tickets.id, agentRuns.ticketId))
+      .where(eq(agentRuns.status, 'queued'))
+      .orderBy(asc(sql`coalesce(${tickets.priority}, 0)`), asc(agentRuns.createdAt));
+    return rows.map((r) => r.run);
   }
 
   async countRunning(projectId: string): Promise<number> {
