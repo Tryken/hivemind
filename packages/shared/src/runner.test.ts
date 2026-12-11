@@ -139,6 +139,20 @@ describe('RunManager', () => {
     await vi.waitFor(() => expect(changes).toEqual([1, 0]));
   });
 
+  it('ends waiting after request_permission', async () => {
+    const { mgr, finished, request } = setup(async function* ({ tools, options }) {
+      await tools.request_permission!.handler({ command: 'pnpm add zod', reason: 'Validierung' });
+      await new Promise((r) => setTimeout(r, 5));
+      if (abortable(options).aborted) throw new Error('aborted');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
+    expect(await finished).toMatchObject({ status: 'waiting' });
+    expect(request.mock.calls.find((c) => c[0] === 'board.request_permission')![1]).toMatchObject({
+      command: 'pnpm add zod',
+    });
+  });
+
   it('reviewer pushes only the base branch, cleans up after a done run', async () => {
     const { mgr, finished, deps } = setup(async function* ({ options }) {
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
