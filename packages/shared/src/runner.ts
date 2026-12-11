@@ -2,7 +2,7 @@ import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
 import { decide, pushTargetFor } from './permissions';
-import { isNoisy, wrapCommand } from './output-filter';
+import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
   describeToolResult,
   describeToolUse,
@@ -52,8 +52,21 @@ export interface SdkLike {
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
 
+/** What the SDK hands a custom spawner (subset of its SpawnOptions). */
+export interface SpawnOptionsLike {
+  command: string;
+  args: string[];
+  cwd?: string;
+  env: Record<string, string | undefined>;
+  signal: AbortSignal;
+}
+
 export interface RunnerDeps {
   sdk: () => Promise<SdkLike>;
+  /** HIVE-54: spawn the Claude process (local app), so its process tree can be tracked per run */
+  spawnProcess?: (options: SpawnOptionsLike, runId: string) => unknown;
+  /** HIVE-54: kill every process the run left behind */
+  cleanupProcesses?: (runId: string) => Promise<void>;
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
@@ -342,16 +355,23 @@ export class RunManager {
             const verdict = decide(ctx, name, input);
             if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
-            const script = name === 'Bash' && verdict.behavior === 'allow' ? this.deps.filterScript?.() : undefined;
-            if (script && typeof input.command === 'string' && isNoisy(input.command))
-              return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(input.command, script) } };
-            return verdict;
+            if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+            // HIVE-54: turbo one package at a time
+            const command = serializeTurbo(input.command);
+            // HIVE-40: tests, lint, build and install answer with summary + failures only
+            const script = this.deps.filterScript?.();
+            if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+            return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
           },
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
           abortController: entry.abort,
           settingSources: ['project'],
+          // HIVE-54: few test workers per command
+          env: { ...process.env, ...AGENT_TEST_ENV },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
+          // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
+          ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
         },
       });
       for await (const m of messages) {
@@ -383,6 +403,8 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
+    await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
     if (p.role === 'reviewer' && status === 'done') {
       await this.deps.cleanupWorktree?.(p.repoPath, p.branch, p.baseBranch).catch(() => undefined);
     }

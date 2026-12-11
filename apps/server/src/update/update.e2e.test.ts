@@ -96,6 +96,14 @@ describe('update endpoints', () => {
     expect(await app.get(QueueService).state()).toMatchObject({ pausedReason: null });
   });
 
+  it('abort lifts the update pause (HIVE-50)', async () => {
+    const { app, call } = await setup();
+    const queue = app.get(QueueService);
+    await queue.pause(null, 'update');
+    expect((await call('POST', '/abort')).statusCode).toBe(204);
+    expect(await queue.state()).toMatchObject({ pausedReason: null });
+  });
+
   it('answers 409 while a run is running and does not call the webhook', async () => {
     const { app, call } = await setup();
     const h = await hook();

@@ -304,11 +304,18 @@ describe('UpdateService', () => {
     expect(queue.pause).not.toHaveBeenCalled();
   });
 
-  it('lifts the pause when the trigger fails or times out', async () => {
-    for (const result of [{ result: 'error', httpStatus: 500 }, { result: 'timeout' }]) {
-      const { service, order } = make({ result });
-      expect(await service.run()).toEqual(result);
-      expect(order).toEqual(['pause', 'trigger', 'resume']);
-    }
+  it('lifts the pause when the trigger fails', async () => {
+    const result = { result: 'error', httpStatus: 500 };
+    const { service, order } = make({ result });
+    expect(await service.run()).toEqual(result);
+    expect(order).toEqual(['pause', 'trigger', 'resume']);
+  });
+
+  it('keeps the pause on a timeout (update under way) until abort lifts it', async () => {
+    const { service, order } = make({ result: { result: 'timeout' } });
+    expect(await service.run()).toEqual({ result: 'timeout' });
+    expect(order).toEqual(['pause', 'trigger']);
+    await service.abort();
+    expect(order).toEqual(['pause', 'trigger', 'resume']);
   });
 });
