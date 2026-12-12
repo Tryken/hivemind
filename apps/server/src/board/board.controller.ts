@@ -5,6 +5,7 @@ import {
   CreateCommentInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  ModelSettingsSchema,
   MoveTicketInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
@@ -64,6 +65,16 @@ export class BoardController {
   @Get('projects/:key/settings')
   projectSettings(@Param('key') key: string) {
     return this.board.projectSettings(key);
+  }
+
+  @Get('projects/:key/model-settings')
+  modelSettings(@Param('key') key: string) {
+    return this.board.modelSettings(key);
+  }
+
+  @Patch('projects/:key/model-settings')
+  updateModelSettings(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.updateModelSettings(key, parseBody(ModelSettingsSchema, body));
   }
 
   @Patch('projects/:key')

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Orchestrator-Chat</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="chat" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column;">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line);">
+      <x-import component-from-global-scope="AgentenBoard.AgentAvatar" role="orchestrator" size="sm"></x-import>
+      <div class="body-strong">Orchestrator</div>
+      <span class="mono" style="color: var(--ink-muted);">Opus</span>
+      <span style="flex-grow: 1;"></span>
+      <span class="small" style="color: var(--ink-muted);">Kontext: 18.400 Tokens</span>
+      <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost" size="sm" icon="x">Kontext leeren</x-import>
+    </header>
+
+    <div style="flex-grow: 1; display: flex; flex-wrap: wrap; min-height: 0;">
+      <section aria-label="Chat" style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column;">
+        <div style="flex-grow: 1; overflow: auto; padding: var(--space-6) var(--space-8); display: flex; flex-direction: column; gap: var(--space-4); max-width: 820px; width: 100%; box-sizing: border-box; margin: 0 auto;">
+          <x-import component-from-global-scope="AgentenBoard.ChatMessage" from="user">Plane mir das Token-Tracking. Ich will sehen, was eine Story wirklich kostet.</x-import>
+          <x-import component-from-global-scope="AgentenBoard.ChatMessage" from="orchestrator" refs="{{refs1}}">Ich habe zwei Tickets angelegt und an den Consultant gegeben. Er hat eine Rückfrage zu HM-17, die liegt jetzt bei dir.</x-import>
+          <x-import component-from-global-scope="AgentenBoard.ChatMessage" from="user">Wie weit ist der Tunnel?</x-import>
+          <x-import component-from-global-scope="AgentenBoard.ChatMessage" from="orchestrator" refs="{{refs2}}" image="Screenshot vom Entwickler: tunnel-test.png">Der Entwickler ist bei den Tests, 41.200 von geschätzten 60.000 Tokens. Den Screenshot lädt die Oberfläche direkt aus dem Ticket, er landet nicht in meinem Kontext.</x-import>
+          <x-import component-from-global-scope="AgentenBoard.ChatMessage" from="orchestrator" typing="{{yes}}"></x-import>
+        </div>
+        <div style="padding: var(--space-3) var(--space-8) var(--space-6); max-width: 820px; width: 100%; box-sizing: border-box; margin: 0 auto;">
+          <x-import component-from-global-scope="AgentenBoard.ChatComposer"></x-import>
+        </div>
+      </section>
+
+      <aside aria-label="Laufende Arbeit" style="flex: 1 1 300px; max-width: 340px; border-left: 1px solid var(--line); background: var(--surface-sunken); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4);">
+        <div class="heading">Laufende Arbeit</div>
+        <div style="display: flex; flex-direction: column; gap: var(--space-2);">
+          <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-14" title="Tunnel zum lokalen Rechner verschlüsseln" points="{{eight}}" agent="developer" state="working"></x-import>
+          <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-15" title="Warteschlange pausiert beim 5h-Limit" points="{{five}}" agent="developer" state="working"></x-import>
+        </div>
+        <div class="heading">Warteschlange</div>
+        <div style="display: flex; flex-direction: column; gap: var(--space-2);">
+          <div style="display: flex; align-items: center; gap: var(--space-2);"><span class="mono" style="color: var(--ink-muted);">HM-21</span><span class="small" style="flex-grow: 1;">Projektdoku als Startkontext</span><x-import component-from-global-scope="AgentenBoard.AgentStatus" state="idle" label="Platz 1"></x-import></div>
+          <div style="display: flex; align-items: center; gap: var(--space-2);"><span class="mono" style="color: var(--ink-muted);">HM-17</span><span class="small" style="flex-grow: 1;">Token pro Story erfassen</span><x-import component-from-global-scope="AgentenBoard.AgentStatus" state="waiting"></x-import></div>
+        </div>
+        <p class="small" style="margin: 0; color: var(--ink-muted);">2 von 2 Plätzen belegt. Das nächste Ticket startet, sobald ein Agent fertig ist.</p>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      yes: true, five: 5, eight: 8,
+      refs1: ['HM-17', 'HM-21'],
+      refs2: ['HM-14']
+    };
+  }
+}
+</script>
+</body>
+</html>

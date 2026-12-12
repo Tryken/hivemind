@@ -62,7 +62,15 @@ function RunRow({ r, open, onToggle }: { r: AgentRun; open: boolean; onToggle: (
 }
 
 /** F-11/F-14 in the ticket: who works on it, start/stop, tokens per run and in total. */
-export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey: string }) {
+export function AgentRuns({
+  ticketId,
+  ticketKey,
+  storyPoints,
+}: {
+  ticketId: string;
+  ticketKey: string;
+  storyPoints?: number | null;
+}) {
   const runs = useTicketRuns(ticketId, ticketKey);
   const start = useStartRun(ticketKey);
   const stop = useStopRun();
@@ -119,6 +127,9 @@ export function AgentRuns({ ticketId, ticketKey }: { ticketId: string; ticketKey
               <RunRow key={r.id} r={r} open={isOpen(r, i)} onToggle={() => setToggled((t) => ({ ...t, [r.id]: !isOpen(r, i) }))} />
             ))}
           </ul>
+          <p className="small m-0 text-ink-muted" data-testid="run-points">
+            Storypunkte: <span className="mono text-ink">{storyPoints ?? 'keine (Standardmodell)'}</span>
+          </p>
           <p className="small m-0 text-ink-muted">
             Tokens für dieses Ticket: <span className="mono text-ink">{fmt(total)}</span>
           </p>
