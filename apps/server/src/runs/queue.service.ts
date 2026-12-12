@@ -1,11 +1,13 @@
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import {
+  AgentConfigOverrideSchema,
   RunnableRoleSchema,
   RunStartSchema,
   ticketBranch,
   type BoardEvent,
   type QueueState,
+  type RunRole,
   type RunStart,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
@@ -16,7 +18,7 @@ import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
-import { chatPrompt, runBudget, systemPrompt, taskPrompt } from './context';
+import { chatPrompt, runBudget, systemPrompt, systemPromptTemplate, taskPrompt } from './context';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
@@ -189,6 +191,15 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (ticket.columnId !== col.id) await this.board.moveTicket(key, { columnId: col.id, position: 0 });
   }
 
+  /** HIVE-38: the app merges default < agents.yaml < project itself; it gets the raw project override and the prompt template. */
+  private fileMerge(project: typeof projects.$inferSelect, role: RunRole, ticketBranchName?: string) {
+    const projectConfig = AgentConfigOverrideSchema.safeParse(project.agentConfig ?? {});
+    return {
+      projectConfig: projectConfig.success ? projectConfig.data : {},
+      systemPromptTemplate: systemPromptTemplate(role, ticketBranchName),
+    };
+  }
+
   private async payload(run: RunRow, project: typeof projects.$inferSelect, repoPath: string | null): Promise<RunStart> {
     if (run.role === 'orchestrator') {
       const config = await this.runs.configFor(project.id);
@@ -201,6 +212,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         branch: '',
         repoPath,
         systemPrompt: systemPrompt('orchestrator', config.orchestrator.prompt),
+        ...this.fileMerge(project, 'orchestrator'),
         prompt: chatPrompt({
           projectName: project.name,
           projectDoc: project.projectDoc,
@@ -223,6 +235,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       branch,
       repoPath,
       budget: runBudget(config[role].maxTokensPerTicket, detail.ticket.storyPoints, detail.comments, role),
+      ...this.fileMerge(project, role, role === 'developer' || role === 'designer' ? branch : undefined),
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
         ticketBranch: role === 'developer' || role === 'designer' ? branch : undefined,

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { MachineEvent } from './machines';
-import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
+import {
+  AgentConfigSchema,
+  StoredAgentsFileSchema,
+  AnswersSchema,
+  CONFIG_SOURCES,
+  StoredQuestionSchema,
+  type AgentRun, type ChatMessage, type QueueState } from './agents';
 import type { RunActivityEvent } from './activity';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 import { RunLocationSchema } from './server-settings';
@@ -274,5 +280,14 @@ export const UpdateProjectInputSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
 
-export const ProjectSettingsSchema = ProjectSchema.extend({ projectDoc: z.string() });
+/** HIVE-38: effective agent config with the source of every value (default | file | project) */
+export const AgentConfigViewSchema = z.object({
+  effective: AgentConfigSchema,
+  sources: z.record(z.enum(CONFIG_SOURCES)),
+  /** what the app found in agents.yaml at the last run; null = no run yet */
+  file: StoredAgentsFileSchema.nullable(),
+});
+export type AgentConfigView = z.infer<typeof AgentConfigViewSchema>;
+
+export const ProjectSettingsSchema = ProjectSchema.extend({ projectDoc: z.string(), agentConfig: AgentConfigViewSchema });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;

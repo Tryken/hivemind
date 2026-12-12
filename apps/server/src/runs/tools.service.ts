@@ -18,6 +18,7 @@ import {
   ungrantableReason,
   ticketKey,
   budgetQuestion,
+  type AgentsFileState,
   type AskUserInput,
   type Comment,
   type PermissionRequest,
@@ -110,6 +111,11 @@ export class AgentToolsService implements OnModuleInit {
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
     if (method === 'run.progress') {
       await this.runs.progress(run, parsed.data as RunProgress);
+      return { ok: true };
+    }
+    if (method === 'agents.file') {
+      const { runId: _r, ...state } = parsed.data as AgentsFileState & { runId: string };
+      await this.board.saveAgentsFile(run.projectId, state);
       return { ok: true };
     }
     const orchestrator = run.role === 'orchestrator';

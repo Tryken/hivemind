@@ -6,6 +6,9 @@ import {
   RunStartSchema,
   budgetStopLimit,
   budgetUsage,
+  renderSystemPrompt,
+  resolveAgentConfig,
+  type AgentsFileState,
   type Checkpoint,
   type RunFinished,
   type RunStart,
@@ -108,6 +111,8 @@ export interface RunnerDeps {
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
   /** HIVE-58: after a finished reviewer run: send changed repo docs to the doc graph; must not throw */
   syncDocs?: (p: { repoPath: string; baseBranch: string; runId: string }) => Promise<unknown>;
+  /** HIVE-38: reads `agents.yaml` from the repo root (local app only; server runs have no repo) */
+  loadAgentsFile?: (repoPath: string) => Promise<AgentsFileState>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
@@ -399,7 +404,29 @@ export class RunManager {
     return { stopped: true };
   }
 
-  private async execute(p: RunStart, entry: { abort: AbortController; reason: Stop | null }): Promise<void> {
+  /**
+   * HIVE-38: reads agents.yaml fresh, reports it to the server and merges default < file < project.
+   * An invalid file throws (the run does not start); the message names file, line and field.
+   */
+  private async withAgentsFile(p: RunStart): Promise<RunStart> {
+    if (!this.deps.loadAgentsFile || !p.projectConfig) return p;
+    const file = await this.deps.loadAgentsFile(p.repoPath);
+    await this.deps.request('agents.file', { runId: p.runId, ...file }, 10_000).catch(() => undefined);
+    if (file.status === 'invalid') throw new Error(file.error ?? 'agents.yaml ist ungültig');
+    const merged = resolveAgentConfig(file.config, p.projectConfig);
+    const config = merged[p.role];
+    return {
+      ...p,
+      config,
+      baseBranch: merged.baseBranch,
+      systemPrompt: p.systemPromptTemplate
+        ? renderSystemPrompt(p.systemPromptTemplate, merged.baseBranch, config.prompt)
+        : p.systemPrompt,
+    };
+  }
+
+  private async execute(start: RunStart, entry: { abort: AbortController; reason: Stop | null }): Promise<void> {
+    let p = start;
     const usage: RunUsage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
@@ -419,6 +446,7 @@ export class RunManager {
         this.deps.now,
       );
       const log = rec;
+      p = await this.withAgentsFile(p);
       log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' || p.role === 'designer' ? ` · ${p.branch}` : ''}`);
       void log.flush(true);
       const sdk = await this.deps.sdk();
