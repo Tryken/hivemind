@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ExecTimeout } from './deps';
-import { runAgentInstall, buildCache, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
+import { runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
 
 /** in-memory file system: files map path → content, dirs set, links map path → target */
 function memFs() {
@@ -94,18 +94,19 @@ describe('setupDeps', () => {
     expect(s.note).not.toHaveBeenCalled();
   });
 
-  it('installs locally when the lockfile differs from base and never writes the cache', async () => {
+  it('builds a separate cache when the lockfile differs from base', async () => {
     const s = setup('CHANGED', 'LOCK');
-    await setupDeps(s.opts);
-    expect(s.note).toHaveBeenCalledWith('Lokale Installation (Lockfile geändert)');
-    expect(s.m.dirs.has(join(s.root, '_deps'))).toBe(false);
-    expect(s.run.mock.calls[0]![2].cwd).toBe(s.dir);
+    expect(await setupDeps(s.opts)).toBeNull();
+    const key = cacheKey('CHANGED', ...KEY_ARGS);
+    expect(s.run.mock.calls[0]![2].cwd).toBe(cacheDir(s.root, key));
+    expect((s.run.mock.calls[0]![2] as { timeoutMs?: number }).timeoutMs).toBe(CACHE_TIMEOUT_MS);
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(key);
   });
 
-  it('installs locally when the base lock is unknown', async () => {
+  it('builds the cache when the base lock is unknown', async () => {
     const s = setup('LOCK', null);
     await setupDeps(s.opts);
-    expect(s.note).toHaveBeenCalledWith('Lokale Installation (Lockfile geändert)');
+    expect(s.run.mock.calls[0]![2].cwd).toBe(cacheDir(s.root, cacheKey('LOCK', ...KEY_ARGS)));
   });
 
   it('skips without lockfile', async () => {
@@ -120,8 +121,8 @@ describe('setupDeps', () => {
     s.m.files.set(join(s.dir, 'node_modules', '.hm-linked'), 'oldkey');
     s.m.links.set(join(s.dir, 'node_modules', '.pnpm'), join(s.root, '_deps', 'oldkey'));
     await setupDeps(s.opts);
-    expect(s.m.links.size).toBe(0);
-    expect(s.m.files.has(join(s.dir, 'node_modules', '.hm-linked'))).toBe(false);
+    expect([...s.m.links.values()].some((t) => t.includes('oldkey'))).toBe(false);
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(cacheKey('NEW', ...KEY_ARGS));
   });
 
   it('falls back to a local install when linking throws', async () => {

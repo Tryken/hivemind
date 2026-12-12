@@ -21,6 +21,8 @@ import type { Git } from './git';
 
 export const DEPS_DIR = '_deps';
 const READY = '.hm-ready';
+/** HIVE-82: building a cache is a one-time full install; slow disks need longer than a per-run install */
+export const CACHE_TIMEOUT_MS = 20 * 60_000;
 export const LINKED_MARKER = join('node_modules', '.hm-linked');
 
 /** SHA-256 over lockfile + pnpm version + Node major */
@@ -191,7 +193,7 @@ export function buildCache(o: SetupOptions, key: string): Promise<string | null>
       o.note,
       { read: fs.read, write: fs.write },
       o.signal,
-      o.timeoutMs,
+      o.timeoutMs ?? CACHE_TIMEOUT_MS,
     );
     if (problem) {
       fs.rm(cache);
@@ -206,8 +208,8 @@ export function buildCache(o: SetupOptions, key: string): Promise<string | null>
 }
 
 /**
- * HIVE-82: dependencies for a worktree. Cache hit → junctions. Lockfile equal to origin/<base> but no cache →
- * build it once, then link. Lockfile changed by the ticket → plain local install, the shared cache stays untouched.
+ * HIVE-82: dependencies for a worktree. Cache hit → junctions. No cache for this lockfile → build it once (keyed by
+ * the lockfile, so a ticket's own lockfile gets its own cache), then link. Cache build fails → plain local install.
  * Never throws; returns a problem text like installDeps.
  */
 export async function setupDeps(o: SetupOptions): Promise<string | null> {
@@ -228,12 +230,7 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
     const root = dirname(o.dir);
     const cache = cacheDir(root, key);
     const hit = fs.exists(join(cache, READY));
-    const sameAsBase =
-      o.baseLock !== null && cacheKey(o.baseLock, o.pnpmVersion, o.nodeMajor) === key;
-    if (!hit && !sameAsBase) {
-      note('Lokale Installation (Lockfile geändert)');
-      return await local();
-    }
+    // any lockfile gets its own cache (a branch behind origin/<base> has an older lockfile, not a broken one)
     if (!hit) {
       const problem = await buildCache(o, key);
       if (problem) {
