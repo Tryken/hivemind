@@ -173,7 +173,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const d = this.day;
     const week = this.liveWeek();
     if (!this.dailyEnabled || this.budgetValue === null || !d || !week || d.override === 'off') return null;
-    const allowance = d.allowance + (d.override === 'raise' ? (d.raisedBy ?? 0) : 0);
+    const allowance = d.allowance + Number(d.override === 'raise' ? d.raisedBy : 0);
     return week.utilization - d.base >= allowance ? this.nextMidnight() : null;
   }
 
