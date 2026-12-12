@@ -294,6 +294,9 @@ export const RunFinishedSchema = z.object({
 });
 export type RunFinished = z.infer<typeof RunFinishedSchema>;
 
+/** HIVE-64: machine → server `runs.sync`: the run ids the app considers active; the server answers `{ stale }` */
+export const RunsSyncSchema = z.object({ runIds: z.array(z.string()).max(200) });
+
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
   /** why the queue is paused; `update` has no end (pausedUntil stays null) */

@@ -29,6 +29,7 @@ import {
   type RunFinished,
   type RunProgress,
   type RunnableRole,
+  RunsSyncSchema,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
@@ -102,6 +103,12 @@ export class AgentToolsService implements OnModuleInit {
   }
 
   async handle(machineId: string | null, method: string, params: unknown): Promise<unknown> {
+    if (method === 'runs.sync' && machineId) {
+      // HIVE-64: reconcile with the app's idea of its active runs
+      const parsed = RunsSyncSchema.safeParse(params);
+      if (!parsed.success) throw new BadRequestException('runIds fehlt');
+      return { stale: await this.runs.staleOn(machineId, parsed.data.runIds) };
+    }
     if (!isMethod(method)) throw new NotFoundException(`Unbekannte Methode ${method}`);
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
