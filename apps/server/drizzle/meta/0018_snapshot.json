@@ -1,5 +1,5 @@
 {
-  "id": "c607b961-d66b-458e-b44b-bf4e21a168b7",
+  "id": "7a4072b2-0271-4970-b311-9d3a04bf0c0e",
   "prevId": "dfe0987b-4e63-482c-8d2a-7d12823d156c",
   "version": "7",
   "dialect": "postgresql",
@@ -606,6 +606,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "claude_token_enabled": {
+          "name": "claude_token_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1037,31 +1044,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
-        },
-        "min_parallel_agents": {
-          "name": "min_parallel_agents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "override_parallel_agents": {
-          "name": "override_parallel_agents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_day": {
-          "name": "override_day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "daily_token_budget": {
-          "name": "daily_token_budget",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "paused": {
           "name": "paused",

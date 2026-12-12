@@ -131,8 +131,22 @@
     {
       "idx": 18,
       "version": "7",
-      "when": 1797080604024,
-      "tag": "0018_agent_min_max_budget",
+      "when": 1797080312042,
+      "tag": "0018_hot_lady_mastermind",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797081171395,
+      "tag": "0019_cultured_sentinel",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797081815334,
+      "tag": "0020_agent_min_max_budget",
       "breakpoints": true
     }
   ]

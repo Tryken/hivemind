@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ReportProgressInputSchema, RunLiveSchema,RunProgressSchema, RunUsageSchema } from './activity';
-import { STORY_POINTS } from './tickets';
+import { STORY_POINTS, TicketTypeSchema } from './tickets';
 import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
@@ -669,6 +669,7 @@ export const BoardToolSchemas = {
     runId: z.string(),
     title: z.string().trim().min(1).max(200).optional(),
     description: z.string().max(40_000).optional(),
+    type: TicketTypeSchema.optional(),
   }),
   'board.set_points': z.object({
     runId: z.string(),
@@ -698,6 +699,7 @@ export const BoardToolSchemas = {
           title: z.string().trim().min(1).max(200),
           description: z.string().max(20_000).optional(),
           column: z.string().max(40).optional(),
+          type: TicketTypeSchema.optional(),
           points: z
             .number()
             .refine((n) => (STORY_POINTS as readonly number[]).includes(n))

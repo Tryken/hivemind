@@ -274,6 +274,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         title: detail.ticket.title,
         description: detail.ticket.description,
         storyPoints: detail.ticket.storyPoints,
+        type: detail.ticket.type,
         comments: detail.comments,
         baseBranch: config.baseBranch,
       }),
