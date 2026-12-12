@@ -399,9 +399,8 @@ describe('RunManager', () => {
     mgr.start(start());
     mgr.start(start({ runId: 'r2', ticketKey: 'HM-2' }));
     expect(mgr.activeTickets).toEqual(['HM-1', 'HM-2']);
-    s.request.mockImplementation(async (m: string, p: unknown) =>
-      m === 'runs.sync' ? { stale: ['r1', 'unknown'] } : { ok: true, p },
-    );
+    s.request.mockImplementation((async (m: string, p: unknown) =>
+      m === 'runs.sync' ? { stale: ['r1', 'unknown'] } : { ok: true, p }) as never);
     expect(await mgr.reconcile()).toEqual(['r1']);
     expect(mgr.activeIds).toEqual(['r2']);
     expect(cleanup).toHaveBeenCalledWith('r1');
