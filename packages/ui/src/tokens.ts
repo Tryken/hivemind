@@ -26,6 +26,9 @@ export interface DesignTokens {
 }
 
 export const tokens = raw as DesignTokens;
+
+/** Layout sizes not in design/tokens.json (Canvas „Hivemind Seiten“): sidebar widths. */
+export const LAYOUT = { 'sidebar-width': '256px', 'sidebar-width-collapsed': '56px' } as const;
 export const THEMES = tokens.color.themes.map((t) => t.id);
 export type ThemeId = 'dark' | 'light';
 
