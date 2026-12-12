@@ -480,4 +480,56 @@ describe('agent runs, queue and board tools', () => {
     expect((await runs(key))[0]).toMatchObject({ status: 'stopped', error: 'Angehalten' });
     await control.resumeProject('HM');
   });
+
+  it('HIVE-25: budget stop asks, continues with more budget or aborts without a new run', async () => {
+    // earlier tests left a 5h pause behind: jump past it
+    (app.get(QueueService) as unknown as { now: () => number }).now = () => Date.now() + 100 * 60 * 60_000;
+    await app.get(QueueService).tick();
+    const before = machine.starts.length;
+    const created = (
+      await req('POST', '/projects/HM/tickets', { title: 'Teuer', columnId: col('Bereit').id, storyPoints: 1 })
+    ).json();
+    await until(() => machine.starts.length === before + 1, 'developer start');
+    const first = machine.starts[before]!;
+    expect(first.budget).toBe(40_000); // 1 point × rule of thumb
+
+    await finish(first.runId, 'budget', {
+      budget: 40_000,
+      error: 'Token-Budget: 80000 Token verbraucht',
+      usage: { inputTokens: 70_000, outputTokens: 10_000, cacheTokens: 0 },
+      checkpoint: { files: ['a.ts'], pushed: true, commit: 'abc', lastStep: 'Edit a.ts' },
+    });
+    expect((await runs(created.key))[0]!.status).toBe('waiting');
+    let d = await detail(created.key);
+    expect(d.ticket.columnId).toBe(col('Rückfrage').id);
+    const q = d.comments.find((c) => c.question)!;
+    expect(q.question!.questions[0]!.options!.map((o) => o.value)).toEqual([
+      'budget:60000',
+      'budget:80000',
+      'budget:120000',
+      'abort',
+    ]);
+    expect(d.comments.some((c) => c.body.includes('Token-Budgets gestoppt'))).toBe(true);
+    // no answer: nothing starts by itself
+    await new Promise((r) => setTimeout(r, 300));
+    expect(machine.starts).toHaveLength(before + 1);
+
+    await req('POST', `/tickets/${created.key}/comments/${q.id}/answers`, {
+      answers: { budget_decision: 'budget:80000' },
+    });
+    await until(() => machine.starts.length === before + 2, 'resumed run');
+    const second = machine.starts[before + 1]!;
+    expect(second.budget).toBe(80_000);
+
+    await finish(second.runId, 'budget', { budget: 80_000, error: 'Token-Budget' });
+    d = await detail(created.key);
+    const q2 = d.comments.filter((c) => c.question).at(-1)!;
+    await req('POST', `/tickets/${created.key}/comments/${q2.id}/answers`, { answers: { budget_decision: 'abort' } });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(machine.starts).toHaveLength(before + 2);
+    expect((await runs(created.key))[0]!.status).toBe('stopped');
+    d = await detail(created.key);
+    expect(d.ticket.columnId).toBe(col('Rückfrage').id);
+    expect(d.comments.at(-1)!.body).toContain('Abgebrochen');
+  });
 });

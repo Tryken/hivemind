@@ -201,12 +201,23 @@ export class RunsService {
 
   async setStatus(id: string, status: RunStatus, error: string | null = null): Promise<RunRow> {
     const done = status === 'queued' || status === 'running' ? null : new Date();
+    // HIVE-61: ending without a final SDK result (stop, cancel) keeps the last live usage
+    const ending = status === 'stopped' || status === 'failed' || status === 'done';
+    const [cur] = ending ? await this.db.select().from(agentRuns).where(eq(agentRuns.id, id)) : [];
+    const live = cur?.live;
     const [row] = await this.db
       .update(agentRuns)
       .set({
         status,
         error,
         finishedAt: done,
+        ...(live
+          ? {
+              inputTokens: cur!.inputTokens + live.inputTokens,
+              outputTokens: cur!.outputTokens + live.outputTokens,
+              cacheTokens: cur!.cacheTokens + live.cacheTokens,
+            }
+          : {}),
         ...(status === 'running' ? {} : { live: status === 'queued' || status === 'waiting' ? keepProgress : null }),
         ...(status === 'queued' ? { startedAt: null, machineId: null } : {}),
       })
@@ -287,15 +298,18 @@ export class RunsService {
   /** F-13/F-14: store usage, set final status, tell the user what needs attention. Returns the run. */
   async finish(machineId: string | null, result: RunFinished): Promise<RunRow> {
     const run = await this.runningOn(machineId, result.runId);
-    const status: RunStatus = result.status === 'limited' ? 'queued' : result.status;
+    // HIVE-25: a budget stop waits for the user's decision (no automatic continuation)
+    const status: RunStatus =
+      result.status === 'limited' ? 'queued' : result.status === 'budget' ? 'waiting' : result.status;
     const [row] = await this.db
       .update(agentRuns)
       .set({
         status,
         error: result.error ?? null,
-        inputTokens: run.inputTokens + result.usage.inputTokens,
-        outputTokens: run.outputTokens + result.usage.outputTokens,
-        cacheTokens: run.cacheTokens + result.usage.cacheTokens,
+        // HIVE-61: a missing/zero final number never drops the last live usage
+        inputTokens: run.inputTokens + Math.max(result.usage.inputTokens, run.live?.inputTokens ?? 0),
+        outputTokens: run.outputTokens + Math.max(result.usage.outputTokens, run.live?.outputTokens ?? 0),
+        cacheTokens: run.cacheTokens + Math.max(result.usage.cacheTokens, run.live?.cacheTokens ?? 0),
         finishedAt: status === 'queued' ? null : new Date(),
         live: status === 'queued' ? keepProgress : keepCalls,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),

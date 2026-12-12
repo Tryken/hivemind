@@ -1,5 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { fullCommentIds, handoverComment, summaryOf, systemPrompt, taskPrompt } from './context';
+import { fullCommentIds, handoverComment, runBudget, summaryOf, systemPrompt, taskPrompt } from './context';
+
+describe('HIVE-25 runBudget', () => {
+  const q = (answers: Record<string, string> | null, authorRole = 'developer') =>
+    ({
+      authorRole,
+      question: { title: 't', returnColumnId: null, questions: [{ id: 'budget_decision', type: 'single', label: 'x' }] },
+      answers,
+    }) as never;
+  it('limit beats points, points beat nothing', () => {
+    expect(runBudget(300_000, 5, [], 'developer')).toBe(300_000);
+    expect(runBudget(0, 2, [], 'developer')).toBe(80_000);
+    expect(runBudget(0, null, [], 'developer')).toBeUndefined();
+  });
+  it('uses the newest answered raise of the same role; ignores abort, open and foreign ones', () => {
+    const a = (v: string) => ({ budget_decision: v });
+    expect(runBudget(0, 2, [q(a('budget:100000')), q(a('budget:200000'))], 'developer')).toBe(200_000);
+    expect(runBudget(0, 2, [q(a('budget:100000')), q(a('abort'))], 'developer')).toBe(100_000);
+    expect(runBudget(0, 2, [q(null)], 'developer')).toBe(80_000);
+    expect(runBudget(0, 2, [q(a('budget:100000'), 'reviewer')], 'developer')).toBe(80_000);
+    expect(runBudget(0, 2, [{ authorRole: 'developer', question: null, answers: null } as never], 'developer')).toBe(80_000);
+  });
+  it('hand-over names the budget reason', () => {
+    const body = handoverComment('budget', 'Token-Budget: 250 Token verbraucht', { files: [], pushed: true, lastStep: 'Edit a' });
+    expect(body).toContain('Token-Budgets gestoppt');
+    expect(body).toContain('250 Token verbraucht');
+  });
+});
 
 const task = (comments: { authorName: string; body: string }[]) =>
   taskPrompt({

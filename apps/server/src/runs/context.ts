@@ -1,4 +1,14 @@
-import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
+import {
+  BUDGET_QUESTION_ID,
+  budgetDecision,
+  ticketTokenBudget,
+  type Board,
+  type Checkpoint,
+  type ChatMessage,
+  type Comment,
+  type RunnableRole,
+  type RunRole,
+} from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
@@ -139,6 +149,25 @@ export function taskPrompt(input: {
   ].join('\n\n');
 }
 
+/**
+ * HIVE-25: budget of a run. The newest answered budget question ("weitermachen") raises it to the chosen value;
+ * otherwise explicit role limit, else story points, else none.
+ */
+export function runBudget(
+  maxTokensPerTicket: number,
+  storyPoints: number | null,
+  comments: Pick<Comment, 'question' | 'answers' | 'authorRole'>[],
+  role: RunnableRole,
+): number | undefined {
+  for (const c of [...comments].reverse()) {
+    // the raised budget belongs to the role that was stopped
+    if (c.authorRole !== role || c.question?.questions[0]?.id !== BUDGET_QUESTION_ID || !c.answers) continue;
+    const d = budgetDecision(c.answers);
+    if (d && 'budget' in d) return d.budget;
+  }
+  return ticketTokenBudget(maxTokensPerTicket, storyPoints) ?? undefined;
+}
+
 /** First line of the hand-over comment; also how the next run's prompt recognises an interrupted run */
 export const HANDOVER_MARKER = 'Übergabe:';
 
@@ -147,6 +176,7 @@ const REASON: Record<string, string> = {
   failed: 'Der Lauf ist fehlgeschlagen.',
   waiting: 'Der Lauf wartet auf eine Antwort.',
   limited: 'Das 5-Stunden-Limit wurde erreicht.',
+  budget: 'Der Lauf wurde wegen des Token-Budgets gestoppt.',
 };
 
 /** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
@@ -154,6 +184,7 @@ export function handoverComment(status: string, error: string | undefined, cp: C
   const reason = byUser && status === 'stopped' ? 'Der Lauf wurde angehalten (Alle anhalten).' : REASON[status];
   const lines = [`${HANDOVER_MARKER} ${reason ?? 'Der Lauf wurde unterbrochen.'}`];
   if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
+  if (status === 'budget' && error) lines.push(error.slice(0, 300));
   const files = cp.files.slice(0, 15);
   lines.push(
     files.length

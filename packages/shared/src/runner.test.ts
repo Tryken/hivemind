@@ -195,6 +195,52 @@ describe('RunManager', () => {
     expect((broken.result.checkpoint as { error: string }).error).toContain('boom');
   });
 
+  it('HIVE-25: stops at a step boundary at 2x budget, checkpoints and reports the budget', async () => {
+    const msg = (id: string, out: number, tool: boolean) => ({
+      type: 'assistant',
+      message: {
+        id,
+        usage: { input_tokens: 0, output_tokens: out },
+        content: tool ? [{ type: 'tool_use', id, name: 'Edit', input: { file_path: 'a.ts' } }] : [{ type: 'text', text: 'ok' }],
+      },
+    });
+    const steps: string[] = [];
+    const { mgr, deps, finished } = setup(async function* ({ options }) {
+      yield msg('m1', 150, true); // 150 < 200, tool call in flight
+      yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm1', content: 'ok' }] } };
+      steps.push('after-first');
+      yield msg('m2', 100, true); // 250 >= 200 but a tool call is in flight: no stop here
+      steps.push('mid-tool');
+      yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm2', content: 'ok' }] } };
+      steps.push('not-reached');
+      if ((options.abortController as AbortController).signal.aborted) throw new Error('aborted');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const cp = { files: ['a.ts'], pushed: true, commit: 'abc' };
+    const spy = vi.fn(async () => cp);
+    (deps as { checkpoint?: unknown }).checkpoint = spy;
+    mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer, budget: 100 }));
+    const result = await finished;
+    expect(result).toMatchObject({ status: 'budget', budget: 100, checkpoint: cp });
+    expect(result.error).toContain('250 Token verbraucht');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(steps).toEqual(['after-first', 'mid-tool']);
+  });
+
+  it('HIVE-25: no stop below the limit or without budget', async () => {
+    const run = async (budget?: number) => {
+      const { mgr, finished } = setup(async function* () {
+        yield { type: 'assistant', message: { id: 'a', usage: { output_tokens: 150 }, content: [{ type: 'text', text: 'x' }] } };
+        yield { type: 'result', subtype: 'success', usage: {} };
+      });
+      mgr.start(start({ budget }));
+      return finished;
+    };
+    expect((await run(100)).status).toBe('done'); // 150 < 200
+    expect((await run(undefined)).status).toBe('done');
+    expect((await run(100)).budget).toBeUndefined();
+  });
+
   it('ends waiting after request_permission', async () => {
     const { mgr, finished, request } = setup(async function* ({ tools, options }) {
       await tools.request_permission!.handler({ command: 'pnpm add zod', reason: 'Validierung' });

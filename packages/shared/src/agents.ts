@@ -201,6 +201,8 @@ export const RunStartSchema = z.object({
   repoPath: z.string().min(1),
   systemPrompt: z.string(),
   prompt: z.string(),
+  /** HIVE-25: token budget of this run; it stops at BUDGET_STOP_FACTOR × budget. Absent = no budget. */
+  budget: z.number().int().positive().optional(),
 });
 export type RunStart = z.infer<typeof RunStartSchema>;
 
@@ -226,8 +228,11 @@ export type Checkpoint = z.infer<typeof CheckpointSchema>;
 export const RunFinishedSchema = z.object({
   checkpoint: CheckpointSchema.optional(),
   runId: z.string(),
-  status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited']),
+  /** `budget`: stopped at a step boundary because of the token budget (HIVE-25); the run waits for a decision */
+  status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited', 'budget']),
   usage: RunUsageSchema,
+  /** HIVE-25: budget the run was measured against (status budget) */
+  budget: z.number().int().positive().optional(),
   error: z.string().max(2000).optional(),
   /** epoch ms when the 5h window reopens (status limited) */
   resetsAt: z.number().int().optional(),
@@ -320,6 +325,70 @@ export function permissionQuestion(input: RequestPermissionInput): AskUserInput 
       },
     ],
   };
+}
+
+// ---------- HIVE-25: hard token budget per ticket ----------
+/** Rule of thumb: tokens a run may use per story point when the role has no explicit limit. One place to tune. */
+export const TOKENS_PER_STORY_POINT = 40_000;
+/** A run stops when it used this many times its budget. */
+export const BUDGET_STOP_FACTOR = 2;
+/** Prefix of the first answer value of the budget question: `budget:<new budget>` or `abort`. */
+export const BUDGET_QUESTION_ID = 'budget_decision';
+export const BUDGET_MULTIPLES = [1.5, 2, 3] as const;
+
+/** Budget of a ticket: explicit role limit (> 0) first, else story points × rule of thumb, else none (null). */
+export function ticketTokenBudget(maxTokensPerTicket: number, storyPoints: number | null | undefined): number | null {
+  if (maxTokensPerTicket > 0) return Math.floor(maxTokensPerTicket);
+  if (storyPoints && storyPoints > 0) return Math.round(storyPoints * TOKENS_PER_STORY_POINT);
+  return null;
+}
+
+/** Usage at which the run stops. */
+export const budgetStopLimit = (budget: number): number => budget * BUDGET_STOP_FACTOR;
+
+/** Tokens that count against the budget (cache reads are cheap and would blow it up). */
+export const budgetUsage = (u: { inputTokens: number; outputTokens: number }): number => u.inputTokens + u.outputTokens;
+
+/** Question after a budget stop: continue with a larger budget (pick a multiple or type a number) or abort. */
+export function budgetQuestion(budget: number, used: number): AskUserInput {
+  const fmt = (n: number) => n.toLocaleString('de-DE');
+  return {
+    title: 'Token-Budget überschritten',
+    questions: [
+      {
+        id: BUDGET_QUESTION_ID,
+        type: 'single',
+        label: `Der Lauf hat ${fmt(used)} Token verbraucht (Budget ${fmt(budget)}, Stopp ab ${fmt(budgetStopLimit(budget))}). Wie geht es weiter?`,
+        options: [
+          ...BUDGET_MULTIPLES.map((m) => ({
+            value: `budget:${Math.round(budget * m)}`,
+            label: `Mit mehr Budget weitermachen: ${fmt(Math.round(budget * m))} Token`,
+            description: `${m}-faches Budget`,
+          })),
+          { value: 'abort', label: 'Abbrechen', description: 'Beendet den Lauf, es wird nichts weiter verbraucht' },
+        ],
+        recommended: `budget:${Math.round(budget * 2)}`,
+        placeholder: 'Eigenes Budget als Zahl, z. B. 400000',
+        allowOther: true,
+      },
+    ],
+  };
+}
+
+/** Reads the answer of the budget question: new budget, `abort`, or null when it is not a usable answer. */
+export function budgetDecision(answers: Record<string, unknown>): { abort: true } | { budget: number } | null {
+  const a = answers[BUDGET_QUESTION_ID];
+  const other = answers[`${BUDGET_QUESTION_ID}_other`];
+  if (typeof other === 'string' && other.trim()) {
+    const n = Number(other.replace(/[.\s_]/g, ''));
+    return Number.isFinite(n) && n > 0 ? { budget: Math.floor(n) } : null;
+  }
+  if (a === 'abort') return { abort: true };
+  if (typeof a === 'string' && a.startsWith('budget:')) {
+    const n = Number(a.slice(7));
+    return Number.isFinite(n) && n > 0 ? { budget: Math.floor(n) } : null;
+  }
+  return null;
 }
 
 /** Stored on the comment; `returnColumnId` is where the ticket goes after the answer. */

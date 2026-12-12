@@ -161,6 +161,17 @@ Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Boar
 
 Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
 
+## Token-Budget pro Ticket
+
+Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budget. Erreicht der Verbrauch des Laufs das **Doppelte des Budgets**, stoppt er sauber und fragt dich.
+
+- **Budget:** Ist bei der Rolle `maxTokensPerTicket` größer als 0 (Standard Reviewer: 500.000), gilt dieser Wert. Bei 0 leitet sich das Budget aus den Storypunkten ab: Storypunkte × 40.000 Token. Ohne Storypunkte und ohne Limit gibt es kein Budget, der Lauf wird nie gestoppt.
+- **Verbrauch:** Gezählt werden Eingabe- und Ausgabe-Tokens des Laufs (Cache-Tokens nicht), live aus dem Lauf-Verlauf.
+- **Stopp:** Nur an Schritt-Grenzen, nie mitten in einem Werkzeugaufruf. Der Entwickler sichert seinen Stand als WIP-Commit auf dem Ticket-Branch (nie auf `dev`) und schreibt einen Übergabe-Kommentar mit Grund, Verbrauch, Budget und letztem Schritt.
+- **Rückfrage:** Das Ticket wandert nach „Rückfrage“, die Karte zeigt „Wartet auf Entscheidung“. Du wählst „Mit mehr Budget weitermachen“ (1,5-, 2- oder 3-faches Budget oder eine eigene Zahl) oder „Abbrechen“.
+- **Weitermachen:** Der nächste Lauf startet vom Branch-Stand mit dem gewählten Budget. **Abbrechen:** Der Lauf endet, es gibt keinen neuen Lauf, keinen Commit und keinen Push.
+- **Keine Antwort:** Der Lauf bleibt pausiert, es geht nie automatisch weiter.
+
 ## Claude-Connector
 
 Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).

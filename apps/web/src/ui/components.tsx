@@ -128,7 +128,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 
 const STATUS: Record<AgentState, [string, string]> = {
   working: ['Arbeitet', 'text-run'],
-  waiting: ['Rückfrage', 'text-wait'],
+  waiting: ['Wartet auf Entscheidung', 'text-wait'],
   idle: ['In Warteschlange', 'text-ink-muted'],
   paused: ['Pausiert', 'text-ink-muted'],
   done: ['Fertig', 'text-done'],
