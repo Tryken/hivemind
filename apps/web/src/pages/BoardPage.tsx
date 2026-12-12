@@ -29,8 +29,13 @@ import type { AgentRun, Board, Column, Ticket, TicketType } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
+<<<<<<< HEAD
 import { dropTarget, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
 import { useUi } from '../stores/ui';
+=======
+import { PauseAllButton } from '../components/PauseAllButton';
+import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
+>>>>>>> origin/dev
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
@@ -432,9 +437,6 @@ export function BoardPage() {
         <div className="flex items-baseline gap-3 px-4 pt-4">
           <h1 className="title m-0">{data.project.name}</h1>
           <span className="mono text-ink-muted">{data.project.key}</span>
-          {data.project.paused && (
-            <span className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">Pausiert</span>
-          )}
           {queue.data?.pausedUntil && (
             <span role="status" className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">
               5h-Limit erreicht · Agenten warten bis{' '}
@@ -442,6 +444,7 @@ export function BoardPage() {
             </span>
           )}
           <span className="flex-1" />
+<<<<<<< HEAD
           <select
             aria-label="Nach Typ filtern"
             value={typeFilter}
@@ -452,6 +455,9 @@ export function BoardPage() {
             <option value="story">Story</option>
             <option value="bug">Bug</option>
           </select>
+=======
+          <PauseAllButton projectKey={data.project.key} paused={data.project.paused} pausedAt={data.project.pausedAt} />
+>>>>>>> origin/dev
           <Link
             to={`/p/${data.project.key}/chat`}
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"

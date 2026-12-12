@@ -115,10 +115,11 @@ export class AgentToolsService implements OnModuleInit {
       try {
         const key = await this.runs.ticketKeyOf(run);
         const role = run.role as RunnableRole;
+        const byUser = result.status === 'stopped' && (await this.board.projectById(run.projectId)).paused;
         await this.board.addComment(
           key,
           { role, name: ROLE_NAME[role] },
-          handoverComment(result.status, result.error, result.checkpoint),
+          handoverComment(result.status, result.error, result.checkpoint, byUser),
         );
       } catch {
         // the comment is a courtesy; the run result matters more

@@ -32,6 +32,8 @@ export const ProjectSchema = z.object({
   key: z.string(),
   name: z.string(),
   paused: z.boolean(),
+  /** HIVE-59: ISO time the pause started; null when not paused */
+  pausedAt: z.string().nullable().optional(),
   machineId: z.string().nullable(),
   repoPath: z.string().nullable(),
   maxParallelAgents: z.number().int(),

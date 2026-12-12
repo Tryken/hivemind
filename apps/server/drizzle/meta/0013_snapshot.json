@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
   "id": "23999586-ca0b-48c3-9258-3181e14bcb7c",
+=======
+  "id": "8e028bb5-49cc-4e6b-b5ce-e3d414108a79",
+>>>>>>> origin/dev
   "prevId": "bcaefd3f-394a-488c-a26b-6a18d534d858",
   "version": "7",
   "dialect": "postgresql",
@@ -1039,6 +1043,15 @@
           "notNull": true,
           "default": false
         },
+<<<<<<< HEAD
+=======
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+>>>>>>> origin/dev
         "run_location": {
           "name": "run_location",
           "type": "text",
@@ -1368,6 +1381,7 @@
           "notNull": true,
           "default": "''"
         },
+<<<<<<< HEAD
         "type": {
           "name": "type",
           "type": "ticket_type",
@@ -1376,6 +1390,8 @@
           "notNull": true,
           "default": "'story'"
         },
+=======
+>>>>>>> origin/dev
         "priority": {
           "name": "priority",
           "type": "integer",
@@ -1621,6 +1637,7 @@
         "stopped"
       ]
     },
+<<<<<<< HEAD
     "public.ticket_type": {
       "name": "ticket_type",
       "schema": "public",
@@ -1629,6 +1646,8 @@
         "bug"
       ]
     },
+=======
+>>>>>>> origin/dev
     "public.user_role": {
       "name": "user_role",
       "schema": "public",
