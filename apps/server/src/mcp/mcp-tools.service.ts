@@ -13,7 +13,7 @@ import {
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { boardColumns, comments, projects, tickets } from '../db/schema';
-import { BoardService } from '../board/board.service';
+import { BoardService, projectAgentTarget } from '../board/board.service';
 import { RunsService } from '../runs/runs.service';
 import { RunControlService } from '../runs/run-control.service';
 import { QueueService } from '../runs/queue.service';
@@ -241,6 +241,8 @@ export class McpToolsService {
           name: p.name,
           paused: p.paused,
           maxParallelAgents: p.maxParallelAgents,
+          minParallelAgents: p.minParallelAgents,
+          effectiveAgents: projectAgentTarget(p).count,
           runLocation: p.runLocation,
           machine: machine ? { name: machine.name, online: machine.online, appVersion: machine.appVersion } : null,
           projectDoc: p.projectDoc,
@@ -274,13 +276,27 @@ export class McpToolsService {
     );
     tool(
       'set_parallel_agents',
-      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
-      { project: projectArg, count: z.number().int().min(1).max(8) },
+      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen: Max (count, 1 bis 8) und optional Min (min, ≤ Max). Ohne min folgt Min dem Max, solange beide gleich sind.',
+      { project: projectArg, count: z.number().int().min(1).max(8), min: z.number().int().min(1).max(8).optional() },
       async (a) => {
         const p = await this.project(who, a.project);
-        await this.board.updateProject(p.key, { maxParallelAgents: a.count });
+        const saved = await this.board.updateProject(p.key, {
+          maxParallelAgents: a.count,
+          ...(a.min !== undefined ? { minParallelAgents: a.min } : {}),
+        });
         await this.queue.tick();
-        return { project: p.key, maxParallelAgents: a.count };
+        return { project: p.key, maxParallelAgents: saved.maxParallelAgents, minParallelAgents: saved.minParallelAgents };
+      },
+    );
+    tool(
+      'set_agent_override',
+      'Übersteuert die aktuelle Agentenzahl eines Projekts (zwischen Min und Max) bis zum Ende des Tages. count weglassen hebt die Übersteuerung auf.',
+      { project: projectArg, count: z.number().int().min(1).max(8).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const saved = await this.board.setAgentOverride(p.key, a.count ?? null);
+        await this.queue.tick();
+        return { project: p.key, effectiveAgents: saved.effectiveAgents, overridden: saved.agentsOverridden };
       },
     );
     tool('create_column', 'Neue Spalte am Ende des Boards (ohne Agent).', { project: projectArg, name: z.string().trim().min(1).max(40) }, async (a) => {

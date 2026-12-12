@@ -42,6 +42,8 @@ import {
   type Attachment,
   type ModelSettings,
   type ModelSettingsSchema,
+  type TargetAgents,
+  targetAgentCount,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, attachments, boardColumns, comments, machines, projects, serverSettings, tickets, users } from '../db/schema';
@@ -52,6 +54,16 @@ type ColumnRow = typeof boardColumns.$inferSelect;
 type TicketRow = typeof tickets.$inferSelect;
 type CommentRow = typeof comments.$inferSelect;
 
+/** HIVE-77: day boundary = server local date */
+export const dayKey = (at: Date = new Date()): string =>
+  `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+
+/** HIVE-77: current agent count of a project (override of today, else automatic; without budget data = max). */
+export function projectAgentTarget(p: ProjectRow, at: Date = new Date()): TargetAgents {
+  const override = p.overrideParallelAgents !== null && p.overrideDay === dayKey(at) ? p.overrideParallelAgents : null;
+  return targetAgentCount({ min: p.minParallelAgents ?? p.maxParallelAgents, max: p.maxParallelAgents, override });
+}
+
 export const toProject = (p: ProjectRow): Project => ({
   id: p.id,
   key: p.key,
@@ -61,6 +73,10 @@ export const toProject = (p: ProjectRow): Project => ({
   machineId: p.machineId,
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
+  minParallelAgents: p.minParallelAgents,
+  effectiveAgents: projectAgentTarget(p).count,
+  agentsOverridden: projectAgentTarget(p).overridden,
+  throttleReason: projectAgentTarget(p).throttleReason,
   runLocation: p.runLocation === 'server' ? 'server' : 'local',
   archiveAfterDays: p.archiveAfterDays,
   createdAt: p.createdAt.toISOString(),
@@ -189,7 +205,9 @@ export class BoardService implements OnModuleInit {
           machineId: input.machineId || null,
           repoPath: input.repoPath || null,
           repoUrl: input.repoUrl || null,
-          ...(input.maxParallelAgents ? { maxParallelAgents: input.maxParallelAgents } : {}),
+          ...(input.maxParallelAgents
+            ? { maxParallelAgents: input.maxParallelAgents, minParallelAgents: input.maxParallelAgents }
+            : {}),
         })
         .returning()
         .catch((err: unknown) => {
@@ -253,11 +271,34 @@ export class BoardService implements OnModuleInit {
       const [s] = await this.db.select({ enc: serverSettings.claudeTokenEnc }).from(serverSettings);
       if (!s?.enc) throw new BadRequestException('Server-Runner braucht zuerst einen hinterlegten Claude-Token');
     }
+    // HIVE-77: min ≤ max; a fixed value (min = max) or a max below min drags min along when only max is sent
+    const patch: Partial<ProjectRow> = { ...input };
+    if (input.maxParallelAgents !== undefined && input.minParallelAgents === undefined) {
+      if (p.minParallelAgents === p.maxParallelAgents || input.maxParallelAgents < p.minParallelAgents)
+        patch.minParallelAgents = input.maxParallelAgents;
+    }
+    if (input.minParallelAgents !== undefined && input.minParallelAgents > (input.maxParallelAgents ?? p.maxParallelAgents))
+      throw new BadRequestException('Min darf nicht größer als Max sein');
     const [row] = await this.db.update(projects).set(
         input.paused === undefined || input.paused === p.paused
-          ? input
-          : { ...input, pausedAt: input.paused ? new Date() : null },
+          ? patch
+          : { ...patch, pausedAt: input.paused ? new Date() : null },
       )
+      .where(eq(projects.id, p.id))
+      .returning();
+    const dto = toProject(row!);
+    this.events.emit({ name: 'project.upserted', data: dto });
+    return dto;
+  }
+
+  /** HIVE-77: manual override of the current agent count until the end of today; `null` lifts it. */
+  async setAgentOverride(key: string, count: number | null): Promise<Project> {
+    const p = await this.projectByKey(key);
+    if (count !== null && (count < p.minParallelAgents || count > p.maxParallelAgents))
+      throw new BadRequestException(`Die Zahl muss zwischen ${p.minParallelAgents} und ${p.maxParallelAgents} liegen`);
+    const [row] = await this.db
+      .update(projects)
+      .set(count === null ? { overrideParallelAgents: null, overrideDay: null } : { overrideParallelAgents: count, overrideDay: dayKey() })
       .where(eq(projects.id, p.id))
       .returning();
     const dto = toProject(row!);

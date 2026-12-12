@@ -66,6 +66,9 @@ export const boardApi = {
     api<ModelSettings>(`/projects/${projectKey}/model-settings`, { method: 'PATCH', body: input }),
   updateProject: (projectKey: string, input: UpdateProjectInput) =>
     api<Project>(`/projects/${projectKey}`, { method: 'PATCH', body: input }),
+  /** HIVE-77: override the current agent count until the end of today; null lifts it */
+  setAgentOverride: (projectKey: string, count: number | null) =>
+    api<Project>(`/projects/${projectKey}/agent-override`, { method: 'PUT', body: { count } }),
   async upload(ticketKey: string, file: File): Promise<Attachment> {
     const form = new FormData();
     form.append('file', file);

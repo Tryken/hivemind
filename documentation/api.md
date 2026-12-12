@@ -108,7 +108,7 @@ Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Eintr�
 | `POST /oauth/token` | form-urlencoded: `authorization_code` (PKCE S256 Pflicht, Code 10 min, einmalig) oder `refresh_token` (rotiert). Access-Token 1 h, Refresh 30 Tage |
 | `GET /oauth/grants`, `DELETE /oauth/grants/:id` | Verbundene Apps, trennen |
 
-MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
 
 ## Design-Entwürfe (HIVE-33)
 

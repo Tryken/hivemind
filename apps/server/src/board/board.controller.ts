@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CreateColumnInputSchema,
   CreateCommentInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  AgentOverrideInputSchema,
   ModelSettingsSchema,
   MoveTicketInputSchema,
   UpdateColumnInputSchema,
@@ -77,6 +78,12 @@ export class BoardController {
   @Patch('projects/:key')
   updateProject(@Param('key') key: string, @Body() body: unknown) {
     return this.board.updateProject(key, parseBody(UpdateProjectInputSchema, body));
+  }
+
+  /** HIVE-77: override of the current agent count (today), `{ count: null }` lifts it */
+  @Put('projects/:key/agent-override')
+  agentOverride(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.setAgentOverride(key, parseBody(AgentOverrideInputSchema, body).count);
   }
 
   @Get('projects/:key/board')

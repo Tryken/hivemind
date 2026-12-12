@@ -79,6 +79,11 @@ export const projects = pgTable('projects', {
   projectDoc: text('project_doc').notNull().default(''),
   agentConfig: jsonb('agent_config').notNull().default({}),
   maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
+  /** HIVE-77: lower bound of the agent count; the migration sets it to the old max */
+  minParallelAgents: integer('min_parallel_agents').notNull().default(1),
+  /** HIVE-77: manual override of the current count, valid on `overrideDay` (YYYY-MM-DD, server time) only */
+  overrideParallelAgents: integer('override_parallel_agents'),
+  overrideDay: text('override_day'),
   paused: boolean('paused').notNull().default(false),
   /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
   pausedAt: timestamp('paused_at', { withTimezone: true }),

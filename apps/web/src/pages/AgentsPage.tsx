@@ -5,6 +5,7 @@ import type { ActiveRun } from '@ab/shared';
 import { runState, useActiveRuns, useQueue, useStopRun } from '../api/runs';
 import { ApiError } from '../api/client';
 import { useProjects } from '../api/board';
+import { AgentCountControl } from '../components/AgentCountControl';
 import { PauseAllButton } from '../components/PauseAllButton';
 import { AgentAvatar, AgentStatus, Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
 import { RunActivityLog } from '../components/RunActivityLog';
@@ -96,12 +97,15 @@ export function AgentsPage() {
           </span>
         )}
       </div>
+      {projects.isPending && <Skeleton className="h-6 w-64" />}
+      {projects.isError && <span className="small text-ink-muted">Agentenzahl nicht ladbar</span>}
       {projects.data && projects.data.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           {projects.data.map((p) => (
-            <span key={p.id} className="inline-flex items-center gap-2">
+            <span key={p.id} className="inline-flex flex-wrap items-center gap-2">
               <span className="mono text-ink-muted">{p.key}</span>
               <PauseAllButton projectKey={p.key} paused={p.paused} pausedAt={p.pausedAt} />
+              <AgentCountControl project={p} />
             </span>
           ))}
         </div>

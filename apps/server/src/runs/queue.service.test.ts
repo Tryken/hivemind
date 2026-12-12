@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { QueueService } from './queue.service';
+import { dayKey } from '../board/board.service';
 
 /** Edge cases the end-to-end test cannot provoke reliably (races, odd errors). */
 function make(call: () => Promise<unknown>, claim: unknown = { id: 'r' }) {
@@ -92,6 +93,20 @@ describe('QueueService edge cases', () => {
     board.ticketByKey.mockResolvedValue({ ticket: { columnId: 'c-ready' } });
     expect(await dispatch(dev, project)).toBe(true);
     expect(board.moveTicket).toHaveBeenCalledWith('HM-1', { columnId: 'c-work', position: 0 });
+  });
+
+  it('HIVE-77: uses the override of today, ignores an old one, and falls back to max', async () => {
+    const runsStub = { queued: async () => [], countAllRunning: async () => 0 };
+    const q = new QueueService({} as never, () => 0, runsStub as never, { hub: { isOnline: () => true } } as never, {} as never, { emit: vi.fn(), subscribe: vi.fn() } as never, { create: vi.fn(async () => ({})) } as never, {} as never, {} as never);
+    const today = dayKey(new Date(0));
+    const p = { machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, minParallelAgents: 1, maxParallelAgents: 4, overrideParallelAgents: null, overrideDay: null };
+    const r = { status: 'queued', role: 'developer' } as never;
+    expect(q.waitReason(r, p as never, 3)).toBe('startet gleich'); // no budget data: max
+    const over = { ...p, overrideParallelAgents: 2, overrideDay: today } as never;
+    expect(q.waitReason(r, over, 2)).toBe('Limit 2/2 erreicht');
+    expect(q.waitReason(r, over, 1)).toBe('startet gleich');
+    const stale = { ...p, overrideParallelAgents: 2, overrideDay: '1999-01-01' } as never;
+    expect(q.waitReason(r, stale, 3)).toBe('startet gleich');
   });
 
   it('explains why a queued run waits', async () => {

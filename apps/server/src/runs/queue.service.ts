@@ -13,7 +13,7 @@ import { DB, type Db } from '../db/db';
 import { boardColumns, projects, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { BoardService } from '../board/board.service';
+import { BoardService, projectAgentTarget } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
@@ -102,7 +102,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
     if (run.role === 'orchestrator') return 'startet gleich';
     if (project.paused) return 'Projekt pausiert';
-    if (running >= project.maxParallelAgents) return `Limit ${running}/${project.maxParallelAgents} erreicht`;
+    const limit = projectAgentTarget(project, new Date(this.now())).count;
+    if (running >= limit) return `Limit ${running}/${limit} erreicht`;
     return 'startet gleich';
   }
 
@@ -153,7 +154,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       }
       if (project.paused) continue; // a paused project still answers in the chat
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
-      if (busy >= project.maxParallelAgents) continue;
+      // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
+      if (busy >= projectAgentTarget(project, new Date(this.now())).count) continue;
       if (await this.dispatch(run, project, onServer)) running.set(project.id, busy + 1);
     }
   }

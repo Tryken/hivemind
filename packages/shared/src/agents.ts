@@ -675,3 +675,66 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 export const SendChatInputSchema = z.object({ body: z.string().trim().min(1).max(20_000) });
 export const ChatStateSchema = z.object({ messages: z.array(ChatMessageSchema), busy: z.boolean() });
 export type ChatState = z.infer<typeof ChatStateSchema>;
+
+// ---------- HIVE-77: agent count between min and max ----------
+
+/** Daily budget data (HIVE-65); both values are fractions of the day's budget / of the elapsed day, 0..1. */
+export interface DayBudgetUsage {
+  used: number;
+  elapsed: number;
+}
+
+export interface TargetAgentInput {
+  min: number;
+  max: number;
+  /** Manual override of today (already checked against the day); wins over everything */
+  override?: number | null;
+  /** Count the scheduler used last time (for stepwise changes); defaults to max */
+  current?: number | null;
+  /** Without budget data the count is simply max */
+  usage?: DayBudgetUsage | null;
+  /** Queued runs waiting for a free slot */
+  waiting?: number;
+}
+
+export interface TargetAgents {
+  count: number;
+  overridden: boolean;
+  /** German reason when the count is below max, else null */
+  throttleReason: string | null;
+}
+
+/** Budget use above plan by this margin steps the count down; below it by the margin (and waiting runs) steps up. */
+export const AGENT_BUDGET_MARGIN = 0.1;
+
+/** HIVE-77: pure target count; one step per call (hysteresis), always within min..max. Never stops running agents. */
+export function targetAgentCount(i: TargetAgentInput): TargetAgents {
+  const min = Math.max(1, Math.min(i.min, i.max));
+  const max = Math.min(8, Math.max(i.min, i.max));
+  const clamp = (n: number): number => Math.min(max, Math.max(min, n));
+  if (i.override != null) return { count: clamp(i.override), overridden: true, throttleReason: null };
+  const current = clamp(i.current ?? max);
+  if (!i.usage || min === max) return { count: max, overridden: false, throttleReason: null };
+  const { used, elapsed } = i.usage;
+  let count = current;
+  if (used > elapsed + AGENT_BUDGET_MARGIN) count = current - 1;
+  else if (used < elapsed - AGENT_BUDGET_MARGIN && (i.waiting ?? 0) > 0) count = current + 1;
+  count = clamp(count);
+  const throttleReason =
+    count < max ? `gedrosselt: Tagesbudget zu ${Math.round(Math.min(1, Math.max(0, used)) * 100)} % verbraucht` : null;
+  return { count, overridden: false, throttleReason };
+}
+
+/** "3 von 1–8, gedrosselt: …" / "…, übersteuert" */
+export function agentCountLabel(p: {
+  effective: number;
+  min: number;
+  max: number;
+  overridden: boolean;
+  throttleReason: string | null;
+}): string {
+  const range = p.min === p.max ? `${p.max}` : `${p.min}–${p.max}`;
+  const base = `${p.effective} von ${range}`;
+  if (p.overridden) return `${base}, übersteuert`;
+  return p.throttleReason ? `${base}, ${p.throttleReason}` : base;
+}

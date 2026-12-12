@@ -36,7 +36,16 @@ export const ProjectSchema = z.object({
   pausedAt: z.string().nullable().optional(),
   machineId: z.string().nullable(),
   repoPath: z.string().nullable(),
+  /** HIVE-77: upper bound of parallel agents (Max) */
   maxParallelAgents: z.number().int(),
+  /** HIVE-77: lower bound (Min, ≤ Max) */
+  minParallelAgents: z.number().int().optional(),
+  /** HIVE-77: current count within Min..Max */
+  effectiveAgents: z.number().int().optional(),
+  /** HIVE-77: manual override of today is active */
+  agentsOverridden: z.boolean().optional(),
+  /** HIVE-77: German reason when the count is throttled */
+  throttleReason: z.string().nullable().optional(),
   runLocation: RunLocationSchema,
   /** HIVE-3: project override of the archive delay in days; null = global value */
   archiveAfterDays: z.number().int().min(1).nullable().optional(),
@@ -267,12 +276,21 @@ export const UpdateProjectInputSchema = z
     repoPath: z.string().trim().max(500).nullable(),
     projectDoc: z.string().max(40_000),
     maxParallelAgents: z.number().int().min(1).max(8),
+    minParallelAgents: z.number().int().min(1, 'Mindestens 1 Agent').max(8),
     runLocation: RunLocationSchema,
     archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
+  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern')
+  .refine(
+    (v) => v.minParallelAgents === undefined || v.maxParallelAgents === undefined || v.minParallelAgents <= v.maxParallelAgents,
+    'Min darf nicht größer als Max sein',
+  );
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
+
+/** HIVE-77: manual override of the current agent count (today only); null lifts it */
+export const AgentOverrideInputSchema = z.object({ count: z.number().int().min(1).max(8).nullable() });
+export type AgentOverrideInput = z.infer<typeof AgentOverrideInputSchema>;
 
 export const ProjectSettingsSchema = ProjectSchema.extend({ projectDoc: z.string() });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
