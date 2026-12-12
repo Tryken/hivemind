@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_AGENT_CONFIG, type AgentsFileState, type RunStart } from './agents';
+import {
+  AskUserInputSchema,
+  DEFAULT_AGENT_CONFIG,
+  RequestPermissionInputSchema,
+  type AgentsFileState,
+  type RunStart,
+} from './agents';
+import { ReportProgressInputSchema } from './activity';
 import {
   boardToolNames,
   boardToolNamesFor,
@@ -129,6 +136,12 @@ describe('HIVE-69 tool filtering', () => {
       const off = disallowedToolsFor(role, true);
       for (const t of boardToolNamesFor(role)) expect(off).not.toContain(t);
     }
+  });
+
+  it('HIVE-80: server schemas still enforce the limits the lean tool schemas dropped', () => {
+    expect(AskUserInputSchema.safeParse({ title: 'x'.repeat(201), questions: [] }).success).toBe(false);
+    expect(RequestPermissionInputSchema.safeParse({ command: '', reason: 'r' }).success).toBe(false);
+    expect(ReportProgressInputSchema.safeParse({ percent: 150, doing: 'a', next: 'b' }).success).toBe(false);
   });
 
   it('formats the SDK context usage and survives odd input', () => {
