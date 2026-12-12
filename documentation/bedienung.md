@@ -70,7 +70,8 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
 - **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
-- **Doku neu aufbauen:** verarbeitet einmalig alle Tickets in „Fertig“ und im Archiv und zeigt den Fortschritt („x von y Tickets“). Nützlich zum Nachfüllen eines bestehenden Projekts.
+- **Doku neu aufbauen:** verarbeitet einmalig alle Tickets in „Fertig“ und im Archiv sowie die Repo-Doku (`docs/` und `documentation/`) und zeigt den Fortschritt („x von y Tickets“, „x von y Dateien“). Die Repo-Doku liest der Rechner des Projekts aus dem Stand der Basis-Branch. Ist der Rechner offline, bleibt der Lauf wartend („Wartet auf den Rechner“) und läuft weiter, sobald er online ist. Dasselbe startet das Connector-Werkzeug `rebuild_docs`.
+- **Repo-Doku nach dem Merge:** Nach jedem erfolgreichen Reviewer-Lauf schickt die Windows-App geänderte Markdown-Dateien aus `docs/` und `documentation/` an den Server. Unveränderte Dateien werden übersprungen (SHA-256 je Datei, der Stand liegt pro Projektordner auf dem Rechner).
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
 ## Server-Läufe

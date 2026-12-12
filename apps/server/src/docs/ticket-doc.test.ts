@@ -130,18 +130,67 @@ describe('DocsRebuildService', () => {
       cb(1, 2);
       return new Promise<number>((r) => (finish = () => r(2)));
     });
-    const svc = new DocsRebuildService({ rebuild } as never);
+    const board = { projectById: vi.fn(async () => ({ machineId: null, repoPath: null, agentConfig: null })) };
+    const svc = new DocsRebuildService({ rebuild } as never, {} as never, board as never, {} as never);
     expect(svc.state('p').status).toBe('idle');
     svc.start('p');
     svc.start('p');
     expect(rebuild).toHaveBeenCalledTimes(1);
     expect(svc.state('p')).toMatchObject({ status: 'running', done: 1, total: 2 });
     finish();
-    await new Promise((r) => setImmediate(r));
-    expect(svc.state('p').status).toBe('done');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(svc.state('p')).toMatchObject({ status: 'done', repo: { status: 'skipped' } });
     rebuild.mockRejectedValueOnce(new Error('boom'));
     svc.start('p');
-    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setTimeout(r, 5));
     expect(svc.state('p')).toMatchObject({ status: 'failed', error: 'boom' });
+  });
+
+  describe('repo docs of the machine', () => {
+    const files = [
+      { path: 'docs/a.md', content: '# A' },
+      { path: 'documentation/b.md', content: '# B' },
+    ];
+    const make = (online: () => boolean, call: ReturnType<typeof vi.fn>) => {
+      const docs = { index: vi.fn(async () => ({ sections: 1 })) };
+      const board = {
+        projectById: vi.fn(async () => ({ machineId: 'm1', repoPath: '/r', agentConfig: { baseBranch: 'main' } })),
+      };
+      const machines = { hub: { isOnline: online, call } };
+      const svc = new DocsRebuildService({ rebuild: vi.fn(async () => 0) } as never, docs as never, board as never, machines as never);
+      svc.waitMs = 1;
+      return { svc, docs };
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+
+    it('asks the machine for all files (force) and indexes them with progress', async () => {
+      const call = vi.fn(async () => ({ files, skipped: 0 }));
+      const { svc, docs } = make(() => true, call);
+      svc.start('p');
+      await settle();
+      expect(call).toHaveBeenCalledWith('m1', 'docs.collect', { repoPath: '/r', baseBranch: 'main', force: true }, 120_000);
+      expect(docs.index).toHaveBeenCalledWith('p', files);
+      expect(svc.state('p')).toMatchObject({ status: 'done', repo: { status: 'done', done: 2, total: 2 } });
+    });
+
+    it('stays waiting while the machine is offline and continues once it is online', async () => {
+      let online = false;
+      const call = vi.fn(async () => ({ files, skipped: 0 }));
+      const { svc } = make(() => online, call);
+      svc.start('p');
+      await settle();
+      expect(svc.state('p')).toMatchObject({ status: 'running', repo: { status: 'waiting' } });
+      expect(call).not.toHaveBeenCalled();
+      online = true;
+      await settle();
+      expect(svc.state('p')).toMatchObject({ status: 'done', repo: { status: 'done' } });
+    });
+
+    it('marks the run failed when the machine call fails', async () => {
+      const { svc } = make(() => true, vi.fn(async () => Promise.reject(new Error('Rechner weg'))));
+      svc.start('p');
+      await settle();
+      expect(svc.state('p')).toMatchObject({ status: 'failed', error: 'Rechner weg', repo: { status: 'failed' } });
+    });
   });
 });

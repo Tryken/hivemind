@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BoardModule } from '../board/board.module';
+import { MachinesModule } from '../machines/machines.module';
 import { CONFIG, type AppConfig } from '../config';
 import { GRAPH, type GraphPort } from './doc-graph.repository';
 import { DocsController } from './docs.controller';
@@ -16,7 +17,7 @@ const unavailable: GraphPort = {
 };
 
 @Module({
-  imports: [BoardModule],
+  imports: [BoardModule, MachinesModule],
   controllers: [DocsController],
   providers: [
     DocsService,
@@ -33,6 +34,6 @@ const unavailable: GraphPort = {
         c.neo4j ? new Neo4jHttp(c.neo4j.url, c.neo4j.user, c.neo4j.password) : unavailable,
     },
   ],
-  exports: [DocsService, TicketDocService],
+  exports: [DocsService, TicketDocService, DocsRebuildService],
 })
 export class DocsModule {}

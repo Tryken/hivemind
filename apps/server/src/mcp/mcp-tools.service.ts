@@ -23,6 +23,7 @@ import { ArchiveService } from '../board/archive.service';
 import { MachinesService } from '../machines/machines.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
+import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { UpdateService } from '../update/update.service';
 import { TokenService } from '../runner/token.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -46,6 +47,7 @@ export class McpToolsService {
     private readonly machines: MachinesService,
     private readonly notifications: NotificationsService,
     private readonly docs: DocsService,
+    private readonly rebuilder: DocsRebuildService,
     private readonly updates: UpdateService,
     private readonly claudeToken: TokenService,
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -426,6 +428,15 @@ export class McpToolsService {
       if (!node) throw new NotFoundException('Eintrag nicht gefunden');
       return node;
     }, true);
+    tool(
+      'rebuild_docs',
+      'Baut die Projekt-Doku im Wissensgraph neu auf: alle Tickets in „Fertig“ und im Archiv plus Repo-Doku (liest der Rechner des Projekts; ist er offline, bleibt der Lauf wartend). Läuft schon ein Aufbau, liefert der Aufruf dessen Fortschritt.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return this.rebuilder.start(p.id);
+      },
+    );
     return s;
   }
 

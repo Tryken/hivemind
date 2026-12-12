@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DecisionsResult, DocDetail, DocSearchResult, DocsProjectDoc, TicketDocsResult } from '@ab/shared';
+import type { DecisionsResult, DocDetail, DocsRebuildState, DocSearchResult, DocsProjectDoc, TicketDocsResult } from '@ab/shared';
 import { api } from './client';
 
 export const docsKeys = {
@@ -32,12 +32,7 @@ export const useDecisions = (project: string) =>
 export const useTicketDocs = (project: string) =>
   useQuery({ queryKey: docsKeys.tickets(project), queryFn: () => docsApi.tickets(project) });
 
-export interface RebuildState {
-  status: 'idle' | 'running' | 'done' | 'failed';
-  done: number;
-  total: number;
-  error?: string;
-}
+export type RebuildState = DocsRebuildState;
 
 /** Progress of the docs rebuild; polls while it runs. */
 export const useRebuildState = (project: string) =>

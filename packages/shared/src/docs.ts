@@ -48,7 +48,24 @@ export const DocToolSchemas = {
   }),
 } as const;
 
-export const DocHitSchema = z.object({
+/** HIVE-58: files the machine read from the repo (answer of the server → machine command `docs.collect`). */
+export const DocsCollectResultSchema = z.object({
+  files: z.array(z.object({ path: z.string().min(1).max(300), content: z.string().max(400_000) })).max(2000),
+  skipped: z.number().int().min(0).default(0),
+});
+export type DocsCollectResult = z.infer<typeof DocsCollectResultSchema>;
+
+/** HIVE-58: progress of the one-off docs rebuild (tickets, then repo docs from the machine). */
+export interface DocsRebuildState {
+  status: 'idle' | 'running' | 'done' | 'failed';
+  done: number;
+  total: number;
+  error?: string;
+  /** repo docs: `waiting` = the project's machine is offline */
+  repo: { status: 'idle' | 'skipped' | 'waiting' | 'running' | 'done' | 'failed'; done: number; total: number };
+}
+
+export const DocHitSchema =z.object({
   id: z.string(),
   kind: z.enum(DOC_NODE_KINDS),
   title: z.string(),

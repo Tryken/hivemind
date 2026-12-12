@@ -270,14 +270,28 @@ function RebuildDocsCard({ project }: { project: string }) {
         Doku
       </h2>
       <p className="m-0 text-[13px] text-ink-muted">
-        Baut die Doku aus allen Tickets in „Fertig“ und im Archiv neu auf. Die Repo-Doku kommt nach dem nächsten Merge dazu.
+        Baut die Doku aus allen Tickets in „Fertig“ und im Archiv sowie aus der Repo-Doku neu auf. Die Repo-Doku liest der Rechner des Projekts.
       </p>
       {running && (
         <p role="status" className="m-0 text-[13px]">
           {s && s.total > 0 ? `${s.done} von ${s.total} Tickets verarbeitet` : 'Lauf startet'}
         </p>
       )}
-      {s?.status === 'done' && <p className="m-0 text-[13px]">Fertig: {s.done} Tickets verarbeitet</p>}
+      {s?.repo.status === 'waiting' && (
+        <p role="status" className="m-0 text-[13px]">
+          Wartet auf den Rechner: Er ist offline, die Repo-Doku folgt, sobald er online ist.
+        </p>
+      )}
+      {s?.repo.status === 'running' && (
+        <p role="status" className="m-0 text-[13px]">
+          {s.repo.done} von {s.repo.total} Dateien der Repo-Doku verarbeitet
+        </p>
+      )}
+      {s?.status === 'done' && (
+        <p className="m-0 text-[13px]">
+          Fertig: {s.done} Tickets{s.repo.status === 'done' ? `, ${s.repo.total} Dateien Repo-Doku` : ''} verarbeitet
+        </p>
+      )}
       {(s?.status === 'failed' || start.isError) && (
         <p role="alert" className="m-0 text-[13px] text-danger">
           Der Aufbau ist fehlgeschlagen. Prüfe die Neo4j-Verbindung.
