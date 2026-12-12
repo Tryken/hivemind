@@ -66,7 +66,74 @@ document.getElementById('check').addEventListener('click', () => window.hivemind
 document.getElementById('install').addEventListener('click', () => window.hivemind.installUpdate());
 window.hivemind.onUpdate(showUpdate);
 
+// Prerequisites section (HIVE-27). Built with textContent only, no innerHTML.
+const prereqBox = document.getElementById('prereq');
+const recheck = document.getElementById('recheck');
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function prereqItem(r) {
+  const item = el('div', 'prereq-item');
+  item.dataset.status = r.status;
+  const head = el('div', 'row');
+  head.append(el('strong', 'prereq-name', r.detail ? r.label + ': ' + r.detail : r.label));
+  const status = r.status === 'ok' ? (r.version ?? 'Gefunden') : r.status === 'missing' ? 'Fehlt' : 'Prüfung fehlgeschlagen';
+  head.append(el('span', 'prereq-status', status));
+  item.append(head);
+  if (r.status !== 'ok' && r.hint) item.append(el('p', 'muted', r.hint));
+  if (r.status === 'missing' && r.version) item.append(el('p', 'muted', 'Gefundene Version: ' + r.version));
+  if (r.installCommand) {
+    const row = el('div', 'row');
+    row.append(el('code', '', r.installCommand));
+    const copy = el('button', 'secondary', 'Kopieren');
+    copy.type = 'button';
+    copy.addEventListener('click', async () => {
+      await window.hivemind.copyText(r.installCommand);
+      copy.textContent = 'Kopiert';
+      setTimeout(() => (copy.textContent = 'Kopieren'), 2000);
+    });
+    row.append(copy);
+    item.append(row);
+  }
+  return item;
+}
+
+function showPrereqSkeleton() {
+  prereqBox.replaceChildren(...[0, 1, 2, 3, 4].map(() => el('div', 'skeleton')));
+}
+
+async function loadPrereqs() {
+  recheck.disabled = true;
+  prereqBox.setAttribute('aria-busy', 'true');
+  showPrereqSkeleton();
+  let results = null;
+  try {
+    results = await window.hivemind.checkPrerequisites();
+  } catch {
+    results = null;
+  }
+  prereqBox.setAttribute('aria-busy', 'false');
+  recheck.disabled = false;
+  if (!results) {
+    prereqBox.replaceChildren(el('p', 'error', 'Die Prüfung ist fehlgeschlagen. Klicke auf „Erneut prüfen“.'));
+    return;
+  }
+  const nodes = results.map(prereqItem);
+  if (!results.some((r) => r.id === 'repo-path')) {
+    nodes.push(el('p', 'muted', 'Noch keine Projekte bekannt. Der Repo-Pfad wird geprüft, sobald ein Lauf auf diesem Rechner startet.'));
+  }
+  prereqBox.replaceChildren(...nodes);
+}
+
+recheck.addEventListener('click', loadPrereqs);
+
 async function init() {
+  void loadPrereqs();
   const s = await window.hivemind.load();
   for (const f of fields) form.elements[f].value = s[f] ?? '';
   form.elements.autostart.checked = s.autostart;
