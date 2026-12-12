@@ -18,6 +18,7 @@ export const isInstallCommand = (command: string): boolean =>
 /** HIVE-82: install without new packages and without lockfile changes (a no-op when the lockfile is unchanged) */
 export function isPlainInstall(command: string): boolean {
   const tokens = command.trim().split(/\s+/);
+  if (tokens[0] !== 'pnpm') return false;
   let verb = '';
   let skip = false;
   for (const x of tokens.slice(1)) {
