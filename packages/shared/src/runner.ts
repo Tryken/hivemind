@@ -1,8 +1,6 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
-  AskUserInputSchema,
-  RequestPermissionInputSchema,
   RunStartSchema,
   budgetStopLimit,
   budgetUsage,
@@ -26,7 +24,6 @@ import {
   clip,
   SUMMARY_MAX,
   RATE_WINDOW_KEYS,
-  ReportProgressInputSchema,
   type RateWindows,
   type RunActivity,
   type RunProgress,
@@ -1021,7 +1018,7 @@ export class RunManager {
       ),
       sdk.tool(
         'split_ticket',
-        'Consultant only: split this ticket (estimated 13 points or more) into 2-10 sub-tickets. Each has title, description, points (1, 2, 3, 5, 8, 13) and optional dependsOn (0-based indexes of sub-tickets in this list that must be done first). Not possible if the ticket already has sub-tickets or is a sub-ticket itself.',
+        'Split this ticket (13+ points) into 2-10 sub-tickets; dependsOn = 0-based indexes of sub-tickets in this list.',
         {
           tickets: z.array(
             z.object({
@@ -1063,25 +1060,25 @@ export class RunManager {
       ),
       sdk.tool(
         'report_progress',
-        'Report progress: percent (0-100, estimated), doing (one sentence), next (one sentence, what is still missing).',
-        ReportProgressInputSchema.shape,
+        'Report progress: percent 0-100, doing, next (one sentence each).',
+        { percent: z.number(), doing: s, next: s },
         (a) => call('board.report_progress', a),
       ),
       sdk.tool(
         'search_docs',
-        'Search project docs, decisions and features (vector search). Returns up to 8 entry points with id and summary; use expand_doc for details.',
+        'Search project docs and decisions. Returns up to 8 hits with id and summary.',
         { query: s, limit: z.number().optional() },
         (a) => call('docs.search', a),
       ),
       sdk.tool(
         'expand_doc',
-        'Load one entry from search_docs: its text and direct neighbours (affected features, tickets, code symbols, superseded decisions).',
+        'Load one search_docs entry with its text and neighbours.',
         { id: s },
         (a) => call('docs.expand', a),
       ),
       sdk.tool(
         'record_decision',
-        'Developer, after finishing a ticket: record a decision (what and why) linked to the ticket, code symbols and affected features. fundamental=true also writes it into the project document.',
+        'Record a decision (what and why) linked to the ticket. fundamental=true also writes it into the project document.',
         {
           title: s,
           summary: s,
@@ -1095,7 +1092,23 @@ export class RunManager {
       sdk.tool(
         'ask_user',
         'Ask the user structured questions. The run ends after this call; you continue in a new run with the answers.',
-        AskUserInputSchema.shape,
+        // HIVE-80: lean schema for the model (no length limits); the server still validates with AskUserInputSchema
+        {
+          title: s,
+          questions: z.array(
+            z.object({
+              id: s,
+              type: z.enum(['single', 'multi', 'select', 'text']),
+              label: s,
+              options: z
+                .array(z.object({ value: s, label: s, description: s.optional() }))
+                .optional(),
+              recommended: s.optional(),
+              placeholder: s.optional(),
+              allowOther: z.boolean().optional(),
+            }),
+          ),
+        },
         async (a) => {
           const r = await call('board.ask_user', a);
           if (!r.isError) {
@@ -1107,8 +1120,8 @@ export class RunManager {
       ),
       sdk.tool(
         'request_permission',
-        'Developer: ask the human to allow a blocked command (e.g. "pnpm add zod"). Not possible for chained or redirected commands or git push. The run ends after this call; you continue in a new run with the answer.',
-        RequestPermissionInputSchema.shape,
+        'Ask the human to allow a blocked command. The run ends after this call.',
+        { command: s, reason: s },
         async (a) => {
           const r = await call('board.request_permission', a);
           if (!r.isError) {

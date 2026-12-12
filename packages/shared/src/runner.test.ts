@@ -120,6 +120,17 @@ describe('HIVE-69 tool filtering', () => {
     expect(disallowedToolsFor('orchestrator', true)).toEqual([]);
   });
 
+  it('HIVE-80: offers each role only its board tools', () => {
+    expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__record_decision');
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__split_ticket');
+    expect(boardToolNamesFor('consultant')).not.toContain('mcp__board__attach_file');
+    expect(boardToolNamesFor('developer')).toContain('mcp__board__record_decision');
+    for (const role of ['reviewer', 'consultant', 'developer']) {
+      const off = disallowedToolsFor(role, true);
+      for (const t of boardToolNamesFor(role)) expect(off).not.toContain(t);
+    }
+  });
+
   it('formats the SDK context usage and survives odd input', () => {
     const l = contextUsageLine({ totalTokens: 100, categories: [{ name: 'System', tokens: 60 }, { name: 'X', tokens: 0 }], mcpTools: [{ serverName: 'board', name: 'a', tokens: 5 }] });
     expect(l.summary).toBe('Kontext (SDK): 100 Token · System 60');
