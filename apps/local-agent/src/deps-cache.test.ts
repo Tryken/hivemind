@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
-import { buildCache, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
+import { createHash } from 'node:crypto';
+import { ExecTimeout } from './deps';
+import { runAgentInstall, buildCache, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
 
 /** in-memory file system: files map path → content, dirs set, links map path → target */
 function memFs() {
@@ -197,5 +199,62 @@ describe('prewarm', () => {
     await prewarm(s.opts);
     expect(s.run).toHaveBeenCalledTimes(1);
     await prewarm({ ...s.opts, dir: join(s.root, 'none') });
+  });
+});
+
+describe('runAgentInstall (HIVE-82)', () => {
+  const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+  const ao = (s: ReturnType<typeof setup>, command: string) => ({
+    dir: s.dir,
+    git: s.g,
+    command,
+    run: s.run,
+    fs: s.m.fs,
+    platform: 'linux' as const,
+    note: s.note,
+  });
+
+  it('is a no-op for a plain install with an unchanged lockfile', async () => {
+    const s = setup();
+    s.m.dirs.add(join(s.dir, 'node_modules'));
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-lock-hash'), sha('LOCK'));
+    const r = await runAgentInstall(ao(s, 'pnpm install --filter @ab/shared...'));
+    expect(r.code).toBe(0);
+    expect(r.text).toMatch(/kein Install nötig/);
+    expect(s.run).not.toHaveBeenCalled();
+  });
+
+  it('runs pnpm add under the lock and unlinks cache junctions first', async () => {
+    const s = setup();
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-linked'), 'k');
+    s.m.dirs.add(join(s.dir, 'node_modules'));
+    const r = await runAgentInstall(ao(s, 'pnpm add zod'));
+    expect(r.code).toBe(0);
+    expect(s.m.files.has(join(s.dir, 'node_modules', '.hm-linked'))).toBe(false);
+    expect(s.run).toHaveBeenCalledWith('pnpm add zod', [], expect.objectContaining({ cwd: s.dir, shell: true }));
+  });
+
+  it('serializes two installs', async () => {
+    const s = setup();
+    let active = 0;
+    let max = 0;
+    s.run.mockImplementation(async () => {
+      active++;
+      max = Math.max(max, active);
+      await new Promise((r) => setTimeout(r, 10));
+      active--;
+    });
+    await Promise.all([runAgentInstall(ao(s, 'pnpm add a')), runAgentInstall(ao(s, 'pnpm add b'))]);
+    expect(max).toBe(1);
+  });
+
+  it('reports failures and timeouts', async () => {
+    const s = setup();
+    s.run.mockRejectedValueOnce(new Error('boom'));
+    expect(await runAgentInstall(ao(s, 'pnpm add x'))).toEqual({ code: 1, text: expect.stringContaining('boom') });
+    s.run.mockRejectedValueOnce(new ExecTimeout('t'));
+    expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/Zeitlimit/);
+    s.run.mockRejectedValueOnce('kaputt');
+    expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/kaputt/);
   });
 });

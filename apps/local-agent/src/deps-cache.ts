@@ -13,7 +13,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { installDeps, type Exec } from './deps';
+import { isPlainInstall } from '@ab/shared/runner';
+import { exec, ExecTimeout, HASH_FILE, INSTALL_TIMEOUT_MS, installDeps, withInstallLock, type Exec } from './deps';
 import type { Git } from './git';
 
 /** HIVE-82: warm install cache per lockfile state, linked into worktrees as junctions. */
@@ -254,6 +255,61 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
       // fall through to the local install
     }
     return local();
+  }
+}
+
+export interface AgentInstallOptions {
+  dir: string;
+  git: Git;
+  command: string;
+  run?: Exec;
+  fs?: Fs;
+  platform?: NodeJS.Platform;
+  note?: (text: string) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/**
+ * HIVE-82: an agent's own `pnpm install/add` runs under the install lock. Plain install with an unchanged
+ * lockfile is a no-op. Otherwise linked node_modules are removed first (never install through a junction into the
+ * shared cache) and the command runs locally. The lock wait does not count towards the time limit.
+ */
+export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: number; text: string }> {
+  const fs = o.fs ?? realFs;
+  const note = o.note ?? (() => undefined);
+  const lock = fs.read(join(o.dir, 'pnpm-lock.yaml'));
+  const sha = createHash('sha256')
+    .update(lock ?? '')
+    .digest('hex');
+  if (
+    lock !== null &&
+    isPlainInstall(o.command) &&
+    fs.exists(join(o.dir, 'node_modules')) &&
+    fs.read(join(o.dir, HASH_FILE))?.trim() === sha
+  ) {
+    const text = 'Abhängigkeiten sind bereits installiert, Lockfile unverändert (kein Install nötig)';
+    note(text);
+    return { code: 0, text };
+  }
+  const run = o.run ?? exec;
+  try {
+    return await withInstallLock(async () => {
+      if (fs.exists(join(o.dir, LINKED_MARKER))) unlinkModules(o.dir, await workspaceDirs(o.dir, o.git), fs);
+      note(`Install des Agenten läuft: ${o.command}`);
+      await run(o.command, [], {
+        cwd: o.dir,
+        shell: true,
+        env: { ...process.env, CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
+        signal: o.signal,
+        timeoutMs: o.timeoutMs ?? INSTALL_TIMEOUT_MS,
+        onStall: (line) => note(`pnpm hängt bei: ${line}`),
+      });
+      return { code: 0, text: `✓ ${o.command} ok` };
+    }, note);
+  } catch (e) {
+    if (e instanceof ExecTimeout) return { code: 1, text: `✗ ${o.command}: Zeitlimit erreicht` };
+    return { code: 1, text: `✗ ${o.command} fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

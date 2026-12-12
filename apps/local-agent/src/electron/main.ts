@@ -12,7 +12,7 @@ import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
 import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git } from '../git';
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
-import { prewarm, setupDeps, type SetupOptions } from '../deps-cache';
+import { prewarm, runAgentInstall, setupDeps, type SetupOptions } from '../deps-cache';
 import { claudeExecutable } from '../claude-path';
 import { clearClaudeToken, setClaudeToken, withClaudeToken } from '../claude-token';
 import { readFile } from 'node:fs/promises';
@@ -203,6 +203,8 @@ const runner = new RunManager({
     void depsOptions(dir, repo, base, undefined, undefined).then(prewarm, () => undefined);
     return dir;
   },
+  // HIVE-82: agent installs go through the install lock
+  agentInstall: (dir, command, note, signal) => runAgentInstall({ dir, git, command, note, signal }),
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
