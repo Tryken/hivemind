@@ -5,7 +5,11 @@ import { QueueService } from './queue.service';
 function make(opts: { open: string[]; force?: boolean; role?: string; ticketId?: string | null }) {
   const project = { id: 'p', machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, maxParallelAgents: 2 };
   const run = { id: 'r', projectId: 'p', role: opts.role ?? 'developer', ticketId: opts.ticketId === undefined ? 't' : opts.ticketId };
-  const db = { select: () => ({ from: () => ({ where: async () => [project] }) }) };
+  const db = {
+    select: () => ({
+      from: () => Object.assign(Promise.resolve([{ v: null }]), { where: async () => [project] }),
+    }),
+  };
   const runs = { queued: async () => [run], countRunning: async () => 0 };
   const machines = { hub: { isOnline: () => true } };
   const board = {
