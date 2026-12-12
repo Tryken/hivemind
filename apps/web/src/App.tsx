@@ -14,6 +14,7 @@ import { ServerSettingsPage } from './pages/ServerSettingsPage';
 import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
 import { DocsPage } from './pages/DocsPage';
+import { DesignPage } from './pages/DesignPage';
 import { ConsentPage } from './auth/ConsentPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { NotificationBell } from './components/NotificationBell';
@@ -111,7 +112,8 @@ export function App() {
           <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
           <Route path="/p/:projectKey/docs" element={<DocsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/p/:projectKey/design" element={<DesignPage />} />
+          <Route path="*"element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
       <Toaster />

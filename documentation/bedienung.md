@@ -211,6 +211,19 @@ Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit
 
 Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 
-## Design
+## Design-Entwürfe
+
+Im Projekt (Board-Kopfzeile, Link **Design**) zeigt Hivemind die Entwürfe aus dem Ordner `design/` deines Repos.
+
+- **Synchronisierung:** Die Windows-App liest `design/` und schickt Änderungen über den Tunnel zum Server (nur geänderte Dateien, Löschungen inklusive). Das passiert beim Verbinden und kurz nach jeder Änderung. Voraussetzung: Das Projekt hat einen Rechner und einen Repo-Ordner, und die App hat dort schon einen Lauf gestartet.
+- **Entwürfe:** Jede `.html`-Datei ist ein Entwurf. Beginnt der Dateiname mit einer Kennung wie `P-02-board.html`, ist `P-02` die Kennung. Liegt ein Bild mit gleichem Namen daneben (`P-02-board.png`), dient es als Vorschau, sonst zeigt Hivemind den Entwurf verkleinert.
+- **Ansicht:** Der Entwurf läuft in einem abgeschotteten iframe (`sandbox="allow-scripts"`, kein Zugriff auf Cookies oder die Hivemind-API). Lokale Stylesheets werden eingebettet, andere Dateien (z. B. Bilder) nicht.
+- **Design-Tokens:** `tokens.json` und `tokens.css` sind aufklappbar und nur lesbar.
+- **Umsetzung:** Mit **Screenshot anhängen** (PNG, JPEG, WebP, höchstens 10 MB) legst du einen Screenshot der Umsetzung neben den Entwurf.
+- **Tickets:** Schreibst du `Design: P-02` in Beschreibung oder Kommentar, wird daraus ein Link zur Designseite.
+- **Schreibschutz:** Agenten dürfen nichts in `design/` ändern. Der Ordner ändert sich nur durch dich.
+- **Grenzen:** erlaubt sind html, css, json, md, svg, png, jpg, webp; höchstens 200 Dateien, 2 MB je Datei, 8 MB je Sync-Paket. Andere Dateien werden nicht übertragen.
+
+## Darstellung
 
 Oben rechts zwischen Dunkel, Hell und System umschalten. Die Wahl gilt pro Browser.

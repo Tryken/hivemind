@@ -3,7 +3,8 @@ import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { Link } from 'react-router-dom';
+import { attachmentUrl, linkDesignRefs, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
 import {
   useAddComment,
   useDeleteTicket,
@@ -103,10 +104,26 @@ function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[
 
 const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 
-export function MarkdownView({ source }: { source: string }) {
+/** HIVE-33: with `ticketKey`, "Design: P-02" becomes a link to the project's design page. */
+export function MarkdownView({ source, ticketKey }: { source: string; ticketKey?: string }) {
+  const text = ticketKey ? linkDesignRefs(source, ticketKey.split('-')[0]!) : source;
   return (
     <div className="ab-md">
-      <Markdown remarkPlugins={[remarkGfm]}>{source}</Markdown>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) =>
+            href?.startsWith('/p/') ? (
+              <Link to={href}>{children}</Link>
+            ) : (
+              <a href={href} target="_blank" rel="noreferrer noopener">
+                {children}
+              </a>
+            ),
+        }}
+      >
+        {text}
+      </Markdown>
     </div>
   );
 }
@@ -360,7 +377,7 @@ export function TicketPanel({
                 </div>
               </div>
             ) : t.description ? (
-              <MarkdownView source={t.description} />
+              <MarkdownView source={t.description} ticketKey={t.key} />
             ) : (
               <p className="small m-0 text-ink-muted">Noch keine Beschreibung. Markdown wird unterstützt.</p>
             )}
@@ -412,7 +429,7 @@ export function TicketPanel({
                   ) : c.question ? (
                     <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
                   ) : (
-                    <MarkdownView source={c.body} />
+                    <MarkdownView source={c.body} ticketKey={t.key} />
                   )}
                 </div>
               </motion.div>
