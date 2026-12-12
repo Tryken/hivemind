@@ -2,6 +2,7 @@ export * from './activity';
 export * from './agents';
 export * from './auth';
 export * from './board';
+export * from './design';
 export * from './docs';
 export * from './health';
 export * from './machines';
