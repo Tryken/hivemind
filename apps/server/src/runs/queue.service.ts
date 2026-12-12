@@ -220,7 +220,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       role,
       ticketKey: key,
       // HIVE-63: "Nur dieses Mal" approvals of this ticket count for the run that follows the answer
-      config: { ...config[role], commands: [...config[role].commands, ...onceCommands(detail.comments)] },
+      // HIVE-29: the model chosen at enqueue time (story point tiers) wins over the role default
+      config: {
+        ...config[role],
+        model: run.model,
+        commands: [...config[role].commands, ...onceCommands(detail.comments)],
+      },
       baseBranch: config.baseBranch,
       branch,
       repoPath,

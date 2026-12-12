@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -24,11 +25,12 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, Palette, Plus, Settings, Trash2 } from 'lucide-react';
+import { Archive, BookOpen, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
 import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
+import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
 import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
@@ -52,17 +54,33 @@ export function TicketCard({
   dragging,
   onOpen,
   run,
+  columns,
+  onMove,
 }: {
   ticket: Ticket;
   dragging?: boolean;
   onOpen?: () => void;
   run?: AgentRun;
+  columns?: Column[];
+  onMove?: (columnId: string) => void;
 }) {
   const state = runState(run);
   const qc = useQueryClient();
+  // HIVE-57: context menu (right click or ⋯) at a fixed screen position
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const canMove = !!columns && !!onMove && !dragging;
   return (
     <article
       onClick={onOpen}
+      onContextMenu={
+        canMove
+          ? (e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY });
+            }
+          : undefined
+      }
       onMouseEnter={() =>
         void qc.prefetchQuery({
           queryKey: keys.ticket(ticket.key),
@@ -80,8 +98,36 @@ export function TicketCard({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="mono text-ink-muted">{ticket.key}</span>
-        {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
+        <span className="inline-flex items-center gap-1">
+          {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
+          {canMove && (
+            <IconButton
+              label={`Menü für ${ticket.key}`}
+              aria-haspopup="menu"
+              icon={<MoreHorizontal size={14} />}
+              className="h-6 w-6"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: r.left, y: r.bottom + 4 });
+              }}
+            />
+          )}
+        </span>
       </div>
+      {menu &&
+        canMove &&
+        createPortal(
+          <Popup
+            label={`Aktionen für ${ticket.key}`}
+            onClose={closeMenu}
+            style={{ position: 'fixed', left: menu.x, top: menu.y }}
+          >
+            <MoveItems columns={columns} columnId={ticket.columnId} onMove={onMove} onDone={closeMenu} />
+          </Popup>,
+          document.body,
+        )}
       <div className="body-strong">{ticket.title}</div>
       {(ticket.assignedRole || ticket.commentCount > 0 || state) && (
         <div className="flex items-center justify-between">
@@ -110,7 +156,15 @@ export function TicketCard({
   );
 }
 
-function SortableCard({ ticket, onOpen, run }: { ticket: Ticket; onOpen: () => void; run?: AgentRun }) {
+type MoveProps = { columns: Column[]; onMove: (t: Ticket, columnId: string) => void };
+
+function SortableCard({
+  ticket,
+  onOpen,
+  run,
+  columns,
+  onMove,
+}: { ticket: Ticket; onOpen: () => void; run?: AgentRun } & MoveProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: ticket.id });
   const reduced = useReducedMotion();
   return (
@@ -122,7 +176,13 @@ function SortableCard({ ticket, onOpen, run }: { ticket: Ticket; onOpen: () => v
       {...attributes}
       {...listeners}
     >
-      <TicketCard ticket={ticket} onOpen={onOpen} run={run} />
+      <TicketCard
+        ticket={ticket}
+        onOpen={onOpen}
+        run={run}
+        columns={columns}
+        onMove={(columnId) => onMove(ticket, columnId)}
+      />
     </motion.div>
   );
 }
@@ -241,13 +301,13 @@ type CardsProps = {
   list: Ticket[];
   onOpen: (t: Ticket) => void;
   runs: Map<string, AgentRun>;
-};
+} & MoveProps;
 
-function PlainCards({ list, onOpen, runs }: CardsProps) {
+function PlainCards({ list, onOpen, runs, columns, onMove }: CardsProps) {
   return (
     <>
       {list.map((t) => (
-        <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
+        <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} columns={columns} onMove={onMove} />
       ))}
     </>
   );
@@ -258,6 +318,8 @@ function VirtualCards({
   list,
   onOpen,
   runs,
+  columns,
+  onMove,
   scrollRef,
   activeId,
 }: CardsProps & { scrollRef: RefObject<HTMLDivElement>; activeId: string | null }) {
@@ -288,7 +350,7 @@ function VirtualCards({
             className="absolute left-0 top-0 w-full pb-2"
             style={{ transform: `translateY(${v.start}px)` }}
           >
-            <SortableCard ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
+            <SortableCard ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} columns={columns} onMove={onMove} />
           </div>
         );
       })}
@@ -315,6 +377,8 @@ function BoardColumn({
   const list = ticketsIn(board, column.id);
   const hidden = hiddenIn(board, column.id);
   const more = useLoadMore(board.project.key);
+  const mover = useMoveTicket(board.project.key);
+  const onMoveTicket = (t: Ticket, columnId: string) => mover.mutate({ ticket: t, columnId, position: 0 });
   return (
     <section
       ref={setNodeRef}
@@ -336,9 +400,17 @@ function BoardColumn({
       <div ref={scrollRef} className="flex min-h-[48px] flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1">
         <SortableContext items={list.map((t) => t.id)} strategy={verticalListSortingStrategy}>
           {shouldVirtualize(list.length) ? (
-            <VirtualCards list={list} onOpen={onOpen} runs={runs} scrollRef={scrollRef} activeId={activeId} />
+            <VirtualCards
+              list={list}
+              onOpen={onOpen}
+              runs={runs}
+              columns={board.columns}
+              onMove={onMoveTicket}
+              scrollRef={scrollRef}
+              activeId={activeId}
+            />
           ) : (
-            <PlainCards list={list} onOpen={onOpen} runs={runs} />
+            <PlainCards list={list} onOpen={onOpen} runs={runs} columns={board.columns} onMove={onMoveTicket} />
           )}
         </SortableContext>
         {hidden > 0 && (
