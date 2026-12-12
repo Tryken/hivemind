@@ -419,11 +419,11 @@ export class RunManager {
         this.deps.now,
       );
       const log = rec;
-      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
+      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' || p.role === 'designer' ? ` · ${p.branch}` : ''}`);
       void log.flush(true);
       const sdk = await this.deps.sdk();
       let cwd = p.repoPath;
-      if (p.role === 'developer' || p.role === 'reviewer') {
+      if (p.role === 'developer' || p.role === 'reviewer' || p.role === 'designer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
         cwd = await untilAborted(
@@ -440,7 +440,7 @@ export class RunManager {
           entry.abort.signal,
         );
         log.setRoot(cwd);
-        if (p.role === 'developer') worktree = cwd;
+        if (p.role === 'developer' || p.role === 'designer') worktree = cwd;
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);

@@ -96,7 +96,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (this.pausedForUpdate) return 'Warteschlange pausiert für das Server-Update';
     if (this.pausedUntil !== null && this.now() < this.pausedUntil)
       return `5h-Limit, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-    const onServer = project.runLocation === 'server' && run.role !== 'developer';
+    const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'designer';
     if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
     if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
     if (run.role === 'orchestrator') return 'startet gleich';
@@ -140,7 +140,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
-      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer';
+      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer' && run.role !== 'designer';
       if (!onServer) {
         if (!project.machineId || !project.repoPath) continue;
         if (!this.machines.hub.isOnline(project.machineId)) continue;
@@ -225,7 +225,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       budget: runBudget(config[role].maxTokensPerTicket, detail.ticket.storyPoints, detail.comments, role),
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
-        ticketBranch: role === 'developer' ? branch : undefined,
+        ticketBranch: role === 'developer' || role === 'designer' ? branch : undefined,
       }),
       prompt: taskPrompt({
         projectName: project.name,

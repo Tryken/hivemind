@@ -1,0 +1,78 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { mockApi, renderAt, status } from '../test-utils';
+import { DesignPage } from './DesignPage';
+
+const route = '/p/:projectKey/design';
+const open = (search = '') => renderAt(<DesignPage />, `/p/CBS/design${search}`, route);
+afterEach(() => vi.unstubAllGlobals());
+
+const draft = (id: string, name: string, previewUrl: string | null, screenshots: unknown[] = []) => ({
+  id,
+  name,
+  path: `${id}-${name}.html`,
+  previewUrl,
+  screenshots,
+});
+
+describe('DesignPage', () => {
+  it('shows skeleton, then drafts; the viewer iframe is sandboxed without allow-same-origin', async () => {
+    mockApi({
+      'GET /projects/CBS/design': () => ({
+        syncedAt: '2026-12-12T10:00:00.000Z',
+        drafts: [
+          draft('P-01', 'start', '/api/img.png'),
+          draft('P-02', 'board', null, [{ name: 'a.png', url: '/api/s/a.png', createdAt: 'x' }]),
+        ],
+      }),
+      'GET /projects/CBS/design/draft.*': () => ({ html: '<p>Entwurf</p>' }),
+      'GET /projects/CBS/design/tokens': () => ({ json: '{"a":1}', css: null }),
+    });
+    open('?d=P-02');
+    expect(screen.getByRole('status', { name: 'Entwürfe laden' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /board/ })).toBeTruthy();
+    expect(screen.getByAltText('Vorschau P-01')).toBeTruthy();
+    const frames = await screen.findAllByTitle(/Entwurf P-02|Vorschau P-02/);
+    for (const f of frames) {
+      const sandbox = f.getAttribute('sandbox') ?? '';
+      expect(sandbox).toBe('allow-scripts');
+      expect(sandbox).not.toContain('allow-same-origin');
+    }
+    expect(screen.getByAltText('a.png')).toBeTruthy();
+    await userEvent.click(screen.getByText('Design-Tokens (nur lesbar)'));
+    expect(await screen.findByLabelText('tokens.json')).toBeTruthy();
+  });
+
+  it('switches the selected draft and uploads a screenshot', async () => {
+    const calls = mockApi({
+      'GET /projects/CBS/design': () => ({ syncedAt: null, drafts: [draft('P-01', 'a', '/i.png'), draft('P-02', 'b', '/j.png')] }),
+      'GET /projects/CBS/design/draft.*': () => ({ html: '<p>x</p>' }),
+      'GET /projects/CBS/design/tokens': () => ({ json: null, css: null }),
+      'POST /projects/CBS/design/P-02/screenshots': () => ({ name: 'x' }),
+    });
+    open();
+    await screen.findByRole('heading', { name: /a/ });
+    await userEvent.click(screen.getAllByRole('button').find((b) => b.textContent?.includes('P-02'))!);
+    expect(await screen.findByRole('heading', { name: /P-02/ })).toBeTruthy();
+    const input = screen.getByLabelText('Screenshot auswählen');
+    await userEvent.upload(input, new File(['x'], 'u.png', { type: 'image/png' }));
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+  });
+
+  it('shows the empty state and the error state with retry', async () => {
+    mockApi({ 'GET /projects/CBS/design': () => ({ syncedAt: null, drafts: [] }) });
+    open();
+    expect(await screen.findByText('Noch keine Entwürfe')).toBeTruthy();
+  });
+
+  it('shows an error with retry', async () => {
+    let fail = true;
+    mockApi({ 'GET /projects/CBS/design': () => (fail ? status(500, 'Kaputt') : { syncedAt: null, drafts: [] }) });
+    open();
+    expect(await screen.findByText('Kaputt')).toBeTruthy();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(await screen.findByText('Noch keine Entwürfe')).toBeTruthy();
+  });
+});

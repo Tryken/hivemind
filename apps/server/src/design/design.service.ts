@@ -1,0 +1,230 @@
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+  PayloadTooLargeException,
+} from '@nestjs/common';
+import { createReadStream, type ReadStream } from 'node:fs';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import {
+  DESIGN_MAX_FILE_BYTES,
+  DESIGN_MAX_SHOT_BYTES,
+  DESIGN_MAX_SYNC_BYTES,
+  DESIGN_SHOT_TYPES,
+  DesignSyncSchema,
+  isSafeDesignPath,
+  parseDraftName,
+  type DesignDraft,
+  type DesignList,
+  type DesignTokens,
+} from '@ab/shared';
+import { CONFIG, type AppConfig } from '../config';
+import { DB, type Db } from '../db/db';
+import { projects } from '../db/schema';
+import { BoardService } from '../board/board.service';
+import { MachinesService } from '../machines/machines.service';
+import { safeFileName } from '../board/attachments.service';
+
+const IMAGE_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+const extOf = (p: string): string => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
+const SYNCED = '.synced';
+
+/** Joins `rel` under `root`; throws when the result would leave `root` (defence in depth after the path whitelist). */
+export function insideRoot(root: string, rel: string): string {
+  if (!isSafeDesignPath(rel)) throw new BadRequestException('Ungültiger Design-Pfad');
+  const full = resolve(root, rel);
+  /* v8 ignore next -- unreachable after the whitelist, kept as defence in depth */
+  if (!full.startsWith(root + sep)) throw new BadRequestException('Ungültiger Design-Pfad');
+  return full;
+}
+
+/** Replaces `<link rel="stylesheet" href="x.css">` with the file's content, so the sandboxed draft needs no requests. */
+export async function inlineStyles(html: string, dir: string, root: string): Promise<string> {
+  const re = /<link\b[^>]*\brel=["']stylesheet["'][^>]*>/gi;
+  let out = '';
+  let last = 0;
+  for (const m of html.matchAll(re)) {
+    out += html.slice(last, m.index);
+    last = m.index + m[0].length;
+    const href = /\bhref=["']([^"']+)["']/i.exec(m[0])?.[1] ?? '';
+    const rel = join(dir, href).split(sep).join('/');
+    let css: string | null = null;
+    if (!/^[a-z]+:|^\/\//i.test(href) && isSafeDesignPath(rel) && extOf(rel) === 'css') {
+      css = await readFile(insideRoot(root, rel), 'utf8').catch(() => null);
+    }
+    out += css === null ? '' : `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`;
+  }
+  return out + html.slice(last);
+}
+
+@Injectable()
+export class DesignService implements OnModuleInit {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly board: BoardService,
+    private readonly machines: MachinesService,
+  ) {}
+
+  onModuleInit(): void {
+    this.machines.registerHandler('design.sync', (machineId, params) => this.sync(machineId, params));
+  }
+
+  private root = (projectId: string) => resolve(this.config.dataDir, 'design', projectId);
+  private shotsRoot = (projectId: string) => resolve(this.config.dataDir, 'design-shots', projectId);
+
+  /** Tunnel `design.sync`: only a machine may write, and only to the project it is assigned to with that repo path. */
+  async sync(machineId: string, params: unknown): Promise<{ written: number; removed: number }> {
+    const parsed = DesignSyncSchema.safeParse(params);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
+    const { repoPath, files, present } = parsed.data;
+    const [project] = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.machineId, machineId), eq(projects.repoPath, repoPath)));
+    if (!project) throw new NotFoundException('Kein Projekt für diesen Rechner und Ordner');
+
+    const root = this.root(project.id);
+    const decoded = files.map((f) => ({ path: f.path, data: Buffer.from(f.data, f.encoding) }));
+    let total = 0;
+    for (const f of decoded) {
+      if (f.data.length > DESIGN_MAX_FILE_BYTES) throw new PayloadTooLargeException(`Datei zu groß: ${f.path}`);
+      total += f.data.length;
+    }
+    if (total > DESIGN_MAX_SYNC_BYTES) throw new PayloadTooLargeException('Sync-Paket zu groß');
+    // validate every target before the first write
+    const targets = decoded.map((f) => ({ full: insideRoot(root, f.path), data: f.data }));
+    for (const t of targets) {
+      await mkdir(dirname(t.full), { recursive: true });
+      await writeFile(t.full, t.data);
+    }
+    const keep = new Set(present);
+    let removed = 0;
+    for (const existing of await this.listFiles(root)) {
+      if (keep.has(existing)) continue;
+      await rm(insideRoot(root, existing), { force: true });
+      removed++;
+    }
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, SYNCED), new Date().toISOString());
+    return { written: targets.length, removed };
+  }
+
+  private async listFiles(root: string, rel = ''): Promise<string[]> {
+    const entries = await readdir(join(root, rel), { withFileTypes: true }).catch(() => []);
+    const out: string[] = [];
+    for (const e of entries) {
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) out.push(...(await this.listFiles(root, p)));
+      else if (isSafeDesignPath(p)) out.push(p);
+    }
+    return out;
+  }
+
+  async list(projectKey: string): Promise<DesignList> {
+    const p = await this.board.projectByKey(projectKey);
+    const root = this.root(p.id);
+    const files = await this.listFiles(root);
+    const syncedAt = await readFile(join(root, SYNCED), 'utf8').catch(() => null);
+    const base = `/api/projects/${p.key}/design`;
+    const drafts: DesignDraft[] = [];
+    for (const path of files.filter((f) => extOf(f) === 'html').sort()) {
+      const { id, name } = parseDraftName(path);
+      const stem = path.replace(/\.html$/i, '');
+      const img = files.find((f) => f.startsWith(`${stem}.`) && IMAGE_EXT[extOf(f)]);
+      drafts.push({
+        id,
+        name,
+        path,
+        previewUrl: img ? `${base}/file?path=${encodeURIComponent(img)}` : null,
+        screenshots: await this.shots(p.id, p.key, id),
+      });
+    }
+    return { drafts, syncedAt };
+  }
+
+  private async shots(projectId: string, key: string, draftId: string) {
+    const dir = join(this.shotsRoot(projectId), draftId);
+    const names = await readdir(dir).catch(() => []);
+    const out: { name: string; url: string; createdAt: string }[] = [];
+    for (const name of names.sort()) {
+      const s = await stat(join(dir, name));
+      out.push({
+        name: name.slice(37),
+        url: `/api/projects/${key}/design/${encodeURIComponent(draftId)}/screenshots/${encodeURIComponent(name)}`,
+        createdAt: s.mtime.toISOString(),
+      });
+    }
+    return out;
+  }
+
+  /** HTML of a draft with local stylesheets inlined; shown in a sandboxed iframe via srcdoc. */
+  async draftHtml(projectKey: string, path: string): Promise<{ html: string }> {
+    const p = await this.board.projectByKey(projectKey);
+    const root = this.root(p.id);
+    if (extOf(path) !== 'html') throw new BadRequestException('Nur HTML-Entwürfe');
+    const raw = await readFile(insideRoot(root, path), 'utf8').catch(() => {
+      throw new NotFoundException('Entwurf nicht gefunden');
+    });
+    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    return { html: await inlineStyles(raw, dir, root) };
+  }
+
+  /** Preview images only; anything else is not served raw. */
+  async image(projectKey: string, path: string): Promise<{ stream: ReadStream; mime: string }> {
+    const p = await this.board.projectByKey(projectKey);
+    const mime = IMAGE_EXT[extOf(path)];
+    if (!mime) throw new BadRequestException('Kein Bild');
+    const full = insideRoot(this.root(p.id), path);
+    await stat(full).catch(() => {
+      throw new NotFoundException('Datei nicht gefunden');
+    });
+    return { stream: createReadStream(full), mime };
+  }
+
+  /** Read only: there is no write endpoint for tokens. */
+  async tokens(projectKey: string): Promise<DesignTokens> {
+    const p = await this.board.projectByKey(projectKey);
+    const root = this.root(p.id);
+    const read = (f: string) => readFile(join(root, f), 'utf8').catch(() => null);
+    return { json: await read('tokens.json'), css: await read('tokens.css') };
+  }
+
+  async addScreenshot(
+    projectKey: string,
+    draftId: string,
+    file: { fileName: string; mimeType: string; data: Buffer },
+  ): Promise<{ name: string }> {
+    const p = await this.board.projectByKey(projectKey);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/.test(draftId) || draftId.includes('..'))
+      throw new BadRequestException('Ungültige Kennung');
+    if (!(DESIGN_SHOT_TYPES as readonly string[]).includes(file.mimeType))
+      throw new BadRequestException('Nur PNG, JPEG oder WebP');
+    if (file.data.length > DESIGN_MAX_SHOT_BYTES) throw new PayloadTooLargeException('Datei ist größer als 10 MB');
+    const dir = join(this.shotsRoot(p.id), draftId);
+    await mkdir(dir, { recursive: true });
+    const clean = safeFileName(file.fileName);
+    const ext = file.mimeType.split('/')[1]!;
+    const name = `${randomUUID()}-${IMAGE_EXT[extOf(clean)] ? clean : `${clean}.${ext}`}`;
+    await writeFile(join(dir, name), file.data);
+    return { name };
+  }
+
+  async openScreenshot(projectKey: string, draftId: string, name: string) {
+    const p = await this.board.projectByKey(projectKey);
+    const mime = IMAGE_EXT[extOf(name)];
+    const root = this.shotsRoot(p.id);
+    const full = resolve(root, draftId, name);
+    if (!mime || !full.startsWith(root + sep) || name.includes('/') || name.includes('\\'))
+      throw new NotFoundException('Screenshot nicht gefunden');
+    await stat(full).catch(() => {
+      throw new NotFoundException('Screenshot nicht gefunden');
+    });
+    return { stream: createReadStream(full), mime };
+  }
+}

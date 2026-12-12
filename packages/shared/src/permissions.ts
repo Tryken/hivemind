@@ -30,9 +30,19 @@ const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** Folders agents never touch: dependencies, git internals, Unity caches. */
 const BLOCKED_DIRS = ['node_modules', '.git', 'Library', 'Temp', 'Logs', 'obj'];
 
-/** Developer pushes only the ticket branch, the reviewer only the base branch; everyone else never pushes. */
+/**
+ * HIVE-34: design files only the designer (and the human) may change. Central list; prefix match on the
+ * project-relative path (forward slashes).
+ */
+export const DESIGN_PATHS: readonly string[] = ['design/', 'packages/ui/src/'];
+export function isDesignPath(rel: string): boolean {
+  const norm = rel.replace(/\\/g, '/').replace(/^\.\//, '');
+  return DESIGN_PATHS.some((d) => norm.startsWith(d));
+}
+
+/** Developer and designer push only the ticket branch, the reviewer only the base branch; everyone else never pushes. */
 export function pushTargetFor(role: RunRole, ticketBranch: string, baseBranch: string): string | undefined {
-  if (role === 'developer') return ticketBranch && ticketBranch !== baseBranch ? ticketBranch : undefined;
+  if (role === 'developer' || role === 'designer') return ticketBranch && ticketBranch !== baseBranch ? ticketBranch : undefined;
   if (role === 'reviewer') return baseBranch;
   return undefined;
 }
@@ -54,6 +64,12 @@ export function checkPath(ctx: PermissionContext, p: string, write: boolean): De
   const parts = rel.split(path.sep);
   if (parts.some((part) => BLOCKED_DIRS.includes(part))) return deny(`Ordner gesperrt: ${p}`);
   if (write && rel.endsWith('.meta')) return deny('Unity-.meta-Dateien werden nicht von Agenten geändert');
+  if (write && ctx.role === 'developer' && isDesignPath(rel))
+    return deny(`Design-Dateien ändert nur der Designer: ${p}. Gestaltungsfragen gehen zuerst an den Designer.`);
+  // design/ (Entwürfe) is writable only by the designer (and the human); every other role is locked out.
+  if (write && ctx.role !== 'designer' && parts[0] === 'design')
+    return deny('Der Ordner design/ ist schreibgeschützt (Entwürfe ändert nur der Designer oder der Mensch)');
+  if (write && ctx.role === 'designer' && !isDesignPath(rel)) return deny(`Der Designer ändert nur Design-Dateien: ${p}`);
   return allow;
 }
 
@@ -61,7 +77,7 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
   const c = command.trim();
   if (SHELL_META.test(c)) return deny('Verkettung, Umleitung und Unterbefehle sind nicht erlaubt');
   if (GIT_PUSH.test(c)) {
-    const mayPush = ctx.role === 'reviewer' || (ctx.role === 'developer' && ctx.pushTarget !== ctx.baseBranch);
+    const mayPush = ctx.role === 'reviewer' || ((ctx.role === 'developer' || ctx.role === 'designer') && ctx.pushTarget !== ctx.baseBranch);
     if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
@@ -80,7 +96,7 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
  * Exact matches only, so `pnpm install <pkg>` (adds a dependency) stays behind the allowlist.
  */
 export function builtinCommands(ctx: Pick<PermissionContext, 'role' | 'baseBranch'>): string[] {
-  if (ctx.role !== 'developer' && ctx.role !== 'reviewer') return [];
+  if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return [];
   const base = ctx.baseBranch ? [`git merge origin/${ctx.baseBranch}`, `git merge --no-edit origin/${ctx.baseBranch}`] : [];
   return [
     'git fetch',
@@ -106,12 +122,13 @@ export function decide(ctx: PermissionContext, tool: string, input: Record<strin
     return p ? checkPath(ctx, p, false) : allow; // no path = search in root
   }
   if (WRITE_TOOLS.has(tool)) {
-    if (ctx.role !== 'developer') return deny('Nur der Entwickler darf Dateien ändern');
+    if (ctx.role !== 'developer' && ctx.role !== 'designer') return deny('Nur Entwickler und Designer dürfen Dateien ändern');
     const p = pathOf(input);
     return p ? checkPath(ctx, p, true) : deny('Pfad fehlt');
   }
   if (tool === 'Bash') {
-    if (ctx.role !== 'developer' && ctx.role !== 'reviewer') return deny('Nur Entwickler und Reviewer dürfen Befehle ausführen');
+    if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer')
+      return deny('Nur Entwickler, Designer und Reviewer dürfen Befehle ausführen');
     return typeof input.command === 'string' ? checkCommand(ctx, input.command) : deny('Befehl fehlt');
   }
   return deny(`Werkzeug ${tool} wird nicht unterstützt`);

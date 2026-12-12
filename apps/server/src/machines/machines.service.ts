@@ -31,7 +31,16 @@ export class MachinesService {
     this.requestHandler = handler;
   }
 
+  private readonly handlers = new Map<string, MachineRequestHandler>();
+
+  /** HIVE-33: handlers for single methods that are not tied to a run (e.g. `design.sync`). */
+  registerHandler(method: string, handler: (machineId: string, params: unknown) => Promise<unknown>): void {
+    this.handlers.set(method, (machineId, _method, params) => handler(machineId, params));
+  }
+
   handleRequest(machineId: string, method: string, params: unknown): Promise<unknown> {
+    const own = this.handlers.get(method);
+    if (own) return own(machineId, method, params);
     if (!this.requestHandler) return Promise.reject(new Error('Server nimmt noch keine Anfragen an'));
     return this.requestHandler(machineId, method, params);
   }

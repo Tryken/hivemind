@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { builtinCommands, checkCommand, decide, pushTargetFor, type PermissionContext } from './permissions';
+import { builtinCommands, checkCommand, checkPath, decide, pushTargetFor, type PermissionContext } from './permissions';
 
 const dev: PermissionContext = {
   root: '/work/hm',
@@ -41,8 +41,34 @@ describe('agent permissions', () => {
     expect(decide(dev, 'Edit', {})).toMatchObject({ message: 'Pfad fehlt' });
     expect(decide({ ...dev, tools: ['NotebookEdit'] }, 'NotebookEdit', { notebook_path: 'n.ipynb' })).toEqual(ok);
     expect(decide(cons, 'Edit', { file_path: 'src/a.ts' })).toMatchObject({
-      message: expect.stringMatching(/Nur der Entwickler/),
+      message: expect.stringMatching(/Nur Entwickler und Designer/),
     });
+  });
+
+  it('HIVE-34: design files are writable only by the designer', () => {
+    const des: PermissionContext = { ...dev, role: 'designer', commands: ['git status'] };
+    for (const p of ['design/a.md', 'packages/ui/src/tokens.css', './design/x', 'packages\\ui\\src\\b.ts']) {
+      expect(decide(dev, 'Edit', { file_path: p })).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/nur der Designer/) });
+    }
+    expect(decide(dev, 'Write', { file_path: '/work/hm/design/a.md' }).behavior).toBe('deny');
+    expect(decide(dev, 'Edit', { file_path: 'packages/ui-kit/a.ts' })).toEqual(ok);
+    expect(decide(dev, 'Read', { file_path: 'design/a.md' })).toEqual(ok);
+    expect(decide(des, 'Edit', { file_path: 'design/a.md' })).toEqual(ok);
+    expect(decide(des, 'Write', { file_path: 'packages/ui/src/x.css' })).toEqual(ok);
+    expect(decide(des, 'Edit', { file_path: 'apps/web/src/a.ts' })).toMatchObject({
+      message: expect.stringMatching(/nur Design-Dateien/),
+    });
+    for (const role of ['consultant', 'reviewer'] as const)
+      expect(checkPath({ ...dev, role }, 'design/a.md', true)).toMatchObject({
+        behavior: 'deny',
+        message: expect.stringMatching(/schreibgeschützt/),
+      });
+    expect(checkPath({ ...dev, role: 'reviewer' }, 'design/a.md', false)).toEqual(ok);
+    expect(decide(des, 'Bash', { command: 'git status' })).toEqual(ok);
+    expect(decide(des, 'Bash', { command: 'git push origin HEAD:T-1-x' }).behavior).toBe('deny');
+    expect(decide({ ...des, pushTarget: 'T-1-x', baseBranch: 'dev' }, 'Bash', { command: 'git push origin HEAD:T-1-x' })).toEqual(ok);
+    expect(pushTargetFor('designer', 'T-1-x', 'dev')).toBe('T-1-x');
+    expect(builtinCommands({ role: 'designer' })).toContain('git fetch');
   });
 
   it('runs only allowed commands as developer', () => {

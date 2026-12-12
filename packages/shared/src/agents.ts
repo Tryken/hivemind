@@ -5,10 +5,10 @@ import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
-export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer']);
+export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 /** Every role that can have a run; the orchestrator works on the chat, not on a ticket (F-15). */
-export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'orchestrator']);
+export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
 export const RoleConfigSchema = z.object({
@@ -32,6 +32,8 @@ export const AgentConfigSchema = z.object({
   consultant: RoleConfigSchema,
   developer: RoleConfigSchema,
   reviewer: RoleConfigSchema,
+  /** HIVE-34: the only agent (besides the human) that may change design files */
+  designer: RoleConfigSchema,
   /** Base branch for ticket branches */
   baseBranch: z.string().min(1).default('dev'),
 });
@@ -106,6 +108,15 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     ],
     autoMerge: false,
   },
+  designer: {
+    model: 'sonnet',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
+    maxTurns: 40,
+    maxTokensPerTicket: 0,
+    commands: ['pnpm lint', 'pnpm typecheck', 'pnpm --filter', 'git status', 'git diff', 'git add', 'git commit', 'git log'],
+    autoMerge: false,
+  },
   baseBranch: 'dev',
 };
 
@@ -116,6 +127,7 @@ export const AgentConfigOverrideSchema = z
     consultant: RoleConfigSchema.partial(),
     developer: RoleConfigSchema.partial(),
     reviewer: RoleConfigSchema.partial(),
+    designer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
   })
   .partial();
@@ -131,6 +143,7 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
       consultant: { ...out.consultant, ...o.data.consultant },
       developer: { ...out.developer, ...o.data.developer, autoMerge: false },
       reviewer: { ...out.reviewer, ...o.data.reviewer, autoMerge: false },
+      designer: { ...out.designer, ...o.data.designer, autoMerge: false },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
     };
   }

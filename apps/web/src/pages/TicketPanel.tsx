@@ -3,7 +3,8 @@ import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { Link } from 'react-router-dom';
+import { attachmentUrl, linkDesignRefs, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
 import {
   useAddComment,
   useDeleteTicket,
@@ -35,6 +36,34 @@ const size = (b: number) =>
       ? `${Math.round(b / 1024)} KB`
       : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
 const isImage = (a: Attachment) => /^image\/(png|jpeg|gif|webp)$/.test(a.mimeType);
+
+/** HIVE-34: the designer attaches images named "vorher" and "nachher"; the newest of each is shown side by side. */
+export function pickBeforeAfter(list: Attachment[]): { before: Attachment; after: Attachment } | null {
+  const last = (word: string) => [...list].reverse().find((a) => isImage(a) && a.fileName.toLowerCase().includes(word));
+  const before = last('vorher');
+  const after = last('nachher');
+  return before && after ? { before, after } : null;
+}
+
+function BeforeAfter({ list }: { list: Attachment[] }) {
+  const pair = pickBeforeAfter(list);
+  if (!pair) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Vorher und nachher">
+      <h2 className="heading m-0">Vorher / Nachher</h2>
+      <div className="grid grid-cols-2 gap-2">
+        {([['Vorher', pair.before], ['Nachher', pair.after]] as const).map(([label, a]) => (
+          <figure key={a.id} className="m-0 flex flex-col gap-1">
+            <figcaption className="small text-ink-muted">{label}</figcaption>
+            <a href={attachmentUrl(a)} target="_blank" rel="noreferrer">
+              <img src={attachmentUrl(a)} alt={`${label}: ${a.fileName}`} loading="lazy" className="w-full rounded-md border border-line" />
+            </a>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[] }) {
   const upload = useUpload(ticketKey);
@@ -103,10 +132,26 @@ function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[
 
 const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 
-export function MarkdownView({ source }: { source: string }) {
+/** HIVE-33: with `ticketKey`, "Design: P-02" becomes a link to the project's design page. */
+export function MarkdownView({ source, ticketKey }: { source: string; ticketKey?: string }) {
+  const text = ticketKey ? linkDesignRefs(source, ticketKey.split('-')[0]!) : source;
   return (
     <div className="ab-md">
-      <Markdown remarkPlugins={[remarkGfm]}>{source}</Markdown>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) =>
+            href?.startsWith('/p/') ? (
+              <Link to={href}>{children}</Link>
+            ) : (
+              <a href={href} target="_blank" rel="noreferrer noopener">
+                {children}
+              </a>
+            ),
+        }}
+      >
+        {text}
+      </Markdown>
     </div>
   );
 }
@@ -360,12 +405,13 @@ export function TicketPanel({
                 </div>
               </div>
             ) : t.description ? (
-              <MarkdownView source={t.description} />
+              <MarkdownView source={t.description} ticketKey={t.key} />
             ) : (
               <p className="small m-0 text-ink-muted">Noch keine Beschreibung. Markdown wird unterstützt.</p>
             )}
           </section>
 
+          <BeforeAfter list={detail.data.attachments} />
           <Attachments ticketKey={t.key} list={detail.data.attachments} />
 
           <section className="flex flex-col gap-3">
@@ -412,7 +458,7 @@ export function TicketPanel({
                   ) : c.question ? (
                     <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
                   ) : (
-                    <MarkdownView source={c.body} />
+                    <MarkdownView source={c.body} ticketKey={t.key} />
                   )}
                 </div>
               </motion.div>

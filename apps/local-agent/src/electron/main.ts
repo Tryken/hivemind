@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { syncDesign } from '../design-sync';
 import { hostname, platform } from 'node:os';
 import WebSocket from 'ws';
 import { dirname, join } from 'node:path';
@@ -65,9 +66,52 @@ function saveToken(t: string) {
   writeFileSync(tokenFile(), safeStorage.encryptString(t), { mode: 0o600 });
 }
 
+/** HIVE-33: design/ of every known repo goes to the server (delta, over the tunnel) on change and on connect. */
+const designStore: HashStore = {
+  load: async (key) => readAllHashes()[key] ?? {},
+  save: async (key, hashes) => writeFileSync(docHashFile(), JSON.stringify({ ...readAllHashes(), [key]: hashes })),
+};
+const designWatchers = new Map<string, { close: () => void }>();
+const designTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function syncDesignNow(repo: string, force = false) {
+  if (!tunnel || state !== 'online') return Promise.resolve({ sent: 0, skipped: 0 });
+  return syncDesign({
+    repoPath: repo,
+    store: designStore,
+    force,
+    request: (method, params) => (tunnel ? tunnel.request(method, params, 60_000) : Promise.reject(new Error('Keine Verbindung'))),
+  });
+}
+
+function watchDesign(repo: string) {
+  if (designWatchers.has(repo) || !existsSync(join(repo, 'design'))) return;
+  try {
+    const w = watch(join(repo, 'design'), { recursive: true }, () => {
+      clearTimeout(designTimers.get(repo));
+      designTimers.set(
+        repo,
+        setTimeout(() => void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e)), 1500),
+      );
+    });
+    designWatchers.set(repo, w);
+  } catch (e) {
+    console.warn('design/ wird nicht beobachtet:', e);
+  }
+}
+
+function syncAllDesigns() {
+  for (const repo of knownRepos) {
+    watchDesign(repo);
+    void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
+  }
+}
+
 function setState(next: ConnectionState) {
+  const wasOnline = state === 'online';
   state = next;
   if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
+  if (next === 'online' && !wasOnline) setTimeout(syncAllDesigns, 500);
   refreshTray();
   win?.webContents.send('tunnel:state', state);
 }
@@ -195,6 +239,11 @@ function startTunnel() {
           force: p.force === true,
         });
       },
+      'design.collect': (params) => {
+        const p = params as { repoPath?: unknown; force?: boolean };
+        if (typeof p?.repoPath !== 'string') throw new Error('repoPath fehlt');
+        return syncDesignNow(p.repoPath, p.force === true);
+      },
       'run.start': (params) => {
         rememberRepo(params);
         return runner.start(params);
@@ -222,9 +271,13 @@ function loadRepos(): string[] {
 }
 function rememberRepo(params: unknown) {
   const p = (params as { repoPath?: unknown } | null)?.repoPath;
-  if (typeof p !== 'string' || !p || knownRepos.includes(p)) return;
-  knownRepos = [...knownRepos, p].slice(-20);
-  writeFileSync(reposFile(), JSON.stringify(knownRepos));
+  if (typeof p !== 'string' || !p) return;
+  if (!knownRepos.includes(p)) {
+    knownRepos = [...knownRepos, p].slice(-20);
+    writeFileSync(reposFile(), JSON.stringify(knownRepos));
+  }
+  watchDesign(p);
+  void syncDesignNow(p).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
 }
 
 let knownRepos: string[] = [];
