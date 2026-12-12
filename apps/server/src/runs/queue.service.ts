@@ -137,6 +137,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       await this.publishState();
     }
     const running = new Map<string, number>();
+    const nonReview = new Map<string, number>();
     for (const run of await this.runs.queued()) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
@@ -154,7 +155,17 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       if (project.paused) continue; // a paused project still answers in the chat
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       if (busy >= project.maxParallelAgents) continue;
-      if (await this.dispatch(run, project, onServer)) running.set(project.id, busy + 1);
+      // HIVE-76: with a reserved review slot the other roles may use all slots but one
+      const reserved = project.reserveReviewSlot && project.maxParallelAgents > 1 && run.role !== 'reviewer';
+      if (reserved) {
+        const others = nonReview.get(project.id) ?? (await this.runs.countRunningNonReview(project.id));
+        nonReview.set(project.id, others);
+        if (others >= project.maxParallelAgents - 1) continue;
+      }
+      if (await this.dispatch(run, project, onServer)) {
+        running.set(project.id, busy + 1);
+        if (run.role !== 'reviewer' && nonReview.has(project.id)) nonReview.set(project.id, nonReview.get(project.id)! + 1);
+      }
     }
   }
 

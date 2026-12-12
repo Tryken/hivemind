@@ -175,6 +175,8 @@ export class McpToolsService {
           turns: r.live?.turns ?? 0,
           tokens: r.live ? { neu: r.live.inputTokens + r.live.outputTokens, cache: r.live.cacheTokens } : null,
           waitReason: r.waitReason,
+          queueRank: r.queueRank,
+          queueReason: r.queueReason,
           live: r.live ?? null, // HIVE-51: incl. live.progress (percent, doing, next)
         }));
       },

@@ -46,7 +46,7 @@ export const boardApi = {
     api<Comment[]>(`/tickets/${ticketKey}/comments?before=${beforeId}`),
   createColumn: (projectKey: string, name: string) =>
     api<Column>(`/projects/${projectKey}/columns`, { method: 'POST', body: { name } }),
-  updateColumn: (id: string, input: { name?: string; position?: number }) =>
+  updateColumn: (id: string, input: { name?: string; position?: number; queuePriority?: number }) =>
     api<Column[]>(`/columns/${id}`, { method: 'PATCH', body: input }),
   deleteColumn: (id: string) => api<void>(`/columns/${id}`, { method: 'DELETE' }),
   unsplitTicket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}/unsplit`, { method: 'POST' }),

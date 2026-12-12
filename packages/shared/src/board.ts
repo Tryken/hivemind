@@ -38,6 +38,8 @@ export const ProjectSchema = z.object({
   repoPath: z.string().nullable(),
   maxParallelAgents: z.number().int(),
   runLocation: RunLocationSchema,
+  /** HIVE-76: keep one slot free for reviews */
+  reserveReviewSlot: z.boolean().optional(),
   /** HIVE-3: project override of the archive delay in days; null = global value */
   archiveAfterDays: z.number().int().min(1).nullable().optional(),
   createdAt: iso,
@@ -66,11 +68,17 @@ export const ColumnSchema = z.object({
   name: z.string(),
   position: z.number().int(),
   triggerRole: AgentRoleSchema.nullable(),
+  /** HIVE-76: queue rank of this column's agent runs; higher starts first */
+  queuePriority: z.number().int().default(0),
 });
 export type Column = z.infer<typeof ColumnSchema>;
 export const CreateColumnInputSchema = z.object({ name: z.string().trim().min(1).max(40) });
 export const UpdateColumnInputSchema = z
-  .object({ name: z.string().trim().min(1).max(40), position: z.number().int().min(0) })
+  .object({
+    name: z.string().trim().min(1).max(40),
+    position: z.number().int().min(0),
+    queuePriority: z.number().int().min(0).max(1000),
+  })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
 export type CreateColumnInput = z.infer<typeof CreateColumnInputSchema>;
@@ -268,6 +276,7 @@ export const UpdateProjectInputSchema = z
     projectDoc: z.string().max(40_000),
     maxParallelAgents: z.number().int().min(1).max(8),
     runLocation: RunLocationSchema,
+    reserveReviewSlot: z.boolean(),
     archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
   })
   .partial()

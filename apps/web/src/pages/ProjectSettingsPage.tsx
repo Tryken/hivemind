@@ -9,7 +9,7 @@ import {
   type ClaudeTokenStatus,
   type ProjectSettings,
 } from '@ab/shared';
-import { boardApi, keys, useGlobalSettings, useProjectSettings } from '../api/board';
+import { boardApi, keys, useBoard, useGlobalSettings, useProjectSettings } from '../api/board';
 import { useMachines } from '../api/machines';
 import { useRebuildState, useStartRebuild } from '../api/docs';
 import { ApiError } from '../api/client';
@@ -138,6 +138,51 @@ function GlobalArchiveSetting() {
   );
 }
 
+/** HIVE-76: queue rank per agent column; higher starts first. Saved on leaving the field. */
+function QueuePriorityFields({ projectKey }: { projectKey: string }) {
+  const qc = useQueryClient();
+  const board = useBoard(projectKey);
+  const cols = (board.data?.columns ?? []).filter((c) => c.triggerRole);
+  if (!cols.length) return null;
+  const save = async (id: string, value: string) => {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 0 || n > 1000) return toast.error('Ungültiger Wert', 'Gib eine ganze Zahl von 0 bis 1000 ein');
+    try {
+      await boardApi.updateColumn(id, { queuePriority: n });
+      await qc.invalidateQueries({ queryKey: keys.board(projectKey) });
+      toast.success('Priorität gespeichert');
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    }
+  };
+  return (
+    <Field
+      label="Warteschlange: Priorität je Spalte"
+      hint="Höhere Zahl startet zuerst. Standard: je weiter rechts, desto wichtiger (Review vor Bereit vor Neu)."
+    >
+      <div className="flex flex-col gap-2">
+        {cols.map((c) => (
+          <label key={c.id} className="flex items-center gap-3">
+            <span className="w-40">{c.name}</span>
+            <Input
+              aria-label={`Priorität ${c.name}`}
+              type="number"
+              min={0}
+              max={1000}
+              step={1}
+              defaultValue={c.queuePriority}
+              onBlur={(e) => {
+                if (e.currentTarget.value !== String(c.queuePriority)) void save(c.id, e.currentTarget.value);
+              }}
+              className="w-24"
+            />
+          </label>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
 function SettingsForm({ settings }: { settings: ProjectSettings }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -158,6 +203,7 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
       maxParallelAgents: Number(f.get('maxParallelAgents')),
       runLocation: String(f.get('runLocation') ?? 'local'),
       paused: f.get('paused') === 'on',
+      reserveReviewSlot: f.get('reserveReviewSlot') === 'on',
       projectDoc: String(f.get('projectDoc')),
       archiveAfterDays: String(f.get('archiveAfterDays')).trim() ? Number(f.get('archiveAfterDays')) : null,
     });
@@ -230,6 +276,18 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
           Projekt pausieren <span className="text-ink-muted">· Agenten starten keine neuen Tickets</span>
         </span>
       </label>
+      <label className="flex items-center gap-[10px]">
+        <input
+          name="reserveReviewSlot"
+          type="checkbox"
+          defaultChecked={settings.reserveReviewSlot ?? false}
+          className="h-4 w-4 accent-accent"
+        />
+        <span>
+          Platz für Reviews freihalten <span className="text-ink-muted">· ab 2 Agenten, andere Rollen nutzen höchstens einen Platz weniger</span>
+        </span>
+      </label>
+      <QueuePriorityFields projectKey={settings.key} />
       <Field
         label="Archivieren nach (Tage)"
         hint={`Tickets in Fertig wandern nach so vielen Tagen ins Archiv. Leer = globaler Wert (aktuell ${globalDays ?? '…'} Tage).`}

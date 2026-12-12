@@ -59,6 +59,7 @@ export const toProject = (p: ProjectRow): Project => ({
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
   runLocation: p.runLocation === 'server' ? 'server' : 'local',
+  reserveReviewSlot: p.reserveReviewSlot,
   archiveAfterDays: p.archiveAfterDays,
   createdAt: p.createdAt.toISOString(),
 });
@@ -68,6 +69,7 @@ const toColumn = (c: ColumnRow): Column => ({
   name: c.name,
   position: c.position,
   triggerRole: c.triggerRole,
+  queuePriority: c.queuePriority,
 });
 export const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticket => ({
   id: t.id,
@@ -199,7 +201,7 @@ export class BoardService implements OnModuleInit {
       await tx
         .insert(boardColumns)
         .values(
-          DEFAULT_COLUMNS.map((c, i) => ({ projectId: p!.id, name: c.name, triggerRole: c.triggerRole, position: i })),
+          DEFAULT_COLUMNS.map((c, i) => ({ projectId: p!.id, name: c.name, triggerRole: c.triggerRole, position: i, queuePriority: i })),
         );
       return p!;
     });
@@ -286,7 +288,7 @@ export class BoardService implements OnModuleInit {
       .where(eq(boardColumns.projectId, p.id))) as [{ n: number }];
     const [c] = await this.db
       .insert(boardColumns)
-      .values({ projectId: p.id, name: input.name, position: Number(n) })
+      .values({ projectId: p.id, name: input.name, position: Number(n), queuePriority: Number(n) })
       .returning();
     return this.emitColumn(c!);
   }
@@ -300,13 +302,17 @@ export class BoardService implements OnModuleInit {
       .orderBy(asc(boardColumns.position));
     const order = siblings.filter((c) => c.id !== id);
     const target = Math.min(input.position ?? col.position, order.length);
-    order.splice(target, 0, { ...col, name: input.name ?? col.name });
+    order.splice(target, 0, {
+      ...col,
+      name: input.name ?? col.name,
+      queuePriority: input.queuePriority ?? col.queuePriority,
+    });
     const changed = await this.db.transaction(async (tx) =>
       Promise.all(
         order.map(async (c, position) => {
           const [row] = await tx
             .update(boardColumns)
-            .set({ position, name: c.name })
+            .set({ position, name: c.name, queuePriority: c.queuePriority })
             .where(eq(boardColumns.id, c.id))
             .returning();
           return row!;

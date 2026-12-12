@@ -233,6 +233,7 @@ describe('Board columns and attachments', () => {
         name: (body as { name: string }).name,
         position: 2,
         triggerRole: null,
+        queuePriority: 2,
       }),
       'PATCH /columns/:id': () => [],
       'DELETE /columns/:id': () => status(409, 'Die Spalte enthält noch Tickets'),
