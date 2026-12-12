@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT_CONFIG, type RunStart } from './agents';
 import {
   boardToolNames,
+  boardToolNamesFor,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -84,6 +85,9 @@ const abortable = (o: Record<string, unknown>) => (o.abortController as AbortCon
 describe('RunManager', () => {
   it('helpers', () => {
     expect(boardToolNames).toContain('mcp__board__ask_user');
+    expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__attach_file');
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__update_ticket');
+    expect(boardToolNamesFor('developer')).toEqual(boardToolNames);
     expect(mimeOf('a.PNG')).toBe('image/png');
     expect(mimeOf('a.bin')).toBe('application/octet-stream');
     expect(toMs(undefined)).toBeUndefined();

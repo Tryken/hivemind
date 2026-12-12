@@ -88,10 +88,11 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   reviewer: {
     model: 'sonnet',
     prompt: '',
-    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    tools: ['Read', 'Grep', 'Bash'],
     maxTurns: 40,
     maxTokensPerTicket: 500_000,
     commands: [
+      'pnpm verify',
       'pnpm test',
       'pnpm test:cov',
       'pnpm lint',
@@ -351,7 +352,12 @@ export function answersAsText(q: AskUserInput, answers: Answers): string {
 // ---------- board tools (F-12), machine → server requests ----------
 export const BoardToolSchemas = {
   'board.get_ticket': z.object({ runId: z.string() }),
-  'board.comment': z.object({ runId: z.string(), body: z.string().min(1).max(20_000) }),
+  'board.comment': z.object({
+    runId: z.string(),
+    body: z.string().min(1).max(20_000),
+    summary: z.string().trim().max(200).optional(),
+  }),
+  'board.get_comment': z.object({ runId: z.string(), id: z.string().min(1).max(100) }),
   'board.update_ticket': z.object({
     runId: z.string(),
     title: z.string().trim().min(1).max(200).optional(),

@@ -224,6 +224,7 @@ export class ActivityRecorder {
 
 const BOARD_TOOLS = [
   'get_ticket',
+  'get_comment',
   'comment',
   'update_ticket',
   'set_points',
@@ -237,6 +238,24 @@ const BOARD_TOOLS = [
   'record_decision',
 ];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
+/** HIVE-60: each role only gets the board tools it needs; the developer gets all */
+const ROLE_BOARD_TOOLS: Record<string, string[]> = {
+  consultant: [
+    'get_ticket',
+    'get_comment',
+    'comment',
+    'update_ticket',
+    'set_points',
+    'move_status',
+    'ask_user',
+    'report_progress',
+    'search_docs',
+    'expand_doc',
+  ],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress'],
+};
+export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
+export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
 const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
@@ -414,7 +433,7 @@ export class RunManager {
           tools: p.config.tools,
           allowedTools: orchestrator
             ? orchestratorToolNames
-            : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
+            : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
           canUseTool: async (name: string, input: Record<string, unknown>) => {
             const verdict = decide(ctx, name, input);
@@ -581,12 +600,28 @@ export class RunManager {
     };
   }
 
-  private tools(sdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
+  private tools(realSdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
     const call = this.caller(p);
     const s = z.string();
+    // HIVE-60: register only the tools the role needs (every description costs tokens in every turn)
+    const allow = new Set(boardToolsFor(p.role));
+    const sdk = {
+      tool: (name: string, ...rest: unknown[]) =>
+        allow.has(name) ? (realSdk.tool as (...a: unknown[]) => unknown)(name, ...rest) : null,
+    };
     return [
-      sdk.tool('get_ticket', 'Read the current ticket with comments.', {}, () => call('board.get_ticket')),
-      sdk.tool('comment', 'Add a short German comment for the user.', { body: s }, (a) => call('board.comment', a)),
+      sdk.tool('get_ticket', 'Read the ticket. Older agent comments come as one-line summaries with id.', {}, () =>
+        call('board.get_ticket'),
+      ),
+      sdk.tool('get_comment', 'Load one older agent comment in full by id.', { id: s }, (a) =>
+        call('board.get_comment', a),
+      ),
+      sdk.tool(
+        'comment',
+        'Add a short German comment. summary: one line (max 160 chars) that stands in for it in later contexts.',
+        { body: s, summary: s.max(200).optional() },
+        (a) => call('board.comment', a),
+      ),
       sdk.tool(
         'update_ticket',
         'Replace title and/or description (Markdown).',
@@ -680,7 +715,7 @@ export class RunManager {
           return r;
         },
       ),
-    ];
+    ].filter((t) => t !== null);
   }
 }
 
