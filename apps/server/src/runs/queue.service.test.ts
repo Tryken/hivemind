@@ -124,6 +124,14 @@ describe('QueueService edge cases', () => {
     expect(runs.claim).not.toHaveBeenCalled();
   });
 
+  it('takes a valid project agentConfig and ignores an invalid one', () => {
+    const { q } = make(async () => ({}));
+    const fileMerge = (q as unknown as { fileMerge: (p: object, r: string) => { projectConfig: object } }).fileMerge.bind(q);
+    expect(fileMerge({ agentConfig: { baseBranch: 'main' } }, 'developer').projectConfig).toEqual({ baseBranch: 'main' });
+    expect(fileMerge({ agentConfig: { baseBranch: 5 } }, 'developer').projectConfig).toEqual({});
+    expect(fileMerge({ agentConfig: null }, 'developer').projectConfig).toEqual({});
+  });
+
   it('hands over nothing for runs without a ticket', async () => {
     const { q } = make(async () => ({}));
     await expect(q.handOver({ ticketId: null } as never)).resolves.toBeUndefined();
