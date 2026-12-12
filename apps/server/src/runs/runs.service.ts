@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_CONFIG,
   SUMMARY_MAX,
   mergeAgentConfig,
+  pickModel,
   type AgentRun,
   type ReportProgressInput,
   type RunFinished,
@@ -93,7 +94,7 @@ export class RunsService {
     const config = await this.configFor(ticket.projectId);
     const [row] = await this.db
       .insert(agentRuns)
-      .values({ ticketId, projectId: ticket.projectId, role, model: config[role].model, status: 'queued' })
+      .values({ ticketId, projectId: ticket.projectId, role, model: pickModel(config, role, ticket.storyPoints), status: 'queued' })
       .returning();
     await this.db.update(tickets).set({ assignedRole: role }).where(eq(tickets.id, ticketId));
     return toRun(this.publish(row!));

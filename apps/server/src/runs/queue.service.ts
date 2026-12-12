@@ -218,7 +218,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       runId: run.id,
       role,
       ticketKey: key,
-      config: config[role],
+      config: { ...config[role], model: run.model },
       baseBranch: config.baseBranch,
       branch,
       repoPath,

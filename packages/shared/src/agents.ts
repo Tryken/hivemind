@@ -11,8 +11,24 @@ export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
+/** HIVE-29: from `minPoints` story points on, the run uses `model` instead of the role default. */
+export const ModelTierSchema = z.object({
+  minPoints: z
+    .number()
+    .int()
+    .min(1)
+    .refine((n) => (STORY_POINTS as readonly number[]).includes(n), 'Schwelle muss ein Storypunkt-Wert sein'),
+  model: z.string().min(1),
+});
+export type ModelTier = z.infer<typeof ModelTierSchema>;
+
 export const RoleConfigSchema = z.object({
   model: z.string().min(1),
+  /** Stronger models for bigger tickets; empty = always `model`. Thresholds are unique. */
+  modelTiers: z
+    .array(ModelTierSchema)
+    .default([])
+    .refine((l) => new Set(l.map((t) => t.minPoints)).size === l.length, 'Doppelte Schwellen'),
   /** Extra instructions appended to the built-in role prompt. Keep short: every run pays for it. */
   prompt: z.string().max(4000).default(''),
   /** Claude Code tools besides the board tools, e.g. Read, Grep, Edit, Bash */
@@ -40,6 +56,7 @@ export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   orchestrator: {
     model: 'opus',
+    modelTiers: [],
     prompt: '',
     tools: [],
     maxTurns: 20,
@@ -49,6 +66,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   consultant: {
     model: 'haiku',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep'],
     maxTurns: 10,
@@ -58,6 +76,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   developer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 80,
@@ -87,6 +106,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   reviewer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Bash'],
     maxTurns: 40,
@@ -134,6 +154,15 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
     };
   }
   return out;
+}
+
+/** HIVE-29: highest tier with `minPoints <= points` wins, else the role default; no points = default. */
+export function pickModel(config: AgentConfig, role: RunRole, points: number | null | undefined): string {
+  const r = config[role];
+  if (points == null) return r.model;
+  let best: ModelTier | undefined;
+  for (const t of r.modelTiers ?? []) if (t.minPoints <= points && (!best || t.minPoints > best.minPoints)) best = t;
+  return best?.model ?? r.model;
 }
 
 /** F-06: `<KEY>-<n>-<slug>`, ASCII, max ~60 chars */
