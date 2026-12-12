@@ -14,6 +14,7 @@ F-08 Question form: agent tool `ask_user({questions[]})`; types single|multi|sel
 ## Agents
 
 F-10 Roles: Orchestrator (chat, creates/starts/stops tickets), Consultant (cheap model, refines stories, estimates points, lists files, asks questions), Developer (implements in branch, tests, screenshots → attachments, records decisions).
+F-11 (HIVE-34) Role `designer`: only designer and human write design files (`DESIGN_PATHS` in shared permissions: `design/`, `packages/ui/src/`); flow column "Design" → "Freigabe" (human) → "Bereit".
 F-11 Runner: fresh process per ticket run (Agent SDK). Minimal system prompt, only needed tools, MCP: board-tools + codegraph (+ unity-mcp if project). Context = prompt + project doc + ticket. No shared chat history.
 F-12 Board tools (MCP, served by local app, proxied to server): get_ticket, list_tickets(summary), update_ticket, comment, attach_file, set_points, move_status, ask_user, record_decision, search_docs, expand_doc.
 F-13 Queue: per project parallel limit; global awareness of shared 5h limit (local + server runners). On limit: pause queue, running agents write state to ticket, auto-resume at reset, board shows pause + resume time. Manual pause per project.

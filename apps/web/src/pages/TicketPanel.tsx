@@ -36,6 +36,34 @@ const size = (b: number) =>
       : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
 const isImage = (a: Attachment) => /^image\/(png|jpeg|gif|webp)$/.test(a.mimeType);
 
+/** HIVE-34: the designer attaches images named "vorher" and "nachher"; the newest of each is shown side by side. */
+export function pickBeforeAfter(list: Attachment[]): { before: Attachment; after: Attachment } | null {
+  const last = (word: string) => [...list].reverse().find((a) => isImage(a) && a.fileName.toLowerCase().includes(word));
+  const before = last('vorher');
+  const after = last('nachher');
+  return before && after ? { before, after } : null;
+}
+
+function BeforeAfter({ list }: { list: Attachment[] }) {
+  const pair = pickBeforeAfter(list);
+  if (!pair) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Vorher und nachher">
+      <h2 className="heading m-0">Vorher / Nachher</h2>
+      <div className="grid grid-cols-2 gap-2">
+        {([['Vorher', pair.before], ['Nachher', pair.after]] as const).map(([label, a]) => (
+          <figure key={a.id} className="m-0 flex flex-col gap-1">
+            <figcaption className="small text-ink-muted">{label}</figcaption>
+            <a href={attachmentUrl(a)} target="_blank" rel="noreferrer">
+              <img src={attachmentUrl(a)} alt={`${label}: ${a.fileName}`} loading="lazy" className="w-full rounded-md border border-line" />
+            </a>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[] }) {
   const upload = useUpload(ticketKey);
   const input = useRef<HTMLInputElement>(null);
@@ -366,6 +394,7 @@ export function TicketPanel({
             )}
           </section>
 
+          <BeforeAfter list={detail.data.attachments} />
           <Attachments ticketKey={t.key} list={detail.data.attachments} />
 
           <section className="flex flex-col gap-3">

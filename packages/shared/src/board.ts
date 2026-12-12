@@ -80,6 +80,8 @@ export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentRoleSchema> | null }[] = [
   { name: 'Neu', triggerRole: 'consultant' },
   { name: 'Rückfrage', triggerRole: null },
+  { name: 'Design', triggerRole: 'designer' },
+  { name: 'Freigabe', triggerRole: null }, // HIVE-34: you approve design changes here
   { name: 'Bereit', triggerRole: 'developer' },
   { name: 'In Arbeit', triggerRole: null },
   { name: 'Review', triggerRole: 'reviewer' },

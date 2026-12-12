@@ -42,6 +42,7 @@ const ROLE_NAME: Record<RunnableRole, string> = {
   consultant: 'Consultant',
   developer: 'Entwickler',
   reviewer: 'Reviewer',
+  designer: 'Designer',
 };
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',

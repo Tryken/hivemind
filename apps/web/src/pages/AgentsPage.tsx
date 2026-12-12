@@ -15,6 +15,7 @@ const ROLE: Record<ActiveRun['role'], string> = {
   consultant: 'Consultant',
   developer: 'Entwickler',
   reviewer: 'Reviewer',
+  designer: 'Designer',
 };
 const ORDER: Record<ActiveRun['status'], number> = { running: 0, waiting: 1, queued: 2, done: 3, failed: 3, stopped: 3 };
 
