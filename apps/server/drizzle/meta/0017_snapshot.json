@@ -1,5 +1,5 @@
 {
-  "id": "6ae709c6-77e9-471f-8a8a-9fb45c770fd7",
+  "id": "dfe0987b-4e63-482c-8d2a-7d12823d156c",
   "prevId": "18bbef9d-ffb2-4441-9d20-03fb7cff0ddf",
   "version": "7",
   "dialect": "postgresql",
@@ -1025,37 +1025,18 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "agents_file": {
+          "name": "agents_file",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "max_parallel_agents": {
           "name": "max_parallel_agents",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 1
-        },
-        "min_parallel_agents": {
-          "name": "min_parallel_agents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "override_parallel_agents": {
-          "name": "override_parallel_agents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_day": {
-          "name": "override_day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "daily_token_budget": {
-          "name": "daily_token_budget",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "paused": {
           "name": "paused",

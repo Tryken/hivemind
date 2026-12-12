@@ -78,6 +78,8 @@ export const projects = pgTable('projects', {
   repoUrl: text('repo_url'),
   projectDoc: text('project_doc').notNull().default(''),
   agentConfig: jsonb('agent_config').notNull().default({}),
+  /** HIVE-38: what the app found in agents.yaml at the last run (AgentsFileState + readAt); null = never reported */
+  agentsFile: jsonb('agents_file'),
   maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
   /** HIVE-77: lower bound of the agent count; the migration sets it to the old max */
   minParallelAgents: integer('min_parallel_agents').notNull().default(1),

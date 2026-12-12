@@ -113,6 +113,9 @@ describe('agent runs, queue and board tools', () => {
     expect(start).toMatchObject({ role: 'consultant', ticketKey: 'HM-1', branch: 'HM-1-token-pro-story' });
     expect(start.prompt).toContain('# Hivemind');
     expect(start.systemPrompt).toContain('Consultant');
+    // HIVE-38: the app merges agents.yaml itself, so it gets the raw project override and the prompt template
+    expect(start.projectConfig).toEqual({});
+    expect(start.systemPromptTemplate).toContain('Consultant');
     expect((await runs('HM-1'))[0]!.status).toBe('running');
 
     const id = start.runId;

@@ -16,7 +16,11 @@ import {
   isPersistentGrantable,
   narrowLegacyCommands,
   DEFAULT_AGENT_CONFIG,
+  configSources,
   mergeAgentConfig,
+  resolveAgentConfig,
+  StoredAgentsFileSchema,
+  type AgentsFileState,
   type AgentRole,
   type Answers,
   type StoredQuestion,
@@ -277,7 +281,26 @@ export class BoardService implements OnModuleInit {
 
   async projectSettings(key: string): Promise<ProjectSettings> {
     const p = await this.projectByKey(key);
-    return { ...toProject(p), projectDoc: p.projectDoc };
+    const stored = StoredAgentsFileSchema.safeParse(p.agentsFile);
+    const file = stored.success ? stored.data : null;
+    const fileConfig = file?.status === 'ok' ? file.config : undefined;
+    return {
+      ...toProject(p),
+      projectDoc: p.projectDoc,
+      agentConfig: {
+        effective: resolveAgentConfig(fileConfig, p.agentConfig),
+        sources: configSources(fileConfig, p.agentConfig),
+        file,
+      },
+    };
+  }
+
+  /** HIVE-38: remembers what the app found in agents.yaml (for the settings page) */
+  async saveAgentsFile(projectId: string, state: AgentsFileState): Promise<void> {
+    await this.db
+      .update(projects)
+      .set({ agentsFile: { ...state, readAt: new Date().toISOString() } })
+      .where(eq(projects.id, projectId));
   }
 
   /** HIVE-29: effective default model and story point tiers per role (project settings over defaults). */
