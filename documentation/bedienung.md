@@ -6,6 +6,14 @@ Beim allerersten Aufruf legst du dein Konto an (Benutzername, Passwort mit minde
 
 Nach fünf falschen Passwörtern oder Codes ist die Anmeldung für 15 Minuten gesperrt.
 
+## Navigation
+
+Links liegt die Seitenleiste (Hauptnavigation) mit Projekte, Board, Chat, Docs, Einstellungen, Agenten, Rechner, Server (nur Admin), Sicherheit und Abmelden. Board, Chat, Docs und Einstellungen gehören zu einem Projekt und sind ausgegraut, solange du kein Projekt geöffnet hast. Die aktuelle Seite ist hervorgehoben.
+
+Unten zeigt die Seitenleiste das 5h-Fenster (laufende und wartende Läufe, Limit- oder Update-Pause) und den Serverstatus. Mit dem Pfeil-Button oben klappst du die Leiste ein; dann bleiben nur die Symbole, der Name erscheint als Tooltip. Die Wahl bleibt im Browser gespeichert. Auf schmalen Fenstern (unter 768 Pixel) startet die Leiste eingeklappt und legt sich beim Ausklappen über den Inhalt. Mit Escape oder einem Klick daneben schließt du sie wieder.
+
+Die Kopfzeile enthält nur noch die Suche (Strg K), die Benachrichtigungen und den Theme-Wechsel.
+
 ## Projekte
 
 Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schritte, mit **Zurück** kommst du ohne Datenverlust zu früheren Schritten:
