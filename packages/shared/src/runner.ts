@@ -270,14 +270,15 @@ export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role)
 /** HIVE-60: rough token estimate (about 4 characters per token) */
 const tokensOfChars = (n: number): number => Math.ceil(n / 4);
 
-/**
- * HIVE-60: what the base context of a run is made of, as one log line (estimate, chars / 4).
- * The prompt is split at its headings: project doc, ticket, thread of comments.
- */
 /** HIVE-68: setup note text that says the run continues without `pnpm install` */
 export const DEPS_MISSING_MARKER = 'ohne Install weiter';
 export const DEPS_MISSING_HINT =
   'Hinweis: Die Einrichtung konnte die Abhängigkeiten nicht installieren, sie könnten fehlen. Du darfst `pnpm install --frozen-lockfile` selbst ausführen.';
+
+/**
+ * HIVE-60: what the base context of a run is made of, as one log line (estimate, chars / 4).
+ * The prompt is split at its headings: project doc, ticket, thread of comments.
+ */
 
 export function contextBreakdown(p: { systemPrompt: string; prompt: string }, toolChars: number): { summary: string; detail: string } {
   const at = (marker: string): number => {

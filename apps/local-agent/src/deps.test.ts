@@ -25,7 +25,11 @@ describe('installDeps', () => {
     const io = memIo({ 'pnpm-lock.yaml': LOCK });
     const notes: string[] = [];
     expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), io)).toBeNull();
-    expect(notes).toEqual([expect.stringMatching(/^installiert Abhängigkeiten/), 'Abhängigkeiten installiert']);
+    expect(notes).toEqual([
+      expect.stringMatching(/^installiert Abhängigkeiten/),
+      'Import-Methode: hardlink',
+      'Abhängigkeiten installiert',
+    ]);
     expect(run).toHaveBeenCalledWith('pnpm', INSTALL_ARGS, expect.objectContaining({ cwd: '/w', shell: false }));
     const env = (run.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
     expect(env).toMatchObject({ CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' });
@@ -149,7 +153,7 @@ describe('installDeps', () => {
     const io = memIo({ 'pnpm-lock.yaml': LOCK, '.hm-lock-hash': 'old' });
     const ex = has('pnpm-lock.yaml', 'node_modules');
     expect(await installDeps('/w', () => Promise.reject(new Error('offline')), ex, 'linux', undefined, io)).toMatch(
-      /fehlgeschlagen: offline/,
+      /fehlgeschlagen.*: offline/,
     );
     expect(await installDeps('/w', () => Promise.reject('kaputt'), ex, 'linux', undefined, io)).toMatch(/kaputt/);
     expect(io.files['.hm-lock-hash']).toBe('old');
