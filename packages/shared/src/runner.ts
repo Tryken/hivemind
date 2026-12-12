@@ -29,8 +29,41 @@ import {
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
 export const CODEGRAPH_SERVER = 'codegraph';
-/** `mcp__<server>` allows every tool of that server */
-export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}`];
+/** HIVE-69: the prompts only use codegraph_explore; the other CodeGraph tools are removed from the context */
+export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}__codegraph_explore`];
+export const codegraphDisallowedTools = [
+  'search',
+  'context',
+  'callers',
+  'callees',
+  'impact',
+  'node',
+  'status',
+  'files',
+  'trace',
+  'overview',
+].map((t) => `mcp__${CODEGRAPH_SERVER}__codegraph_${t}`);
+
+/** HIVE-69: tools to remove from the model's context (disallowed, not just not allowed) */
+export function disallowedToolsFor(role: string, codegraphOk: boolean): string[] {
+  if (role === 'orchestrator') return [];
+  const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
+    .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
+    .filter((t) => !boardToolsFor(role).includes(t))
+    .map((t) => `mcp__board__${t}`);
+  return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
+}
+
+/** HIVE-69: one log line from SDK getContextUsage (categories with tokens), e.g. "System-Prompt 3000 · MCP-Werkzeuge 9000" */
+export function contextUsageLine(u: unknown): { summary: string; detail?: string } {
+  const r = (u ?? {}) as { totalTokens?: number; categories?: { name?: string; tokens?: number }[]; mcpTools?: { name?: string; serverName?: string; tokens?: number }[]; memoryFiles?: { path?: string; tokens?: number }[] };
+  const cats = (r.categories ?? []).filter((c) => (c.tokens ?? 0) > 0).map((c) => `${c.name} ${c.tokens}`);
+  const detail = [
+    ...(r.mcpTools ?? []).map((t) => `MCP ${t.serverName ?? ''} ${t.name}: ${t.tokens}`),
+    ...(r.memoryFiles ?? []).map((m) => `Memory ${m.path}: ${m.tokens}`),
+  ].join('\n');
+  return { summary: `Kontext (SDK): ${r.totalTokens ?? '?'} Token · ${cats.join(' · ')}`, detail: detail || undefined };
+}
 export type CodegraphResult =
   | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string }; indexedAt?: string; note?: string }
   | { ok: false; warning: string };
@@ -134,6 +167,7 @@ export class ActivityRecorder {
   private readonly usageById = new Map<string, RawUsage>();
   private step: string | null = 'startet';
   private codegraphCalls = 0;
+  private readonly edits = new Map<string, number>();
   private lastSent = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -190,6 +224,7 @@ export class ActivityRecorder {
           const d = describeToolUse(b.name, input, this.root);
           const file = relativePath(input.file_path ?? input.path, this.root);
           if (isCodegraphTool(b.name)) this.codegraphCalls++;
+          if (b.name === 'Edit' || b.name === 'MultiEdit' || b.name === 'Write') this.edits.set(file, (this.edits.get(file) ?? 0) + 1);
           this.toolsById.set(String(b.id), { name: b.name, hidden: b.name === 'Read' && isEnvFile(file) });
           this.push({ kind: d.kind, tool: b.name, summary: d.summary, detail: d.detail });
           this.step = stepOf(d.kind, d.summary);
@@ -204,6 +239,16 @@ export class ActivityRecorder {
         this.push({ kind: 'result', tool: info?.name, ok: b.is_error !== true, ...r });
       }
     }
+  }
+
+  /** HIVE-69: turns, edits and edits per file as one log line */
+  editStats(): { summary: string; detail?: string } {
+    const total = [...this.edits.values()].reduce((s, n) => s + n, 0);
+    const perFile = [...this.edits.entries()].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${f}: ${n}`);
+    return {
+      summary: `Züge: ${this.usageById.size} · Edits: ${total} in ${this.edits.size} Dateien`,
+      detail: perFile.length ? perFile.join('\n') : undefined,
+    };
   }
 
   /** HIVE-25: tokens used so far (latest usage per API message, so repeated copies are not counted twice) */
@@ -496,6 +541,7 @@ export class RunManager {
           allowedTools: orchestrator
             ? orchestratorToolNames
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
+          disallowedTools: disallowedToolsFor(p.role, codegraph.ok),
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
           canUseTool: async (name: string, input: Record<string, unknown>) => {
             const verdict = decide(ctx, name, input);
@@ -527,7 +573,20 @@ export class RunManager {
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
         },
       });
+      // HIVE-69: measure the real context once (not awaited: must never block or fail the run)
+      const usageProbe = (messages as { getContextUsage?: (o: { detail: string }) => Promise<unknown> }).getContextUsage;
+      let probed = false;
       for await (const m of messages) {
+        if (!probed && usageProbe) {
+          probed = true;
+          void Promise.resolve()
+            .then(() => usageProbe.call(messages, { detail: 'full' }))
+            .then((u) => {
+              const l = contextUsageLine(u);
+              recorder.system(l.summary, l.detail);
+            })
+            .catch(() => undefined);
+        }
         recorder.feed(m);
         void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
@@ -559,6 +618,10 @@ export class RunManager {
             error = errorOf(m);
           }
         }
+      }
+      if (p.role === 'developer' || p.role === 'designer') {
+        const s = recorder.editStats();
+        recorder.system(s.summary, s.detail);
       }
     } catch (e) {
       if (!entry.reason) {
