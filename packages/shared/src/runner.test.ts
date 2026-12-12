@@ -4,6 +4,7 @@ import { DEFAULT_AGENT_CONFIG, type RunStart } from './agents';
 import {
   boardToolNames,
   boardToolNamesFor,
+  contextBreakdown,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -81,6 +82,23 @@ function setup(script: Script, request = vi.fn(async (_m: string, _p: unknown) =
   return { mgr: new RunManager(deps), deps, seen, finished, request, changes };
 }
 const abortable = (o: Record<string, unknown>) => (o.abortController as AbortController).signal;
+
+describe('contextBreakdown (HIVE-60)', () => {
+  it('splits the base context into estimated parts', () => {
+    const prompt = ['# Projekt: X\n' + 'a'.repeat(400), '# Ticket HIVE-1: T\n' + 'b'.repeat(200), '# Verlauf (neueste zuletzt)\n' + 'c'.repeat(100)].join('\n\n');
+    const r = contextBreakdown({ systemPrompt: 'x'.repeat(40), prompt }, 80);
+    expect(r.summary).toMatch(/^Grundkontext: ca\. \d+ Token$/);
+    expect(r.detail).toContain('System-Prompt: ca. 10 Token');
+    expect(r.detail).toContain('Werkzeuge (Board): ca. 20 Token');
+    expect(r.detail).toMatch(/Projektdoku: ca\. 1\d\d Token/);
+    expect(r.detail).toMatch(/Kommentare: ca\. \d+ Token/);
+  });
+
+  it('copes with a prompt without headings', () => {
+    const r = contextBreakdown({ systemPrompt: '', prompt: 'nur Text' }, 0);
+    expect(r.detail).toContain('Ticket: ca. 0 Token');
+  });
+});
 
 describe('RunManager', () => {
   it('helpers', () => {
