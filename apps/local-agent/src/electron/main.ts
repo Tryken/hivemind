@@ -1,9 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname, platform } from 'node:os';
 import WebSocket from 'ws';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseStored, tunnelUrl, validateSettings, type Settings } from '../settings';
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
@@ -337,6 +337,30 @@ app.on('window-all-closed', () => {
   /* stay in the tray */
 });
 
+/** HIVE-56: an install in an admin folder (e.g. Program Files) cannot update silently; tell the user once to reinstall */
+async function warnOldInstall() {
+  if (!app.isPackaged) return;
+  const probe = join(dirname(app.getPath('exe')), `.hm-write-test-${process.pid}`);
+  try {
+    writeFileSync(probe, '');
+    unlinkSync(probe);
+    return;
+  } catch {
+    /* not writable: fall through to the notice */
+  }
+  const marker = join(app.getPath('userData'), 'reinstall-hint.shown');
+  if (existsSync(marker)) return;
+  writeFileSync(marker, new Date().toISOString());
+  await dialog.showMessageBox({
+    type: 'info',
+    title: 'Bitte einmal neu installieren',
+    message: 'Bitte installiere Hivemind einmal neu.',
+    detail:
+      'Diese Installation liegt in einem geschützten Ordner. Stille Updates brauchen dort Administratorrechte. Lade den aktuellen Installer herunter und führe ihn aus; danach laufen Updates ohne Abfrage.',
+    buttons: ['OK'],
+  });
+}
+
 void app.whenReady().then(() => {
   settings = loadSettings();
   token = loadToken();
@@ -345,5 +369,6 @@ void app.whenReady().then(() => {
   startTunnel();
   applyAutostart();
   setupUpdater();
+  void warnOldInstall();
   if (state === 'unconfigured' && !process.argv.includes('--hidden')) openSettings();
 });

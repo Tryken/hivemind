@@ -85,6 +85,12 @@ git tag v0.1.0 && git push origin v0.1.0
 
 GitHub Actions baut dann das Server-Image (`latest` und `0.1.0`) und hängt den Windows-Installer an das Release.
 
+## Windows-App: Installationsort
+
+Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivemind`, ohne Administrator-Abfrage und ohne Verzeichniswahl (Ein-Klick-Installer). Updates laufen dadurch still durch.
+
+Hast du eine ältere Version in einem geschützten Ordner (z. B. `C:\Program Files`) installiert, bleibt sie unverändert. Beim Start erscheint einmalig der Hinweis "Bitte einmal neu installieren". Führe dann den aktuellen Installer einmal aus und entferne die alte Installation unter "Apps".
+
 ## Backup
 
 Anhänge liegen im Volume `attachments` (`/app/data`), sichere es mit.
