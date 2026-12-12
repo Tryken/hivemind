@@ -257,6 +257,24 @@ export class McpToolsService {
       return { project: p.key, paused: a.paused };
     });
     tool(
+      'pause_all',
+      'Alle anhalten (z. B. vor einem Deploy): pausiert das Projekt und stoppt alle laufenden Agenten mit Zwischenstand (WIP-Commit auf den Ticket-Branch, Übergabe-Kommentar; Server-Läufe haben keinen Worktree und starten beim Fortsetzen neu). Sie bleiben angehalten, bis resume_all läuft.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return { project: p.key, ...(await this.control.pauseProject(p.key)) };
+      },
+    );
+    tool(
+      'resume_all',
+      'Fortsetzen nach pause_all: hebt die Projekt-Pause auf und reiht die angehaltenen Läufe wieder ein (gleicher Worktree, Übergabe-Kommentar als Kontext).',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return { project: p.key, ...(await this.control.resumeProject(p.key)) };
+      },
+    );
+    tool(
       'set_parallel_agents',
       'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
       { project: projectArg, count: z.number().int().min(1).max(8) },
@@ -461,7 +479,7 @@ export class McpToolsService {
 
   private async column(projectId: string, name: string) {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
-    const col = cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    const col = await this.board.columnByName(projectId, name); // HIVE-22: also finds the old "Rückfrage"
     if (!col) throw new NotFoundException(`Spalte „${name}“ gibt es nicht. Vorhanden: ${cols.map((c) => c.name).join(', ')}`);
     return col;
   }

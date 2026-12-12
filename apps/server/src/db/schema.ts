@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   index,
   integer,
@@ -15,7 +16,7 @@ import { USER_ROLES, type RunLive } from '@ab/shared';
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer']);
+export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer', 'designer']);
 export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 export const userRole = pgEnum('user_role', USER_ROLES);
@@ -79,6 +80,8 @@ export const projects = pgTable('projects', {
   agentConfig: jsonb('agent_config').notNull().default({}),
   maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
   paused: boolean('paused').notNull().default(false),
+  /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
   /** F-16: where orchestrator and consultant run (local | server); developers always run locally */
   runLocation: text('run_location').notNull().default('local'),
   /** HIVE-3: project override for the global archive delay (days); null = use global */
@@ -122,6 +125,8 @@ export const tickets = pgTable(
     assignedRole: agentRole('assigned_role'),
     affectedFiles: jsonb('affected_files').$type<string[]>().notNull().default([]),
     dependsOn: jsonb('depends_on').$type<string[]>().notNull().default([]),
+    /** HIVE-39: the umbrella ticket this one was split off from (null = normal ticket) */
+    parentId: uuid('parent_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
     branch: text('branch'),
     tokensUsed: integer('tokens_used').notNull().default(0),
     /** HIVE-22: custom tags and server-set system tags */

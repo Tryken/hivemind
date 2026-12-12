@@ -106,6 +106,10 @@ describe('RunManager', () => {
     expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__attach_file');
     expect(boardToolNamesFor('consultant')).toContain('mcp__board__update_ticket');
     expect(boardToolNamesFor('developer')).toEqual(boardToolNames);
+    // HIVE-39: split_ticket is for the consultant only
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__split_ticket');
+    for (const role of ['developer', 'reviewer', 'orchestrator'])
+      expect(boardToolNamesFor(role)).not.toContain('mcp__board__split_ticket');
     expect(mimeOf('a.PNG')).toBe('image/png');
     expect(mimeOf('a.bin')).toBe('application/octet-stream');
     expect(toMs(undefined)).toBeUndefined();
@@ -193,6 +197,52 @@ describe('RunManager', () => {
     });
     expect(broken.result.status).toBe('failed');
     expect((broken.result.checkpoint as { error: string }).error).toContain('boom');
+  });
+
+  it('HIVE-25: stops at a step boundary at 2x budget, checkpoints and reports the budget', async () => {
+    const msg = (id: string, out: number, tool: boolean) => ({
+      type: 'assistant',
+      message: {
+        id,
+        usage: { input_tokens: 0, output_tokens: out },
+        content: tool ? [{ type: 'tool_use', id, name: 'Edit', input: { file_path: 'a.ts' } }] : [{ type: 'text', text: 'ok' }],
+      },
+    });
+    const steps: string[] = [];
+    const { mgr, deps, finished } = setup(async function* ({ options }) {
+      yield msg('m1', 150, true); // 150 < 200, tool call in flight
+      yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm1', content: 'ok' }] } };
+      steps.push('after-first');
+      yield msg('m2', 100, true); // 250 >= 200 but a tool call is in flight: no stop here
+      steps.push('mid-tool');
+      yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm2', content: 'ok' }] } };
+      steps.push('not-reached');
+      if ((options.abortController as AbortController).signal.aborted) throw new Error('aborted');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const cp = { files: ['a.ts'], pushed: true, commit: 'abc' };
+    const spy = vi.fn(async () => cp);
+    (deps as { checkpoint?: unknown }).checkpoint = spy;
+    mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer, budget: 100 }));
+    const result = await finished;
+    expect(result).toMatchObject({ status: 'budget', budget: 100, checkpoint: cp });
+    expect(result.error).toContain('250 Token verbraucht');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(steps).toEqual(['after-first', 'mid-tool']);
+  });
+
+  it('HIVE-25: no stop below the limit or without budget', async () => {
+    const run = async (budget?: number) => {
+      const { mgr, finished } = setup(async function* () {
+        yield { type: 'assistant', message: { id: 'a', usage: { output_tokens: 150 }, content: [{ type: 'text', text: 'x' }] } };
+        yield { type: 'result', subtype: 'success', usage: {} };
+      });
+      mgr.start(start({ budget }));
+      return finished;
+    };
+    expect((await run(100)).status).toBe('done'); // 150 < 200
+    expect((await run(undefined)).status).toBe('done');
+    expect((await run(100)).budget).toBeUndefined();
   });
 
   it('ends waiting after request_permission', async () => {
@@ -366,6 +416,25 @@ describe('RunManager', () => {
     expect(s.changes.at(-1)).toBe(0);
   });
 
+  it('HIVE-59: stop during setup aborts the setup (process tree) and leaves no checkpoint pending', async () => {
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const checkpoint = vi.fn(async () => ({ files: [], pushed: false }));
+    (s.deps as Record<string, unknown>).checkpoint = checkpoint;
+    let killed = false;
+    s.deps.ensureWorktree.mockImplementation(
+      (_r: string, _b: string, _base: string, _n?: (t: string) => void, signal?: AbortSignal) =>
+        new Promise<string>((_res, rej) => signal?.addEventListener('abort', () => ((killed = true), rej(new Error('abgebrochen'))))),
+    );
+    s.mgr.start(start({ role: 'developer' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s.mgr.stop({ runId: 'r1' })).toEqual({ stopped: true });
+    expect((await s.finished).status).toBe('stopped');
+    expect(killed).toBe(true);
+    expect(checkpoint).not.toHaveBeenCalled();
+  });
+
   it('untilAborted passes results, errors and rejects on an already aborted signal', async () => {
     const c = new AbortController();
     await expect(untilAborted(Promise.resolve(1), c.signal)).resolves.toBe(1);
@@ -452,6 +521,7 @@ describe('RunManager codegraph fallback', () => {
       // without a filter script: serialized, not wrapped
       expect((await can('Bash', { command: 'pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
       expect((await can('Bash', { command: 'pnpm lint' })).updatedInput).toBeUndefined();
+      expect((await can('Bash', { command: 'pnpm lint', run_in_background: true })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
       yield { type: 'result', subtype: 'success', usage: {} };
     });
@@ -488,12 +558,17 @@ describe('RunManager orchestrator', () => {
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
         'expand_doc',
+        'get_ticket',
         'list_attachments',
         'list_tickets',
         'search_docs',
         'start_agent',
         'stop_agent',
+        'update_ticket',
       ]);
+      expect(orchestratorToolNames).toEqual(
+        expect.arrayContaining(['mcp__board__get_ticket', 'mcp__board__update_ticket']),
+      );
       expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
       // HIVE-58: the orchestrator is offered the doc tools
       expect(orchestratorToolNames).toEqual(
@@ -520,6 +595,8 @@ describe('RunManager orchestrator', () => {
     expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished' && m !== 'run.progress')).toEqual([
       'board.list_tickets',
       'board.list_attachments',
+      'board.read_ticket',
+      'board.edit_ticket',
       'board.create_tickets',
       'board.start_agent',
       'board.stop_agent',

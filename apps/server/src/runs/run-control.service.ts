@@ -38,6 +38,51 @@ export class RunControlService {
     return toRun(run);
   }
 
+  /**
+   * HIVE-59 "Alle anhalten": pauses the project, then stops every running run of it. The runner makes its
+   * checkpoint (WIP commit + push of the ticket branch) and delivers `run.finished`, which writes the hand-over
+   * comment; we wait for that (up to `timeoutMs`) before the run is marked as stopped. Runs stay `stopped`
+   * until `resumeProject`. Never touches the 5h-limit or update pause.
+   */
+  async pauseProject(projectKey: string, timeoutMs = 60_000): Promise<{ paused: true; stopped: number }> {
+    const project = await this.board.projectByKey(projectKey);
+    await this.board.updateProject(project.key, { paused: true });
+    const running = await this.runs.runningForProject(project.id);
+    for (const r of running) {
+      if (r.machineId) await this.machines.hub.call(r.machineId, 'run.stop', { runId: r.id }, 5_000).catch(() => undefined);
+      else this.serverRunner.stop(r.id);
+    }
+    const deadline = Date.now() + timeoutMs;
+    for (const r of running) {
+      while (Date.now() < deadline && (await this.runs.get(r.id)).status === 'running')
+        await new Promise((res) => setTimeout(res, 200));
+      // runs that did not report back in time are closed here (the commit stays local on the machine)
+      const status = (await this.runs.get(r.id)).status;
+      if (status === 'running' || status === 'stopped') await this.runs.markPaused(r.id);
+    }
+    return { paused: true, stopped: running.length };
+  }
+
+  /**
+   * HIVE-59 "Fortsetzen": lifts only the project pause and queues the runs it stopped again; a developer run
+   * starts in the same worktree/branch and reads the hand-over comment. Runs that were resumed once are not
+   * queued twice.
+   */
+  async resumeProject(projectKey: string): Promise<{ paused: false; resumed: number }> {
+    const project = await this.board.projectByKey(projectKey);
+    await this.board.updateProject(project.key, { paused: false });
+    let resumed = 0;
+    for (const r of await this.runs.pausedByUser(project.id)) {
+      await this.runs.clearPauseMark(r.id);
+      const queued = r.ticketId
+        ? await this.runs.enqueue(r.ticketId, r.role as RunnableRole)
+        : await this.runs.enqueueChat(project.id);
+      if (queued) resumed++;
+    }
+    await this.queue.tick();
+    return { paused: false, resumed };
+  }
+
   /** HIVE-24: every queued, running or waiting run with ticket, project, machine and why it waits. */
   async overview(projectKey?: string): Promise<ActiveRun[]> {
     let rows = await this.runs.active();

@@ -1,9 +1,5 @@
 {
-<<<<<<< HEAD
-  "id": "ebeeae5b-ef11-4a1b-b839-42144f1531e3",
-=======
   "id": "bcaefd3f-394a-488c-a26b-6a18d534d858",
->>>>>>> origin/dev
   "prevId": "4bf5cdc5-20cc-4fc3-8dbc-95c8c5ad2dbf",
   "version": "7",
   "dialect": "postgresql",
@@ -505,15 +501,12 @@
           "primaryKey": false,
           "notNull": true
         },
-<<<<<<< HEAD
-=======
         "summary": {
           "name": "summary",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
->>>>>>> origin/dev
         "question": {
           "name": "question",
           "type": "jsonb",
@@ -1422,23 +1415,6 @@
           "notNull": true,
           "default": 0
         },
-<<<<<<< HEAD
-        "tags": {
-          "name": "tags",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "system_tags": {
-          "name": "system_tags",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-=======
->>>>>>> origin/dev
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",

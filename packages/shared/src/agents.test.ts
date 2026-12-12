@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   answersAsText,
+  BUDGET_QUESTION_ID,
+  BUDGET_STOP_FACTOR,
+  TOKENS_PER_STORY_POINT,
+  budgetDecision,
+  budgetQuestion,
+  budgetStopLimit,
+  budgetUsage,
+  ticketTokenBudget,
   BoardToolSchemas,
   commandPrefix,
   DEFAULT_AGENT_CONFIG,
@@ -75,5 +83,36 @@ describe('question answers', () => {
     expect(pq.title).toContain('pnpm add');
     expect(pq.questions[0]!.options!.map((o) => o.value)).toEqual(['allow', 'deny']);
     expect(DEFAULT_AGENT_CONFIG.developer.commands).toEqual(expect.arrayContaining(['pnpm add', 'pnpm exec playwright']));
+  });
+});
+
+describe('HIVE-25 token budget', () => {
+  it('derives the budget: explicit limit, else story points, else none', () => {
+    expect(ticketTokenBudget(300_000, 5)).toBe(300_000);
+    expect(ticketTokenBudget(0, 5)).toBe(5 * TOKENS_PER_STORY_POINT);
+    expect(ticketTokenBudget(0, null)).toBeNull();
+    expect(ticketTokenBudget(0, 0)).toBeNull();
+    expect(ticketTokenBudget(0, undefined)).toBeNull();
+  });
+
+  it('stops at 2x budget and counts input and output only', () => {
+    expect(budgetStopLimit(100)).toBe(100 * BUDGET_STOP_FACTOR);
+    expect(budgetUsage({ inputTokens: 3, outputTokens: 4 })).toBe(7);
+  });
+
+  it('asks with multiples and abort; reads the answer back', () => {
+    const q = budgetQuestion(100_000, 210_000);
+    const opts = q.questions[0]!.options!;
+    expect(opts.map((o) => o.value)).toEqual(['budget:150000', 'budget:200000', 'budget:300000', 'abort']);
+    expect(q.questions[0]!.id).toBe(BUDGET_QUESTION_ID);
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'budget:200000' })).toEqual({ budget: 200_000 });
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'abort' })).toEqual({ abort: true });
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'abort', [`${BUDGET_QUESTION_ID}_other`]: '1.000.000' })).toEqual({
+      budget: 1_000_000,
+    });
+    expect(budgetDecision({ [`${BUDGET_QUESTION_ID}_other`]: 'viel' })).toBeNull();
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'budget:x' })).toBeNull();
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'foo' })).toBeNull();
+    expect(budgetDecision({})).toBeNull();
   });
 });
