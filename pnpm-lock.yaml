@@ -56,6 +56,9 @@ importers:
       electron-updater:
         specifier: 6.3.9
         version: 6.3.9
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
       zod:
         specifier: 3.25.76
         version: 3.25.76

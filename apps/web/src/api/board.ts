@@ -30,10 +30,14 @@ export const keys = {
   archive: (projectKey: string, q: string, scope: string) => ['archive', projectKey, q, scope] as const,
 };
 
+const tagQuery = (tags: string[]) => (tags.length ? `?${tags.map((t) => `tag=${encodeURIComponent(t)}`).join('&')}` : '');
+
 export const boardApi = {
   projects: () => api<Project[]>('/projects'),
   createProject: (input: CreateProjectInput) => api<Project>('/projects', { method: 'POST', body: input }),
-  board: (projectKey: string) => api<Board>(`/projects/${projectKey}/board`),
+  board: (projectKey: string, tags: string[] = []) =>
+    api<Board>(`/projects/${projectKey}/board${tagQuery(tags)}`),
+  projectTags: (projectKey: string) => api<string[]>(`/projects/${projectKey}/tags`),
   ticket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}`),
   createTicket: (projectKey: string, input: CreateTicketInput) =>
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
@@ -47,7 +51,7 @@ export const boardApi = {
     api<Comment[]>(`/tickets/${ticketKey}/comments?before=${beforeId}`),
   createColumn: (projectKey: string, name: string) =>
     api<Column>(`/projects/${projectKey}/columns`, { method: 'POST', body: { name } }),
-  updateColumn: (id: string, input: { name?: string; position?: number }) =>
+  updateColumn: (id: string, input: { name?: string; position?: number; queuePriority?: number; agentLimit?: number | null }) =>
     api<Column[]>(`/columns/${id}`, { method: 'PATCH', body: input }),
   deleteColumn: (id: string) => api<void>(`/columns/${id}`, { method: 'DELETE' }),
   unsplitTicket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}/unsplit`, { method: 'POST' }),
@@ -66,6 +70,9 @@ export const boardApi = {
     api<ModelSettings>(`/projects/${projectKey}/model-settings`, { method: 'PATCH', body: input }),
   updateProject: (projectKey: string, input: UpdateProjectInput) =>
     api<Project>(`/projects/${projectKey}`, { method: 'PATCH', body: input }),
+  /** HIVE-77: override the current agent count until the end of today; null lifts it */
+  setAgentOverride: (projectKey: string, count: number | null) =>
+    api<Project>(`/projects/${projectKey}/agent-override`, { method: 'PUT', body: { count } }),
   async upload(ticketKey: string, file: File): Promise<Attachment> {
     const form = new FormData();
     form.append('file', file);
@@ -83,7 +90,17 @@ export const boardApi = {
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: boardApi.projects });
 export const useBoard = (projectKey: string) =>
   useQuery({ queryKey: keys.board(projectKey), queryFn: () => boardApi.board(projectKey) });
-export const useTicket = (ticketKey: string | undefined) =>
+/** HIVE-22: server-side tag filter (all matches, no page cap); merged into the live board by the page. */
+export const useFilteredBoard = (projectKey: string, tags: string[]) =>
+  useQuery({
+    queryKey: ['board-filtered', projectKey, tags] as const,
+    queryFn: () => boardApi.board(projectKey, tags),
+    enabled: tags.length > 0,
+  });
+/** HIVE-22: custom tags used in the project (suggestions) */
+export const useProjectTags = (projectKey: string) =>
+  useQuery({ queryKey: ['project-tags', projectKey] as const, queryFn: () => boardApi.projectTags(projectKey) });
+export const useTicket =(ticketKey: string | undefined) =>
   useQuery({
     queryKey: keys.ticket(ticketKey ?? ''),
     queryFn: () => boardApi.ticket(ticketKey!),
@@ -160,7 +177,10 @@ export function useUpdateTicket(ticketKey: string) {
         });
       return { previous };
     },
-    onSuccess: (t) => qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? { ...d, ticket: t } : d)),
+    onSuccess: (t, input) => {
+      qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? { ...d, ticket: t } : d));
+      if (input.tags) void qc.invalidateQueries({ queryKey: ['project-tags'] });
+    },
     onError: (err, _input, ctx) => {
       if (ctx?.previous) qc.setQueryData(keys.ticket(ticketKey), ctx.previous);
       toast.error('Speichern fehlgeschlagen', (err as Error).message);
@@ -199,6 +219,26 @@ export function useLoadOlderComments(ticketKey: string) {
       qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? prependComments(d, page) : d)),
     onError: (err) => toast.error('Ältere Kommentare nicht geladen', err instanceof Error ? err.message : undefined),
   });
+}
+
+/** HIVE-31: add/remove a predecessor; the server answer patches the panel, live events patch the cards. */
+export function useDependencies(ticketKey: string) {
+  const qc = useQueryClient();
+  const patch = (t: Ticket) =>
+    qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? { ...d, ticket: t } : d));
+  const add = useMutation({
+    mutationFn: (blockedBy: string) =>
+      api<Ticket>(`/tickets/${ticketKey}/dependencies`, { method: 'POST', body: { blockedBy } }),
+    onSuccess: patch,
+    onError: (err) => toast.error('Vorgänger nicht gesetzt', err instanceof Error ? err.message : undefined),
+  });
+  const remove = useMutation({
+    mutationFn: (blockedBy: string) =>
+      api<Ticket>(`/tickets/${ticketKey}/dependencies/${blockedBy}`, { method: 'DELETE' }),
+    onSuccess: patch,
+    onError: (err) => toast.error('Vorgänger nicht entfernt', err instanceof Error ? err.message : undefined),
+  });
+  return { add, remove };
 }
 
 export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: boardApi.notifications });

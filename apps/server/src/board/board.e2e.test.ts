@@ -5,6 +5,7 @@ import { DB, type Db } from '../db/db';
 import { machines, tickets } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { EventsService } from '../events/events.service';
+import { BoardService } from './board.service';
 
 describe('board api', () => {
   let app: NestFastifyApplication;
@@ -72,7 +73,7 @@ describe('board api', () => {
     const b = await board();
     expect(b.columns.map((c) => c.name)).toEqual([
       'Neu',
-      'Rückfrage',
+      'Rückfrage / Freigabe',
       'Design',
       'Freigabe',
       'Bereit',
@@ -124,6 +125,23 @@ describe('board api', () => {
     expect((await call('POST', '/projects/COZY/tickets', { title: '' })).statusCode).toBe(400);
   });
 
+  it('defaults to story, templates bugs and updates the type (HIVE-30)', async () => {
+    const story = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'S' });
+    expect(story.type).toBe('story');
+    expect(story.description).toBe('');
+    const bug = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'B', type: 'bug' });
+    expect(bug.type).toBe('bug');
+    expect(bug.description).toContain('## Schritte zum Nachstellen');
+    const own = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'O', type: 'bug', description: 'Mein Text' });
+    expect(own.description).toBe('Mein Text');
+    const changed = await json<Ticket>('PATCH', '/tickets/COZY-1', { type: 'bug' });
+    expect(changed.type).toBe('bug');
+    expect(changed.description).toContain('## Erwartet');
+    const keep = await json<Ticket>('PATCH', '/tickets/COZY-3', { type: 'story' });
+    expect(keep).toMatchObject({ type: 'story', description: 'Mein Text' });
+    expect((await call('PATCH', '/tickets/COZY-1', { type: 'epic' })).statusCode).toBe(400);
+  });
+
   it('refuses a column of another project', async () => {
     await json('POST', '/projects', { name: 'Other', key: 'OTHER' });
     const foreign = (await json<Board>('GET', '/projects/OTHER/board')).columns[0]!.id;
@@ -149,6 +167,72 @@ describe('board api', () => {
     const b = await board();
     expect(b.tickets.map((t) => [t.key, t.position])).toEqual([['COZY-2', 0]]);
     expect(events.at(-1)).toMatchObject({ name: 'ticket.deleted' });
+  });
+
+  it('validates and normalises tags; system tags cannot be set through the API', async () => {
+    await json('POST', '/projects/COZY/tickets', { title: 'A' });
+    const t = await json<Ticket>('PATCH', '/tickets/COZY-1', { tags: [' UI ', 'ui', 'Bug fix'] });
+    expect(t.tags).toEqual(['ui', 'bug fix']);
+    expect((await call('PATCH', '/tickets/COZY-1', { tags: ['Rückfrage'] })).statusCode).toBe(400);
+    expect((await call('PATCH', '/tickets/COZY-1', { tags: ['freigabe'] })).statusCode).toBe(400);
+    expect((await call('PATCH', '/tickets/COZY-1', { tags: ['x'.repeat(25)] })).statusCode).toBe(400);
+    expect((await call('PATCH', '/tickets/COZY-1', { tags: ['a<b'] })).statusCode).toBe(400);
+    expect((await call('PATCH', '/tickets/COZY-1', { tags: Array.from({ length: 11 }, (_, i) => `t${i}`) })).statusCode).toBe(400);
+    expect(await json<string[]>('GET', '/projects/COZY/tags')).toEqual(['bug fix', 'ui']);
+    expect(events.at(-1)).toMatchObject({ name: 'ticket.upserted', data: { tags: ['ui', 'bug fix'] } });
+  });
+
+  it('filters the board by tags (AND) on the server, also beyond the page cap', async () => {
+    const b = await board();
+    const done = b.columns.at(-1)!;
+    const db = app.get<Db>(DB);
+    await db.insert(tickets).values(
+      Array.from({ length: BOARD_PAGE_SIZE + 2 }, (_, i) => ({
+        projectId: b.project.id,
+        columnId: done.id,
+        number: 1000 + i,
+        title: `Alt ${i}`,
+        position: i,
+        tags: i === BOARD_PAGE_SIZE + 1 ? ['ui', 'api'] : i === 0 ? ['ui'] : [],
+      })),
+    );
+    const ui = await json<Board>('GET', '/projects/COZY/board?tag=UI');
+    expect(ui.tickets.map((t) => t.key)).toEqual(['COZY-1000', 'COZY-1101']);
+    expect(ui.hidden).toEqual({});
+    const both = await json<Board>('GET', '/projects/COZY/board?tag=ui&tag=api');
+    expect(both.tickets.map((t) => t.key)).toEqual(['COZY-1101']);
+    const page = await json<Ticket[]>('GET', `/columns/${done.id}/tickets?offset=0&tag=api`);
+    expect(page.map((t) => t.key)).toEqual(['COZY-1101']);
+    expect((await json<Board>('GET', '/projects/COZY/board?tag=nix')).tickets).toEqual([]);
+  });
+
+  it('finds the shared wait column by the new and the old name; system tags follow the wait', async () => {
+    const svc = app.get(BoardService);
+    const b = await board();
+    const wait = b.columns.find((c) => c.name === 'Rückfrage / Freigabe')!;
+    for (const n of ['Rückfrage / Freigabe', 'rückfrage', ' Rückfrage ']) {
+      expect((await svc.columnByName(b.project.id, n))?.id).toBe(wait.id);
+    }
+    expect((await svc.columnByName(b.project.id, 'Freigabe'))?.id).not.toBe(wait.id);
+    expect(await svc.columnByName(b.project.id, 'Unbekannt')).toBeNull();
+    await json('POST', '/projects/COZY/tickets', { title: 'A' });
+    await svc.setSystemTag('COZY-1', 'Freigabe', true);
+    await svc.setSystemTag('COZY-1', 'Freigabe', true);
+    await svc.setSystemTag('COZY-1', 'Rückfrage', true);
+    expect((await json<{ ticket: Ticket }>('GET', '/tickets/COZY-1')).ticket.systemTags).toEqual(['Freigabe', 'Rückfrage']);
+    expect(((await json<Board>('GET', '/projects/COZY/board?tag=freigabe')).tickets)).toHaveLength(1);
+    await svc.setSystemTag('COZY-1', 'Freigabe', false);
+    await svc.setSystemTag('COZY-1', 'Freigabe', false);
+    expect((await json<{ ticket: Ticket }>('GET', '/tickets/COZY-1')).ticket.systemTags).toEqual(['Rückfrage']);
+    await svc.clearSystemTags('COZY-1');
+    await svc.clearSystemTags('COZY-1');
+    expect((await json<{ ticket: Ticket }>('GET', '/tickets/COZY-1')).ticket.systemTags).toEqual([]);
+    // moving out of the wait column drops leftovers
+    await svc.setSystemTag('COZY-1', 'Rückfrage', true);
+    await json('POST', '/tickets/COZY-1/move', { columnId: wait.id, position: 0 });
+    expect((await json<{ ticket: Ticket }>('GET', '/tickets/COZY-1')).ticket.systemTags).toEqual(['Rückfrage']);
+    await json('POST', '/tickets/COZY-1/move', { columnId: b.columns[0]!.id, position: 0 });
+    expect((await json<{ ticket: Ticket }>('GET', '/tickets/COZY-1')).ticket.systemTags).toEqual([]);
   });
 
   it('moves tickets within and across columns keeping positions dense', async () => {

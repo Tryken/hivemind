@@ -4,7 +4,10 @@ import {
   appendPage,
   applyMove,
   dropTarget,
+  filterByType,
+  filterBoard,
   hasOlderComments,
+  hasTags,
   hiddenIn,
   patchBoard,
   patchTicketDetail,
@@ -23,13 +26,35 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   position,
   title: id,
   description: '',
+  type: 'story',
   priority: 2,
   storyPoints: null,
   assignedRole: null,
   commentCount: 0,
+  tags: [],
+  systemTags: [],
   createdAt: '',
   updatedAt: '',
   ...extra,
+});
+
+describe('filterByType (HIVE-30)', () => {
+  const mixed = (): Board => {
+    const b = board();
+    return { ...b, tickets: [t('1', 'c1', 0), t('2', 'c1', 1, { type: 'bug' })] };
+  };
+  it('returns the same board for "all"', () => {
+    const b = mixed();
+    expect(filterByType(b, 'all')).toBe(b);
+  });
+  it('keeps only the chosen type', () => {
+    expect(filterByType(mixed(), 'bug').tickets.map((x) => x.id)).toEqual(['2']);
+    expect(filterByType(mixed(), 'story').tickets.map((x) => x.id)).toEqual(['1']);
+  });
+  it('yields an empty list when nothing matches', () => {
+    const b = { ...mixed(), tickets: [t('1', 'c1', 0)] };
+    expect(filterByType(b, 'bug').tickets).toEqual([]);
+  });
 });
 export const board = (): Board => ({
   project: {
@@ -44,8 +69,8 @@ export const board = (): Board => ({
     createdAt: '',
   },
   columns: [
-    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant' },
-    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null },
+    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant', queuePriority: 0, agentLimit: null },
+    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null, queuePriority: 1, agentLimit: null },
   ],
   tickets: [t('1', 'a', 0), t('2', 'a', 1), t('3', 'a', 2), t('4', 'b', 0)],
 });
@@ -111,7 +136,7 @@ describe('live patches', () => {
     expect(patchBoard(board(), { name: 'tickets.reordered', data: { projectId: 'x', positions: [] } })).toEqual(
       board(),
     );
-    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null };
+    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null, queuePriority: 0, agentLimit: null };
     expect(patchBoard(board(), { name: 'column.upserted', data: col }).columns.map((c) => c.id)).toEqual([
       'a',
       'c',
@@ -185,5 +210,31 @@ describe('suggestKey', () => {
     expect(suggestKey('Hivemind')).toBe('HIVE');
     expect(suggestKey('3D Karten')).toBe('P3K');
     expect(suggestKey('  ')).toBe('');
+  });
+});
+
+describe('tag filter (HIVE-22)', () => {
+  it('matches custom and system tags with AND, case-insensitive', () => {
+    const a = t('1', 'c1', 0, { tags: ['ui', 'bug'], systemTags: ['Rückfrage'] });
+    expect(hasTags(a, ['UI', 'rückfrage'])).toBe(true);
+    expect(hasTags(a, ['ui', 'api'])).toBe(false);
+    expect(hasTags(a, [])).toBe(true);
+  });
+
+  it('keeps the board without a filter and drops non-matching cards', () => {
+    const b = board();
+    expect(filterBoard(b, undefined, [])).toBe(b);
+    const tagged = { ...b, tickets: b.tickets.map((x, i) => (i === 0 ? { ...x, tags: ['ui'] } : x)) };
+    const f = filterBoard(tagged, undefined, ['ui']);
+    expect(f.tickets.map((x) => x.id)).toEqual([tagged.tickets[0]!.id]);
+    expect(f.hidden).toEqual({});
+  });
+
+  it('adds server matches beyond the loaded page once, the live copy wins', () => {
+    const b = board();
+    const live = { ...b.tickets[0]!, tags: ['ui'] };
+    const far = t('99', b.columns[0]!.id, 500, { tags: ['ui'] });
+    const f = filterBoard({ ...b, tickets: [live, ...b.tickets.slice(1)] }, { ...b, tickets: [far, { ...live, tags: [] }] }, ['ui']);
+    expect(f.tickets.map((x) => x.id).sort()).toEqual([live.id, far.id].sort());
   });
 });

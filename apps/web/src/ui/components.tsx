@@ -8,8 +8,8 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react';
-import { Loader2 } from 'lucide-react';
-import type { AgentRole, AgentState } from '@ab/shared';
+import { Bookmark, Bug, Loader2 } from 'lucide-react';
+import { TICKET_TYPE_LABELS, type AgentRole, type AgentState, type TicketType } from '@ab/shared';
 
 /* Component set mirrors the Agenten-Board design system (design/README.md). Tokens only. */
 
@@ -167,6 +167,68 @@ export function AgentStatus({ state }: { state: AgentState }) {
         {state === 'working' && <span className="absolute inset-0 animate-ping rounded-pill bg-current opacity-70" />}
       </span>
       {label}
+    </span>
+  );
+}
+
+/** HIVE-30: icon + token colour; the label is read by screen readers, the icon is decorative. */
+export function TicketTypeBadge({ type }: { type: TicketType }) {
+  const bug = type === 'bug';
+  const Icon = bug ? Bug : Bookmark;
+  return (
+    <span
+      title={TICKET_TYPE_LABELS[type]}
+      className={`inline-flex h-5 items-center gap-1 rounded-sm px-[5px] text-[11px] font-medium ${
+        bug ? 'bg-error-soft text-error' : 'bg-accent-soft text-accent'
+      }`}
+    >
+      <Icon size={12} aria-hidden="true" />
+      <span className="sr-only">{TICKET_TYPE_LABELS[type]}</span>
+    </span>
+  );
+}
+
+/** HIVE-22: tag chip; system tags (set by the board) look different and cannot be removed. */
+export function TagChip({
+  tag,
+  system,
+  onRemove,
+  onClick,
+  active,
+}: {
+  tag: string;
+  system?: boolean;
+  onRemove?: () => void;
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const tone = system
+    ? 'bg-wait-soft text-wait'
+    : active
+      ? 'bg-accent-soft text-ink border border-control-border'
+      : 'border border-line text-ink-muted';
+  return (
+    <span
+      data-system={system ? 'true' : undefined}
+      className={`inline-flex items-center gap-1 rounded-sm px-[6px] text-[11px] font-medium ${tone}`}
+    >
+      {onClick ? (
+        <button type="button" aria-pressed={!!active} onClick={onClick} className="cursor-pointer bg-transparent p-0">
+          {tag}
+        </button>
+      ) : (
+        tag
+      )}
+      {onRemove && !system && (
+        <button
+          type="button"
+          aria-label={`Tag ${tag} entfernen`}
+          onClick={onRemove}
+          className="cursor-pointer bg-transparent p-0 leading-none"
+        >
+          ×
+        </button>
+      )}
     </span>
   );
 }

@@ -122,9 +122,9 @@ export class ArchiveService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async emit(row: typeof tickets.$inferSelect, projectKey: string): Promise<Ticket> {
-    const dto = toTicket(row, projectKey, await this.board.countComments(row.id));
-    this.events.emit({ name: 'ticket.upserted', data: dto });
-    return dto;
+    const [dto] = await this.board.withBlockers([toTicket(row, projectKey, await this.board.countComments(row.id))]);
+    this.events.emit({ name: 'ticket.upserted', data: dto! });
+    return dto!;
   }
 
   // ---------- restore ----------

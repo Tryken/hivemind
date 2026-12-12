@@ -52,6 +52,8 @@ const active = (over: Partial<ActiveRun> = {}): ActiveRun => ({
   projectKey: 'HIVE',
   machineName: 'PC',
   waitReason: null,
+  queueRank: null,
+  queueReason: null,
   ...over,
 });
 const log: RunActivity[] = [
@@ -78,15 +80,13 @@ describe('Agenten overview', () => {
     });
     renderAt(<AgentsPage />, '/agents');
     expect(await screen.findByText('Freigaben')).toBeTruthy();
-    expect(screen.getByText(/1 arbeiten, 2 warten · 5h-Limit bis/)).toBeTruthy();
+    expect(screen.getByText(/1 in der Warteschlange · 1 warten auf dich/)).toBeTruthy();
     expect(screen.getByText(/Entwickler · sonnet · PC · liest apps\/a.ts/)).toBeTruthy();
-    expect(screen.getByText(/Limit 2\/2 erreicht/)).toBeTruthy();
-    expect(screen.getByText(/wartet auf deine Antwort/)).toBeTruthy();
-    expect(screen.getByText('HIVE Chat')).toBeTruthy();
+    expect(screen.queryByText(/Limit 2\/2 erreicht/)).toBeNull();
+    expect(screen.queryByText(/wartet auf deine Antwort/)).toBeNull();
+    expect(screen.queryByText('HIVE Chat')).toBeNull();
+    expect(screen.queryByText('Token-Diät')).toBeNull();
     expect(screen.getAllByText(/\+ 45k Cache/).length).toBeGreaterThan(0);
-    // running first
-    const keys = screen.getAllByRole('link').map((a) => a.textContent);
-    expect(keys[0]).toBe('HIVE-21');
 
     fireEvent.click(screen.getByRole('button', { name: 'Verlauf HIVE-21' }));
     expect(await screen.findByText('Ich lese zuerst die Rechteprüfung.')).toBeTruthy();
@@ -100,8 +100,8 @@ describe('Agenten overview', () => {
   it('shows the update pause, the empty and the error state', async () => {
     mockApi({ 'GET /runs/active': () => [], 'GET /queue': () => ({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0 }) });
     const { unmount } = renderAt(<AgentsPage />, '/agents');
-    expect(await screen.findByText('Gerade arbeitet kein Agent')).toBeTruthy();
-    expect(screen.getByText(/pausiert für das Server-Update/)).toBeTruthy();
+    expect(await screen.findByText('Gerade arbeitet kein Agent.')).toBeTruthy();
+    expect(screen.getByText('Server-Update')).toBeTruthy();
     unmount();
     mockApi({ 'GET /runs/active': () => status(500, 'kaputt'), 'GET /queue': () => ({ pausedUntil: null, running: 0, queued: 0 }) });
     const second = renderAt(<AgentsPage />, '/agents');

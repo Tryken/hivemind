@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import {
   AnswersSchema,
+  DailyBudgetActionSchema,
   RunnableRoleSchema,
+  SetWeeklyBudgetInputSchema,
   type ActiveRun,
   type AgentRun,
   type Comment,
@@ -10,6 +12,7 @@ import {
   type RunActivity,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
+import { AdminGuard } from '../auth/admin.guard';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from '../board/board.service';
 import { RunsService } from './runs.service';
@@ -30,6 +33,18 @@ export class RunsController {
     return this.queue.state();
   }
 
+  @Put('queue/weekly-budget')
+  @UseGuards(AdminGuard)
+  weeklyBudget(@Body() body: unknown): Promise<QueueState> {
+    return this.queue.setWeeklyBudget(parseBody(SetWeeklyBudgetInputSchema, body).percent);
+  }
+
+  @Put('queue/daily-budget')
+  @UseGuards(AdminGuard)
+  dailyBudget(@Body() body: unknown): Promise<QueueState> {
+    return this.queue.dailyOverride(parseBody(DailyBudgetActionSchema, body));
+  }
+
   @Get('projects/:key/runs')
   async active(@Param('key') key: string): Promise<AgentRun[]> {
     const p = await this.board.projectByKey(key);
@@ -43,9 +58,9 @@ export class RunsController {
 
   /** Manual start, e.g. "Agent starten" in the ticket panel. */
   @Post('tickets/:key/runs')
-  start(@Param('key') key: string, @Body() body: unknown): Promise<{ queued: boolean }> {
-    const { role } = parseBody(z.object({ role: RunnableRoleSchema }), body);
-    return this.control.start(key, role);
+  start(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown): Promise<{ queued: boolean }> {
+    const { role, force } = parseBody(z.object({ role: RunnableRoleSchema, force: z.boolean().optional() }), body);
+    return this.control.start(key, role, force ? { userId: req.session!.userId } : undefined);
   }
 
   /** HIVE-24: Agenten overview, optionally one project */
