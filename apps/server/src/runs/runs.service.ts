@@ -16,7 +16,7 @@ import {
   type RunProgress,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, projects, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, projects, runActivity, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
@@ -120,6 +120,41 @@ export class RunsService {
       .returning();
     await this.db.update(tickets).set({ assignedRole: role }).where(eq(tickets.id, ticketId));
     return toRun(this.publish(row!));
+  }
+
+  /**
+   * HIVE-81: a run that stays `waiting` without an open question (the answer never started a new run) is queued
+   * again after `graceMs`; the log of the new run says why. Returns the new runs.
+   */
+  async requeueStalledWaiting(graceMs = 120_000, now = new Date()): Promise<RunRow[]> {
+    const waiting = await this.db
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.status, 'waiting'), sql`${agentRuns.ticketId} is not null`));
+    const out: RunRow[] = [];
+    for (const run of waiting) {
+      const ticketId = run.ticketId!;
+      const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+      if (!ticket || ticket.archivedAt) continue;
+      const cs = await this.db.select().from(comments).where(eq(comments.ticketId, ticketId));
+      if (cs.some((c) => c.question && !c.answers)) continue;
+      const last = Math.max(ticket.updatedAt.getTime(), run.createdAt.getTime(), ...cs.map((c) => c.createdAt.getTime()));
+      if (now.getTime() - last < graceMs) continue;
+      const queued = await this.enqueue(ticketId, run.role as RunnableRole).catch(() => null);
+      if (!queued) continue;
+      const [row] = await this.db.select().from(agentRuns).where(eq(agentRuns.id, queued.id));
+      if (!row) continue;
+      await this.db.insert(runActivity).values({
+        runId: row.id,
+        at: now,
+        kind: 'progress',
+        tool: 'watchdog',
+        summary: 'Lauf stand auf „wartet“ ohne offene Rückfrage und wurde automatisch neu eingereiht',
+        ok: true,
+      });
+      out.push(row);
+    }
+    return out;
   }
 
   /** One queued orchestrator run per project is enough: it reads every message that came in. */

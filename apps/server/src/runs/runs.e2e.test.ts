@@ -12,6 +12,7 @@ import {
 } from '@ab/shared';
 import { createTestApp, signIn } from '../test-utils';
 import { QueueService } from './queue.service';
+import { RunsService } from './runs.service';
 import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
 import { eq } from 'drizzle-orm';
@@ -581,5 +582,53 @@ describe('agent runs, queue and board tools', () => {
     const none = (await req('POST', '/projects/HM/tickets', { title: 'Offen', columnId: col('Bereit').id })).json();
     await until(async () => (await runs(none.key)).length === 1, 'run without points');
     expect((await runs(none.key))[0]!.model).toBe('sonnet');
+  });
+
+  it('HIVE-81: a normal answer and a "Nur dieses Mal" approval both start the next run', async () => {
+    const ask = async (key: string, runId: string, permission: boolean) => {
+      expect(
+        (
+          await machine.call(permission ? 'board.request_permission' : 'board.ask_user', {
+            runId,
+            ...(permission
+              ? { command: 'pnpm --filter @ab/web add mermaid', reason: 'Diagramme' }
+              : {
+                  title: 'Frage?',
+                  questions: [{ id: 'a', type: 'single', label: 'Q', options: [{ value: 'x', label: 'X' }] }],
+                }),
+          })
+        ).ok,
+      ).toBe(true);
+      await finish(runId, 'waiting');
+      return (await detail(key)).comments.find((c) => c.question && !c.answers)!;
+    };
+    for (const permission of [false, true]) {
+      const t = (await req('POST', '/projects/HM/tickets', { title: `Antwort ${permission}`, columnId: col('Bereit').id })).json();
+      await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'developer running');
+      const first = (await runs(t.key))[0]!;
+      const q = await ask(t.key, first.id, permission);
+      const before = machine.starts.length;
+      const answers = permission ? { decision: 'once' } : { a: 'x' };
+      expect((await req('POST', `/tickets/${t.key}/comments/${q.id}/answers`, { answers })).statusCode).toBe(201);
+      await until(() => machine.starts.length === before + 1, 'run continues after the answer');
+      expect((await runs(t.key))[0]!.status).toBe('running');
+    }
+  });
+
+  it('HIVE-81: the watchdog requeues a waiting run without an open question', async () => {
+    const t = (await req('POST', '/projects/HM/tickets', { title: 'Verwaist', columnId: col('Neu').id })).json();
+    await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'consultant running');
+    const run = (await runs(t.key))[0]!;
+    await finish(run.id, 'waiting');
+    expect((await runs(t.key))[0]!.status).toBe('waiting');
+    const queue = app.get(QueueService);
+    const before = machine.starts.length;
+    expect(await app.get(RunsService).requeueStalledWaiting(60_000)).toHaveLength(0);
+    expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(1);
+    await queue.tick();
+    await until(() => machine.starts.length === before + 1, 'run restarted');
+    const latest = (await runs(t.key))[0]!;
+    const log = await app.get<Db>(DB).select().from(runActivity).where(eq(runActivity.runId, latest.id));
+    expect(log.some((l) => l.tool === 'watchdog')).toBe(true);
   });
 });
