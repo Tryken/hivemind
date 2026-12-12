@@ -449,6 +449,8 @@ function BoardSkeleton() {
 }
 
 /** P-01 Board + P-02 panel. Optimistic moves, live updates via cache patches. */
+import { agentLabel } from '../components/AgentCountControl';
+
 export function BoardPage() {
   const { projectKey = '', ticketKey } = useParams();
   const navigate = useNavigate();
@@ -493,6 +495,9 @@ export function BoardPage() {
               {new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
+          <span className="small text-ink-muted" aria-label={`Agentenzahl ${data.project.key}`}>
+            Agenten: {agentLabel(data.project)}
+          </span>
           <span className="flex-1" />
           <PauseAllButton projectKey={data.project.key} paused={data.project.paused} pausedAt={data.project.pausedAt} />
           <Link

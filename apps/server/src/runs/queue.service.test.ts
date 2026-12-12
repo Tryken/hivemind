@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { QueueService } from './queue.service';
-import { dayKey } from '../board/board.service';
+import { adjustAgentTarget, AGENT_STEP_MS, dayKey, projectAgentTarget, resetAgentState } from '../board/board.service';
 
 /** Edge cases the end-to-end test cannot provoke reliably (races, odd errors). */
 function make(call: () => Promise<unknown>, claim: unknown = { id: 'r' }) {
@@ -107,6 +107,89 @@ describe('QueueService edge cases', () => {
     expect(q.waitReason(r, over, 1)).toBe('startet gleich');
     const stale = { ...p, overrideParallelAgents: 2, overrideDay: '1999-01-01' } as never;
     expect(q.waitReason(r, stale, 3)).toBe('startet gleich');
+  });
+
+  describe('HIVE-77: automatic count by daily budget', () => {
+    const noon = new Date(2026, 5, 15, 12, 0).getTime();
+    let clock = noon;
+    const base = {
+      id: 'p1', machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false,
+      minParallelAgents: 1, maxParallelAgents: 4, overrideParallelAgents: null, overrideDay: null, dailyTokenBudget: 1000,
+    };
+    function setup(project: object, tokens: number, running: number) {
+      resetAgentState();
+      clock = noon;
+      const runs = {
+        queued: vi.fn(async () => [{ id: 'r', projectId: 'p1', role: 'developer' }, { id: 'o', projectId: 'p1', role: 'orchestrator' }]),
+        countRunning: vi.fn(async () => running),
+        tokensSince: vi.fn(async () => tokens),
+        claim: vi.fn(async () => null),
+      };
+      const q = new QueueService(
+        { select: () => ({ from: () => ({ where: async () => [project] }) }) } as never,
+        () => clock,
+        runs as never,
+        { hub: { isOnline: () => true, call: vi.fn() } } as never,
+        {} as never,
+        { emit: vi.fn(), subscribe: vi.fn() } as never,
+        { create: vi.fn() } as never,
+        {} as never,
+        {} as never,
+      );
+      (q as unknown as { payload: () => Promise<object> }).payload = async () => ({});
+      return { q, runs };
+    }
+    /** started developer runs (the orchestrator run in the stub always starts and is not counted) */
+    const claims = (runs: { claim: ReturnType<typeof vi.fn> }) => runs.claim.mock.calls.length - 1;
+
+    it('steps down once per window when the budget burns faster than the day', async () => {
+      const { q, runs } = setup(base, 900, 4);
+      await q.tick(); // 4 -> 3, 4 running: nothing new starts (running agents are never stopped)
+      expect(claims(runs)).toBe(0);
+      expect(projectAgentTarget(base as never, new Date(clock)).count).toBe(3);
+      expect(projectAgentTarget(base as never, new Date(clock)).throttleReason).toBe('gedrosselt: Tagesbudget zu 90 % verbraucht');
+      clock += 60_000;
+      await q.tick(); // inside the window: no further step
+      expect(projectAgentTarget(base as never, new Date(clock)).count).toBe(3);
+      clock += AGENT_STEP_MS;
+      await q.tick();
+      expect(projectAgentTarget(base as never, new Date(clock)).count).toBe(2);
+    });
+
+    it('starts only while below the current count', async () => {
+      const { q, runs } = setup(base, 900, 2);
+      await q.tick(); // limit 3, 2 running: starts one
+      expect(claims(runs)).toBe(1);
+    });
+
+    it('steps up again with budget left and waiting runs', async () => {
+      const { q, runs } = setup(base, 900, 4);
+      await q.tick();
+      runs.tokensSince.mockResolvedValue(100);
+      clock += AGENT_STEP_MS;
+      await q.tick();
+      expect(projectAgentTarget(base as never, new Date(clock)).count).toBe(4);
+    });
+
+    it('starts over at max on a new day and drops the state without a budget', async () => {
+      const { q } = setup(base, 900, 4);
+      await q.tick();
+      expect(projectAgentTarget(base as never, new Date(clock)).count).toBe(3);
+      expect(projectAgentTarget(base as never, new Date(clock + 86_400_000)).count).toBe(4);
+      expect(adjustAgentTarget({ ...base, dailyTokenBudget: null } as never, new Date(clock), 0, 0).count).toBe(4);
+      expect(projectAgentTarget(base as never, new Date(clock)).count).toBe(4);
+    });
+
+    it('keeps max without a budget and ignores token data under an override', async () => {
+      const none = setup({ ...base, dailyTokenBudget: null }, 900, 3);
+      await none.q.tick();
+      expect(claims(none.runs)).toBe(1);
+      expect(none.runs.tokensSince).not.toHaveBeenCalled();
+      const over = setup({ ...base, overrideParallelAgents: 2, overrideDay: dayKey(new Date(noon)) }, 900, 2);
+      await over.q.tick();
+      expect(claims(over.runs)).toBe(0);
+      expect(over.runs.tokensSince).not.toHaveBeenCalled();
+    });
   });
 
   it('explains why a queued run waits', async () => {

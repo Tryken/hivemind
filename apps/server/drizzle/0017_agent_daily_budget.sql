@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "daily_token_budget" integer;

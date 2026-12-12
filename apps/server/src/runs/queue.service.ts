@@ -13,7 +13,7 @@ import { DB, type Db } from '../db/db';
 import { boardColumns, projects, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { BoardService, projectAgentTarget } from '../board/board.service';
+import { adjustAgentTarget, BoardService, projectAgentTarget } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
@@ -138,7 +138,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       await this.publishState();
     }
     const running = new Map<string, number>();
-    for (const run of await this.runs.queued()) {
+    const queued = await this.runs.queued();
+    const waiting = new Map<string, number>();
+    for (const r of queued) if (r.role !== 'orchestrator') waiting.set(r.projectId, (waiting.get(r.projectId) ?? 0) + 1);
+    const limits = new Map<string, number>();
+    for (const run of queued) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
@@ -155,9 +159,23 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       if (project.paused) continue; // a paused project still answers in the chat
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
-      if (busy >= projectAgentTarget(project, new Date(this.now())).count) continue;
+      let limit = limits.get(project.id);
+      if (limit === undefined) {
+        limit = await this.agentLimit(project, waiting.get(project.id) ?? 0);
+        limits.set(project.id, limit);
+      }
+      if (busy >= limit) continue;
       if (await this.dispatch(run, project, onServer)) running.set(project.id, busy + 1);
     }
+  }
+
+  /** HIVE-77: current agent count; with a daily budget it steps towards min/max (one step per window). */
+  private async agentLimit(project: typeof projects.$inferSelect, waiting: number): Promise<number> {
+    const at = new Date(this.now());
+    if (!project.dailyTokenBudget || project.overrideParallelAgents !== null) return adjustAgentTarget(project, at, 0, waiting).count;
+    const midnight = new Date(at);
+    midnight.setHours(0, 0, 0, 0);
+    return adjustAgentTarget(project, at, await this.runs.tokensSince(project.id, midnight), waiting).count;
   }
 
   private async dispatch(run: RunRow, project: typeof projects.$inferSelect, onServer = false): Promise<boolean> {

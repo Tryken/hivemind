@@ -61,8 +61,47 @@ export const dayKey = (at: Date = new Date()): string =>
 /** HIVE-77: current agent count of a project (override of today, else automatic; without budget data = max). */
 export function projectAgentTarget(p: ProjectRow, at: Date = new Date()): TargetAgents {
   const override = p.overrideParallelAgents !== null && p.overrideDay === dayKey(at) ? p.overrideParallelAgents : null;
-  return targetAgentCount({ min: p.minParallelAgents ?? p.maxParallelAgents, max: p.maxParallelAgents, override });
+  const min = p.minParallelAgents ?? p.maxParallelAgents;
+  const base = targetAgentCount({ min, max: p.maxParallelAgents, override });
+  const s = p.dailyTokenBudget ? agentState.get(p.id) : undefined;
+  if (base.overridden || !s || s.day !== dayKey(at)) return base;
+  const count = Math.min(p.maxParallelAgents, Math.max(min, s.count));
+  return { count, overridden: false, throttleReason: count < p.maxParallelAgents ? s.reason : null };
 }
+
+/** HIVE-77: the count only changes once per step window (hysteresis; the scheduler pass runs every 10 s). */
+export const AGENT_STEP_MS = 15 * 60_000;
+const agentState = new Map<string, { count: number; reason: string | null; at: number; day: string }>();
+
+/**
+ * HIVE-77: one automatic adjustment: today's token use against the daily budget vs. the elapsed part of the day,
+ * at most one step per window. Without a budget (or with an override) nothing is stored and the count is max/override.
+ */
+export function adjustAgentTarget(p: ProjectRow, at: Date, usedTokens: number, waiting: number): TargetAgents {
+  const cur = projectAgentTarget(p, at);
+  if (cur.overridden || !p.dailyTokenBudget) {
+    agentState.delete(p.id);
+    return cur;
+  }
+  const s = agentState.get(p.id);
+  const day = dayKey(at);
+  const fresh = s !== undefined && s.day === day;
+  if (fresh && at.getTime() - s.at < AGENT_STEP_MS) return cur;
+  const midnight = new Date(at);
+  midnight.setHours(0, 0, 0, 0);
+  const t = targetAgentCount({
+    min: p.minParallelAgents ?? p.maxParallelAgents,
+    max: p.maxParallelAgents,
+    current: fresh ? cur.count : null,
+    usage: { used: usedTokens / p.dailyTokenBudget, elapsed: (at.getTime() - midnight.getTime()) / 86_400_000 },
+    waiting,
+  });
+  agentState.set(p.id, { count: t.count, reason: t.throttleReason, at: at.getTime(), day });
+  return t;
+}
+
+/** tests */
+export const resetAgentState = (): void => agentState.clear();
 
 export const toProject = (p: ProjectRow): Project => ({
   id: p.id,
@@ -74,6 +113,7 @@ export const toProject = (p: ProjectRow): Project => ({
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
   minParallelAgents: p.minParallelAgents,
+  dailyTokenBudget: p.dailyTokenBudget,
   effectiveAgents: projectAgentTarget(p).count,
   agentsOverridden: projectAgentTarget(p).overridden,
   throttleReason: projectAgentTarget(p).throttleReason,

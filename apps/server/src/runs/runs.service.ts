@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import {
   DEFAULT_AGENT_CONFIG,
   SUMMARY_MAX,
@@ -170,6 +170,17 @@ export class RunsService {
       .where(eq(agentRuns.status, 'queued'))
       .orderBy(asc(sql`coalesce(${tickets.priority}, 0)`), asc(agentRuns.createdAt));
     return rows.map((r) => r.run);
+  }
+
+  /** HIVE-77: input + output tokens of the project's runs created since `since` (running attempts via `live`). */
+  async tokensSince(projectId: string, since: Date): Promise<number> {
+    const [r] = await this.db
+      .select({
+        n: sql<number>`coalesce(sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens} + coalesce((${agentRuns.live}->>'inputTokens')::int, 0) + coalesce((${agentRuns.live}->>'outputTokens')::int, 0)), 0)::float8`,
+      })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), gte(agentRuns.createdAt, since)));
+    return r!.n;
   }
 
   async countRunning(projectId: string): Promise<number> {

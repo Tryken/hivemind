@@ -40,6 +40,8 @@ export const ProjectSchema = z.object({
   maxParallelAgents: z.number().int(),
   /** HIVE-77: lower bound (Min, ≤ Max) */
   minParallelAgents: z.number().int().optional(),
+  /** HIVE-77: daily token budget (input + output) the automatic count measures against; null = none */
+  dailyTokenBudget: z.number().int().nullable().optional(),
   /** HIVE-77: current count within Min..Max */
   effectiveAgents: z.number().int().optional(),
   /** HIVE-77: manual override of today is active */
@@ -279,6 +281,7 @@ export const UpdateProjectInputSchema = z
     minParallelAgents: z.number().int().min(1, 'Mindestens 1 Agent').max(8),
     runLocation: RunLocationSchema,
     archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
+    dailyTokenBudget: z.number().int().min(10_000, 'Mindestens 10.000 Tokens').max(1_000_000_000).nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern')

@@ -159,6 +159,7 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
       repoPath: String(f.get('repoPath')).trim() || null,
       maxParallelAgents: Number(f.get('maxParallelAgents')),
       minParallelAgents: Number(f.get('minParallelAgents')),
+      dailyTokenBudget: String(f.get('dailyTokenBudget')).trim() ? Number(f.get('dailyTokenBudget')) : null,
       runLocation: String(f.get('runLocation') ?? 'local'),
       paused: f.get('paused') === 'on',
       projectDoc: String(f.get('projectDoc')),
@@ -198,6 +199,12 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
           <Input name="maxParallelAgents" type="number" min={1} max={8} defaultValue={settings.maxParallelAgents} />
         </Field>
       </div>
+      <Field
+        label="Tagesbudget (Tokens)"
+        hint="Optional. Mit Budget und Min unter Max passt sich die Agentenzahl dem Verbrauch an; leer = immer Max."
+      >
+        <Input name="dailyTokenBudget" type="number" min={10000} defaultValue={settings.dailyTokenBudget ?? ''} />
+      </Field>
       <AgentCountControl project={settings} />
       <Field label="Rechner" hint="Hier laufen die Entwickler-Agenten dieses Projekts.">
         <select

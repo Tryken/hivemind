@@ -84,6 +84,8 @@ export const projects = pgTable('projects', {
   /** HIVE-77: manual override of the current count, valid on `overrideDay` (YYYY-MM-DD, server time) only */
   overrideParallelAgents: integer('override_parallel_agents'),
   overrideDay: text('override_day'),
+  /** HIVE-77: daily token budget (input + output) of the project; null = no budget data, the count stays at max */
+  dailyTokenBudget: integer('daily_token_budget'),
   paused: boolean('paused').notNull().default(false),
   /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
   pausedAt: timestamp('paused_at', { withTimezone: true }),

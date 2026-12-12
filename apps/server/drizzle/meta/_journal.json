@@ -120,6 +120,13 @@
       "when": 1797079330534,
       "tag": "0016_agent_min_max",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797079780760,
+      "tag": "0017_agent_daily_budget",
+      "breakpoints": true
     }
   ]
 }
