@@ -17,7 +17,7 @@ export const TicketTypeSchema = z.enum(['story', 'bug']);
 export type TicketType = z.infer<typeof TicketTypeSchema>;
 
 /** F-10: agent roles; `human` for comments written in the UI. */
-export const AgentRoleSchema = z.enum(['orchestrator', 'consultant', 'developer', 'reviewer', 'human']);
+export const AgentRoleSchema = z.enum(['orchestrator', 'consultant', 'developer', 'reviewer', 'designer', 'human']);
 export type AgentRole = z.infer<typeof AgentRoleSchema>;
 
 /** Live state shown on cards (AgentStatus in the design system). */

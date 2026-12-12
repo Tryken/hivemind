@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
+  SPLIT_MAX,
+  SPLIT_MIN,
+  splitDependencyError,
+  type SplitTicketItem,
   BOARD_PAGE_SIZE,
   COMMENT_PAGE_SIZE,
   answersAsText,
@@ -80,6 +85,7 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   updatedAt: t.updatedAt.toISOString(),
   doneAt: t.doneAt?.toISOString() ?? null,
   archivedAt: t.archivedAt?.toISOString() ?? null,
+  parentId: t.parentId ?? null,
 });
 export const toComment = (c: CommentRow): Comment => ({
   id: c.id,
@@ -341,11 +347,163 @@ export class BoardService {
       .from(attachments)
       .where(eq(attachments.ticketId, ticket.id))
       .orderBy(asc(attachments.createdAt));
+    const kids = await this.childrenOf(ticket.id);
+    let parentKey: string | null = null;
+    if (ticket.parentId) {
+      const [parent] = await this.db.select().from(tickets).where(eq(tickets.id, ticket.parentId));
+      if (parent) parentKey = ticketKey(project.key, parent.number);
+    }
     return {
       ticket: toTicket(ticket, project.key, await this.countComments(ticket.id)),
       comments: list.map(toComment),
       attachments: files.map(toAttachment),
+      children: kids.map((k) => ({
+        key: ticketKey(project.key, k.t.number),
+        title: k.t.title,
+        columnId: k.columnId,
+        columnName: k.columnName,
+        storyPoints: k.t.storyPoints as Ticket['storyPoints'],
+      })),
+      parentKey,
     };
+  }
+
+  /** HIVE-39: sub-tickets of an umbrella ticket with their column, in creation order. */
+  private async childrenOf(parentId: string) {
+    const rows = await this.db
+      .select({ t: tickets, columnId: boardColumns.id, columnName: boardColumns.name })
+      .from(tickets)
+      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+      .where(eq(tickets.parentId, parentId))
+      .orderBy(asc(tickets.number));
+    return rows;
+  }
+
+  /** HIVE-39: true while one of the tickets this one depends on is not in "Fertig". */
+  async hasOpenDependencies(t: TicketRow): Promise<boolean> {
+    if (t.dependsOn.length === 0) return false;
+    const rows = await this.db
+      .select({ name: boardColumns.name })
+      .from(tickets)
+      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+      .where(inArray(tickets.id, t.dependsOn));
+    return rows.some((r) => !isDoneColumn(r.name));
+  }
+
+  async hasChildren(ticketId: string): Promise<boolean> {
+    const [{ n }] = (await this.db
+      .select({ n: count() })
+      .from(tickets)
+      .where(eq(tickets.parentId, ticketId))) as [{ n: number }];
+    return Number(n) > 0;
+  }
+
+  /**
+   * HIVE-39: the consultant splits a ticket into sub-tickets (at least 2, dependencies by index, no cycles;
+   * validated by the tool schema). The original stays as umbrella; sub-tickets start in "Bereit" (else the first column).
+   */
+  async splitTicket(key: string, items: SplitTicketItem[]): Promise<{ created: string[] }> {
+    const { ticket, project } = await this.ticketByKey(key);
+    if (ticket.parentId) throw new ConflictException('Ein Unter-Ticket lässt sich nicht weiter aufteilen');
+    if (await this.hasChildren(ticket.id)) throw new ConflictException('Das Ticket hat schon Unter-Tickets');
+    if (items.length < SPLIT_MIN || items.length > SPLIT_MAX)
+      throw new BadRequestException(`Eine Aufteilung braucht ${SPLIT_MIN} bis ${SPLIT_MAX} Unter-Tickets`);
+    const dependencyError = splitDependencyError(items);
+    if (dependencyError) throw new BadRequestException(dependencyError);
+    const col = (await this.columnByName(project.id, 'Bereit')) ?? (await this.column(await this.firstColumn(project.id)));
+    const rows = await this.db.transaction(async (tx) => {
+      const [{ n }] = (await tx
+        .select({ n: count() })
+        .from(tickets)
+        .where(and(eq(tickets.columnId, col.id), isNull(tickets.archivedAt)))) as [{ n: number }];
+      const [counter] = await tx
+        .update(projects)
+        .set({ ticketCounter: sql`${projects.ticketCounter} + ${items.length}` })
+        .where(eq(projects.id, project.id))
+        .returning({ n: projects.ticketCounter });
+      const first = counter!.n - items.length + 1;
+      const ids = items.map(() => randomUUID());
+      const inserted: TicketRow[] = [];
+      for (const [i, it] of items.entries()) {
+        const [t] = await tx
+          .insert(tickets)
+          .values({
+            id: ids[i]!,
+            projectId: project.id,
+            number: first + i,
+            columnId: col.id,
+            position: Number(n) + i,
+            title: it.title,
+            description: it.description ?? '',
+            storyPoints: it.points,
+            parentId: ticket.id,
+            dependsOn: (it.dependsOn ?? []).map((d) => ids[d]!),
+            doneAt: isDoneColumn(col.name) ? new Date() : null,
+          })
+          .returning();
+        inserted.push(t!);
+      }
+      return inserted;
+    });
+    for (const r of rows) {
+      this.emitTicket(toTicket(r, project.key, 0));
+      // sub-tickets waiting for another one start when that one is done (see moveTicket)
+      if (!(await this.hasOpenDependencies(r)))
+        this.events.emit({ name: 'ticket.entered', data: { ticketId: r.id, projectId: project.id, columnId: col.id } });
+    }
+    this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+    return { created: rows.map((r) => ticketKey(project.key, r.number)) };
+  }
+
+  /**
+   * HIVE-39: dissolves a split. Decision: sub-tickets are kept (never deleted); they only lose the link to the
+   * umbrella ticket and their dependencies, so the original ticket is a normal ticket again.
+   */
+  async unsplitTicket(key: string): Promise<TicketDetail> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const kids = await this.childrenOf(ticket.id);
+    if (kids.length === 0) throw new ConflictException('Das Ticket ist nicht aufgeteilt');
+    const updated = await this.db
+      .update(tickets)
+      .set({ parentId: null, dependsOn: [], updatedAt: new Date() })
+      .where(eq(tickets.parentId, ticket.id))
+      .returning();
+    for (const r of updated) this.emitTicket(toTicket(r, project.key, await this.countComments(r.id)));
+    return this.ticketDetail(key);
+  }
+
+  /** HIVE-39: keeps the umbrella ticket in step with its sub-tickets after one of them changed column. */
+  private async syncParent(child: TicketRow, projectKeyOf: string): Promise<void> {
+    if (!child.parentId) return;
+    const [parent] = await this.db.select().from(tickets).where(eq(tickets.id, child.parentId));
+    if (!parent || parent.archivedAt) return;
+    const kids = await this.childrenOf(parent.id);
+    const allDone = kids.length > 0 && kids.every((k) => isDoneColumn(k.columnName));
+    const [parentCol] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, parent.columnId));
+    const parentDone = !!parentCol && isDoneColumn(parentCol.name);
+    if (allDone === parentDone) return;
+    const cols = await this.columnsOf(parent.projectId);
+    const target = allDone
+      ? cols.find((c) => isDoneColumn(c.name))
+      : ((await this.columnByName(parent.projectId, 'In Arbeit')) ?? cols[0]);
+    if (target) await this.moveTicket(ticketKey(projectKeyOf, parent.number), { columnId: target.id, position: 0 });
+  }
+
+  /** HIVE-39: a ticket reached "Fertig": dependents whose dependencies are all met may start now. */
+  private async wakeDependents(done: TicketRow): Promise<void> {
+    const rows = await this.db
+      .select()
+      .from(tickets)
+      .where(
+        and(
+          eq(tickets.projectId, done.projectId),
+          isNull(tickets.archivedAt),
+          sql`${tickets.dependsOn} @> ${JSON.stringify([done.id])}::jsonb`,
+        ),
+      );
+    for (const r of rows)
+      if (!(await this.hasOpenDependencies(r)))
+        this.events.emit({ name: 'ticket.entered', data: { ticketId: r.id, projectId: r.projectId, columnId: r.columnId } });
   }
 
   /** Older comments (ascending) before the comment `beforeId`; cursor is stable while new ones arrive. */
@@ -397,6 +555,8 @@ export class BoardService {
     const [fromCol] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket.columnId));
     const wasDone = !!fromCol && isDoneColumn(fromCol.name);
     const toDone = isDoneColumn(target.name);
+    if (toDone && !wasDone && (await this.childrenOf(ticket.id)).some((k) => !isDoneColumn(k.columnName)))
+      throw new ConflictException('Das Ticket hat noch offene Unter-Tickets und wird mit dem letzten fertig');
     const doneAt = toDone ? (wasDone ? (ticket.doneAt ?? new Date()) : new Date()) : null;
     const moved = await this.db.transaction(async (tx) => {
       await tx
@@ -441,6 +601,10 @@ export class BoardService {
         name: 'ticket.entered',
         data: { ticketId: ticket.id, projectId: project.id, columnId: target.id },
       });
+    if (ticket.columnId !== target.id) {
+      if (toDone) await this.wakeDependents(moved);
+      if (toDone !== wasDone) await this.syncParent(moved, project.key);
+    }
     return dto;
   }
 

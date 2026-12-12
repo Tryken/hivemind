@@ -1,0 +1,188 @@
+import { useRef } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { ImagePlus, Palette } from 'lucide-react';
+import type { DesignDraft } from '@ab/shared';
+import { ApiError } from '../api/client';
+import { useDesignList, useDesignTokens, useDraftHtml, useUploadScreenshot } from '../api/design';
+import { Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
+
+const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
+
+/** Logical size the draft is laid out at before it is scaled down into a thumbnail. */
+const FRAME = { width: 1280, height: 800 };
+const THUMB_SCALE = 0.2;
+
+/**
+ * Drafts are untrusted: `sandbox="allow-scripts"` WITHOUT `allow-same-origin` gives the frame an opaque
+ * origin, so it can neither read our cookies/storage nor call the API as the user.
+ */
+function DraftFrame({ project, path, scale, title }: { project: string; path: string; scale?: number; title: string }) {
+  const q = useDraftHtml(project, path);
+  if (q.isPending) return <Skeleton className="h-full w-full" />;
+  if (q.isError) return <p className="small m-0 p-2 text-error">{message(q.error)}</p>;
+  const frame = (
+    <iframe
+      title={title}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      srcDoc={q.data.html}
+      tabIndex={scale ? -1 : 0}
+      className="border-0 bg-white"
+      style={
+        scale
+          ? { width: FRAME.width, height: FRAME.height, transform: `scale(${scale})`, transformOrigin: 'top left', pointerEvents: 'none' }
+          : { width: '100%', height: '100%' }
+      }
+    />
+  );
+  return frame;
+}
+
+function Thumb({ project, draft }: { project: string; draft: DesignDraft }) {
+  return (
+    <div
+      className="relative overflow-hidden rounded-md border border-line bg-surface-sunken"
+      style={{ width: FRAME.width * THUMB_SCALE, height: FRAME.height * THUMB_SCALE }}
+    >
+      {draft.previewUrl ? (
+        <img src={draft.previewUrl} alt={`Vorschau ${draft.id}`} className="h-full w-full object-cover object-top" />
+      ) : (
+        <DraftFrame project={project} path={draft.path} scale={THUMB_SCALE} title={`Vorschau ${draft.id}`} />
+      )}
+    </div>
+  );
+}
+
+function Screenshots({ project, draft }: { project: string; draft: DesignDraft }) {
+  const upload = useUploadScreenshot(project, draft.id);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <section aria-label="Umsetzung" className="flex min-w-0 flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <h3 className="heading m-0">Umsetzung</h3>
+        <span className="flex-1" />
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          aria-label="Screenshot auswählen"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) upload.mutate(f);
+            e.target.value = '';
+          }}
+        />
+        <Button onClick={() => input.current?.click()} disabled={upload.isPending}>
+          <ImagePlus size={14} /> Screenshot anhängen
+        </Button>
+      </div>
+      {upload.isError && (
+        <p role="alert" className="small m-0 text-error">
+          {message(upload.error)}
+        </p>
+      )}
+      {draft.screenshots.length === 0 ? (
+        <p className="small m-0 text-ink-muted">Noch keine Screenshots der Umsetzung.</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+          {draft.screenshots.map((s) => (
+            <li key={s.url}>
+              <a href={s.url} target="_blank" rel="noreferrer noopener">
+                <img src={s.url} alt={s.name} className="max-h-48 rounded-md border border-line" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Tokens({ project }: { project: string }) {
+  const q = useDesignTokens(project, true);
+  if (q.isPending) return <Skeleton className="w-1/2" />;
+  if (q.isError) return <p className="small m-0 text-error">{message(q.error)}</p>;
+  if (!q.data.json && !q.data.css) return <p className="small m-0 text-ink-muted">Keine Tokens synchronisiert.</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      {q.data.json && (
+        <pre aria-label="tokens.json" className="mono m-0 max-h-64 overflow-auto rounded-md border border-line bg-surface-sunken p-3 text-[12px]">
+          {q.data.json}
+        </pre>
+      )}
+      {q.data.css && (
+        <pre aria-label="tokens.css" className="mono m-0 max-h-64 overflow-auto rounded-md border border-line bg-surface-sunken p-3 text-[12px]">
+          {q.data.css}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+export function DesignPage() {
+  const { projectKey = '' } = useParams();
+  const [params, setParams] = useSearchParams();
+  const list = useDesignList(projectKey);
+
+  if (list.isPending)
+    return (
+      <div role="status" aria-label="Entwürfe laden" className="flex gap-4 p-4">
+        <Skeleton className="h-40 w-64" />
+        <Skeleton className="h-40 w-64" />
+      </div>
+    );
+  if (list.isError) return <ErrorState message={message(list.error)} onRetry={() => void list.refetch()} />;
+  const { drafts, syncedAt } = list.data;
+  if (drafts.length === 0)
+    return (
+      <EmptyState
+        icon={<Palette size={18} />}
+        title="Noch keine Entwürfe"
+        description="Sobald die Hivemind-App den Ordner design/ deines Repos synchronisiert hat, erscheinen die Entwürfe hier."
+      />
+    );
+  const selected = drafts.find((d) => d.id === params.get('d')) ?? drafts[0]!;
+
+  return (
+    <div className="flex min-h-0 flex-1 gap-4 p-4">
+      <nav aria-label="Entwürfe" className="flex w-[280px] shrink-0 flex-col gap-3 overflow-auto">
+        {drafts.map((d) => (
+          <button
+            key={d.path}
+            type="button"
+            aria-current={d.id === selected.id}
+            onClick={() => setParams({ d: d.id })}
+            className={`flex flex-col gap-2 rounded-lg border bg-surface p-2 text-left transition duration-fast hover:bg-surface-hover ${
+              d.id === selected.id ? 'border-accent' : 'border-line'
+            }`}
+          >
+            <Thumb project={projectKey} draft={d} />
+            <span className="flex items-baseline gap-2">
+              <span className="mono text-ink-muted">{d.id}</span>
+              <span className="text-ink">{d.name}</span>
+            </span>
+          </button>
+        ))}
+        {syncedAt && (
+          <p className="small m-0 text-ink-muted">Synchronisiert {new Date(syncedAt).toLocaleString('de-DE')}</p>
+        )}
+      </nav>
+      <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-auto">
+        <h2 className="heading m-0">
+          <span className="mono text-ink-muted">{selected.id}</span> {selected.name}
+        </h2>
+        <div className="h-[560px] overflow-hidden rounded-lg border border-line">
+          <DraftFrame project={projectKey} path={selected.path} title={`Entwurf ${selected.id}`} />
+        </div>
+        <Screenshots project={projectKey} draft={selected} />
+        <details>
+          <summary className="heading cursor-pointer">Design-Tokens (nur lesbar)</summary>
+          <div className="pt-2">
+            <Tokens project={projectKey} />
+          </div>
+        </details>
+      </div>
+    </div>
+  );
+}

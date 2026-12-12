@@ -255,6 +255,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'comment',
     'update_ticket',
     'set_points',
+    'split_ticket', // HIVE-39: consultant only, not part of BOARD_TOOLS
     'move_status',
     'ask_user',
     'report_progress',
@@ -297,6 +298,8 @@ export function contextBreakdown(p: { systemPrompt: string; prompt: string }, to
 const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
+  'get_ticket',
+  'update_ticket',
   'create_tickets',
   'start_agent',
   'stop_agent',
@@ -416,11 +419,11 @@ export class RunManager {
         this.deps.now,
       );
       const log = rec;
-      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
+      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' || p.role === 'designer' ? ` · ${p.branch}` : ''}`);
       void log.flush(true);
       const sdk = await this.deps.sdk();
       let cwd = p.repoPath;
-      if (p.role === 'developer' || p.role === 'reviewer') {
+      if (p.role === 'developer' || p.role === 'reviewer' || p.role === 'designer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
         cwd = await untilAborted(
@@ -437,7 +440,7 @@ export class RunManager {
           entry.abort.signal,
         );
         log.setRoot(cwd);
-        if (p.role === 'developer') worktree = cwd;
+        if (p.role === 'developer' || p.role === 'designer') worktree = cwd;
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
@@ -499,6 +502,13 @@ export class RunManager {
             if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
             if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+            // A background command wakes the agent after its turn ended; by then the SDK has closed the
+            // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
+            if (input.run_in_background) {
+              const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
+              recorder.denied(name, input, message);
+              return { behavior: 'deny', message };
+            }
             // HIVE-54: turbo one package at a time
             const command = serializeTurbo(input.command);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
@@ -635,6 +645,25 @@ export class RunManager {
         { ticket: s },
         (a) => call('board.list_attachments', a),
       ),
+      sdk.tool(
+        'get_ticket',
+        'Read a ticket of this project: title, column, acceptance criteria (checklist), last comment, attachment references (no content). full=true adds the full comment history.',
+        { ticket: s.describe('Ticket key, e.g. HIVE-32'), full: z.boolean().optional() },
+        (a) => call('board.read_ticket', a),
+      ),
+      sdk.tool(
+        'update_ticket',
+        'Change a ticket of this project. At least one field besides ticket is required: title, description, priority (1 urgent … 4 low), storyPoints (1,2,3,5,8,13 or null), assignedRole (consultant, developer, reviewer or null).',
+        {
+          ticket: s.describe('Ticket key, e.g. HIVE-32'),
+          title: s.optional(),
+          description: s.optional(),
+          priority: z.number().optional(),
+          storyPoints: z.number().nullable().optional(),
+          assignedRole: s.nullable().optional(),
+        },
+        (a) => call('board.edit_ticket', a),
+      ),
       sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
         call('board.create_tickets', a),
       ),
@@ -715,6 +744,21 @@ export class RunManager {
       ),
       sdk.tool('set_points', 'Story points: 1, 2, 3, 5, 8 or 13.', { points: z.number() }, (a) =>
         call('board.set_points', a),
+      ),
+      sdk.tool(
+        'split_ticket',
+        'Consultant only: split this ticket (estimated 13 points or more) into 2-10 sub-tickets. Each has title, description, points (1, 2, 3, 5, 8, 13) and optional dependsOn (0-based indexes of sub-tickets in this list that must be done first). Not possible if the ticket already has sub-tickets or is a sub-ticket itself.',
+        {
+          tickets: z.array(
+            z.object({
+              title: s,
+              description: z.string().optional(),
+              points: z.number(),
+              dependsOn: z.array(z.number()).optional(),
+            }),
+          ),
+        },
+        (a) => call('board.split_ticket', a),
       ),
       sdk.tool('move_status', 'Move the ticket to a board column by name.', { column: s }, (a) =>
         call('board.move_status', a),

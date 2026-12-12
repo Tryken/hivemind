@@ -24,7 +24,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
+import { Archive, BookOpen, MessageSquare, Palette, Plus, Settings, Trash2 } from 'lucide-react';
 import type { AgentRun, Board, Column, Ticket, TicketType } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
@@ -477,6 +477,12 @@ export function BoardPage() {
             <BookOpen size={14} /> Docs
           </Link>
           <Link
+            to={`/p/${data.project.key}/design`}
+            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
+          >
+            <Palette size={14} /> Design
+          </Link>
+          <Link
             to={`/p/${data.project.key}/settings`}
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
           >
@@ -522,6 +528,7 @@ export function BoardPage() {
             ticketKey={ticketKey}
             board={data}
             onClose={() => navigate(`/p/${data.project.key}`)}
+            onOpen={(key) => navigate(`/p/${data.project.key}/t/${key}`)}
           />
         )}
       </AnimatePresence>

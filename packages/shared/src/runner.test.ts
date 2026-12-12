@@ -106,6 +106,10 @@ describe('RunManager', () => {
     expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__attach_file');
     expect(boardToolNamesFor('consultant')).toContain('mcp__board__update_ticket');
     expect(boardToolNamesFor('developer')).toEqual(boardToolNames);
+    // HIVE-39: split_ticket is for the consultant only
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__split_ticket');
+    for (const role of ['developer', 'reviewer', 'orchestrator'])
+      expect(boardToolNamesFor(role)).not.toContain('mcp__board__split_ticket');
     expect(mimeOf('a.PNG')).toBe('image/png');
     expect(mimeOf('a.bin')).toBe('application/octet-stream');
     expect(toMs(undefined)).toBeUndefined();
@@ -517,6 +521,7 @@ describe('RunManager codegraph fallback', () => {
       // without a filter script: serialized, not wrapped
       expect((await can('Bash', { command: 'pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
       expect((await can('Bash', { command: 'pnpm lint' })).updatedInput).toBeUndefined();
+      expect((await can('Bash', { command: 'pnpm lint', run_in_background: true })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
       yield { type: 'result', subtype: 'success', usage: {} };
     });
@@ -553,12 +558,17 @@ describe('RunManager orchestrator', () => {
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
         'expand_doc',
+        'get_ticket',
         'list_attachments',
         'list_tickets',
         'search_docs',
         'start_agent',
         'stop_agent',
+        'update_ticket',
       ]);
+      expect(orchestratorToolNames).toEqual(
+        expect.arrayContaining(['mcp__board__get_ticket', 'mcp__board__update_ticket']),
+      );
       expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
       // HIVE-58: the orchestrator is offered the doc tools
       expect(orchestratorToolNames).toEqual(
@@ -585,6 +595,8 @@ describe('RunManager orchestrator', () => {
     expect(request.mock.calls.map((c) => c[0]).filter((m) => m !== 'run.finished' && m !== 'run.progress')).toEqual([
       'board.list_tickets',
       'board.list_attachments',
+      'board.read_ticket',
+      'board.edit_ticket',
       'board.create_tickets',
       'board.start_agent',
       'board.stop_agent',

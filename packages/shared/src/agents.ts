@@ -5,10 +5,10 @@ import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
-export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer']);
+export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 /** Every role that can have a run; the orchestrator works on the chat, not on a ticket (F-15). */
-export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'orchestrator']);
+export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
 export const RoleConfigSchema = z.object({
@@ -32,6 +32,8 @@ export const AgentConfigSchema = z.object({
   consultant: RoleConfigSchema,
   developer: RoleConfigSchema,
   reviewer: RoleConfigSchema,
+  /** HIVE-34: the only agent (besides the human) that may change design files */
+  designer: RoleConfigSchema,
   /** Base branch for ticket branches */
   baseBranch: z.string().min(1).default('dev'),
 });
@@ -106,6 +108,15 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     ],
     autoMerge: false,
   },
+  designer: {
+    model: 'sonnet',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
+    maxTurns: 40,
+    maxTokensPerTicket: 0,
+    commands: ['pnpm lint', 'pnpm typecheck', 'pnpm --filter', 'git status', 'git diff', 'git add', 'git commit', 'git log'],
+    autoMerge: false,
+  },
   baseBranch: 'dev',
 };
 
@@ -116,6 +127,7 @@ export const AgentConfigOverrideSchema = z
     consultant: RoleConfigSchema.partial(),
     developer: RoleConfigSchema.partial(),
     reviewer: RoleConfigSchema.partial(),
+    designer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
   })
   .partial();
@@ -131,6 +143,7 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
       consultant: { ...out.consultant, ...o.data.consultant },
       developer: { ...out.developer, ...o.data.developer, autoMerge: false },
       reviewer: { ...out.reviewer, ...o.data.reviewer, autoMerge: false },
+      designer: { ...out.designer, ...o.data.designer, autoMerge: false },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
     };
   }
@@ -418,8 +431,50 @@ export function answersAsText(q: AskUserInput, answers: Answers): string {
     .join('\n');
 }
 
+/** HIVE-39: limits of one split; the umbrella ticket needs at least two sub-tickets */
+export const SPLIT_MIN = 2;
+export const SPLIT_MAX = 10;
+export const SplitTicketItemSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(20_000).optional(),
+  points: z.number().refine((n) => (STORY_POINTS as readonly number[]).includes(n), 'Ungültige Storypunkte'),
+  /** 0-based indexes of sub-tickets in the same list that must be finished first */
+  dependsOn: z.array(z.number().int().min(0)).max(SPLIT_MAX).optional(),
+});
+export type SplitTicketItem = z.infer<typeof SplitTicketItemSchema>;
+/** Error text for a bad dependency graph (index out of range, self reference, cycle), else null. */
+export function splitDependencyError(items: { dependsOn?: number[] }[]): string | null {
+  for (const [i, it] of items.entries())
+    for (const d of it.dependsOn ?? []) {
+      if (d >= items.length) return `Abhängigkeit ${d} gibt es nicht (Unter-Ticket ${i})`;
+      if (d === i) return `Unter-Ticket ${i} kann nicht von sich selbst abhängen`;
+    }
+  const state = items.map(() => 0); // 0 new, 1 visiting, 2 done
+  const visit = (n: number): boolean => {
+    if (state[n] === 1) return true;
+    if (state[n] === 2) return false;
+    state[n] = 1;
+    const cyclic = (items[n]!.dependsOn ?? []).some(visit);
+    state[n] = 2;
+    return cyclic;
+  };
+  return items.some((_, i) => visit(i)) ? 'Die Abhängigkeiten der Unter-Tickets bilden einen Zyklus' : null;
+}
+export const SplitTicketInputSchema = z.object({
+  tickets: z
+    .array(SplitTicketItemSchema)
+    .min(SPLIT_MIN, `Eine Aufteilung braucht mindestens ${SPLIT_MIN} Unter-Tickets`)
+    .max(SPLIT_MAX, `Eine Aufteilung erlaubt höchstens ${SPLIT_MAX} Unter-Tickets`)
+    .superRefine((items, ctx) => {
+      const err = splitDependencyError(items);
+      if (err) ctx.addIssue({ code: 'custom', message: err });
+    }),
+});
+export type SplitTicketInput = z.infer<typeof SplitTicketInputSchema>;
+
 // ---------- board tools (F-12), machine → server requests ----------
 export const BoardToolSchemas = {
+  'board.split_ticket': SplitTicketInputSchema.extend({ runId: z.string() }),
   'board.get_ticket': z.object({ runId: z.string() }),
   'board.comment': z.object({
     runId: z.string(),
@@ -470,6 +525,10 @@ export const BoardToolSchemas = {
       .max(40),
   }),
   'board.list_attachments': z.object({ runId: z.string(), ticket: z.string().max(40) }),
+  // HIVE-32: orchestrator tools `get_ticket` / `update_ticket` (own method names, the agent ones are `board.get_ticket` …)
+  'board.read_ticket': z.object({ runId: z.string(), ticket: z.string().max(40), full: z.boolean().optional() }),
+  // the changed fields are validated on the server with UpdateTicketInputSchema (board.ts imports this file, no cycle)
+  'board.edit_ticket': z.object({ runId: z.string(), ticket: z.string().max(40) }).passthrough(),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
   ...DocToolSchemas,

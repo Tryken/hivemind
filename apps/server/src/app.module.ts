@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { BoardModule } from './board/board.module';
 import { EventsModule } from './events/events.module';
 import { MachinesModule } from './machines/machines.module';
+import { DesignModule } from './design/design.module';
 import { RunsModule } from './runs/runs.module';
 import { UpdateModule } from './update/update.module';
 import { McpModule } from './mcp/mcp.module';
@@ -41,6 +42,7 @@ export class AppModule {
         NotificationsModule,
         BoardModule,
         MachinesModule,
+        DesignModule,
         RunsModule,
         UpdateModule,
         McpModule,

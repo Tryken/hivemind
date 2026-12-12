@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   index,
   integer,
@@ -15,9 +16,9 @@ import { USER_ROLES, type RunLive } from '@ab/shared';
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer']);
+export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer', 'designer']);
 export const ticketType = pgEnum('ticket_type', ['story', 'bug']);
-export const runStatus =pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
+export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 export const userRole = pgEnum('user_role', USER_ROLES);
 
@@ -126,6 +127,8 @@ export const tickets = pgTable(
     assignedRole: agentRole('assigned_role'),
     affectedFiles: jsonb('affected_files').$type<string[]>().notNull().default([]),
     dependsOn: jsonb('depends_on').$type<string[]>().notNull().default([]),
+    /** HIVE-39: the umbrella ticket this one was split off from (null = normal ticket) */
+    parentId: uuid('parent_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
     branch: text('branch'),
     tokensUsed: integer('tokens_used').notNull().default(0),
     createdAt: createdAt(),
