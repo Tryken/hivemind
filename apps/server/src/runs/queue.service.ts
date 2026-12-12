@@ -2,6 +2,7 @@ import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, ty
 import { eq } from 'drizzle-orm';
 import {
   AgentConfigOverrideSchema,
+  onceCommands,
   RunnableRoleSchema,
   RunStartSchema,
   ticketBranch,
@@ -230,7 +231,13 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       runId: run.id,
       role,
       ticketKey: key,
-      config: config[role],
+      // HIVE-63: "Nur dieses Mal" approvals of this ticket count for the run that follows the answer
+      // HIVE-29: the model chosen at enqueue time (story point tiers) wins over the role default
+      config: {
+        ...config[role],
+        model: run.model,
+        commands: [...config[role].commands, ...onceCommands(detail.comments)],
+      },
       baseBranch: config.baseBranch,
       branch,
       repoPath,

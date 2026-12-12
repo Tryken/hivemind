@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -24,13 +25,24 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, Palette, Plus, Settings, Trash2 } from 'lucide-react';
-import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
-import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
+import { Archive, BookOpen, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
+import { SYSTEM_TAGS, type AgentRun, type Board, type Column, type Ticket } from '@ab/shared';
+import {
+  boardApi,
+  keys,
+  useBoard,
+  useCreateTicket,
+  useFilteredBoard,
+  useLoadMore,
+  useMoveTicket,
+  useProjectTags,
+} from '../api/board';
+import { useUi } from '../stores/ui';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
+import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
-import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
+import { dropTarget, filterBoard, hiddenIn, ticketsIn } from '../board/logic';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
@@ -43,6 +55,7 @@ import {
   RunProgress,
   Skeleton,
   StoryPoints,
+  TagChip,
 } from '../ui/components';
 import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
@@ -52,17 +65,33 @@ export function TicketCard({
   dragging,
   onOpen,
   run,
+  columns,
+  onMove,
 }: {
   ticket: Ticket;
   dragging?: boolean;
   onOpen?: () => void;
   run?: AgentRun;
+  columns?: Column[];
+  onMove?: (columnId: string) => void;
 }) {
   const state = runState(run);
   const qc = useQueryClient();
+  // HIVE-57: context menu (right click or ⋯) at a fixed screen position
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const canMove = !!columns && !!onMove && !dragging;
   return (
     <article
       onClick={onOpen}
+      onContextMenu={
+        canMove
+          ? (e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY });
+            }
+          : undefined
+      }
       onMouseEnter={() =>
         void qc.prefetchQuery({
           queryKey: keys.ticket(ticket.key),
@@ -80,9 +109,47 @@ export function TicketCard({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="mono text-ink-muted">{ticket.key}</span>
-        {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
+        <span className="inline-flex items-center gap-1">
+          {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
+          {canMove && (
+            <IconButton
+              label={`Menü für ${ticket.key}`}
+              aria-haspopup="menu"
+              icon={<MoreHorizontal size={14} />}
+              className="h-6 w-6"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: r.left, y: r.bottom + 4 });
+              }}
+            />
+          )}
+        </span>
       </div>
+      {menu &&
+        canMove &&
+        createPortal(
+          <Popup
+            label={`Aktionen für ${ticket.key}`}
+            onClose={closeMenu}
+            style={{ position: 'fixed', left: menu.x, top: menu.y }}
+          >
+            <MoveItems columns={columns} columnId={ticket.columnId} onMove={onMove} onDone={closeMenu} />
+          </Popup>,
+          document.body,
+        )}
       <div className="body-strong">{ticket.title}</div>
+      {(ticket.tags.length > 0 || ticket.systemTags.length > 0) && (
+        <div className="flex flex-wrap gap-1" aria-label="Tags">
+          {ticket.systemTags.map((t) => (
+            <TagChip key={`s-${t}`} tag={t} system />
+          ))}
+          {ticket.tags.map((t) => (
+            <TagChip key={t} tag={t} />
+          ))}
+        </div>
+      )}
       {(ticket.assignedRole || ticket.commentCount > 0 || state) && (
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-2">
@@ -110,7 +177,15 @@ export function TicketCard({
   );
 }
 
-function SortableCard({ ticket, onOpen, run }: { ticket: Ticket; onOpen: () => void; run?: AgentRun }) {
+type MoveProps = { columns: Column[]; onMove: (t: Ticket, columnId: string) => void };
+
+function SortableCard({
+  ticket,
+  onOpen,
+  run,
+  columns,
+  onMove,
+}: { ticket: Ticket; onOpen: () => void; run?: AgentRun } & MoveProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: ticket.id });
   const reduced = useReducedMotion();
   return (
@@ -122,7 +197,13 @@ function SortableCard({ ticket, onOpen, run }: { ticket: Ticket; onOpen: () => v
       {...attributes}
       {...listeners}
     >
-      <TicketCard ticket={ticket} onOpen={onOpen} run={run} />
+      <TicketCard
+        ticket={ticket}
+        onOpen={onOpen}
+        run={run}
+        columns={columns}
+        onMove={(columnId) => onMove(ticket, columnId)}
+      />
     </motion.div>
   );
 }
@@ -241,13 +322,13 @@ type CardsProps = {
   list: Ticket[];
   onOpen: (t: Ticket) => void;
   runs: Map<string, AgentRun>;
-};
+} & MoveProps;
 
-function PlainCards({ list, onOpen, runs }: CardsProps) {
+function PlainCards({ list, onOpen, runs, columns, onMove }: CardsProps) {
   return (
     <>
       {list.map((t) => (
-        <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
+        <SortableCard key={t.id} ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} columns={columns} onMove={onMove} />
       ))}
     </>
   );
@@ -258,6 +339,8 @@ function VirtualCards({
   list,
   onOpen,
   runs,
+  columns,
+  onMove,
   scrollRef,
   activeId,
 }: CardsProps & { scrollRef: RefObject<HTMLDivElement>; activeId: string | null }) {
@@ -288,7 +371,7 @@ function VirtualCards({
             className="absolute left-0 top-0 w-full pb-2"
             style={{ transform: `translateY(${v.start}px)` }}
           >
-            <SortableCard ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} />
+            <SortableCard ticket={t} run={runs.get(t.id)} onOpen={() => onOpen(t)} columns={columns} onMove={onMove} />
           </div>
         );
       })}
@@ -315,6 +398,8 @@ function BoardColumn({
   const list = ticketsIn(board, column.id);
   const hidden = hiddenIn(board, column.id);
   const more = useLoadMore(board.project.key);
+  const mover = useMoveTicket(board.project.key);
+  const onMoveTicket = (t: Ticket, columnId: string) => mover.mutate({ ticket: t, columnId, position: 0 });
   return (
     <section
       ref={setNodeRef}
@@ -336,9 +421,17 @@ function BoardColumn({
       <div ref={scrollRef} className="flex min-h-[48px] flex-col gap-2 overflow-y-auto px-2 pb-2 pt-1">
         <SortableContext items={list.map((t) => t.id)} strategy={verticalListSortingStrategy}>
           {shouldVirtualize(list.length) ? (
-            <VirtualCards list={list} onOpen={onOpen} runs={runs} scrollRef={scrollRef} activeId={activeId} />
+            <VirtualCards
+              list={list}
+              onOpen={onOpen}
+              runs={runs}
+              columns={board.columns}
+              onMove={onMoveTicket}
+              scrollRef={scrollRef}
+              activeId={activeId}
+            />
           ) : (
-            <PlainCards list={list} onOpen={onOpen} runs={runs} />
+            <PlainCards list={list} onOpen={onOpen} runs={runs} columns={board.columns} onMove={onMoveTicket} />
           )}
         </SortableContext>
         {hidden > 0 && (
@@ -354,6 +447,61 @@ function BoardColumn({
         {adding && <NewTicket projectKey={board.project.key} columnId={column.id} onClose={() => setAdding(false)} />}
       </div>
     </section>
+  );
+}
+
+/** HIVE-22: tag filter bar (AND). Offers system tags plus tags used in the project. */
+export function TagFilterBar({
+  projectKey,
+  loading,
+  failed,
+  empty,
+  onRetry,
+}: {
+  projectKey: string;
+  loading: boolean;
+  failed: boolean;
+  empty: boolean;
+  onRetry: () => void;
+}) {
+  const tags = useProjectTags(projectKey);
+  const selected = useUi((s) => s.tagFilter);
+  const toggle = useUi((s) => s.toggleTag);
+  const clear = useUi((s) => s.clearTags);
+  const options = [...SYSTEM_TAGS.map((t) => t.toLowerCase()), ...(tags.data ?? [])];
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-4 pt-2" role="group" aria-label="Tag-Filter">
+      <span className="text-[12px] text-ink-muted">Tags</span>
+      {tags.isPending ? (
+        <Skeleton className="h-4 w-32" />
+      ) : tags.isError ? (
+        <span className="text-[12px] text-error">Tags konnten nicht geladen werden</span>
+      ) : (
+        options.map((t) => (
+          <TagChip key={t} tag={t} system={SYSTEM_TAGS.some((s) => s.toLowerCase() === t)} active={selected.includes(t)} onClick={() => toggle(t)} />
+        ))
+      )}
+      {tags.isSuccess && tags.data.length === 0 && (
+        <span className="text-[12px] text-ink-muted">Noch keine eigenen Tags</span>
+      )}
+      {selected.length > 0 && (
+        <Button variant="ghost" size="sm" onClick={clear}>
+          Filter zurücksetzen
+        </Button>
+      )}
+      {selected.length > 0 && loading && <Skeleton className="h-4 w-24" />}
+      {selected.length > 0 && failed && (
+        <span role="alert" className="text-[12px] text-error">
+          Filter konnte nicht vollständig geladen werden{' '}
+          <button type="button" className="cursor-pointer underline" onClick={onRetry}>
+            Erneut versuchen
+          </button>
+        </span>
+      )}
+      {selected.length > 0 && empty && !loading && !failed && (
+        <span className="text-[12px] text-ink-muted">Kein Ticket mit allen gewählten Tags</span>
+      )}
+    </div>
   );
 }
 
@@ -386,6 +534,8 @@ export function BoardPage() {
   const queue = useQueue();
   const runByTicket = new Map((runs.data ?? []).map((r) => [r.ticketId ?? '', r]));
   const [activeId, setActiveId] = useState<string | null>(null);
+  const tagFilter = useUi((s) => s.tagFilter);
+  const filtered = useFilteredBoard(projectKey, tagFilter);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -394,7 +544,7 @@ export function BoardPage() {
   if (board.isPending) return <BoardSkeleton />;
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
-  const data = board.data;
+  const data = filterBoard(board.data, filtered.data, tagFilter);
   const active = data.tickets.find((t) => t.id === activeId);
   const open = (t: Ticket) => navigate(`/p/${data.project.key}/t/${t.key}`);
 
@@ -454,7 +604,14 @@ export function BoardPage() {
             <Settings size={14} /> Einstellungen
           </Link>
         </div>
-        {data.tickets.length === 0 && (
+        <TagFilterBar
+          projectKey={data.project.key}
+          loading={filtered.isFetching}
+          failed={filtered.isError}
+          empty={data.tickets.length === 0}
+          onRetry={() => void filtered.refetch()}
+        />
+        {data.tickets.length === 0 && tagFilter.length === 0 && (
           <EmptyState
             icon={<Plus size={20} />}
             title="Noch keine Tickets"

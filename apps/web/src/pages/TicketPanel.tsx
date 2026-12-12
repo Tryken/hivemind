@@ -9,14 +9,17 @@ import {
   useAddComment,
   useDeleteTicket,
   useLoadOlderComments,
+  useMoveTicket,
   useTicket,
   useUnsplitTicket,
   useUpdateTicket,
   useUpload,
 } from '../api/board';
-import { hasOlderComments } from '../board/logic';
+import { hasOlderComments, nextColumn } from '../board/logic';
+import { MoveMenuButton } from '../components/MoveMenu';
 import { AgentRuns } from '../components/AgentRuns';
-import { QuestionForm } from '../components/QuestionForm';
+import { TagEditor } from '../components/TagEditor';
+import { QuestionForm }from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
@@ -179,14 +182,29 @@ export function TicketPanel({
   const [draft, setDraft] = useState('');
   const [comment, setComment] = useState('');
 
+  const move = useMoveTicket(board.project.key);
+  const t = detail.data?.ticket;
+  // the board cache moves optimistically, so it is the fresher source for the current column
+  const currentColumnId = board.tickets.find((x) => x.id === t?.id)?.columnId ?? t?.columnId;
+  const column = board.columns.find((c) => c.id === currentColumnId);
+  const next = currentColumnId ? nextColumn(board.columns, currentColumnId) : undefined;
+  const moveTo = (columnId: string) => {
+    const current = board.tickets.find((x) => x.id === t?.id) ?? t;
+    if (current) move.mutate({ ticket: current, columnId, position: 0 });
+  };
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !editing && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editing) onClose();
+      else if (e.key === 'ArrowRight' && e.altKey && next && !editing) {
+        e.preventDefault();
+        moveTo(next.id);
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editing, onClose]);
-
-  const t = detail.data?.ticket;
-  const column = board.columns.find((c) => c.id === t?.columnId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, onClose, next?.id, t?.id]);
 
   const saveTitle = (value: string) => {
     if (t && value.trim() && value !== t.title) update.mutate({ title: value.trim() });
@@ -208,6 +226,12 @@ export function TicketPanel({
     >
       <header className="flex items-center gap-2 border-b border-line px-4 py-[10px]">
         <span className="mono text-ink-muted">{ticketKey}</span>
+        {t && next && (
+          <Button size="sm" variant="primary" title="Alt+→" onClick={() => moveTo(next.id)}>
+            Weiter nach {next.name}
+          </Button>
+        )}
+        {t && <MoveMenuButton columns={board.columns} columnId={currentColumnId ?? t.columnId} onMove={moveTo} />}
         <span className="flex-1" />
         {t && (
           <IconButton
@@ -286,6 +310,14 @@ export function TicketPanel({
                 ))}
               </select>
             </dd>
+            <dt className="self-start pt-1 text-ink-muted">Tags</dt>
+            <dd className="m-0">
+              <TagEditor
+                ticket={t}
+                projectKey={board.project.key}
+                onChange={(tags) => update.mutate({ tags })}
+              />
+            </dd>
           </dl>
 
           {detail.data.comments
@@ -360,7 +392,7 @@ export function TicketPanel({
             </section>
           )}
 
-          <AgentRuns ticketId={t.id} ticketKey={t.key} />
+          <AgentRuns ticketId={t.id} ticketKey={t.key} storyPoints={t.storyPoints} />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">

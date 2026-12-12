@@ -5,6 +5,7 @@ import {
   CreateCommentInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  ModelSettingsSchema,
   MoveTicketInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
@@ -12,6 +13,9 @@ import {
   UpdateTicketInputSchema,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
+
+/** `?tag=a&tag=b` (repeated), at most 10 values. */
+const queryTags = (tag?: string | string[]): string[] => (tag === undefined ? [] : [tag].flat()).slice(0, 10);
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from './board.service';
 import { AttachmentsService } from './attachments.service';
@@ -63,14 +67,30 @@ export class BoardController {
     return this.board.projectSettings(key);
   }
 
+  @Get('projects/:key/model-settings')
+  modelSettings(@Param('key') key: string) {
+    return this.board.modelSettings(key);
+  }
+
+  @Patch('projects/:key/model-settings')
+  updateModelSettings(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.updateModelSettings(key, parseBody(ModelSettingsSchema, body));
+  }
+
   @Patch('projects/:key')
   updateProject(@Param('key') key: string, @Body() body: unknown) {
     return this.board.updateProject(key, parseBody(UpdateProjectInputSchema, body));
   }
 
   @Get('projects/:key/board')
-  getBoard(@Param('key') key: string) {
-    return this.board.board(key);
+  getBoard(@Param('key') key: string, @Query('tag') tag?: string | string[]) {
+    return this.board.board(key, queryTags(tag));
+  }
+
+  /** HIVE-22: custom tags in use in the project (suggestions) */
+  @Get('projects/:key/tags')
+  projectTags(@Param('key') key: string) {
+    return this.board.projectTags(key);
   }
 
   @Post('projects/:key/columns')
@@ -79,9 +99,13 @@ export class BoardController {
   }
 
   @Get('columns/:id/tickets')
-  columnTickets(@Param('id', ParseUUIDPipe) id: string, @Query('offset') offset?: string) {
+  columnTickets(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('offset') offset?: string,
+    @Query('tag') tag?: string | string[],
+  ) {
     const n = z.coerce.number().int().min(0).max(1_000_000).catch(0).parse(offset);
-    return this.board.columnTickets(id, n);
+    return this.board.columnTickets(id, n, undefined, queryTags(tag));
   }
 
   @Patch('columns/:id')

@@ -83,7 +83,7 @@ test('großes Board bleibt flüssig', async ({ page, context, baseURL }, info) =
   // Drag-Simulation: Karte per Maus in die nächste Spalte ziehen, dann mit Escape abbrechen (keine Datenänderung).
   const card = firstColumn.locator('[data-index="0"]').first();
   const from = (await card.boundingBox())!;
-  const target = (await page.locator('section[aria-label="Rückfrage"]').boundingBox())!;
+  const target = (await page.locator('section[aria-label="Rückfrage / Freigabe"]').boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await startFrames(page);

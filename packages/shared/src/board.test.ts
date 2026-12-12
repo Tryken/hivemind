@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   ArchiveAfterDaysSchema,
   DEFAULT_ARCHIVE_AFTER_DAYS,
+  DEFAULT_COLUMNS,
+  MAX_TAGS_PER_TICKET,
+  TagSchema,
+  TagsSchema,
+  isSystemTag,
+  isWaitColumnName,
   isDoneColumn,
   UpdateGlobalSettingsInputSchema,
   CreateProjectInputSchema,
@@ -13,6 +19,28 @@ import {
   UpdateColumnInputSchema,
   UpdateTicketInputSchema,
 } from './board';
+
+describe('tags (HIVE-22)', () => {
+  it('normalises, de-duplicates and limits tags', () => {
+    expect(TagsSchema.parse([' UI ', 'ui', 'Bug Fix', 'api_v2'])).toEqual(['ui', 'bug fix', 'api_v2']);
+    expect(TagsSchema.safeParse(['']).success).toBe(false);
+    expect(TagsSchema.safeParse(['a'.repeat(25)]).success).toBe(false);
+    expect(TagsSchema.safeParse(['<b>']).success).toBe(false);
+    expect(TagsSchema.safeParse(['-x']).success).toBe(false);
+    expect(TagsSchema.safeParse(Array.from({ length: MAX_TAGS_PER_TICKET + 1 }, (_, i) => `t${i}`)).success).toBe(false);
+    expect(UpdateTicketInputSchema.safeParse({ tags: [] }).success).toBe(true);
+  });
+  it('reserves the system tags and knows both wait column names', () => {
+    expect(TagSchema.safeParse('Rückfrage').success).toBe(false);
+    expect(TagSchema.safeParse('FREIGABE').success).toBe(false);
+    expect(isSystemTag(' freigabe ')).toBe(true);
+    expect(isSystemTag('ui')).toBe(false);
+    expect(DEFAULT_COLUMNS.filter((c) => isWaitColumnName(c.name))).toHaveLength(1);
+    expect(isWaitColumnName('rückfrage')).toBe(true);
+    expect(isWaitColumnName('Rückfrage / Freigabe')).toBe(true);
+    expect(isWaitColumnName('Bereit')).toBe(false);
+  });
+});
 
 describe('archive settings (HIVE-3)', () => {
   it('accepts whole numbers >= 1 only', () => {

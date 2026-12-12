@@ -1,5 +1,5 @@
 {
-  "id": "825dbf8d-f3bf-4c5d-aba5-10baacb7bfc6",
+  "id": "18bbef9d-ffb2-4441-9d20-03fb7cff0ddf",
   "prevId": "7b1e93db-a4c8-455b-aaf8-1aa0bdbdc0a3",
   "version": "7",
   "dialect": "postgresql",
@@ -1025,12 +1025,6 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "agents_file": {
-          "name": "agents_file",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "max_parallel_agents": {
           "name": "max_parallel_agents",
           "type": "integer",
@@ -1432,6 +1426,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "tags": {
+          "name": "tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "system_tags": {
+          "name": "system_tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",
