@@ -169,6 +169,8 @@ export const CommentSchema = z.object({
   authorRole: AgentRoleSchema,
   authorName: z.string(),
   body: z.string(),
+  /** HIVE-60: one-line summary by the agent */
+  summary: z.string().nullable().optional(),
   /** F-08: present when an agent asked via the question form */
   question: StoredQuestionSchema.nullable().optional(),
   answers: AnswersSchema.nullable().optional(),

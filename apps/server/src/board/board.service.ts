@@ -88,6 +88,7 @@ export const toComment = (c: CommentRow): Comment => ({
   authorRole: c.authorRole,
   authorName: c.authorName,
   body: c.body,
+  summary: c.summary,
   question: (c.question as StoredQuestion | null) ?? null,
   answers: (c.answers as Answers | null) ?? null,
   createdAt: c.createdAt.toISOString(),
@@ -483,6 +484,7 @@ export class BoardService {
     author: { role: AgentRole; name: string },
     body: string,
     question?: StoredQuestion,
+    summary?: string,
   ): Promise<Comment> {
     const { ticket, project } = await this.ticketByKey(key);
     const [row] = await this.db
@@ -492,6 +494,7 @@ export class BoardService {
         authorRole: author.role,
         authorName: author.name,
         body,
+        summary: summary || null,
         question: question ?? null,
       })
       .returning();

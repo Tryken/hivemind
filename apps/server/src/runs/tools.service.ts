@@ -7,7 +7,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
-import { handoverComment } from './context';
+import { fullCommentIds, handoverComment, summaryOf } from './context';
 import { MachinesService } from '../machines/machines.service';
 import {
   BoardToolSchemas,
@@ -15,6 +15,7 @@ import {
   permissionQuestion,
   ungrantableReason,
   type AskUserInput,
+  type Comment,
   type PermissionRequest,
   type RequestPermissionInput,
   type BoardToolMethod,
@@ -71,6 +72,16 @@ export class AgentToolsService implements OnModuleInit {
     this.machines.onRequest((machineId, method, params) => this.handle(machineId, method, params));
     // F-16: server runs use the same tools and checks, in-process (machine = null)
     this.serverRunner.onRequest((_runId, method, params) => this.handle(null, method, params));
+  }
+
+  /** HIVE-60: user comments always in full; only the last agent comments in full, older ones as a one-line summary. */
+  private compactComments(list: (Comment & { summary?: string | null })[]) {
+    const keep = fullCommentIds(list);
+    return list.map((c) =>
+      keep.has(c.id)
+        ? { author: c.authorName, body: c.body }
+        : { id: c.id, author: c.authorName, summary: summaryOf(c) },
+    );
   }
 
   async handle(machineId: string | null, method: string, params: unknown): Promise<unknown> {
@@ -261,13 +272,20 @@ export class AgentToolsService implements OnModuleInit {
           title: d.ticket.title,
           description: d.ticket.description,
           storyPoints: d.ticket.storyPoints,
-          comments: d.comments.map((c) => ({ author: c.authorName, body: c.body })),
+          comments: this.compactComments(d.comments),
           attachments: d.attachments.map((a) => a.fileName),
         };
       }
+      case 'board.get_comment': {
+        const { id } = input as { id: string };
+        const d = await this.board.ticketDetail(key);
+        const c = d.comments.find((x) => x.id === id);
+        if (!c) throw new NotFoundException('Kommentar nicht gefunden');
+        return { id: c.id, author: c.authorName, body: c.body };
+      }
       case 'board.comment': {
-        const { body } = input as { body: string };
-        await this.board.addComment(key, author, body);
+        const { body, summary } = input as { body: string; summary?: string };
+        await this.board.addComment(key, author, body, undefined, summary);
         return { ok: true };
       }
       case 'board.update_ticket': {

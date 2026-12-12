@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT_CONFIG, type RunStart } from './agents';
 import {
   boardToolNames,
+  boardToolNamesFor,
+  contextBreakdown,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -81,9 +83,29 @@ function setup(script: Script, request = vi.fn(async (_m: string, _p: unknown) =
 }
 const abortable = (o: Record<string, unknown>) => (o.abortController as AbortController).signal;
 
+describe('contextBreakdown (HIVE-60)', () => {
+  it('splits the base context into estimated parts', () => {
+    const prompt = ['# Projekt: X\n' + 'a'.repeat(400), '# Ticket HIVE-1: T\n' + 'b'.repeat(200), '# Verlauf (neueste zuletzt)\n' + 'c'.repeat(100)].join('\n\n');
+    const r = contextBreakdown({ systemPrompt: 'x'.repeat(40), prompt }, 80);
+    expect(r.summary).toMatch(/^Grundkontext: ca\. \d+ Token$/);
+    expect(r.detail).toContain('System-Prompt: ca. 10 Token');
+    expect(r.detail).toContain('Werkzeuge (Board): ca. 20 Token');
+    expect(r.detail).toMatch(/Projektdoku: ca\. 1\d\d Token/);
+    expect(r.detail).toMatch(/Kommentare: ca\. \d+ Token/);
+  });
+
+  it('copes with a prompt without headings', () => {
+    const r = contextBreakdown({ systemPrompt: '', prompt: 'nur Text' }, 0);
+    expect(r.detail).toContain('Ticket: ca. 0 Token');
+  });
+});
+
 describe('RunManager', () => {
   it('helpers', () => {
     expect(boardToolNames).toContain('mcp__board__ask_user');
+    expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__attach_file');
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__update_ticket');
+    expect(boardToolNamesFor('developer')).toEqual(boardToolNames);
     expect(mimeOf('a.PNG')).toBe('image/png');
     expect(mimeOf('a.bin')).toBe('application/octet-stream');
     expect(toMs(undefined)).toBeUndefined();
@@ -129,7 +151,7 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 10,
-      allowedTools: [...boardToolNames, 'mcp__codegraph'],
+      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph'],
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
       },
@@ -385,7 +407,7 @@ describe('RunManager codegraph fallback', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNamesFor('consultant'));
     expect(Object.keys(s.seen.options!.mcpServers as object)).toEqual(['board']);
     expect(s.request).toHaveBeenCalledWith('board.comment', {
       runId: 'r1',
@@ -455,7 +477,7 @@ describe('RunManager codegraph fallback', () => {
     (s.deps as { codegraph?: unknown }).codegraph = undefined;
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNamesFor('consultant'));
     expect(s.request).not.toHaveBeenCalledWith('board.comment', expect.anything());
   });
 });

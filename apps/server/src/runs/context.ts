@@ -8,13 +8,14 @@ import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } f
 const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
 
 /** HIVE-53: the CodeGraph MCP offers one tool, `mcp__codegraph__codegraph_explore`; agents skipped it before. */
-const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns the verbatim source of the relevant symbols plus callers, so you need no separate Read for them. Use Grep/Glob/Read only for what it did not return (configs, docs).`;
+const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns verbatim source of the relevant symbols, so you need no separate Read for them. Always pass maxFiles of 3 or less and name few symbols; call again for details. Use Grep/Read only for what it did not return (configs, docs).
+- Comments: always fill "summary" (one line, max 160 chars); older comments reach later runs only as that line (get_comment loads one in full).`;
 
 const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
-1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Glob/Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
-2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. Markdown, German.
+1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
+2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
@@ -27,7 +28,7 @@ Rules:
 ${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
-- While working, test narrowly: "pnpm --filter <package> test <file>". Run the full checks (lint, typecheck, test:cov) once at the end.
+- While working, test narrowly: "pnpm --filter <package> test <file>". Do not run the full checks (coverage, lint, typecheck): the reviewer does that once with "pnpm verify". Only lint/typecheck your package if you are unsure.
 - Test, lint, build and install output is condensed to a summary plus failures. Don't rerun a command to see more; narrow it instead.
 {{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
@@ -42,7 +43,7 @@ ${PROGRESS_RULE}`,
 {{BASH}}
 Steps:
 1. Read the ticket (below) and run "git diff origin/{{BASE}}...HEAD" (git fetch origin first). Check the diff against every acceptance criterion and the project rules. Read only the code you need. You cannot edit files.
-2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run "pnpm test:cov", then lint, then typecheck, one after another (never in parallel). Anything red or below the coverage thresholds is a defect.
+2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run exactly once "pnpm verify" (tests with coverage, lint, typecheck in one command); never run them separately or twice. Anything red or below the coverage thresholds is a defect.
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
@@ -84,6 +85,21 @@ export function systemPrompt(
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[gekürzt]` : s);
 
+/** HIVE-60: how many of the newest agent comments stay in full */
+export const FULL_AGENT_COMMENTS = 4;
+type Thin = { id: string; authorRole: string; body: string; summary?: string | null };
+/** user comments are never shortened; only the newest agent comments stay in full */
+export function fullCommentIds(list: Thin[]): Set<string> {
+  const keep = new Set<string>();
+  let agents = 0;
+  for (const c of [...list].reverse()) {
+    if (c.authorRole === 'human' || agents++ < FULL_AGENT_COMMENTS) keep.add(c.id);
+  }
+  return keep;
+}
+export const summaryOf = (c: Thin): string =>
+  (c.summary || c.body.split('\n').find((l) => l.trim()) || '').slice(0, 160);
+
 export function taskPrompt(input: {
   projectName: string;
   projectDoc: string;
@@ -95,10 +111,17 @@ export function taskPrompt(input: {
   /** HIVE-23: the previous run was cut off and left a checkpoint */
   baseBranch?: string;
 }): string {
-  const recent = input.comments.slice(-12);
+  const recent = input.comments.slice(-30);
   const interrupted = recent.some((c) => c.body.startsWith(HANDOVER_MARKER));
+  const full = fullCommentIds(recent);
   const thread = recent.length
-    ? recent.map((c) => `[${c.authorName}] ${clip(c.body, 1500)}`).join('\n\n')
+    ? recent
+        .map((c) =>
+          full.has(c.id)
+            ? `[${c.authorName}] ${c.authorRole === 'human' ? c.body : clip(c.body, 1500)}`
+            : `[${c.authorName}, Kurzfassung, id ${c.id}] ${summaryOf(c)}`,
+        )
+        .join('\n\n')
     : '(keine Kommentare)';
   return [
     `# Projekt: ${input.projectName}`,

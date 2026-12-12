@@ -155,6 +155,8 @@ export const comments = pgTable(
     authorRole: agentRole('author_role').notNull(),
     authorName: text('author_name').notNull(),
     body: text('body').notNull(),
+    /** HIVE-60: one-line summary written by the agent; older agent comments reach the context as this line */
+    summary: text('summary'),
     /** F-08: structured question form, answers stored alongside */
     question: jsonb('question'),
     answers: jsonb('answers'),
