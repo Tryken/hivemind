@@ -39,6 +39,7 @@ Jedes neue Projekt bekommt die Spalten:
 
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
+- **Per Knopf verschieben:** Im geöffneten Ticket schiebt „Weiter nach <Spalte>“ das Ticket in die Spalte rechts davon (Tastatur: Alt+→). In der letzten Spalte fehlt der Knopf. Das Menü „Verschieben nach …“ bietet alle anderen Spalten an. Dasselbe steht auf der Karte im Rechtsklick-Menü und hinter den drei Punkten. Das Ticket landet oben in der Zielspalte, ein Agent startet wie beim Ziehen, wenn die Zielspalte einen hat. Im Menü wählst du mit Pfeil hoch/runter und Enter, Esc schließt es.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
 - **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.

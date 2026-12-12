@@ -106,7 +106,11 @@ describe('forced update (HIVE-49)', () => {
     expect(await forceUpdate({ ...base, autoUpdate: false, check, install: vi.fn() })).toEqual({ result: 'disabled' });
     // a person in the server UI may update without the switch
     expect(await forceUpdate({ ...base, autoUpdate: false, requireAutoUpdate: false, check: async () => null, install: vi.fn() })).toMatchObject({ result: 'current' });
-    expect(await forceUpdate({ ...base, runningAgents: 1, check, install: vi.fn() })).toEqual({ result: 'busy' });
+    expect(await forceUpdate({ ...base, runningAgents: 1, check, install: vi.fn() })).toEqual({ result: 'busy', activeTickets: [] });
+    expect(await forceUpdate({ ...base, runningAgents: 2, activeTickets: ['HIVE-1', 'HIVE-2'], check, install: vi.fn() })).toEqual({
+      result: 'busy',
+      activeTickets: ['HIVE-1', 'HIVE-2'],
+    });
     expect(check).not.toHaveBeenCalled();
   });
   it('reports current, or downloads and installs silently', async () => {
