@@ -110,6 +110,19 @@ Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Eintr�
 
 MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
 
+## Design-Entwürfe (HIVE-33)
+
+| Aufruf | Zweck |
+|---|---|
+| `GET /projects/:key/design` | `{ drafts: [{ id, name, path, previewUrl, screenshots }], syncedAt }` |
+| `GET /projects/:key/design/draft?path=` | `{ html }` eines Entwurfs, lokale Stylesheets eingebettet |
+| `GET /projects/:key/design/file?path=` | Vorschaubild (png, jpg, webp) |
+| `GET /projects/:key/design/tokens` | `{ json, css }`, nur lesbar |
+| `POST /projects/:key/design/:draft/screenshots` | Multipart `file` (PNG, JPEG, WebP, ≤ 10 MB) |
+| `GET /projects/:key/design/:draft/screenshots/:name` | Screenshot |
+
+Tunnel (Rechner → Server): `design.sync` mit `{ repoPath, files, present }`. `files` sind die geänderten Dateien (`encoding` `utf8` oder `base64`), `present` listet alle Pfade, die im Repo noch liegen; alles andere löscht der Server. Pfade sind relativ zu `design/`, nur Zeichen aus `A-Z a-z 0-9 . _ - Leerzeichen`, kein `..`, nur erlaubte Endungen. Der Rechner muss dem Projekt zugeordnet sein und `repoPath` muss stimmen. Server → Rechner: `design.collect` `{ repoPath, force? }` stößt einen Sync an.
+
 ## Live-Events
 
 WebSocket `/api/events`, gleiche Sitzung wie die API. Nachrichten haben die Form `{ id, type: "event", payload: { name, data } }`:
