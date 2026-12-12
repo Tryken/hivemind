@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { RichMarkdown } from '../components/RichMarkdown';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import {
   attachmentUrl,
   linkDesignRefs,
