@@ -73,8 +73,25 @@ export const RunActivityEventSchema = z.object({
 });
 export type RunActivityEvent = z.infer<typeof RunActivityEventSchema>;
 
+/** HIVE-65: usage of one Claude rate window; `utilization` in percent, `resetsAt` epoch ms */
+export const RateWindowSchema = z.object({
+  utilization: z.number().min(0).max(1000),
+  resetsAt: z.number().int().nullable(),
+});
+export type RateWindow = z.infer<typeof RateWindowSchema>;
+export const RATE_WINDOW_KEYS = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'] as const;
+export const RateWindowsSchema = z.object({
+  five_hour: RateWindowSchema.optional(),
+  seven_day: RateWindowSchema.optional(),
+  seven_day_opus: RateWindowSchema.optional(),
+  seven_day_sonnet: RateWindowSchema.optional(),
+});
+export type RateWindows = z.infer<typeof RateWindowsSchema>;
+
 /** machine → server `run.progress`, sent every ~1.5 s while a run works */
 export const RunProgressSchema = z.object({
+  /** HIVE-65: latest known rate windows */
+  windows: RateWindowsSchema.optional(),
   runId: z.string(),
   usage: RunUsageSchema,
   turns: z.number().int().nonnegative(),

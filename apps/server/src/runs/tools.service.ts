@@ -27,6 +27,7 @@ import {
   type SplitTicketInput,
   type ReportProgressInput,
   type RunFinished,
+  type RateWindows,
   type RunProgress,
   type RunnableRole,
 } from '@ab/shared';
@@ -105,10 +106,16 @@ export class AgentToolsService implements OnModuleInit {
     if (!isMethod(method)) throw new NotFoundException(`Unbekannte Methode ${method}`);
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
+    if (method === 'usage.report') {
+      await this.queue.reportWindows((parsed.data as { windows: RateWindows }).windows);
+      return { ok: true };
+    }
     const input = parsed.data as { runId: string };
     const run = await this.runs.runningOn(machineId, input.runId);
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
     if (method === 'run.progress') {
+      const w = (parsed.data as RunProgress).windows;
+      if (w) await this.queue.reportWindows(w);
       await this.runs.progress(run, parsed.data as RunProgress);
       return { ok: true };
     }
@@ -167,7 +174,11 @@ export class AgentToolsService implements OnModuleInit {
       await this.chat.add(run.projectId, 'orchestrator', text, run.id);
     }
     if (result.status === 'done') await this.queue.handOver(finished);
-    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, 'limit');
+    if (result.windows) await this.queue.reportWindows(result.windows);
+    if (result.status === 'limited') {
+      const weekly = result.limitedWindow?.startsWith('seven_day');
+      await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, weekly ? 'weekly' : 'limit');
+    }
     await this.queue.tick();
     return { ok: true };
   }

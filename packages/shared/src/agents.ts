@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { ReportProgressInputSchema, RunLiveSchema,RunProgressSchema, RunUsageSchema } from './activity';
+import {
+  RATE_WINDOW_KEYS,
+  RateWindowsSchema,
+  ReportProgressInputSchema,
+  RunLiveSchema,
+  RunProgressSchema,
+  RunUsageSchema,
+} from './activity';
 import { STORY_POINTS } from './tickets';
 import { DocToolSchemas } from './docs';
 
@@ -249,6 +256,9 @@ export const RunFinishedSchema = z.object({
   error: z.string().max(2000).optional(),
   /** epoch ms when the 5h window reopens (status limited) */
   resetsAt: z.number().int().optional(),
+  /** HIVE-65: latest known rate windows; with status limited, `limitedWindow` says which one is used up */
+  windows: RateWindowsSchema.optional(),
+  limitedWindow: z.enum(RATE_WINDOW_KEYS).optional(),
   /** orchestrator: final answer for the chat */
   reply: z.string().max(40_000).optional(),
 });
@@ -257,11 +267,17 @@ export type RunFinished = z.infer<typeof RunFinishedSchema>;
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
   /** why the queue is paused; `update` has no end (pausedUntil stays null) */
-  pausedReason: z.enum(['limit', 'update']).nullable().optional(),
+  pausedReason: z.enum(['limit', 'weekly', 'budget', 'update']).nullable().optional(),
   running: z.number().int(),
   queued: z.number().int(),
+  /** HIVE-65: last known rate windows of the Claude account */
+  windows: RateWindowsSchema.optional(),
+  /** HIVE-65: agents pause from this weekly percentage on; null = off */
+  weeklyBudget: z.number().int().min(1).max(100).nullable().optional(),
 });
 export type QueueState = z.infer<typeof QueueStateSchema>;
+/** HIVE-65: `percent: null` switches the weekly budget off */
+export const SetWeeklyBudgetInputSchema = z.object({ percent: z.number().int().min(1).max(100).nullable() });
 
 // ---------- question form (F-08) ----------
 export const QuestionSchema = z.object({
@@ -501,6 +517,8 @@ export const BoardToolSchemas = {
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
+  /** HIVE-65: idle poll of the app (usage API), no run needed */
+  'usage.report': z.object({ windows: RateWindowsSchema }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)

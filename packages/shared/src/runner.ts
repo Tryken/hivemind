@@ -22,7 +22,9 @@ import {
   stepOf,
   clip,
   SUMMARY_MAX,
+  RATE_WINDOW_KEYS,
   ReportProgressInputSchema,
+  type RateWindows,
   type RunActivity,
   type RunProgress,
 } from './activity';
@@ -136,6 +138,8 @@ export class ActivityRecorder {
   private codegraphCalls = 0;
   private lastSent = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
+  /** HIVE-65: latest rate windows, sent along with every progress message once known */
+  windows: RateWindows = {};
 
   constructor(
     private readonly runId: string,
@@ -225,6 +229,7 @@ export class ActivityRecorder {
       step: this.step,
       codegraphCalls: this.codegraphCalls,
       entries: this.buffer.splice(0, 500),
+      ...(Object.keys(this.windows).length ? { windows: { ...this.windows } } : {}),
     };
     this.queue = this.queue.then(() => this.send(progress)).catch(() => undefined);
     return this.queue;
@@ -325,6 +330,37 @@ export const mimeOf = (file: string): string =>
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
 
+type RateWindowKey = (typeof RATE_WINDOW_KEYS)[number];
+
+/** HIVE-65: remembers the latest utilization of a rate window from a `rate_limit_info`; returns the key if it was one. */
+export function noteRateLimit(windows: RateWindows, info: Record<string, unknown>): RateWindowKey | null {
+  const type = info.rateLimitType;
+  if (typeof type !== 'string' || !(RATE_WINDOW_KEYS as readonly string[]).includes(type)) return null;
+  const key = type as RateWindowKey;
+  const util = info.utilization;
+  const resets = typeof info.resetsAt === 'number' ? toMs(info.resetsAt) : undefined;
+  const prev = windows[key];
+  if (typeof util !== 'number' && resets === undefined) return key;
+  windows[key] = {
+    utilization: typeof util === 'number' ? Math.round(util) : (prev?.utilization ?? 0),
+    resetsAt: resets ?? prev?.resetsAt ?? null,
+  };
+  return key;
+}
+
+/** HIVE-65: reads the experimental `query.usage` result ({ rate_limits: { five_hour: { utilization, resets_at } } }). */
+export function windowsFromUsage(usage: unknown): RateWindows {
+  const out: RateWindows = {};
+  const limits = (usage as { rate_limits?: Record<string, { utilization?: unknown; resets_at?: unknown } | null> } | null)?.rate_limits;
+  for (const key of RATE_WINDOW_KEYS) {
+    const w = limits?.[key];
+    if (!w || typeof w.utilization !== 'number') continue;
+    const at = typeof w.resets_at === 'number' ? toMs(w.resets_at) : typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
+    out[key] = { utilization: Math.round(w.utilization), resetsAt: Number.isFinite(at) ? (at as number) : null };
+  }
+  return out;
+}
+
 type Stop = 'stopped' | 'waiting' | 'limited' | 'budget';
 
 /**
@@ -404,6 +440,7 @@ export class RunManager {
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
     let resetsAt: number | undefined;
+    let limitedWindow: RateWindowKey | undefined;
     let resultSeen = false;
     let reply: string | undefined;
     let worktree: string | undefined;
@@ -544,8 +581,10 @@ export class RunManager {
         }
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
+          const key = noteRateLimit(recorder.windows, info as Record<string, unknown>);
           if (info.status === 'rejected') {
             entry.reason = 'limited';
+            limitedWindow = key ?? undefined;
             resetsAt = toMs(info.resetsAt);
             entry.abort.abort();
           }
@@ -600,6 +639,8 @@ export class RunManager {
       usage,
       error: error?.slice(0, 2000),
       resetsAt,
+      limitedWindow,
+      windows: rec && Object.keys(rec.windows).length ? { ...rec.windows } : undefined,
       budget: status === 'budget' ? p.budget : undefined,
       reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
     });

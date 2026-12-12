@@ -66,6 +66,8 @@ export const serverSettings = pgTable('server_settings', {
   claudeTokenUpdatedAt: timestamp('claude_token_updated_at', { withTimezone: true }),
   /** HIVE-49 developer setting: install new releases automatically once no agent runs */
   autoUpdate: boolean('auto_update').notNull().default(false),
+  /** HIVE-65: agents pause from this weekly utilization (percent); null = off */
+  weeklyBudget: integer('weekly_budget'),
 });
 
 /** F-01, F-02 */

@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import {
   AnswersSchema,
   RunnableRoleSchema,
+  SetWeeklyBudgetInputSchema,
   type ActiveRun,
   type AgentRun,
   type Comment,
@@ -10,6 +11,7 @@ import {
   type RunActivity,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
+import { AdminGuard } from '../auth/admin.guard';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from '../board/board.service';
 import { RunsService } from './runs.service';
@@ -28,6 +30,12 @@ export class RunsController {
   @Get('queue')
   state(): Promise<QueueState> {
     return this.queue.state();
+  }
+
+  @Put('queue/weekly-budget')
+  @UseGuards(AdminGuard)
+  weeklyBudget(@Body() body: unknown): Promise<QueueState> {
+    return this.queue.setWeeklyBudget(parseBody(SetWeeklyBudgetInputSchema, body).percent);
   }
 
   @Get('projects/:key/runs')
