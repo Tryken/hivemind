@@ -133,7 +133,7 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 10,
-      allowedTools: [...boardToolNames, 'mcp__codegraph'],
+      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph'],
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
       },
@@ -384,7 +384,7 @@ describe('RunManager codegraph fallback', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNamesFor('consultant'));
     expect(Object.keys(s.seen.options!.mcpServers as object)).toEqual(['board']);
     expect(s.request).toHaveBeenCalledWith('board.comment', {
       runId: 'r1',
@@ -454,7 +454,7 @@ describe('RunManager codegraph fallback', () => {
     (s.deps as { codegraph?: unknown }).codegraph = undefined;
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNamesFor('consultant'));
     expect(s.request).not.toHaveBeenCalledWith('board.comment', expect.anything());
   });
 });

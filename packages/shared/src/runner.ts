@@ -606,8 +606,8 @@ export class RunManager {
     // HIVE-60: register only the tools the role needs (every description costs tokens in every turn)
     const allow = new Set(boardToolsFor(p.role));
     const sdk = {
-      tool: (name: string, ...rest: unknown[]) =>
-        allow.has(name) ? (realSdk.tool as (...a: unknown[]) => unknown)(name, ...rest) : null,
+      tool: (...args: Parameters<SdkLike['tool']>): unknown =>
+        allow.has(args[0]) ? realSdk.tool(...args) : null,
     };
     return [
       sdk.tool('get_ticket', 'Read the ticket. Older agent comments come as one-line summaries with id.', {}, () =>

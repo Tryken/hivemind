@@ -67,7 +67,7 @@ describe('systemPrompt', () => {
     for (const role of ['consultant', 'developer'] as const) {
       const p = systemPrompt(role, '');
       expect(p).toContain('codegraph_explore');
-      expect(p.indexOf('codegraph_explore')).toBeLessThan(p.indexOf('Glob/Grep/Read'));
+      expect(p.indexOf('codegraph_explore')).toBeLessThan(p.indexOf('Grep/Read'));
     }
   });
 
@@ -103,7 +103,7 @@ describe('systemPrompt', () => {
 
   it('tells the reviewer to test, merge into the base branch and send defects back', () => {
     const p = systemPrompt('reviewer', '', { baseBranch: 'main' });
-    expect(p).toContain('pnpm test:cov');
+    expect(p).toContain('pnpm verify');
     expect(p).toContain('git push origin HEAD:main');
     expect(p).toContain('"Bereit zum Testen"');
     expect(p).not.toContain('{{');
