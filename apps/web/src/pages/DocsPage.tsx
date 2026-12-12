@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { RichMarkdown } from '../components/RichMarkdown';
 import { BookOpen, Gavel, Search, Ticket } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { useDecisions, useDocDetail, useDocSearch, useProjectDoc, useTicketDocs } from '../api/docs';
@@ -20,14 +19,8 @@ function Loading({ label }: { label: string }) {
 }
 
 /** Raw HTML in the source is dropped (react-markdown never renders it without rehype-raw; skipHtml makes it explicit). */
-function SafeMarkdown({ source }: { source: string }) {
-  return (
-    <div className="ab-md">
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml>
-        {source}
-      </Markdown>
-    </div>
-  );
+function SafeMarkdown({ source, project }: { source: string; project: string }) {
+  return <RichMarkdown source={source} projectKey={project} />;
 }
 
 function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
@@ -57,7 +50,7 @@ function ProjectDocSection({ project }: { project: string }) {
         />
       ) : (
         <div className="p-4">
-          <SafeMarkdown source={q.data.projectDoc} />
+          <SafeMarkdown source={q.data.projectDoc} project={project} />
         </div>
       )}
     </Section>
@@ -159,7 +152,7 @@ function Detail({ project, id }: { project: string; id: string }) {
   return (
     <article aria-label="Details" className="flex flex-col gap-2 p-4">
       <h3 className="heading m-0">{node.title}</h3>
-      <SafeMarkdown source={node.text || node.summary} />
+      <SafeMarkdown source={node.text || node.summary} project={project} />
       {related.length > 0 && (
         <ul aria-label="Verknüpft" className="small m-0 list-none p-0 text-ink-muted">
           {related.map((r) => (

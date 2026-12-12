@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { RichMarkdown } from '../components/RichMarkdown';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -146,25 +145,13 @@ const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle:
 
 /** HIVE-33: with `ticketKey`, "Design: P-02" becomes a link to the project's design page. */
 export function MarkdownView({ source, ticketKey }: { source: string; ticketKey?: string }) {
-  const text = ticketKey ? linkDesignRefs(source, ticketKey.split('-')[0]!) : source;
+  const project = ticketKey?.split('-')[0];
   return (
-    <div className="ab-md">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ href, children }) =>
-            href?.startsWith('/p/') ? (
-              <Link to={href}>{children}</Link>
-            ) : (
-              <a href={href} target="_blank" rel="noreferrer noopener">
-                {children}
-              </a>
-            ),
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
+    <RichMarkdown
+      source={source}
+      projectKey={project}
+      transform={project ? (s) => linkDesignRefs(s, project) : undefined}
+    />
   );
 }
 
