@@ -9,7 +9,8 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
-import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git } from '../git';
+import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
@@ -81,6 +82,20 @@ function outputFilter(): string | undefined {
   return filterPath;
 }
 
+/** HIVE-58: SHA-256 of the repo docs already sent, per repo folder (one JSON file next to the settings). */
+const docHashFile = () => join(app.getPath('userData'), 'doc-hashes.json');
+const readAllHashes = (): Record<string, Record<string, string>> => {
+  try {
+    return existsSync(docHashFile()) ? (JSON.parse(readFileSync(docHashFile(), 'utf8')) as never) : {};
+  } catch {
+    return {};
+  }
+};
+const docHashStore: HashStore = {
+  load: async (repo) => readAllHashes()[repo] ?? {},
+  save: async (repo, hashes) => writeFileSync(docHashFile(), JSON.stringify({ ...readAllHashes(), [repo]: hashes })),
+};
+
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
 // HIVE-54: tracks each run's process tree and kills what is left when it ends
 const reaper = new ProcessReaper({ list: osProcessList(), kill: osKill() });
@@ -93,6 +108,16 @@ const runner = new RunManager({
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
   checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
+  syncDocs: (p) =>
+    syncRepoDocs({
+      repoPath: p.repoPath,
+      base: p.baseBranch,
+      runId: p.runId,
+      run: git,
+      store: docHashStore,
+      request: (method, params) =>
+        tunnel ? tunnel.request(method, params) : Promise.reject(new Error('Keine Verbindung')),
+    }),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
   ensureWorktree: async (repo, branch, base, note, signal) => {
     const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
@@ -152,6 +177,16 @@ function startTunnel() {
           // give the answer a moment to reach the server before the app quits
           install: () => setTimeout(() => installSilently(), 1500),
         }),
+      'docs.collect': (params) => {
+        const p = params as { repoPath: string; baseBranch: string; force?: boolean };
+        return collectRepoDocs({
+          repoPath: p.repoPath,
+          base: p.baseBranch,
+          run: git,
+          store: docHashStore,
+          force: p.force === true,
+        });
+      },
       'run.start': (params) => runner.start(params),
       'run.stop': (params) => runner.stop(params),
     },

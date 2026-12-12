@@ -104,6 +104,8 @@ export interface RunnerDeps {
   ) => Promise<Checkpoint>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
+  /** HIVE-58: after a finished reviewer run: send changed repo docs to the doc graph; must not throw */
+  syncDocs?: (p: { repoPath: string; baseBranch: string; runId: string }) => Promise<unknown>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
@@ -224,6 +226,7 @@ export class ActivityRecorder {
 
 const BOARD_TOOLS = [
   'get_ticket',
+  'get_comment',
   'comment',
   'update_ticket',
   'set_points',
@@ -238,6 +241,53 @@ const BOARD_TOOLS = [
   'record_decision',
 ];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
+/** HIVE-60: each role only gets the board tools it needs; the developer gets all */
+const ROLE_BOARD_TOOLS: Record<string, string[]> = {
+  consultant: [
+    'get_ticket',
+    'get_comment',
+    'comment',
+    'update_ticket',
+    'set_points',
+    'move_status',
+    'ask_user',
+    'report_progress',
+    'search_docs',
+    'expand_doc',
+  ],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress'],
+};
+export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
+export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
+
+/** HIVE-60: rough token estimate (about 4 characters per token) */
+const tokensOfChars = (n: number): number => Math.ceil(n / 4);
+
+/**
+ * HIVE-60: what the base context of a run is made of, as one log line (estimate, chars / 4).
+ * The prompt is split at its headings: project doc, ticket, thread of comments.
+ */
+export function contextBreakdown(p: { systemPrompt: string; prompt: string }, toolChars: number): { summary: string; detail: string } {
+  const at = (marker: string): number => {
+    const i = p.prompt.indexOf(marker);
+    return i < 0 ? p.prompt.length : i;
+  };
+  const ticketAt = at('\n\n# Ticket ');
+  const threadAt = Math.max(ticketAt, at('\n\n# Verlauf'));
+  const parts: [string, number][] = [
+    ['System-Prompt', p.systemPrompt.length],
+    ['Werkzeuge (Board)', toolChars],
+    ['Projektdoku', ticketAt],
+    ['Ticket', threadAt - ticketAt],
+    ['Kommentare', p.prompt.length - threadAt],
+  ];
+  const tokens = parts.map(([name, n]) => [name, tokensOfChars(n)] as const);
+  const total = tokens.reduce((s, [, n]) => s + n, 0);
+  return {
+    summary: `Grundkontext: ca. ${total} Token`,
+    detail: tokens.map(([name, n]) => `${name}: ca. ${n} Token`).join('\n') + '\n(ohne eingebaute Werkzeuge und CodeGraph)',
+  };
+}
 const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
@@ -383,7 +433,8 @@ export class RunManager {
         log.setRoot(cwd);
       }
       const orchestrator = p.role === 'orchestrator';
-      const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
+      const toolSize = { chars: 0 };
+      const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry, toolSize);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
@@ -396,6 +447,8 @@ export class RunManager {
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
         log.system(codegraphStatusLine(codegraph));
       }
+      const base = contextBreakdown(p, toolSize.chars);
+      log.system(base.summary, base.detail);
       log.system('Agent startet');
       void log.flush(true);
       const recorder = log;
@@ -416,7 +469,7 @@ export class RunManager {
           tools: p.config.tools,
           allowedTools: orchestrator
             ? orchestratorToolNames
-            : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
+            : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
           canUseTool: async (name: string, input: Record<string, unknown>) => {
             const verdict = decide(ctx, name, input);
@@ -486,6 +539,10 @@ export class RunManager {
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
     if (p.role === 'reviewer' && status === 'done') {
+      // HIVE-58: repo docs of the merged state go to the graph while the run is still open on the server
+      await this.deps
+        .syncDocs?.({ repoPath: p.repoPath, baseBranch: p.baseBranch, runId: p.runId })
+        .catch((e: unknown) => console.warn(`[runner ${p.runId}] Repo-Doku nicht übertragen:`, e));
       await this.deps.cleanupWorktree?.(p.repoPath, p.branch, p.baseBranch).catch(() => undefined);
     }
     if (rec) {
@@ -589,12 +646,37 @@ export class RunManager {
     };
   }
 
-  private tools(sdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
+  private tools(
+    realSdk: SdkLike,
+    p: RunStart,
+    cwd: string,
+    entry: { abort: AbortController; reason: Stop | null },
+    size: { chars: number } = { chars: 0 },
+  ) {
     const call = this.caller(p);
     const s = z.string();
+    // HIVE-60: register only the tools the role needs (every description costs tokens in every turn)
+    const allow = new Set(boardToolsFor(p.role));
+    const sdk = {
+      tool: (...args: Parameters<SdkLike['tool']>): unknown => {
+        if (!allow.has(args[0])) return null;
+        size.chars += String(args[0]).length + String(args[1]).length;
+        return realSdk.tool(...args);
+      },
+    };
     return [
-      sdk.tool('get_ticket', 'Read the current ticket with comments.', {}, () => call('board.get_ticket')),
-      sdk.tool('comment', 'Add a short German comment for the user.', { body: s }, (a) => call('board.comment', a)),
+      sdk.tool('get_ticket', 'Read the ticket. Older agent comments come as one-line summaries with id.', {}, () =>
+        call('board.get_ticket'),
+      ),
+      sdk.tool('get_comment', 'Load one older agent comment in full by id.', { id: s }, (a) =>
+        call('board.get_comment', a),
+      ),
+      sdk.tool(
+        'comment',
+        'Add a short German comment. summary: one line (max 160 chars) that stands in for it in later contexts.',
+        { body: s, summary: s.max(200).optional() },
+        (a) => call('board.comment', a),
+      ),
       sdk.tool(
         'update_ticket',
         'Replace title and/or description (Markdown).',
@@ -694,7 +776,7 @@ export class RunManager {
           return r;
         },
       ),
-    ];
+    ].filter((t) => t !== null);
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handoverComment, systemPrompt, taskPrompt } from './context';
+import { fullCommentIds, handoverComment, summaryOf, systemPrompt, taskPrompt } from './context';
 
 const task = (comments: { authorName: string; body: string }[]) =>
   taskPrompt({
@@ -12,6 +12,23 @@ const task = (comments: { authorName: string; body: string }[]) =>
     comments: comments as never,
     baseBranch: 'dev',
   });
+
+describe('HIVE-60 comment diet', () => {
+  const agent = (i: number) => ({ id: `a${i}`, authorRole: 'developer', authorName: 'Dev', body: `Text ${i}\nmehr`, summary: i === 1 ? 'Kurz 1' : null });
+  const human = { id: 'h', authorRole: 'human', authorName: 'Sven', body: 'x'.repeat(3000) };
+
+  it('keeps user comments whole and shortens older agent comments', () => {
+    const list = [agent(1), human, agent(2), agent(3), agent(4), agent(5), agent(6)];
+    const full = fullCommentIds(list);
+    expect([...full].sort()).toEqual(['a3', 'a4', 'a5', 'a6', 'h']);
+    expect(summaryOf(list[0]!)).toBe('Kurz 1');
+    expect(summaryOf(list[2]!)).toBe('Text 2');
+    const prompt = task(list as never);
+    expect(prompt).toContain('x'.repeat(3000));
+    expect(prompt).toContain('Kurzfassung, id a1] Kurz 1');
+    expect(prompt).not.toContain('Text 1\nmehr');
+  });
+});
 
 describe('HIVE-23 hand-over', () => {
   it('builds a German comment without exclamation marks', () => {
@@ -50,7 +67,7 @@ describe('systemPrompt', () => {
     for (const role of ['consultant', 'developer'] as const) {
       const p = systemPrompt(role, '');
       expect(p).toContain('codegraph_explore');
-      expect(p.indexOf('codegraph_explore')).toBeLessThan(p.indexOf('Glob/Grep/Read'));
+      expect(p.indexOf('codegraph_explore')).toBeLessThan(p.indexOf('Grep/Read'));
     }
   });
 
@@ -86,7 +103,7 @@ describe('systemPrompt', () => {
 
   it('tells the reviewer to test, merge into the base branch and send defects back', () => {
     const p = systemPrompt('reviewer', '', { baseBranch: 'main' });
-    expect(p).toContain('pnpm test:cov');
+    expect(p).toContain('pnpm verify');
     expect(p).toContain('git push origin HEAD:main');
     expect(p).toContain('"Bereit zum Testen"');
     expect(p).not.toContain('{{');

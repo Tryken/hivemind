@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT_CONFIG, type RunStart } from './agents';
 import {
   boardToolNames,
+  boardToolNamesFor,
+  contextBreakdown,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -81,9 +83,29 @@ function setup(script: Script, request = vi.fn(async (_m: string, _p: unknown) =
 }
 const abortable = (o: Record<string, unknown>) => (o.abortController as AbortController).signal;
 
+describe('contextBreakdown (HIVE-60)', () => {
+  it('splits the base context into estimated parts', () => {
+    const prompt = ['# Projekt: X\n' + 'a'.repeat(400), '# Ticket HIVE-1: T\n' + 'b'.repeat(200), '# Verlauf (neueste zuletzt)\n' + 'c'.repeat(100)].join('\n\n');
+    const r = contextBreakdown({ systemPrompt: 'x'.repeat(40), prompt }, 80);
+    expect(r.summary).toMatch(/^Grundkontext: ca\. \d+ Token$/);
+    expect(r.detail).toContain('System-Prompt: ca. 10 Token');
+    expect(r.detail).toContain('Werkzeuge (Board): ca. 20 Token');
+    expect(r.detail).toMatch(/Projektdoku: ca\. 1\d\d Token/);
+    expect(r.detail).toMatch(/Kommentare: ca\. \d+ Token/);
+  });
+
+  it('copes with a prompt without headings', () => {
+    const r = contextBreakdown({ systemPrompt: '', prompt: 'nur Text' }, 0);
+    expect(r.detail).toContain('Ticket: ca. 0 Token');
+  });
+});
+
 describe('RunManager', () => {
   it('helpers', () => {
     expect(boardToolNames).toContain('mcp__board__ask_user');
+    expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__attach_file');
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__update_ticket');
+    expect(boardToolNamesFor('developer')).toEqual(boardToolNames);
     expect(mimeOf('a.PNG')).toBe('image/png');
     expect(mimeOf('a.bin')).toBe('application/octet-stream');
     expect(toMs(undefined)).toBeUndefined();
@@ -129,7 +151,7 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 10,
-      allowedTools: [...boardToolNames, 'mcp__codegraph'],
+      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph'],
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
       },
@@ -196,12 +218,17 @@ describe('RunManager', () => {
       yield { type: 'result', subtype: 'success', usage: {} };
     });
     const cleanup = vi.fn(async () => true);
-    const mgr2 = new RunManager({ ...deps, cleanupWorktree: cleanup });
+    // HIVE-58: repo docs go out after the merge; a failing sync must not fail the run
+    const syncDocs = vi.fn(async () => Promise.reject(new Error('offline')));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const mgr2 = new RunManager({ ...deps, cleanupWorktree: cleanup, syncDocs });
     void mgr;
     mgr2.start(start({ role: 'reviewer', config: { ...DEFAULT_AGENT_CONFIG.reviewer, tools: ['Read', 'Edit', 'Bash'], commands: ['git push'] } }));
     expect(await finished).toMatchObject({ status: 'done' });
     expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function), expect.any(AbortSignal));
     expect(cleanup).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
+    expect(syncDocs).toHaveBeenCalledWith({ repoPath: '/work/hm', baseBranch: 'dev', runId: expect.any(String) });
+    warn.mockRestore();
   });
 
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
@@ -380,7 +407,7 @@ describe('RunManager codegraph fallback', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNamesFor('consultant'));
     expect(Object.keys(s.seen.options!.mcpServers as object)).toEqual(['board']);
     expect(s.request).toHaveBeenCalledWith('board.comment', {
       runId: 'r1',
@@ -450,7 +477,7 @@ describe('RunManager codegraph fallback', () => {
     (s.deps as { codegraph?: unknown }).codegraph = undefined;
     s.mgr.start(start());
     expect(await s.finished).toMatchObject({ status: 'done' });
-    expect(s.seen.options!.allowedTools).toEqual(boardToolNames);
+    expect(s.seen.options!.allowedTools).toEqual(boardToolNamesFor('consultant'));
     expect(s.request).not.toHaveBeenCalledWith('board.comment', expect.anything());
   });
 });
@@ -469,6 +496,11 @@ describe('RunManager orchestrator', () => {
         'stop_agent',
       ]);
       expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
+      // HIVE-58: the orchestrator is offered the doc tools
+      expect(orchestratorToolNames).toEqual(
+        expect.arrayContaining(['mcp__board__search_docs', 'mcp__board__expand_doc']),
+      );
+      expect(Object.keys(tools)).toEqual(expect.arrayContaining(['search_docs', 'expand_doc']));
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });

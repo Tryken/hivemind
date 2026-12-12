@@ -103,6 +103,7 @@ export const toComment = (c: CommentRow): Comment => ({
   authorRole: c.authorRole,
   authorName: c.authorName,
   body: c.body,
+  summary: c.summary,
   question: (c.question as StoredQuestion | null) ?? null,
   answers: (c.answers as Answers | null) ?? null,
   createdAt: c.createdAt.toISOString(),
@@ -482,6 +483,7 @@ export class BoardService {
     author: { role: AgentRole; name: string },
     body: string,
     question?: StoredQuestion,
+    summary?: string,
   ): Promise<Comment> {
     const { ticket, project } = await this.ticketByKey(key);
     const [row] = await this.db
@@ -491,6 +493,7 @@ export class BoardService {
         authorRole: author.role,
         authorName: author.name,
         body,
+        summary: summary || null,
         question: question ?? null,
       })
       .returning();
@@ -591,6 +594,48 @@ export class BoardService {
       .where(and(eq(tickets.projectId, project.id), eq(tickets.number, parsed.number)));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
     return { ticket, project };
+  }
+
+  async columnsOf(projectId: string): Promise<ColumnRow[]> {
+    return this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
+  }
+
+  /** HIVE-58: plain texts of a ticket for the doc graph (all comments, oldest first). */
+  async ticketDocSource(ticketId: string): Promise<{
+    projectId: string;
+    key: string;
+    title: string;
+    description: string;
+    affectedFiles: string[];
+    comments: { authorRole: string; body: string }[];
+  } | null> {
+    const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!ticket) return null;
+    const project = await this.projectById(ticket.projectId);
+    const list = await this.db
+      .select({ authorRole: comments.authorRole, body: comments.body })
+      .from(comments)
+      .where(eq(comments.ticketId, ticketId))
+      .orderBy(asc(comments.createdAt), asc(comments.id));
+    return {
+      projectId: project.id,
+      key: `${project.key}-${ticket.number}`,
+      title: ticket.title,
+      description: ticket.description,
+      affectedFiles: ticket.affectedFiles,
+      comments: list,
+    };
+  }
+
+  /** HIVE-58: ids of all tickets in "Fertig" or archived (rebuild of the docs). */
+  async finishedTicketIds(projectId: string): Promise<string[]> {
+    const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
+    const done = new Set(cols.filter((c) => isDoneColumn(c.name)).map((c) => c.id));
+    const rows = await this.db
+      .select({ id: tickets.id, columnId: tickets.columnId, archivedAt: tickets.archivedAt })
+      .from(tickets)
+      .where(eq(tickets.projectId, projectId));
+    return rows.filter((r) => r.archivedAt || done.has(r.columnId)).map((r) => r.id);
   }
 
   async countComments(ticketId: string): Promise<number> {

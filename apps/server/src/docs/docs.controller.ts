@@ -1,4 +1,5 @@
-import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { DocsRebuildService } from './docs-rebuild.service';
 import { DocSearchQuerySchema, type DocDetail } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { parseBody } from '../common/zod';
@@ -10,6 +11,7 @@ export class DocsController {
   constructor(
     private readonly board: BoardService,
     private readonly view: DocsViewService,
+    private readonly rebuilder: DocsRebuildService,
   ) {}
 
   @Get()
@@ -22,6 +24,26 @@ export class DocsController {
   async decisions(@Param('key') key: string) {
     const p = await this.board.projectSettings(key);
     return this.view.decisions(p.id);
+  }
+
+  @Get('tickets')
+  async tickets(@Param('key') key: string) {
+    const p = await this.board.projectSettings(key);
+    return this.view.ticketDocs(p.id);
+  }
+
+  /** HIVE-58: one-off backfill of the ticket entries (all tickets in "Fertig" and the archive). */
+  @Post('rebuild')
+  @HttpCode(200)
+  async rebuild(@Param('key') key: string) {
+    const p = await this.board.projectSettings(key);
+    return this.rebuilder.start(p.id);
+  }
+
+  @Get('rebuild')
+  async rebuildState(@Param('key') key: string) {
+    const p = await this.board.projectSettings(key);
+    return this.rebuilder.state(p.id);
   }
 
   @Get('search')

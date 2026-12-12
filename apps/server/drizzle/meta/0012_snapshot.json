@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
   "id": "5c6e8af3-0ffd-4f34-ba34-e4c1523968b0",
+=======
+  "id": "bcaefd3f-394a-488c-a26b-6a18d534d858",
+>>>>>>> origin/dev
   "prevId": "4bf5cdc5-20cc-4fc3-8dbc-95c8c5ad2dbf",
   "version": "7",
   "dialect": "postgresql",
@@ -501,6 +505,15 @@
           "primaryKey": false,
           "notNull": true
         },
+<<<<<<< HEAD
+=======
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+>>>>>>> origin/dev
         "question": {
           "name": "question",
           "type": "jsonb",
@@ -1313,6 +1326,7 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+<<<<<<< HEAD
     "public.ticket_dependencies": {
       "name": "ticket_dependencies",
       "schema": "",
@@ -1396,6 +1410,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+=======
+>>>>>>> origin/dev
     "public.tickets": {
       "name": "tickets",
       "schema": "",
@@ -1517,6 +1533,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+<<<<<<< HEAD
         },
         "force_start": {
           "name": "force_start",
@@ -1524,6 +1541,8 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+=======
+>>>>>>> origin/dev
         }
       },
       "indexes": {

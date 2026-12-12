@@ -70,6 +70,8 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
 - **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
+- **Doku neu aufbauen:** verarbeitet einmalig alle Tickets in „Fertig“ und im Archiv sowie die Repo-Doku (`docs/` und `documentation/`) und zeigt den Fortschritt („x von y Tickets“, „x von y Dateien“). Die Repo-Doku liest der Rechner des Projekts aus dem Stand der Basis-Branch. Ist der Rechner offline, bleibt der Lauf wartend („Wartet auf den Rechner“) und läuft weiter, sobald er online ist. Dasselbe startet das Connector-Werkzeug `rebuild_docs`.
+- **Repo-Doku nach dem Merge:** Nach jedem erfolgreichen Reviewer-Lauf schickt die Windows-App geänderte Markdown-Dateien aus `docs/` und `documentation/` an den Server. Unveränderte Dateien werden übersprungen (SHA-256 je Datei, der Stand liegt pro Projektordner auf dem Rechner).
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
 ## Server-Läufe
@@ -96,6 +98,7 @@ Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Proj
 - **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
 - **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
 - **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole. Ist der Wissensgraph (Neo4j) nicht erreichbar, steht dort „Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung.“ mit der Schaltfläche „Erneut versuchen“. Die genaue Ursache (HTTP-Status oder Cypher-Meldung, nie das Passwort) steht im Server-Log. Der Server startet auch ohne Neo4j und richtet das Schema beim nächsten Zugriff ein.
+- **Tickets:** ein Eintrag je erledigtem Ticket mit Link zum Ticket. Sobald ein Ticket nach „Fertig“ wechselt, setzt der Server den Eintrag ohne KI aus Titel, Ziel, abgehakten Kriterien, dem letzten Entwickler- und Reviewer-Kommentar, betroffenen Dateien und F-IDs zusammen. Wechselt das Ticket erneut, wird derselbe Eintrag aktualisiert.
 
 Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
 
@@ -153,6 +156,8 @@ Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Boar
 **CodeGraph:** Entwickler, Consultant und Reviewer sollen vor dem ersten Grep oder Glob einmal CodeGraph befragen (`codegraph_explore`). Ob das klappt, siehst du so: Das Protokoll beginnt mit einer Zeile „CodeGraph bereit (Index vom …)“ oder nennt den Grund, warum er fehlt (nicht gefunden, nicht initialisiert, Init oder Sync fehlgeschlagen). Aufrufe erscheinen lesbar als „CodeGraph: explore …“. In der Agenten-Ansicht steht „CG n“ für die Zahl der CodeGraph-Aufrufe des Laufs, auch nach dem Ende. „CG 0“ heißt: der Agent hat ihn nicht benutzt.
 
 **Token sparen:** Test-, Lint-, Typecheck-, Build- und Installationsbefehle der Agenten laufen über einen Filter der App. Der Agent sieht nur die Zusammenfassung und die Fehler (fehlgeschlagene Tests mit Meldung und Stelle, Lint- und Typfehler), nie das komplette Log. Die Prompts verlangen gezieltes Testen (`pnpm --filter <paket> test <datei>`) während der Arbeit, die volle Prüfung einmal am Ende, und Dateien nur ausschnittweise zu lesen. Der Consultant hat höchstens 10 Schritte.
+
+**Grundkontext (HIVE-60):** Jeder Lauf schreibt zu Beginn eine Zeile „Grundkontext: ca. N Token“ in den Verlauf. Aufgeklappt zeigt sie die Schätzung je Bereich: System-Prompt, Board-Werkzeuge, Projektdoku, Ticket und Kommentare. Eingebaute Werkzeuge und CodeGraph sind nicht enthalten. Jede Rolle bekommt nur ihre Board-Werkzeuge (der Reviewer z. B. nur Lesen, Kommentieren, Verschieben, Fragen und Fortschritt). Von den Agenten-Kommentaren stehen die letzten 4 vollständig im Kontext, ältere als einzeilige Kurzfassung, die der Agent beim Kommentieren selbst mitschreibt. Mit `get_comment` lädt er einen älteren voll nach. Kommentare von dir werden nie gekürzt. Die Consultant-Beschreibung ist auf etwa 2.500 Zeichen in Stichpunkten begrenzt. Der Reviewer prüft einmal mit `pnpm verify` (Tests mit Coverage, Lint, Typecheck nacheinander), der Entwickler testet nur gezielt. `codegraph_explore` begrenzt die Prompts auf höchstens 3 Dateien pro Aufruf; die Grenze ist nur eine Regel im Prompt, weil CodeGraph ein externer MCP-Server ohne Größenparameter für die Ausgabe ist und die Aufrufe nicht verändert werden sollen.
 
 Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
 
