@@ -134,7 +134,7 @@ export class McpToolsService {
         const t = a.remove
           ? await this.board.removeDependency(a.ticket, a.blockedBy)
           : await this.board.addDependency(a.ticket, a.blockedBy);
-        return { ticket: t.key, blockedBy: t.blockedBy ?? [] };
+        return { ticket: t.key, blockedBy: t.blockedBy };
       },
     );
     tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
