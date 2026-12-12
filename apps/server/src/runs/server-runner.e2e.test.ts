@@ -124,11 +124,13 @@ describe('server runner (F-16)', () => {
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
         'expand_doc',
+        'get_ticket',
         'list_attachments',
         'list_tickets',
         'search_docs',
         'start_agent',
         'stop_agent',
+        'update_ticket',
       ]);
       await tools.create_tickets!.handler({ tickets: [{ title: 'Vom Server', column: 'Rückfrage' }] });
       yield { type: 'assistant', message: { usage: { input_tokens: 7, output_tokens: 3 } } };

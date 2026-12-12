@@ -81,6 +81,14 @@ describe('HIVE-23 hand-over', () => {
     expect(handoverComment('waiting', undefined, { files: [], pushed: true })).toContain('Remote gepusht');
   });
 
+  it('names the pause by the user as reason, with files and last step', () => {
+    const body = handoverComment('stopped', undefined, { files: ['a.ts'], lastStep: 'Edit a.ts', pushed: true }, true);
+    expect(body).toContain('angehalten');
+    expect(body).toContain('`a.ts`');
+    expect(body).toContain('Letzter Schritt: Edit a.ts');
+    expect(handoverComment('stopped', undefined, { files: [], pushed: false })).toContain('gestoppt');
+  });
+
   it('adds the interruption hint to the next prompt only after a hand-over comment', () => {
     expect(task([{ authorName: 'x', body: 'hallo' }])).not.toContain('Unterbrochener Lauf');
     const p = task([{ authorName: 'Entwickler', body: 'Übergabe: Der Lauf wurde gestoppt.' }]);
