@@ -29,10 +29,14 @@ export const keys = {
   archive: (projectKey: string, q: string, scope: string) => ['archive', projectKey, q, scope] as const,
 };
 
+const tagQuery = (tags: string[]) => (tags.length ? `?${tags.map((t) => `tag=${encodeURIComponent(t)}`).join('&')}` : '');
+
 export const boardApi = {
   projects: () => api<Project[]>('/projects'),
   createProject: (input: CreateProjectInput) => api<Project>('/projects', { method: 'POST', body: input }),
-  board: (projectKey: string) => api<Board>(`/projects/${projectKey}/board`),
+  board: (projectKey: string, tags: string[] = []) =>
+    api<Board>(`/projects/${projectKey}/board${tagQuery(tags)}`),
+  projectTags: (projectKey: string) => api<string[]>(`/projects/${projectKey}/tags`),
   ticket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}`),
   createTicket: (projectKey: string, input: CreateTicketInput) =>
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
@@ -78,7 +82,17 @@ export const boardApi = {
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: boardApi.projects });
 export const useBoard = (projectKey: string) =>
   useQuery({ queryKey: keys.board(projectKey), queryFn: () => boardApi.board(projectKey) });
-export const useTicket = (ticketKey: string | undefined) =>
+/** HIVE-22: server-side tag filter (all matches, no page cap); merged into the live board by the page. */
+export const useFilteredBoard = (projectKey: string, tags: string[]) =>
+  useQuery({
+    queryKey: ['board-filtered', projectKey, tags] as const,
+    queryFn: () => boardApi.board(projectKey, tags),
+    enabled: tags.length > 0,
+  });
+/** HIVE-22: custom tags used in the project (suggestions) */
+export const useProjectTags = (projectKey: string) =>
+  useQuery({ queryKey: ['project-tags', projectKey] as const, queryFn: () => boardApi.projectTags(projectKey) });
+export const useTicket =(ticketKey: string | undefined) =>
   useQuery({
     queryKey: keys.ticket(ticketKey ?? ''),
     queryFn: () => boardApi.ticket(ticketKey!),
@@ -155,7 +169,10 @@ export function useUpdateTicket(ticketKey: string) {
         });
       return { previous };
     },
-    onSuccess: (t) => qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? { ...d, ticket: t } : d)),
+    onSuccess: (t, input) => {
+      qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? { ...d, ticket: t } : d));
+      if (input.tags) void qc.invalidateQueries({ queryKey: ['project-tags'] });
+    },
     onError: (err, _input, ctx) => {
       if (ctx?.previous) qc.setQueryData(keys.ticket(ticketKey), ctx.previous);
       toast.error('Speichern fehlgeschlagen', (err as Error).message);

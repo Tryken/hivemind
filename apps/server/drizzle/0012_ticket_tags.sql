@@ -18,9 +18,10 @@ UPDATE "board_columns" SET "name" = 'Rückfrage / Freigabe'
 WHERE lower("name") IN ('rückfrage', 'freigabe')
   AND NOT EXISTS (SELECT 1 FROM "board_columns" w WHERE w."project_id" = "board_columns"."project_id" AND w."name" = 'Rückfrage / Freigabe');--> statement-breakpoint
 -- tickets that wait right now get their system tag
-UPDATE "tickets" t SET "system_tags" = CASE WHEN q."question" ? 'permission' THEN '["Freigabe"]'::jsonb ELSE '["Rückfrage"]'::jsonb END
-FROM "board_columns" c, LATERAL (
-  SELECT m."question" FROM "comments" m
+UPDATE "tickets" t SET "system_tags" = (
+  SELECT CASE WHEN m."question" ? 'permission' THEN '["Freigabe"]'::jsonb ELSE '["Rückfrage"]'::jsonb END
+  FROM "comments" m
   WHERE m."ticket_id" = t."id" AND m."question" IS NOT NULL AND m."answers" IS NULL
-  ORDER BY m."created_at" DESC LIMIT 1) q
-WHERE t."column_id" = c."id" AND c."name" = 'Rückfrage / Freigabe';
+  ORDER BY m."created_at" DESC LIMIT 1)
+WHERE t."column_id" IN (SELECT c."id" FROM "board_columns" c WHERE c."name" = 'Rückfrage / Freigabe')
+  AND EXISTS (SELECT 1 FROM "comments" m WHERE m."ticket_id" = t."id" AND m."question" IS NOT NULL AND m."answers" IS NULL);

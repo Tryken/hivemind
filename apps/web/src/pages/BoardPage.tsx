@@ -25,11 +25,21 @@ import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { Archive, BookOpen, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
-import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
-import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
+import { SYSTEM_TAGS, type AgentRun, type Board, type Column, type Ticket } from '@ab/shared';
+import {
+  boardApi,
+  keys,
+  useBoard,
+  useCreateTicket,
+  useFilteredBoard,
+  useLoadMore,
+  useMoveTicket,
+  useProjectTags,
+} from '../api/board';
+import { useUi } from '../stores/ui';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
-import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
+import { dropTarget, filterBoard, hiddenIn, ticketsIn } from '../board/logic';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
@@ -42,6 +52,7 @@ import {
   RunProgress,
   Skeleton,
   StoryPoints,
+  TagChip,
 } from '../ui/components';
 import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
@@ -82,6 +93,16 @@ export function TicketCard({
         {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
       </div>
       <div className="body-strong">{ticket.title}</div>
+      {(ticket.tags.length > 0 || ticket.systemTags.length > 0) && (
+        <div className="flex flex-wrap gap-1" aria-label="Tags">
+          {ticket.systemTags.map((t) => (
+            <TagChip key={`s-${t}`} tag={t} system />
+          ))}
+          {ticket.tags.map((t) => (
+            <TagChip key={t} tag={t} />
+          ))}
+        </div>
+      )}
       {(ticket.assignedRole || ticket.commentCount > 0 || state) && (
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-2">
@@ -356,6 +377,61 @@ function BoardColumn({
   );
 }
 
+/** HIVE-22: tag filter bar (AND). Offers system tags plus tags used in the project. */
+export function TagFilterBar({
+  projectKey,
+  loading,
+  failed,
+  empty,
+  onRetry,
+}: {
+  projectKey: string;
+  loading: boolean;
+  failed: boolean;
+  empty: boolean;
+  onRetry: () => void;
+}) {
+  const tags = useProjectTags(projectKey);
+  const selected = useUi((s) => s.tagFilter);
+  const toggle = useUi((s) => s.toggleTag);
+  const clear = useUi((s) => s.clearTags);
+  const options = [...SYSTEM_TAGS.map((t) => t.toLowerCase()), ...(tags.data ?? [])];
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-4 pt-2" role="group" aria-label="Tag-Filter">
+      <span className="text-[12px] text-ink-muted">Tags</span>
+      {tags.isPending ? (
+        <Skeleton className="h-4 w-32" />
+      ) : tags.isError ? (
+        <span className="text-[12px] text-error">Tags konnten nicht geladen werden</span>
+      ) : (
+        options.map((t) => (
+          <TagChip key={t} tag={t} system={SYSTEM_TAGS.some((s) => s.toLowerCase() === t)} active={selected.includes(t)} onClick={() => toggle(t)} />
+        ))
+      )}
+      {tags.isSuccess && tags.data.length === 0 && (
+        <span className="text-[12px] text-ink-muted">Noch keine eigenen Tags</span>
+      )}
+      {selected.length > 0 && (
+        <Button variant="ghost" size="sm" onClick={clear}>
+          Filter zurücksetzen
+        </Button>
+      )}
+      {selected.length > 0 && loading && <Skeleton className="h-4 w-24" />}
+      {selected.length > 0 && failed && (
+        <span role="alert" className="text-[12px] text-error">
+          Filter konnte nicht vollständig geladen werden{' '}
+          <button type="button" className="cursor-pointer underline" onClick={onRetry}>
+            Erneut versuchen
+          </button>
+        </span>
+      )}
+      {selected.length > 0 && empty && !loading && !failed && (
+        <span className="text-[12px] text-ink-muted">Kein Ticket mit allen gewählten Tags</span>
+      )}
+    </div>
+  );
+}
+
 function BoardSkeleton() {
   return (
     <div className="flex gap-3 p-4" aria-label="Board lädt">
@@ -385,6 +461,8 @@ export function BoardPage() {
   const queue = useQueue();
   const runByTicket = new Map((runs.data ?? []).map((r) => [r.ticketId ?? '', r]));
   const [activeId, setActiveId] = useState<string | null>(null);
+  const tagFilter = useUi((s) => s.tagFilter);
+  const filtered = useFilteredBoard(projectKey, tagFilter);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -393,7 +471,7 @@ export function BoardPage() {
   if (board.isPending) return <BoardSkeleton />;
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
-  const data = board.data;
+  const data = filterBoard(board.data, filtered.data, tagFilter);
   const active = data.tickets.find((t) => t.id === activeId);
   const open = (t: Ticket) => navigate(`/p/${data.project.key}/t/${t.key}`);
 
@@ -449,7 +527,14 @@ export function BoardPage() {
             <Settings size={14} /> Einstellungen
           </Link>
         </div>
-        {data.tickets.length === 0 && (
+        <TagFilterBar
+          projectKey={data.project.key}
+          loading={filtered.isFetching}
+          failed={filtered.isError}
+          empty={data.tickets.length === 0}
+          onRetry={() => void filtered.refetch()}
+        />
+        {data.tickets.length === 0 && tagFilter.length === 0 && (
           <EmptyState
             icon={<Plus size={20} />}
             title="Noch keine Tickets"

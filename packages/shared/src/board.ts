@@ -91,7 +91,7 @@ export const TagSchema = z
   .toLowerCase()
   .min(1, 'Gib einen Tag ein')
   .max(24, 'Ein Tag darf höchstens 24 Zeichen haben')
-  .regex(/^[\p{L}\p{N}][\p{L}\p{N} _.\-]*$/u, 'Erlaubt sind Buchstaben, Ziffern, Leerzeichen sowie _ . -')
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u, 'Erlaubt sind Buchstaben, Ziffern, Leerzeichen sowie _ . -')
   .refine((t) => !isSystemTag(t), 'Dieser Tag ist für das System reserviert');
 /** Tag list without duplicates (order of first use kept). */
 export const TagsSchema = z

@@ -6,6 +6,10 @@ interface UiState {
   bellOpen: boolean;
   setPalette: (open: boolean) => void;
   setBell: (open: boolean) => void;
+  /** HIVE-22: board tag filter (AND), lower-case */
+  tagFilter: string[];
+  toggleTag: (tag: string) => void;
+  clearTags: () => void;
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -13,4 +17,8 @@ export const useUi = create<UiState>((set) => ({
   bellOpen: false,
   setPalette: (paletteOpen) => set({ paletteOpen, bellOpen: false }),
   setBell: (bellOpen) => set({ bellOpen }),
+  tagFilter: [],
+  toggleTag: (tag) =>
+    set((s) => ({ tagFilter: s.tagFilter.includes(tag) ? s.tagFilter.filter((t) => t !== tag) : [...s.tagFilter, tag] })),
+  clearTags: () => set({ tagFilter: [] }),
 }));

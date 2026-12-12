@@ -20,15 +20,19 @@ Jedes neue Projekt bekommt die Spalten:
 | Spalte            | Bedeutung                                                   |
 | ----------------- | ----------------------------------------------------------- |
 | Neu               | Hier startet später der Consultant und verfeinert die Story |
-| Rückfrage         | Ein Agent wartet auf deine Antwort                          |
+| Rückfrage / Freigabe | Ein Agent wartet auf deine Antwort oder Freigabe         |
 | Bereit            | Hier startet später der Entwickler                          |
 | In Arbeit         | Ein Agent arbeitet daran                                    |
 | Review            | Hier startet der Reviewer, prüft und merged nach `dev`      |
 | Bereit zum Testen | Geprüft und gemerged, Tests grün, du prüfst                 |
 | Fertig            | Abgenommen                                                  |
 
+Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Systemtag „Rückfrage“ oder „Freigabe“, damit du sie auseinanderhältst. Bestehende Boards werden beim Update umgestellt: Die Spalte „Rückfrage“ heißt jetzt „Rückfrage / Freigabe“. Gab es eine eigene Spalte „Freigabe“, ziehen deren Tickets in die gemeinsame Spalte um und die alte Spalte verschwindet. Alte Agenten-Prompts, die „Rückfrage“ nennen, funktionieren weiter.
+
 ## Board
 
+- **Tags:** Karten zeigen ihre Tags als Chips. Systemtags („Rückfrage“, „Freigabe“) sind farbig hinterlegt, setzt nur das Board und fallen nach deiner Antwort weg. Eigene Tags fügst du im Ticket-Panel hinzu (siehe unten).
+- **Nach Tags filtern:** Über der Spalten-Ansicht wählst du Tags aus. Mehrere Tags gelten zusammen (UND): Es erscheinen nur Tickets, die alle gewählten Tags tragen. Der Server sucht dabei in allen Tickets des Projekts, nicht nur in den geladenen Karten. „Filter zurücksetzen“ zeigt wieder alles.
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
@@ -42,6 +46,7 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 
 - Titel direkt im Feld ändern, Enter speichert.
 - Storypoints (1, 2, 3, 5, 8, 13) und Priorität (Dringend, Hoch, Mittel, Niedrig) wählen.
+- **Tags:** Tag eintippen und Enter drücken, das Feld schlägt bereits genutzte Tags des Projekts vor. Mit dem × am Chip entfernst du einen Tag. Tags sind klein geschrieben, bis 24 Zeichen lang (Buchstaben, Ziffern, Leerzeichen, `_`, `.`, `-`), höchstens 10 pro Ticket. „Rückfrage“ und „Freigabe“ sind reserviert und nicht entfernbar.
 - **Beschreibung** ist Markdown, inklusive Checklisten (`- [ ]`), Code und Tabellen. „Bearbeiten“ öffnet den Editor.
 - **Anhänge:** „Datei anhängen“ lädt eine Datei hoch (bis 20 MB). Bilder werden als Vorschau gezeigt.
 - **Verlauf:** Kommentare von dir und später von den Agenten, ebenfalls Markdown.
@@ -133,7 +138,7 @@ Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „N
 - **Rechnerlast:** In Agenten-Läufen laufen Tests Paket für Paket (`--concurrency=1`) und mit höchstens 2 Test-Workern. Alles, was ein Agent gestartet hat (Shells, pnpm, Test-Prozesse), beendet die App, wenn der Lauf endet oder gestoppt wird, und auch beim Beenden der App.
 - **Immer der aktuelle Stand:** Vor jedem Lauf holt der Rechner `git fetch origin <Basis>`. Neue Ticket-Branches zweigen von `origin/<Basis>` ab, nicht von deinem lokalen `dev`. Bestehende Ticket-Branches bleiben unverändert, der Entwickler merged `origin/<Basis>` vor dem Push selbst ein. Der Consultant arbeitet in einem eigenen Lese-Ordner (`.hivemind-worktrees/<repo>/_base`), der vor jedem Lauf auf `origin/<Basis>` gesetzt wird. Dein eigener Checkout wird nie angefasst oder gepullt. Schlägt der Fetch fehl (z. B. offline), steht ein Hinweis im Lauf-Protokoll und der Lauf nutzt den lokalen Stand.
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
-- **Freigaben:** Braucht der Entwickler einen gesperrten Befehl (z. B. `pnpm add zod`), gibt er nicht auf, sondern bittet per `request_permission` um Freigabe. Das Ticket wandert nach „Rückfrage“, im Ticket erscheint eine Freigabe-Karte mit vollem Befehl und Begründung. **Erlauben** nimmt den Befehlsanfang (Programm + Unterbefehl, hier `pnpm add`) dauerhaft in die Befehlsliste des Projekts auf und der Entwickler macht weiter. Beachte: Danach ist `pnpm add` mit jedem Paket erlaubt. **Ablehnen** schickt die Absage an den Entwickler, er arbeitet ohne den Befehl weiter. Du kannst die Freigabe auch über den Connector beantworten (`list_open_questions`, `answer_question` mit `decision: allow` oder `deny`). Befehle mit Verkettung oder Umleitung (`; & | \` < > $(`) und `git push` sind nicht freigebbar, dafür erscheint keine Karte. Neue Standardbefehle des Entwicklers: `pnpm install`, `pnpm i`, `pnpm add`, `pnpm build`, `pnpm test:cov`, `pnpm db:generate`, `pnpm exec playwright`.
+- **Freigaben:** Braucht der Entwickler einen gesperrten Befehl (z. B. `pnpm add zod`), gibt er nicht auf, sondern bittet per `request_permission` um Freigabe. Das Ticket wandert nach „Rückfrage / Freigabe“ (Systemtag „Freigabe“), im Ticket erscheint eine Freigabe-Karte mit vollem Befehl und Begründung. **Erlauben** nimmt den Befehlsanfang (Programm + Unterbefehl, hier `pnpm add`) dauerhaft in die Befehlsliste des Projekts auf und der Entwickler macht weiter. Beachte: Danach ist `pnpm add` mit jedem Paket erlaubt. **Ablehnen** schickt die Absage an den Entwickler, er arbeitet ohne den Befehl weiter. Du kannst die Freigabe auch über den Connector beantworten (`list_open_questions`, `answer_question` mit `decision: allow` oder `deny`). Befehle mit Verkettung oder Umleitung (`; & | \` < > $(`) und `git push` sind nicht freigebbar, dafür erscheint keine Karte. Neue Standardbefehle des Entwicklers: `pnpm install`, `pnpm i`, `pnpm add`, `pnpm build`, `pnpm test:cov`, `pnpm db:generate`, `pnpm exec playwright`.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
 - **Fortschritt live:** Läuft ein Agent, meldet er zwischendurch, wie weit er ist. Die Ticket-Karte und der Lauf unter **Agenten** zeigen „ca. 40 %“, einen Satz zu seiner aktuellen Arbeit und, was noch offen ist. Der Wert ist eine Schätzung des Agenten. Hat er noch nichts gemeldet, erscheint nichts. Jeder neue Lauf beginnt ohne Stand; ein wartender oder nach einer Limit-Pause fortgesetzter Lauf behält den letzten.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
