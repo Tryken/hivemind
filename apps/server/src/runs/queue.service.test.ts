@@ -30,6 +30,15 @@ const run = { id: 'r', ticketId: 't' };
 const project = { machineId: 'm' };
 
 describe('QueueService edge cases', () => {
+  it('merges the project agent config only when it is valid', () => {
+    const { q } = make(async () => undefined);
+    const merge = (cfg: unknown) =>
+      (q as unknown as { fileMerge: (p: object, r: string) => { projectConfig: object } }).fileMerge({ agentConfig: cfg }, 'developer').projectConfig;
+    expect(merge(null)).toEqual({});
+    expect(merge({ developer: { model: 'haiku' } })).toEqual({ developer: { model: 'haiku' } });
+    expect(merge({ developer: 'kaputt' })).toEqual({});
+  });
+
   it('skips a run another pass already claimed', async () => {
     const { dispatch, runs } = make(async () => ({}), null);
     expect(await dispatch(run, project)).toBe(false);

@@ -163,7 +163,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
       let limit = limits.get(project.id);
       if (limit === undefined) {
-        limit = await this.agentLimit(project, waiting.get(project.id) ?? 0);
+        limit = await this.agentLimit(project, waiting.get(project.id)!);
         limits.set(project.id, limit);
       }
       if (busy >= limit) continue;

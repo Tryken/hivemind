@@ -460,6 +460,9 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 4, min: 2 })).toEqual({ project: 'COZY', maxParallelAgents: 4, minParallelAgents: 2 });
+    expect(await call('set_agent_override', { project: 'COZY', count: 2 })).toEqual({ project: 'COZY', effectiveAgents: 2, overridden: true });
+    await expect(call('set_agent_override', { project: 'COZY', count: 8 })).rejects.toThrow(/zwischen 2 und 4/);
+    expect(await call('set_agent_override', { project: 'COZY' })).toEqual({ project: 'COZY', effectiveAgents: 4, overridden: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3, min: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
     expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
