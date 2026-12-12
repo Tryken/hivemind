@@ -107,7 +107,21 @@ export interface SpawnOptionsLike {
   signal: AbortSignal;
 }
 
+/**
+ * HIVE-78 (Claude Code docs, "Environment variables"): no auto-backgrounding of long commands, and a
+ * 10 minute limit per Bash command (default and max).
+ */
+export const AGENT_CLI_ENV: Record<string, string> = {
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+  BASH_DEFAULT_TIMEOUT_MS: '600000',
+  BASH_MAX_TIMEOUT_MS: '600000',
+};
+/** HIVE-78: silence after the ticket was moved that ends the run as done */
+const IDLE_DONE_MS = 3 * 60_000;
+
 export interface RunnerDeps {
+  /** HIVE-78: override of the idle-after-move limit (tests) */
+  idleDoneMs?: number;
   sdk: () => Promise<SdkLike>;
   /** HIVE-54: spawn the Claude process (local app), so its process tree can be tracked per run */
   spawnProcess?: (options: SpawnOptionsLike, runId: string) => unknown;
@@ -541,6 +555,9 @@ export class RunManager {
     let lastStep: string | undefined;
     let budgetNote: string | undefined;
     let rec: ActivityRecorder | undefined;
+    let moved = false;
+    let idleDone = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       // the log starts right away, before the (possibly slow) worktree setup
       rec = new ActivityRecorder(
@@ -656,7 +673,7 @@ export class RunManager {
           abortController: entry.abort,
           settingSources: ['project'],
           // HIVE-54: few test workers per command
-          env: { ...process.env, ...AGENT_TEST_ENV },
+          env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
           // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
@@ -666,6 +683,17 @@ export class RunManager {
       const usageProbe = (messages as { getContextUsage?: (o: { detail: string }) => Promise<unknown> }).getContextUsage;
       let probed = false;
       for await (const m of messages) {
+        // HIVE-78: any message shows life; the idle timer only runs once the ticket was moved
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = undefined;
+        if (m.type === 'assistant' && movedTicket(m.message)) moved = true;
+        if (moved && m.type !== 'result') {
+          idleTimer = setTimeout(() => {
+            idleDone = true;
+            recorder.system('Lauf war nach dem Verschieben des Tickets still und wird beendet');
+            entry.abort.abort();
+          }, this.deps.idleDoneMs ?? IDLE_DONE_MS);
+        }
         if (!probed && usageProbe) {
           probed = true;
           void Promise.resolve()
@@ -713,11 +741,12 @@ export class RunManager {
         recorder.system(s.summary, s.detail);
       }
     } catch (e) {
-      if (!entry.reason) {
+      if (!entry.reason && !idleDone) {
         status = 'failed';
         error = e instanceof Error ? e.message : String(e);
       }
     }
+    if (idleTimer) clearTimeout(idleTimer);
     if (entry.reason) status = entry.reason;
     if (status === 'budget') error = budgetNote;
     // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
@@ -1037,6 +1066,10 @@ function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
   u.outputTokens = 0;
   u.cacheTokens = 0;
   addUsage(u, raw);
+}
+function movedTicket(message: unknown): boolean {
+  const content = (message as { content?: unknown })?.content;
+  return Array.isArray(content) && content.some((b) => b?.type === 'tool_use' && String(b.name).endsWith('move_status'));
 }
 /** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
 function lastToolOf(message: unknown): string | undefined {
