@@ -1,6 +1,15 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
-import { AppUpdateResultSchema, MachineInfoSchema, type AppUpdateResult, type Machine, type MachineInfo, type PingResult } from '@ab/shared';
+import {
+  AppUpdateResultSchema,
+  MachineInfoSchema,
+  type AppUpdateResult,
+  type Machine,
+  type MachineInfo,
+  type PingResult,
+  type UpdateMachineInput,
+} from '@ab/shared';
+import { TokenService } from '../runner/token.service';
 import { DB, type Db } from '../db/db';
 import { machines } from '../db/schema';
 import { sha256 } from '../common/crypto';
@@ -39,7 +48,38 @@ export class MachinesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly events: EventsService,
-  ) {}
+    private readonly tokens: TokenService,
+  ) {
+    // HIVE-36: a changed or deleted server token reaches running apps without restart
+    this.tokens.onChange(() => void this.pushTokenToAll());
+  }
+
+  /**
+   * HIVE-36: the Claude token for one machine row, or null. Only registered (row exists), not revoked and
+   * explicitly enabled machines get it; "no token on the server" also yields null (app stays in login mode).
+   */
+  async tokenFor(row: Pick<Row, 'revokedAt' | 'claudeTokenEnabled'>): Promise<string | null> {
+    if (row.revokedAt || !row.claudeTokenEnabled) return null;
+    return this.tokens.revealOrNull();
+  }
+
+  /** Sends the token (or `null` = discard) over the open tunnel. Failures are swallowed; the value is never logged. */
+  async pushToken(id: string): Promise<void> {
+    if (!this.hub.isOnline(id)) return;
+    const [row] = await this.db.select().from(machines).where(eq(machines.id, id));
+    if (!row) return;
+    const token = await this.tokenFor(row);
+    try {
+      await this.hub.call(id, 'claude.token', { token });
+    } catch {
+      // offline meanwhile or an older app that doesn't know the method: nothing to do
+    }
+  }
+
+  async pushTokenToAll(): Promise<void> {
+    const rows = await this.db.select().from(machines);
+    await Promise.all(rows.filter((r) => this.hub.isOnline(r.id)).map((r) => this.pushToken(r.id)));
+  }
 
   toMachine(row: Row): Machine {
     return {
@@ -49,6 +89,7 @@ export class MachinesService {
       appVersion: row.appVersion,
       lastSeenAt: iso(row.lastSeenAt),
       revokedAt: iso(row.revokedAt),
+      claudeTokenEnabled: row.claudeTokenEnabled,
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -68,9 +109,14 @@ export class MachinesService {
     return this.publish(row);
   }
 
-  async rename(id: string, name: string): Promise<Machine> {
-    const [row] = await this.db.update(machines).set({ name }).where(eq(machines.id, id)).returning();
+  /** Rename and/or switch token distribution; a changed switch is pushed to the app right away. */
+  async update(id: string, input: UpdateMachineInput): Promise<Machine> {
+    const set: Partial<Pick<Row, 'name' | 'claudeTokenEnabled'>> = {};
+    if (input.name !== undefined) set.name = input.name;
+    if (input.claudeTokenEnabled !== undefined) set.claudeTokenEnabled = input.claudeTokenEnabled;
+    const [row] = await this.db.update(machines).set(set).where(eq(machines.id, id)).returning();
     if (!row) throw new NotFoundException('Rechner nicht gefunden');
+    if (input.claudeTokenEnabled !== undefined) void this.pushToken(id);
     return this.publish(row);
   }
 

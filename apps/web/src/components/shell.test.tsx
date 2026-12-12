@@ -133,10 +133,10 @@ describe('ProjectSettingsPage', () => {
     });
     renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
     const name = await screen.findByLabelText('Projektname');
-    fireEvent.change(screen.getByLabelText('Agenten gleichzeitig'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Max'), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText(/maxParallelAgents/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Agenten gleichzeitig'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Max'), { target: { value: '2' } });
     fireEvent.change(name, { target: { value: 'Cozy 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
@@ -235,6 +235,7 @@ describe('Board columns and attachments', () => {
         name: (body as { name: string }).name,
         position: 2,
         triggerRole: null,
+        queuePriority: 2,
       }),
       'PATCH /columns/:id': () => [],
       'DELETE /columns/:id': () => status(409, 'Die Spalte enthält noch Tickets'),

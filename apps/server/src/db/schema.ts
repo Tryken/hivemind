@@ -6,6 +6,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -17,6 +18,7 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
 export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer', 'designer']);
+export const ticketType = pgEnum('ticket_type', ['story', 'bug']);
 export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 export const userRole = pgEnum('user_role', USER_ROLES);
@@ -56,6 +58,8 @@ export const machines = pgTable('machines', {
   appVersion: text('app_version'),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** HIVE-36: per machine opt-in for receiving the server's Claude token over the tunnel */
+  claudeTokenEnabled: boolean('claude_token_enabled').notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -66,6 +70,11 @@ export const serverSettings = pgTable('server_settings', {
   claudeTokenUpdatedAt: timestamp('claude_token_updated_at', { withTimezone: true }),
   /** HIVE-49 developer setting: install new releases automatically once no agent runs */
   autoUpdate: boolean('auto_update').notNull().default(false),
+  /** HIVE-65: agents pause from this weekly utilization (percent); null = off */
+  weeklyBudget: integer('weekly_budget'),
+  /** HIVE-65: daily budget switch (only effective with a weekly cap) and the day's baseline/override as JSON */
+  dailyEnabled: boolean('daily_enabled').notNull().default(true),
+  dailyState: text('daily_state'),
 });
 
 /** F-01, F-02 */
@@ -81,7 +90,16 @@ export const projects = pgTable('projects', {
   /** HIVE-38: what the app found in agents.yaml at the last run (AgentsFileState + readAt); null = never reported */
   agentsFile: jsonb('agents_file'),
   maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
+  /** HIVE-77: lower bound of the agent count; the migration sets it to the old max */
+  minParallelAgents: integer('min_parallel_agents').notNull().default(1),
+  /** HIVE-77: manual override of the current count, valid on `overrideDay` (YYYY-MM-DD, server time) only */
+  overrideParallelAgents: integer('override_parallel_agents'),
+  overrideDay: text('override_day'),
+  /** HIVE-77: daily token budget (input + output) of the project; null = no budget data, the count stays at max */
+  dailyTokenBudget: integer('daily_token_budget'),
   paused: boolean('paused').notNull().default(false),
+  /** HIVE-76: keep one agent slot free for reviews while other roles wait (only with 2+ slots) */
+  reserveReviewSlot: boolean('reserve_review_slot').notNull().default(false),
   /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
   pausedAt: timestamp('paused_at', { withTimezone: true }),
   /** F-16: where orchestrator and consultant run (local | server); developers always run locally */
@@ -103,6 +121,10 @@ export const boardColumns = pgTable(
     name: text('name').notNull(),
     position: integer('position').notNull(),
     triggerRole: agentRole('trigger_role'),
+    /** HIVE-76: queue rank of the agent runs of this column; higher starts first (default: position) */
+    queuePriority: integer('queue_priority').notNull().default(0),
+    /** HIVE-76: max agents of this column's role running at once; null = only the project limit */
+    agentLimit: integer('agent_limit'),
   },
   (t) => [index('columns_project_idx').on(t.projectId)],
 );
@@ -122,6 +144,7 @@ export const tickets = pgTable(
     position: integer('position').notNull().default(0),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
+    type: ticketType('type').notNull().default('story'),
     priority: integer('priority').notNull().default(2),
     storyPoints: integer('story_points'),
     assignedRole: agentRole('assigned_role'),
@@ -139,11 +162,28 @@ export const tickets = pgTable(
     /** HIVE-3: set while the ticket sits in "Fertig"; archivedAt set by the archive job */
     doneAt: timestamp('done_at', { withTimezone: true }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
+    forceStart: boolean('force_start').notNull().default(false),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),
     index('tickets_column_idx').on(t.columnId),
   ],
+);
+
+/** HIVE-31: `ticketId` is blocked by `blockedById` (n:m); rows vanish with either ticket. */
+export const ticketDependencies = pgTable(
+  'ticket_dependencies',
+  {
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    blockedById: uuid('blocked_by_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.ticketId, t.blockedById] }), index('ticket_deps_blocker_idx').on(t.blockedById)],
 );
 
 /** HIVE-3: global key/value settings (e.g. archiveAfterDays) */

@@ -1,7 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { SetUpdateWebhookInputSchema, type UpdateCheckError } from '@ab/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  SetUpdateWebhookInputSchema,
+  SetWeeklyBudgetInputSchema,
+  type DailyBudgetAction,
+  type QueueState,
+  type UpdateCheckError,
+} from '@ab/shared';
+import { runKeys, runsApi, useQueue } from '../api/runs';
 import { useIsAdmin, useMe } from '../api/auth';
 import { ApiError } from '../api/client';
 import { useHealth } from '../api/health';
@@ -269,6 +277,132 @@ function UpdateCard() {
   );
 }
 
+/** HIVE-65: agents stop starting from this weekly utilization; off by default */
+function WeeklyBudgetCard() {
+  const queue = useQueue();
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [value, setValue] = useState<string>();
+  const current = queue.data?.weeklyBudget ?? null;
+  const shown = value ?? (current === null ? '' : String(current));
+  const save = async (percent: number | null) => {
+    setBusy(true);
+    try {
+      client.setQueryData(runKeys.queue, await runsApi.setWeeklyBudget(percent));
+      setValue(undefined);
+      toast.success(percent === null ? 'Wochenbudget ist aus' : `Agenten pausieren ab ${percent} % Wochenauslastung`);
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = SetWeeklyBudgetInputSchema.safeParse({ percent: Number(shown) });
+    if (!parsed.success || shown.trim() === '') return toast.error('Prozentwert zwischen 1 und 100 angeben');
+    void save(parsed.data.percent);
+  };
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="weekly-budget-title">
+      <h2 id="weekly-budget-title" className="m-0 text-[15px] font-semibold text-ink">
+        Wochenbudget für Agenten
+      </h2>
+      {queue.isPending ? (
+        <Skeleton className="h-8 w-2/3" />
+      ) : queue.isError ? (
+        <ErrorState message={(queue.error as Error).message} onRetry={() => void queue.refetch()} />
+      ) : (
+        <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
+          <Field label="Agenten pausieren ab (% Wochenauslastung)" hint="Leer lassen oder entfernen: kein Budget. So bleibt für deine eigene Arbeit etwas übrig.">
+            <Input name="weeklyBudget" inputMode="numeric" value={shown} onChange={(e) => setValue(e.target.value)} />
+          </Field>
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" loading={busy}>
+              Budget speichern
+            </Button>
+            {current !== null && (
+              <Button disabled={busy} onClick={() => void save(null)}>
+                Budget entfernen
+              </Button>
+            )}
+          </div>
+          {current !== null && <DailyBudgetControls queue={queue.data} />}
+        </form>
+      )}
+    </section>
+  );
+}
+
+/** HIVE-65: daily budget = (cap − total) ÷ days to reset; overrides hold for today only */
+function DailyBudgetControls({ queue }: { queue: QueueState }) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [raise, setRaise] = useState('');
+  const d = queue.daily;
+  const send = async (body: DailyBudgetAction, ok: string) => {
+    setBusy(true);
+    try {
+      client.setQueryData(runKeys.queue, await runsApi.dailyBudget(body));
+      toast.success(ok);
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  return (
+    <div className="flex flex-col gap-2" role="group" aria-label="Tagesbudget">
+      <h3 className="m-0 text-[13px] font-semibold text-ink">Tagesbudget</h3>
+      <p className="m-0 text-[13px] text-ink-muted">
+        {d === null || d === undefined
+          ? 'Sobald die Wochenauslastung bekannt ist, wird das Tagesbudget berechnet.'
+          : !d.enabled
+            ? 'Das Tagesbudget ist ausgeschaltet.'
+            : `Heute ${fmt(d.used)} von ${fmt(d.allowance + (d.override === 'raise' ? (d.raisedBy ?? 0) : 0))} % verbraucht${d.override === 'off' ? ' (heute übersteuert: aus)' : ''}.`}
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Button disabled={busy || !d?.enabled} onClick={() => void send({ action: 'today_off' }, 'Tagesbudget gilt heute nicht')}>
+          Für heute ausschalten
+        </Button>
+        <Input
+          aria-label="Prozentpunkte zum Anheben"
+          inputMode="decimal"
+          className="w-24"
+          value={raise}
+          onChange={(e) => setRaise(e.target.value)}
+        />
+        <Button
+          disabled={busy || !d?.enabled}
+          onClick={() => {
+            const percent = Number(raise.replace(',', '.'));
+            if (!(percent >= 0.5 && percent <= 100)) return toast.error('Prozentpunkte zwischen 0,5 und 100 angeben');
+            void send({ action: 'raise', percent }, `Tagesbudget heute um ${percent} % angehoben`);
+          }}
+        >
+          Für heute anheben
+        </Button>
+        {d?.override && (
+          <Button disabled={busy} onClick={() => void send({ action: 'reset' }, 'Übersteuerung zurückgenommen')}>
+            Übersteuerung zurücknehmen
+          </Button>
+        )}
+        <Button
+          disabled={busy}
+          onClick={() =>
+            void (d?.enabled === false
+              ? send({ action: 'enable' }, 'Tagesbudget ist an')
+              : send({ action: 'disable' }, 'Tagesbudget ist aus'))
+          }
+        >
+          {d?.enabled === false ? 'Tagesbudget einschalten' : 'Tagesbudget ausschalten'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** HIVE-16: global server settings, admins only. The server enforces the role; this page is comfort. */
 export function ServerSettingsPage() {
   const me = useMe();
@@ -282,7 +416,10 @@ export function ServerSettingsPage() {
       {me.isPending ? (
         <Skeleton className="h-8 w-2/3" />
       ) : admin ? (
-        <UpdateCard />
+        <>
+          <WeeklyBudgetCard />
+          <UpdateCard />
+        </>
       ) : (
         <EmptyState icon={<span aria-hidden>🔒</span>} title="Nur für Admins" description="Server-Einstellungen darf nur ein Admin ändern." />
       )}

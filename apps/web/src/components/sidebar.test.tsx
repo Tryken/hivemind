@@ -35,7 +35,86 @@ describe('Sidebar', () => {
     expect(useUi.getState().sidebarCollapsed).toBe(true);
   });
 
-  it('shows the limit pause, the update pause and load errors of the 5h window', async () => {
+  it('shows 5h and weekly windows with percent and bars, warning from 80 percent (HIVE-65)', async () => {
+    api(() => ({
+      pausedUntil: null,
+      running: 1,
+      queued: 0,
+      windows: {
+        five_hour: { utilization: 42, resetsAt: Date.parse('2026-01-01T13:30:00.000Z') },
+        seven_day: { utilization: 85, resetsAt: Date.parse('2026-01-06T08:00:00.000Z') },
+      },
+    }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText(/^5h-Fenster 42 %, neu ab/)).toBeTruthy();
+    const week = screen.getByText(/^Woche 85 %, neu ab/);
+    expect(week.className).toContain('text-wait');
+    expect(screen.getByText(/^5h-Fenster 42 %/).className).not.toContain('text-wait');
+    expect(screen.getByRole('progressbar', { name: 'Woche' }).getAttribute('aria-valuenow')).toBe('85');
+    expect(screen.getByRole('progressbar', { name: '5h-Fenster' }).getAttribute('aria-valuenow')).toBe('42');
+  });
+
+  it('keeps the limit text when a window is reached and explains the weekly budget', async () => {
+    api(() => ({
+      pausedUntil: '2026-01-06T08:00:00.000Z',
+      pausedReason: 'weekly',
+      running: 0,
+      queued: 1,
+      windows: { five_hour: { utilization: 10, resetsAt: null }, seven_day: { utilization: 100, resetsAt: 1 } },
+    }));
+    const { unmount } = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText(/^Woche: Limit erreicht, weiter ab/)).toBeTruthy();
+    expect(screen.getByText('5h-Fenster 10 %')).toBeTruthy();
+    unmount();
+
+    api(() => ({
+      pausedUntil: '2026-01-06T08:00:00.000Z',
+      pausedReason: 'budget',
+      weeklyBudget: 70,
+      running: 0,
+      queued: 1,
+      windows: { seven_day: { utilization: 72, resetsAt: 1 } },
+    }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Wochenbudget erreicht (70 %), Agenten pausiert')).toBeTruthy();
+  });
+
+  it('shows the daily budget as third row, reached and overridden (HIVE-65)', async () => {
+    const daily = { enabled: true, allowance: 10, used: 4.5, base: 60, override: null, raisedBy: null };
+    const base = { pausedUntil: null, running: 0, queued: 0, weeklyBudget: 80, windows: { seven_day: { utilization: 64.5, resetsAt: null } } };
+    api(() => ({ ...base, daily }));
+    const a = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget 4,5 von 10 %')).toBeTruthy();
+    a.unmount();
+
+    api(() => ({ ...base, pausedUntil: '2026-01-06T23:00:00.000Z', pausedReason: 'daily', daily: { ...daily, used: 10 } }));
+    const b = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget erreicht, weiter ab 00:00')).toBeTruthy();
+    b.unmount();
+
+    api(() => ({ ...base, daily: { ...daily, override: 'raise', raisedBy: 5 } }));
+    const c = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget 4,5 von 15 %')).toBeTruthy();
+    c.unmount();
+
+    api(() => ({ ...base, daily: { ...daily, override: 'off' } }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget heute aus')).toBeTruthy();
+  });
+
+  it('shows the windows with a tooltip when collapsed', async () => {
+    useUi.setState({ sidebarCollapsed: true });
+    api(() => ({
+      pausedUntil: null,
+      running: 0,
+      queued: 0,
+      windows: { five_hour: { utilization: 42, resetsAt: null }, seven_day: { utilization: 63, resetsAt: null } },
+    }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByTitle('5h-Fenster 42 %, Woche 63 %')).toBeTruthy();
+  });
+
+  it('shows the limit pause,the update pause and load errors of the 5h window', async () => {
     api(() => ({ pausedUntil: '2026-01-01T10:30:00.000Z', pausedReason: 'limit', running: 0, queued: 1 }));
     const { unmount } = renderAt(<Sidebar onLogout={() => undefined} />, '/');
     expect(await screen.findByText(/Limit erreicht, weiter ab/)).toBeTruthy();

@@ -7,6 +7,7 @@ import type {
   Answers,
   BoardEvent,
   Comment,
+  DailyBudgetAction,
   QueueState,
   RunActivity,
   RunnableRole,
@@ -28,12 +29,20 @@ export const runKeys = {
 export const runsApi = {
   forProject: (projectKey: string) => api<AgentRun[]>(`/projects/${projectKey}/runs`),
   forTicket: (ticketKey: string) => api<AgentRun[]>(`/tickets/${ticketKey}/runs`),
-  start: (ticketKey: string, role: RunnableRole) =>
-    api<{ queued: boolean }>(`/tickets/${ticketKey}/runs`, { method: 'POST', body: { role } }),
+  start: (ticketKey: string, role: RunnableRole, force?: boolean) =>
+    api<{ queued: boolean }>(`/tickets/${ticketKey}/runs`, {
+      method: 'POST',
+      body: force ? { role, force: true } : { role },
+    }),
   stop: (runId: string) => api<AgentRun>(`/runs/${runId}/stop`, { method: 'POST' }),
   pauseAll: (projectKey: string) => api<{ paused: true; stopped: number }>(`/projects/${projectKey}/pause-all`, { method: 'POST' }),
   resumeAll: (projectKey: string) => api<{ paused: false; resumed: number }>(`/projects/${projectKey}/resume-all`, { method: 'POST' }),
   queue: () => api<QueueState>('/queue'),
+  /** HIVE-65: `null` switches the weekly budget for agents off */
+  setWeeklyBudget: (percent: number | null) =>
+    api<QueueState>('/queue/weekly-budget', { method: 'PUT', body: { percent } }),
+  /** HIVE-65: override the daily budget (today only, or switch the feature off/on) */
+  dailyBudget: (body: DailyBudgetAction) => api<QueueState>('/queue/daily-budget', { method: 'PUT', body }),
   active: () => api<ActiveRun[]>('/runs/active'),
   activity: (runId: string, q: { after?: number; before?: number; limit?: number } = {}) => {
     const qs = Object.entries(q)
@@ -212,7 +221,9 @@ export function applyRunEvent(qc: QueryClient, event: BoardEvent): void {
 
 export function useStartRun(ticketKey: string) {
   return useMutation({
-    mutationFn: (role: RunnableRole) => runsApi.start(ticketKey, role),
+    /** HIVE-31: `force` overrides the dependency lock once ("Trotzdem starten") */
+    mutationFn: (v: RunnableRole | { role: RunnableRole; force: boolean }) =>
+      typeof v === 'string' ? runsApi.start(ticketKey, v) : runsApi.start(ticketKey, v.role, v.force),
     onSuccess: (r) => {
       if (!r.queued) toast.error('Für dieses Ticket läuft schon ein Agent');
     },

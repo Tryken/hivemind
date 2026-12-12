@@ -28,6 +28,7 @@ import {
   type SplitTicketInput,
   type ReportProgressInput,
   type RunFinished,
+  type RateWindows,
   type RunProgress,
   type RunnableRole,
   LEGACY_WAIT_COLUMN_NAME,
@@ -56,6 +57,7 @@ const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.create_tickets',
   'board.start_agent',
   'board.stop_agent',
+  'board.set_ticket_dependency',
 ]);
 /** HIVE-39: only the consultant may split tickets */
 const CONSULTANT_TOOLS = new Set<string>(['board.split_ticket']);
@@ -115,10 +117,16 @@ export class AgentToolsService implements OnModuleInit {
     if (!isMethod(method)) throw new NotFoundException(`Unbekannte Methode ${method}`);
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
+    if (method === 'usage.report') {
+      await this.queue.reportWindows((parsed.data as { windows: RateWindows }).windows);
+      return { ok: true };
+    }
     const input = parsed.data as { runId: string };
     const run = await this.runs.runningOn(machineId, input.runId);
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
     if (method === 'run.progress') {
+      const w = (parsed.data as RunProgress).windows;
+      if (w) await this.queue.reportWindows(w);
       await this.runs.progress(run, parsed.data as RunProgress);
       return { ok: true };
     }
@@ -182,7 +190,11 @@ export class AgentToolsService implements OnModuleInit {
       await this.chat.add(run.projectId, 'orchestrator', text, run.id);
     }
     if (result.status === 'done') await this.queue.handOver(finished);
-    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, 'limit');
+    if (result.windows) await this.queue.reportWindows(result.windows);
+    if (result.status === 'limited') {
+      const weekly = result.limitedWindow?.startsWith('seven_day');
+      await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, weekly ? 'weekly' : 'limit');
+    }
     await this.queue.tick();
     return { ok: true };
   }
@@ -208,6 +220,7 @@ export class AgentToolsService implements OnModuleInit {
           .map((t) => ({
             key: t.key,
             title: t.title,
+            type: t.type,
             column: board.columns.find((c) => c.id === t.columnId)?.name,
             points: t.storyPoints,
           }));
@@ -249,7 +262,7 @@ export class AgentToolsService implements OnModuleInit {
       }
       case 'board.create_tickets': {
         const { tickets: list } = input as {
-          tickets: { title: string; description?: string; column?: string; points?: number }[];
+          tickets: { title: string; description?: string; column?: string; points?: number; type?: 'story' | 'bug' }[];
         };
         const created: string[] = [];
         for (const t of list) {
@@ -258,11 +271,23 @@ export class AgentToolsService implements OnModuleInit {
             title: t.title,
             description: t.description,
             columnId: col.id,
+            type: t.type ?? 'story',
             storyPoints: t.points as never,
           });
           created.push(`${ticket.key} (${col.name})`);
         }
         return { created };
+      }
+      case 'board.set_ticket_dependency': {
+        const { ticket, blockedBy, remove } = input as { ticket: string; blockedBy: string; remove?: boolean };
+        // the orchestrator only reaches tickets of its own project
+        for (const k of [ticket, blockedBy])
+          if ((await this.board.ticketByKey(k)).project.id !== run.projectId)
+            throw new NotFoundException('Ticket nicht gefunden');
+        const t = remove
+          ? await this.board.removeDependency(ticket, blockedBy)
+          : await this.board.addDependency(ticket, blockedBy);
+        return { ticket: t.key, blockedBy: (t.blockedBy ?? []).map((b) => b.key) };
       }
       case 'board.start_agent': {
         const { ticket, role } = input as { ticket: string; role: RunnableRole };
@@ -361,6 +386,7 @@ export class AgentToolsService implements OnModuleInit {
           key,
           title: d.ticket.title,
           description: d.ticket.description,
+          type: d.ticket.type,
           storyPoints: d.ticket.storyPoints,
           comments: this.compactComments(d.comments),
           attachments: d.attachments.map((a) => a.fileName),
@@ -379,8 +405,8 @@ export class AgentToolsService implements OnModuleInit {
         return { ok: true };
       }
       case 'board.update_ticket': {
-        const { title, description } = input as { title?: string; description?: string };
-        await this.board.updateTicket(key, { title, description });
+        const { title, description, type } = input as { title?: string; description?: string; type?: 'story' | 'bug' };
+        await this.board.updateTicket(key, { title, description, type });
         return { ok: true };
       }
       case 'board.set_points': {
@@ -401,6 +427,15 @@ export class AgentToolsService implements OnModuleInit {
         await this.board.moveTicket(key, { columnId: col.id, position: 0 });
         if (/test/i.test(col.name)) await this.notifications.create('ready', `${key} ist bereit zum Testen`, ticket.id);
         return { ok: true };
+      }
+      case 'board.set_dependency': {
+        const { blockedBy, remove } = input as { blockedBy: string; remove?: boolean };
+        if ((await this.board.ticketByKey(blockedBy)).project.id !== run.projectId)
+          throw new NotFoundException('Ticket nicht gefunden');
+        const t = remove
+          ? await this.board.removeDependency(key, blockedBy)
+          : await this.board.addDependency(key, blockedBy);
+        return { ticket: t.key, blockedBy: (t.blockedBy ?? []).map((b) => b.key) };
       }
       case 'board.attach_file': {
         const f = input as { fileName: string; mimeType: string; dataBase64: string };

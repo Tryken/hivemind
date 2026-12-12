@@ -4,6 +4,7 @@ import {
   appendPage,
   applyMove,
   dropTarget,
+  filterByType,
   filterBoard,
   hasOlderComments,
   hasTags,
@@ -25,6 +26,7 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   position,
   title: id,
   description: '',
+  type: 'story',
   priority: 2,
   storyPoints: null,
   assignedRole: null,
@@ -34,6 +36,25 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   createdAt: '',
   updatedAt: '',
   ...extra,
+});
+
+describe('filterByType (HIVE-30)', () => {
+  const mixed = (): Board => {
+    const b = board();
+    return { ...b, tickets: [t('1', 'c1', 0), t('2', 'c1', 1, { type: 'bug' })] };
+  };
+  it('returns the same board for "all"', () => {
+    const b = mixed();
+    expect(filterByType(b, 'all')).toBe(b);
+  });
+  it('keeps only the chosen type', () => {
+    expect(filterByType(mixed(), 'bug').tickets.map((x) => x.id)).toEqual(['2']);
+    expect(filterByType(mixed(), 'story').tickets.map((x) => x.id)).toEqual(['1']);
+  });
+  it('yields an empty list when nothing matches', () => {
+    const b = { ...mixed(), tickets: [t('1', 'c1', 0)] };
+    expect(filterByType(b, 'bug').tickets).toEqual([]);
+  });
 });
 export const board = (): Board => ({
   project: {
@@ -48,8 +69,8 @@ export const board = (): Board => ({
     createdAt: '',
   },
   columns: [
-    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant' },
-    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null },
+    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant', queuePriority: 0, agentLimit: null },
+    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null, queuePriority: 1, agentLimit: null },
   ],
   tickets: [t('1', 'a', 0), t('2', 'a', 1), t('3', 'a', 2), t('4', 'b', 0)],
 });
@@ -115,7 +136,7 @@ describe('live patches', () => {
     expect(patchBoard(board(), { name: 'tickets.reordered', data: { projectId: 'x', positions: [] } })).toEqual(
       board(),
     );
-    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null };
+    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null, queuePriority: 0, agentLimit: null };
     expect(patchBoard(board(), { name: 'column.upserted', data: col }).columns.map((c) => c.id)).toEqual([
       'a',
       'c',

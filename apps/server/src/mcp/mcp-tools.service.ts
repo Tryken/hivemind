@@ -5,16 +5,19 @@ import { z } from 'zod';
 import {
   AnswersSchema,
   CONNECTOR_AUTHOR,
+  DailyBudgetActionSchema,
   PrioritySchema,
   RunnableRoleSchema,
   StoryPointsSchema,
+  TicketTypeSchema,
+  type TicketType,
   type StoredQuestion,
   type Ticket,
   TagsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { boardColumns, comments, projects, tickets } from '../db/schema';
-import { BoardService } from '../board/board.service';
+import { BoardService, projectAgentTarget } from '../board/board.service';
 import { RunsService } from '../runs/runs.service';
 import { RunControlService } from '../runs/run-control.service';
 import { QueueService } from '../runs/queue.service';
@@ -95,14 +98,16 @@ export class McpToolsService {
         column: z.string().max(40).optional().describe('Spaltenname, z. B. Bereit'),
         priority: PrioritySchema.optional().describe('1 dringend … 4 niedrig'),
         storyPoints: StoryPointsSchema.optional(),
+        type: TicketTypeSchema.optional().describe('story (Standard) oder bug'),
       },
       (a) => this.createTicket(who, a),
     );
     tool(
       'update_ticket',
-      'Ändert Titel, Beschreibung, Priorität, Storypunkte oder Tags (ersetzt die eigenen Tags; Systemtags setzt nur das Board).',
+      'Ändert Titel, Beschreibung, Typ (story/bug), Priorität, Storypunkte oder Tags (ersetzt die eigenen Tags; Systemtags setzt nur das Board).',
       {
         ticket: ticketArg,
+        type: TicketTypeSchema.optional(),
         tags: TagsSchema.optional(),
         title: z.string().trim().min(1).max(200).optional(),
         description: z.string().max(50_000).optional(),
@@ -124,6 +129,19 @@ export class McpToolsService {
         const { project } = await this.ticket(who, a.ticket);
         const col = await this.column(project.id, a.column);
         return brief(await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 }));
+      },
+    );
+    tool(
+      'set_dependency',
+      'Setzt oder entfernt „blockiert durch“: Das Ticket startet erst, wenn der Vorgänger fertig und gemergt ist. Gleiches Projekt, keine Zyklen.',
+      { ticket: ticketArg, blockedBy: ticketArg, remove: z.boolean().optional() },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        await this.ticket(who, a.blockedBy);
+        const t = a.remove
+          ? await this.board.removeDependency(a.ticket, a.blockedBy)
+          : await this.board.addDependency(a.ticket, a.blockedBy);
+        return { ticket: t.key, blockedBy: t.blockedBy };
       },
     );
     tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
@@ -177,6 +195,8 @@ export class McpToolsService {
           turns: r.live?.turns ?? 0,
           tokens: r.live ? { neu: r.live.inputTokens + r.live.outputTokens, cache: r.live.cacheTokens } : null,
           waitReason: r.waitReason,
+          queueRank: r.queueRank,
+          queueReason: r.queueReason,
           live: r.live ?? null, // HIVE-51: incl. live.progress (percent, doing, next)
         }));
       },
@@ -204,7 +224,19 @@ export class McpToolsService {
       },
       true,
     );
-    tool('queue_state', 'Warteschlange: laufende und wartende Agenten, Pause wegen 5h-Limit oder Update.', {}, () => this.queue.state(), true);
+    tool(
+      'queue_state',
+      'Warteschlange: laufende und wartende Agenten, Pause (5h-Limit, Wochenlimit, Wochenbudget, Tagesbudget, Update), 5h-/Wochen-Auslastung, Wochenobergrenze und Tagesbudget mit Übersteuerung.',
+      {},
+      () => this.queue.state(),
+      true,
+    );
+    tool(
+      'set_daily_budget',
+      'Tagesbudget der Agenten übersteuern: today_off (heute aus), raise (heute um percent Prozentpunkte anheben), reset (Übersteuerung zurücknehmen), disable/enable (Funktion ganz aus/an). Übersteuerungen gelten nur heute und werden im Verlauf vermerkt.',
+      { action: z.enum(['today_off', 'raise', 'reset', 'disable', 'enable']), percent: z.number().min(0.5).max(100).optional() },
+      (a) => this.queue.dailyOverride(DailyBudgetActionSchema.parse(a)),
+    );
     tool(
       'ask_orchestrator',
       'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',
@@ -243,6 +275,8 @@ export class McpToolsService {
           name: p.name,
           paused: p.paused,
           maxParallelAgents: p.maxParallelAgents,
+          minParallelAgents: p.minParallelAgents,
+          effectiveAgents: projectAgentTarget(p).count,
           runLocation: p.runLocation,
           machine: machine ? { name: machine.name, online: machine.online, appVersion: machine.appVersion } : null,
           projectDoc: p.projectDoc,
@@ -276,13 +310,27 @@ export class McpToolsService {
     );
     tool(
       'set_parallel_agents',
-      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
-      { project: projectArg, count: z.number().int().min(1).max(8) },
+      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen: Max (count, 1 bis 8) und optional Min (min, ≤ Max). Ohne min folgt Min dem Max, solange beide gleich sind.',
+      { project: projectArg, count: z.number().int().min(1).max(8), min: z.number().int().min(1).max(8).optional() },
       async (a) => {
         const p = await this.project(who, a.project);
-        await this.board.updateProject(p.key, { maxParallelAgents: a.count });
+        const saved = await this.board.updateProject(p.key, {
+          maxParallelAgents: a.count,
+          ...(a.min !== undefined ? { minParallelAgents: a.min } : {}),
+        });
         await this.queue.tick();
-        return { project: p.key, maxParallelAgents: a.count };
+        return { project: p.key, maxParallelAgents: saved.maxParallelAgents, minParallelAgents: saved.minParallelAgents };
+      },
+    );
+    tool(
+      'set_agent_override',
+      'Übersteuert die aktuelle Agentenzahl eines Projekts (zwischen Min und Max) bis zum Ende des Tages. count weglassen hebt die Übersteuerung auf.',
+      { project: projectArg, count: z.number().int().min(1).max(8).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const saved = await this.board.setAgentOverride(p.key, a.count ?? null);
+        await this.queue.tick();
+        return { project: p.key, effectiveAgents: saved.effectiveAgents, overridden: saved.agentsOverridden };
       },
     );
     tool('create_column', 'Neue Spalte am Ende des Boards (ohne Agent).', { project: projectArg, name: z.string().trim().min(1).max(40) }, async (a) => {
@@ -292,13 +340,26 @@ export class McpToolsService {
     });
     tool(
       'update_column',
-      'Spalte umbenennen und/oder verschieben (Position ab 0).',
-      { project: projectArg, column: z.string().min(1).max(40), name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional() },
+      'Spalte umbenennen, verschieben (Position ab 0), Warteschlangen-Priorität (höher = zuerst) und Agentenlimit der Spalte (1-8, null = nur Projektlimit) setzen.',
+      {
+        project: projectArg,
+        column: z.string().min(1).max(40),
+        name: z.string().trim().min(1).max(40).optional(),
+        position: z.number().int().min(0).optional(),
+        queuePriority: z.number().int().min(0).max(1000).optional(),
+        agentLimit: z.number().int().min(1).max(8).nullable().optional(),
+      },
       async (a) => {
         const p = await this.project(who, a.project);
         const col = await this.column(p.id, a.column);
-        if (a.name === undefined && a.position === undefined) throw new Error('Nichts zu ändern');
-        const cols = await this.board.updateColumn(col.id, { ...(a.name ? { name: a.name } : {}), ...(a.position !== undefined ? { position: a.position } : {}) });
+        if (a.name === undefined && a.position === undefined && a.queuePriority === undefined && a.agentLimit === undefined) throw new Error('Nichts zu ändern');
+        const cols = await this.board.updateColumn(col.id, {
+          ...(a.name ? { name: a.name } : {}),
+          ...(a.position !== undefined ? { position: a.position } : {}),
+          ...(a.queuePriority !== undefined ? { queuePriority: a.queuePriority } : {}),
+          ...(a.agentLimit !== undefined ? { agentLimit: a.agentLimit } : {}),
+        });
+        await this.queue.tick();
         return cols.map((c) => c.name);
       },
     );
@@ -541,7 +602,15 @@ export class McpToolsService {
 
   private async createTicket(
     who: McpPrincipal,
-    a: { project: string; title: string; description?: string; column?: string; priority?: number; storyPoints?: number },
+    a: {
+      project: string;
+      title: string;
+      description?: string;
+      column?: string;
+      priority?: number;
+      storyPoints?: number;
+      type?: TicketType;
+    },
   ) {
     const p = await this.project(who, a.project);
     const columnId = a.column ? (await this.column(p.id, a.column)).id : undefined;
@@ -549,6 +618,7 @@ export class McpToolsService {
       title: a.title,
       description: a.description ?? '',
       columnId,
+      type: a.type ?? 'story',
       priority: a.priority ?? 2,
       storyPoints: (a.storyPoints ?? null) as Ticket['storyPoints'],
     });
@@ -606,5 +676,5 @@ export class McpToolsService {
 }
 
 function brief(t: Ticket) {
-  return { key: t.key, title: t.title, points: t.storyPoints, tags: t.tags, systemTags: t.systemTags };
+  return { key: t.key, title: t.title, type: t.type, points: t.storyPoints, tags: t.tags, systemTags: t.systemTags };
 }

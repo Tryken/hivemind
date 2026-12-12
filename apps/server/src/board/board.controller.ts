@@ -1,12 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CreateColumnInputSchema,
   CreateCommentInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  AgentOverrideInputSchema,
   ModelSettingsSchema,
   MoveTicketInputSchema,
+  SetDependencyInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
@@ -82,6 +84,12 @@ export class BoardController {
     return this.board.updateProject(key, parseBody(UpdateProjectInputSchema, body));
   }
 
+  /** HIVE-77: override of the current agent count (today), `{ count: null }` lifts it */
+  @Put('projects/:key/agent-override')
+  agentOverride(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.setAgentOverride(key, parseBody(AgentOverrideInputSchema, body).count);
+  }
+
   @Get('projects/:key/board')
   getBoard(@Param('key') key: string, @Query('tag') tag?: string | string[]) {
     return this.board.board(key, queryTags(tag));
@@ -153,6 +161,22 @@ export class BoardController {
     const { ticket } = await this.board.ticketByKey(key);
     await this.board.deleteTicket(key);
     await this.attachments.removeTicketFiles(ticket.id);
+  }
+
+  /** HIVE-31: predecessors ("blockiert durch") */
+  @Get('tickets/:key/dependencies')
+  dependencies(@Param('key') key: string) {
+    return this.board.blockers(key);
+  }
+
+  @Post('tickets/:key/dependencies')
+  addDependency(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.addDependency(key, parseBody(SetDependencyInputSchema, body).blockedBy);
+  }
+
+  @Delete('tickets/:key/dependencies/:blocker')
+  removeDependency(@Param('key') key: string, @Param('blocker') blocker: string) {
+    return this.board.removeDependency(key, blocker);
   }
 
   @Get('tickets/:key/comments')

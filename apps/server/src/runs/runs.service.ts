@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import {
   DEFAULT_AGENT_CONFIG,
   SUMMARY_MAX,
@@ -16,7 +16,7 @@ import {
   type RunProgress,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, projects, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, projects, runActivity, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
@@ -49,6 +49,17 @@ export const toRun = (r: RunRow): AgentRun => ({
   createdAt: r.createdAt.toISOString(),
   live: r.live ?? null,
 });
+
+/** HIVE-76: one line saying which sort key puts a queued run at its place. */
+export const queueReason = (q: {
+  run: RunRow;
+  columnName: string | null;
+  columnPriority: number | null;
+  priority: number | null;
+}): string =>
+  q.run.ticketId === null
+    ? 'Chat hat immer Vorrang'
+    : `Spalte „${q.columnName ?? '?'}“ (Rang ${q.columnPriority ?? 0}), Ticket-Priorität ${q.priority ?? 2}, dann Alter`;
 
 export const ACTIVITY_MAX_PER_RUN = 2000;
 export const ACTIVITY_KEEP_DAYS = 30;
@@ -161,15 +172,69 @@ export class RunsService {
     return row;
   }
 
-  /** Start order: orchestrator chats first, then by ticket priority (1 dringend … 4 niedrig), then oldest first. */
+  /**
+   * HIVE-76 start order: orchestrator chats first, then the column priority of the ticket's column (higher
+   * first, default: further right), then ticket priority (1 dringend … 4 niedrig), then oldest first.
+   */
   async queued(): Promise<RunRow[]> {
-    const rows = await this.db
-      .select({ run: agentRuns })
+    return (await this.queuedRanked()).map((r) => r.run);
+  }
+
+  /** The queue with the sort keys, so the UI can show why a run is ahead of another. */
+  async queuedRanked(): Promise<{ run: RunRow; columnName: string | null; columnPriority: number | null; priority: number | null }[]> {
+    return this.db
+      .select({
+        run: agentRuns,
+        columnName: boardColumns.name,
+        columnPriority: boardColumns.queuePriority,
+        priority: tickets.priority,
+      })
       .from(agentRuns)
       .leftJoin(tickets, eq(tickets.id, agentRuns.ticketId))
+      .leftJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
       .where(eq(agentRuns.status, 'queued'))
-      .orderBy(asc(sql`coalesce(${tickets.priority}, 0)`), asc(agentRuns.createdAt));
-    return rows.map((r) => r.run);
+      .orderBy(
+        asc(sql`case when ${agentRuns.ticketId} is null then 0 else 1 end`),
+        desc(sql`coalesce(${boardColumns.queuePriority}, 0)`),
+        asc(sql`coalesce(${tickets.priority}, 0)`),
+        asc(agentRuns.createdAt),
+      );
+  }
+
+  /** Running runs of a project by role (reserved review slot). */
+  async countRunningNonReview(projectId: string): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentRuns)
+      .where(
+        and(
+          eq(agentRuns.projectId, projectId),
+          eq(agentRuns.status, 'running'),
+          ne(agentRuns.role, 'orchestrator'),
+          ne(agentRuns.role, 'reviewer'),
+        ),
+      );
+    return r!.n;
+  }
+
+  /** HIVE-76: running runs of one role (per-column limit). */
+  async countRunningRole(projectId: string, role: string): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running'), sql`${agentRuns.role} = ${role}`));
+    return r!.n;
+  }
+
+  /** HIVE-77: input + output tokens of the project's runs created since `since` (running attempts via `live`). */
+  async tokensSince(projectId: string, since: Date): Promise<number> {
+    const [r] = await this.db
+      .select({
+        n: sql<number>`coalesce(sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens} + coalesce((${agentRuns.live}->>'inputTokens')::int, 0) + coalesce((${agentRuns.live}->>'outputTokens')::int, 0)), 0)::float8`,
+      })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), gte(agentRuns.createdAt, since)));
+    return r!.n;
   }
 
   async countRunning(projectId: string): Promise<number> {

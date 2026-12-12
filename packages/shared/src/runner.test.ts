@@ -8,6 +8,8 @@ import {
   contextUsageLine,
   disallowedToolsFor,
   mimeOf,
+  noteRateLimit,
+  windowsFromUsage,
   orchestratorToolNames,
   RunManager,
   toMs,
@@ -367,6 +369,88 @@ describe('RunManager', () => {
     expect(await finished).toMatchObject({ status: 'limited', resetsAt: 1_700_000_000_000 });
   });
 
+  it('remembers rate windows (HIVE-65) and reports them with the limit on the weekly window', async () => {
+    const { mgr, finished } = setup(async function* ({ options }) {
+      yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 41.6, resetsAt: 1_700_000_000 } };
+      yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'bogus', utilization: 5 } };
+      yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour' } }; // no numbers: keeps the old values
+      yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 63 } };
+      yield { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', utilization: 100, resetsAt: 1_700_100_000 } };
+      if (abortable(options).aborted) throw new Error('aborted');
+    });
+    mgr.start(start());
+    expect(await finished).toMatchObject({
+      status: 'limited',
+      limitedWindow: 'seven_day',
+      resetsAt: 1_700_100_000_000,
+      windows: {
+        five_hour: { utilization: 42, resetsAt: 1_700_000_000_000 },
+        seven_day: { utilization: 100, resetsAt: 1_700_100_000_000 },
+      },
+    });
+  });
+
+  it('noteRateLimit and windowsFromUsage read the SDK shapes', () => {
+    const w: Record<string, { utilization: number; resetsAt: number | null }> = {};
+    expect(noteRateLimit(w, { rateLimitType: 'seven_day_opus', utilization: 12 })).toBe('seven_day_opus');
+    expect(w.seven_day_opus).toEqual({ utilization: 12, resetsAt: null });
+    expect(noteRateLimit(w, { rateLimitType: 1 })).toBeNull();
+    expect(
+      windowsFromUsage({
+        rate_limits: {
+          five_hour: { utilization: 9.4, resets_at: '2026-01-01T10:00:00.000Z' },
+          seven_day: { utilization: 50, resets_at: 1_700_000_000 },
+          seven_day_opus: { utilization: 'x' },
+          seven_day_sonnet: null,
+        },
+      }),
+    ).toEqual({
+      five_hour: { utilization: 9, resetsAt: Date.parse('2026-01-01T10:00:00.000Z') },
+      seven_day: { utilization: 50, resetsAt: 1_700_000_000_000 },
+    });
+    expect(windowsFromUsage({ rate_limits: { five_hour: { utilization: 1, resets_at: 'kaputt' } } })).toEqual({ five_hour: { utilization: 1, resetsAt: null } });
+    expect(windowsFromUsage(null)).toEqual({});
+  });
+
+  describe('pollUsage (HIVE-65)', () => {
+    const idle = (usage: unknown) => {
+      const close = vi.fn();
+      const sdk = {
+        tool: () => ({}),
+        createSdkMcpServer: () => ({}),
+        query: () => Object.assign((async function* () {})(), { close, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usage }),
+      };
+      const request = vi.fn(async (_m: string, _p: unknown) => ({ ok: true }));
+      const mgr = new RunManager({ sdk: async () => sdk as never, request, ensureWorktree: vi.fn(), readFile: vi.fn() });
+      return { mgr, request, close };
+    };
+
+    it('asks the SDK and reports the windows to the server', async () => {
+      const usage = vi.fn(async () => ({ rate_limits: { five_hour: { utilization: 30, resets_at: 1_700_000_000 } } }));
+      const { mgr, request, close } = idle(usage);
+      expect(await mgr.pollUsage()).toEqual({ five_hour: { utilization: 30, resetsAt: 1_700_000_000_000 } });
+      expect(usage).toHaveBeenCalledWith({ skipBehaviors: true });
+      expect(request).toHaveBeenCalledWith('usage.report', { windows: { five_hour: { utilization: 30, resetsAt: 1_700_000_000_000 } } });
+      expect(close).toHaveBeenCalled();
+    });
+
+    it('reports nothing when the API is missing, empty or throws', async () => {
+      for (const usage of [undefined, async () => ({}), async () => Promise.reject(new Error('weg'))]) {
+        const { mgr, request } = idle(usage);
+        expect(await mgr.pollUsage()).toBeNull();
+        expect(request).not.toHaveBeenCalled();
+      }
+    });
+
+    it('stays out of the way while a run is active', async () => {
+      const usage = vi.fn(async () => ({}));
+      const { mgr } = idle(usage);
+      (mgr as unknown as { active: Map<string, object> }).active.set('r', {});
+      expect(await mgr.pollUsage()).toBeNull();
+      expect(usage).not.toHaveBeenCalled();
+    });
+  });
+
   it('reports failed results, crashes and string throws', async () => {
     let s = setup(async function* () {
       yield { type: 'result', subtype: 'error_max_turns', is_error: true, usage: {}, errors: [] };
@@ -598,10 +682,42 @@ describe('RunManager codegraph fallback', () => {
     expect(res).toMatchObject({ status: 'done' });
     const o = s.seen.options as { env: Record<string, string>; spawnClaudeCodeProcess: (x: unknown) => unknown };
     expect(o.env.VITEST_MAX_FORKS).toBe('2');
+    // HIVE-78: no auto-backgrounding, 10 minute command limit
+    expect(o.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1');
+    expect(o.env.BASH_DEFAULT_TIMEOUT_MS).toBe('600000');
+    expect(o.env.BASH_MAX_TIMEOUT_MS).toBe('600000');
     const opts = { command: 'node', args: [], env: {}, signal: new AbortController().signal };
     o.spawnClaudeCodeProcess(opts);
     expect(spawnProcess).toHaveBeenCalledWith(opts, 'r1');
     expect(cleanupProcesses).toHaveBeenCalledWith('r1');
+  });
+
+  const hangAfter = (toolName: string): Script =>
+    async function* ({ options }) {
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: toolName, input: {} }] } };
+      // the CLI waits for a background command: no result ever comes until the run is aborted
+      await new Promise((_, reject) => abortable(options).addEventListener('abort', () => reject(new Error('aborted'))));
+    };
+
+  it('ends a silent run as done once the ticket was moved (HIVE-78)', async () => {
+    const s = setup(hangAfter('mcp__board__move_status'));
+    const cleanupProcesses = vi.fn(async () => undefined);
+    Object.assign(s.deps, { cleanupProcesses, idleDoneMs: 20 });
+    s.mgr.start(start());
+    const res = await s.finished;
+    expect(res).toMatchObject({ status: 'done' });
+    expect(res.error).toBeUndefined();
+    expect(cleanupProcesses).toHaveBeenCalledWith('r1');
+  });
+
+  it('does not end a silent run early when the ticket was not moved (HIVE-78)', async () => {
+    const s = setup(hangAfter('Read'));
+    Object.assign(s.deps, { idleDoneMs: 20 });
+    s.mgr.start(start());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(s.request).not.toHaveBeenCalledWith('run.finished', expect.anything());
+    s.mgr.stop({ runId: 'r1' });
+    expect(await s.finished).toMatchObject({ status: 'stopped' });
   });
 
   it('offers no codegraph at all when the host provides none (server runs)', async () => {
@@ -626,6 +742,7 @@ describe('RunManager orchestrator', () => {
         'list_attachments',
         'list_tickets',
         'search_docs',
+        'set_ticket_dependency',
         'start_agent',
         'stop_agent',
         'update_ticket',
@@ -662,6 +779,7 @@ describe('RunManager orchestrator', () => {
       'board.read_ticket',
       'board.edit_ticket',
       'board.create_tickets',
+      'board.set_ticket_dependency',
       'board.start_agent',
       'board.stop_agent',
       'docs.search',

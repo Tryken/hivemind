@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ArchiveAfterDaysSchema,
+  applyBugTemplate,
+  BUG_TEMPLATE,
   DEFAULT_ARCHIVE_AFTER_DAYS,
   DEFAULT_COLUMNS,
   MAX_TAGS_PER_TICKET,
@@ -56,6 +58,23 @@ describe('archive settings (HIVE-3)', () => {
   });
 });
 
+describe('ticket type (HIVE-30)', () => {
+  it('defaults to story and rejects unknown types', () => {
+    expect(CreateTicketInputSchema.parse({ title: 'x' }).type).toBe('story');
+    expect(CreateTicketInputSchema.parse({ title: 'x', type: 'bug' }).type).toBe('bug');
+    expect(CreateTicketInputSchema.safeParse({ title: 'x', type: 'epic' }).success).toBe(false);
+    expect(UpdateTicketInputSchema.safeParse({ type: 'bug' }).success).toBe(true);
+    expect(UpdateTicketInputSchema.safeParse({ type: 'epic' }).success).toBe(false);
+  });
+  it('fills the bug template only into an empty description', () => {
+    expect(applyBugTemplate('bug', '')).toBe(BUG_TEMPLATE);
+    expect(applyBugTemplate('bug', '  \n')).toBe(BUG_TEMPLATE);
+    expect(applyBugTemplate('bug', 'Eigener Text')).toBe('Eigener Text');
+    expect(applyBugTemplate('story', '')).toBe('');
+    for (const h of ['## Schritte zum Nachstellen', '## Erwartet', '## Tatsächlich']) expect(BUG_TEMPLATE).toContain(h);
+  });
+});
+
 describe('board schemas', () => {
   it('normalises project keys', () => {
     expect(CreateProjectInputSchema.parse({ name: 'Cozy', key: ' cozy ' }).key).toBe('COZY');
@@ -65,6 +84,7 @@ describe('board schemas', () => {
   it('fills ticket defaults', () => {
     expect(CreateTicketInputSchema.parse({ title: 'Speichern' })).toEqual({
       title: 'Speichern',
+      type: 'story',
       description: '',
       priority: 2,
       storyPoints: null,

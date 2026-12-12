@@ -260,7 +260,7 @@ describe('MCP connector (OAuth + tools)', () => {
       column: 'Bereit',
       storyPoints: 3,
     });
-    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', points: 3, tags: [], systemTags: [] });
+    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', type: 'story', points: 3, tags: [], systemTags: [] });
     await call('create_ticket', { project: 'COZY', title: 'Zweites' });
     await expect(call('create_ticket', { project: 'GEH', title: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
     await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Neu/);
@@ -343,6 +343,21 @@ describe('MCP connector (OAuth + tools)', () => {
     const moved = await call<Ticket>('move_ticket', { ticket: 'COZY-2', column: 'in arbeit' });
     expect(moved.key).toBe('COZY-2');
     await expect(call('move_ticket', { ticket: 'COZY-2', column: 'Weg' })).rejects.toThrow(/gibt es nicht/);
+
+    // HIVE-31: dependencies through the connector
+    const dep = await call<{ ticket: string; blockedBy: { key: string }[] }>('set_dependency', {
+      ticket: 'COZY-2',
+      blockedBy: 'COZY-1',
+    });
+    expect(dep.blockedBy.map((b) => b.key)).toEqual(['COZY-1']);
+    await expect(call('set_dependency', { ticket: 'COZY-1', blockedBy: 'COZY-2' })).rejects.toThrow(/Zyklus/);
+    await expect(call('set_dependency', { ticket: 'COZY-2', blockedBy: 'GEH-1' })).rejects.toThrow();
+    const lifted = await call<{ blockedBy: unknown[] }>('set_dependency', {
+      ticket: 'COZY-2',
+      blockedBy: 'COZY-1',
+      remove: true,
+    });
+    expect(lifted.blockedBy).toEqual([]);
 
     expect(await call('ask_orchestrator', { project: 'COZY', message: 'Was ist offen?' })).toHaveProperty('id');
     const chat = await call<{ busy: boolean; messages: { role: string; text: string }[] }>('read_orchestrator_chat', {
@@ -458,7 +473,12 @@ describe('MCP connector (OAuth + tools)', () => {
 
     expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
-    expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3 });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 4, min: 2 })).toEqual({ project: 'COZY', maxParallelAgents: 4, minParallelAgents: 2 });
+    expect(await call('set_agent_override', { project: 'COZY', count: 2 })).toEqual({ project: 'COZY', effectiveAgents: 2, overridden: true });
+    await expect(call('set_agent_override', { project: 'COZY', count: 8 })).rejects.toThrow(/zwischen 2 und 4/);
+    expect(await call('set_agent_override', { project: 'COZY' })).toEqual({ project: 'COZY', effectiveAgents: 4, overridden: false });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 3, min: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
     expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
     expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });
@@ -469,6 +489,9 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call<string[]>('update_column', { project: 'COZY', column: 'parkplatz', name: 'Später' })).toContain('Später');
     expect((await call<string[]>('update_column', { project: 'COZY', column: 'Später', position: 0 }))[0]).toBe('Später');
     await expect(call('update_column', { project: 'COZY', column: 'Später' })).rejects.toThrow(/Nichts zu ändern/);
+    // HIVE-76: queue priority and column agent limit
+    expect(await call<string[]>('update_column', { project: 'COZY', column: 'Später', queuePriority: 7, agentLimit: 2 })).toContain('Später');
+    expect(await call<string[]>('update_column', { project: 'COZY', column: 'Später', agentLimit: null })).toContain('Später');
     expect(await call('delete_column', { project: 'COZY', column: 'Später' })).toEqual({ deleted: 'Später' });
 
     const doomed = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Weg damit' });

@@ -25,8 +25,16 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
-import { SYSTEM_TAGS, type AgentRun, type Board, type Column, type Ticket } from '@ab/shared';
+import { Archive, BookOpen, Lock, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
+import {
+  openBlockers,
+  SYSTEM_TAGS,
+  type AgentRun,
+  type Board,
+  type Column,
+  type Ticket,
+  type TicketType,
+} from '@ab/shared';
 import {
   boardApi,
   keys,
@@ -42,7 +50,7 @@ import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
 import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
-import { dropTarget, filterBoard, hiddenIn, ticketsIn } from '../board/logic';
+import { dropTarget, filterBoard, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
@@ -55,6 +63,7 @@ import {
   RunProgress,
   Skeleton,
   StoryPoints,
+  TicketTypeBadge,
   TagChip,
 } from '../ui/components';
 import { toast } from '../ui/toast';
@@ -77,6 +86,7 @@ export function TicketCard({
 }) {
   const state = runState(run);
   const qc = useQueryClient();
+  const open = openBlockers(ticket.blockedBy);
   // HIVE-57: context menu (right click or ⋯) at a fixed screen position
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -108,7 +118,10 @@ export function TicketCard({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="mono text-ink-muted">{ticket.key}</span>
+        <span className="inline-flex items-center gap-2">
+          <TicketTypeBadge type={ticket.type ?? 'story'} />
+          <span className="mono text-ink-muted">{ticket.key}</span>
+        </span>
         <span className="inline-flex items-center gap-1">
           {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
           {canMove && (
@@ -140,6 +153,16 @@ export function TicketCard({
           document.body,
         )}
       <div className="body-strong">{ticket.title}</div>
+      {open.length > 0 && (
+        <div
+          className="flex items-center gap-1 text-[12px] text-wait"
+          title={open.length > 1 ? `Wartet außerdem auf ${open.slice(1).map((b) => b.key).join(', ')}` : undefined}
+        >
+          <Lock size={13} aria-hidden />
+          <span className="truncate">wartet auf {open[0]!.key}</span>
+          {open.length > 1 && <span>+{open.length - 1}</span>}
+        </div>
+      )}
       {(ticket.tags.length > 0 || ticket.systemTags.length > 0) && (
         <div className="flex flex-wrap gap-1" aria-label="Tags">
           {ticket.systemTags.map((t) => (
@@ -211,13 +234,14 @@ function SortableCard({
 function NewTicket({ projectKey, columnId, onClose }: { projectKey: string; columnId: string; onClose: () => void }) {
   const create = useCreateTicket(projectKey);
   const [title, setTitle] = useState('');
+  const [type, setType] = useState<TicketType>('story');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return onClose();
-    create.mutate({ title, columnId }, { onSuccess: () => setTitle('') });
+    create.mutate({ title, columnId, type }, { onSuccess: () => setTitle('') });
   };
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} className="flex flex-col gap-1">
       <Input
         autoFocus
         value={title}
@@ -227,6 +251,15 @@ function NewTicket({ projectKey, columnId, onClose }: { projectKey: string; colu
         placeholder="Titel, Enter zum Anlegen"
         aria-label="Titel des neuen Tickets"
       />
+      <select
+        aria-label="Typ des neuen Tickets"
+        value={type}
+        onChange={(e) => setType(e.target.value as TicketType)}
+        className="rounded-md border border-line bg-surface px-2 py-1 text-[13px] text-ink"
+      >
+        <option value="story">Story</option>
+        <option value="bug">Bug</option>
+      </select>
     </form>
   );
 }
@@ -525,6 +558,8 @@ function BoardSkeleton() {
 }
 
 /** P-01 Board + P-02 panel. Optimistic moves, live updates via cache patches. */
+import { agentLabel } from '../components/AgentCountControl';
+
 export function BoardPage() {
   const { projectKey = '', ticketKey } = useParams();
   const navigate = useNavigate();
@@ -534,6 +569,8 @@ export function BoardPage() {
   const queue = useQueue();
   const runByTicket = new Map((runs.data ?? []).map((r) => [r.ticketId ?? '', r]));
   const [activeId, setActiveId] = useState<string | null>(null);
+  const typeFilter = useUi((s) => s.typeFilter);
+  const setTypeFilter = useUi((s) => s.setTypeFilter);
   const tagFilter = useUi((s) => s.tagFilter);
   const filtered = useFilteredBoard(projectKey, tagFilter);
   const sensors = useSensors(
@@ -545,6 +582,7 @@ export function BoardPage() {
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
   const data = filterBoard(board.data, filtered.data, tagFilter);
+  const view = filterByType(data, typeFilter);
   const active = data.tickets.find((t) => t.id === activeId);
   const open = (t: Ticket) => navigate(`/p/${data.project.key}/t/${t.key}`);
 
@@ -571,7 +609,20 @@ export function BoardPage() {
               {new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
+          <span className="small text-ink-muted" aria-label={`Agentenzahl ${data.project.key}`}>
+            Agenten: {agentLabel(data.project)}
+          </span>
           <span className="flex-1" />
+          <select
+            aria-label="Nach Typ filtern"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+            className="rounded-md border border-line bg-surface px-2 py-1 text-[13px] text-ink"
+          >
+            <option value="all">Alle</option>
+            <option value="story">Story</option>
+            <option value="bug">Bug</option>
+          </select>
           <PauseAllButton projectKey={data.project.key} paused={data.project.paused} pausedAt={data.project.pausedAt} />
           <Link
             to={`/p/${data.project.key}/chat`}
@@ -618,6 +669,13 @@ export function BoardPage() {
             description="Leg das erste Ticket mit dem Plus in einer Spalte an. Bald schreibst du dafür auch einfach dem Orchestrator."
           />
         )}
+        {data.tickets.length > 0 && view.tickets.length === 0 && (
+          <EmptyState
+            icon={<Plus size={20} />}
+            title="Keine Tickets dieses Typs"
+            description="Wähle oben Alle, um das ganze Board zu sehen."
+          />
+        )}
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
@@ -627,7 +685,7 @@ export function BoardPage() {
         >
           <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
             {data.columns.map((c) => (
-              <BoardColumn key={c.id} board={data} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
+              <BoardColumn key={c.id} board={view} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
             ))}
             <AddColumn projectKey={data.project.key} />
           </div>

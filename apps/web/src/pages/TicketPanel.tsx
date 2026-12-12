@@ -4,7 +4,16 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { attachmentUrl, linkDesignRefs, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import {
+  attachmentUrl,
+  linkDesignRefs,
+  openBlockers,
+  STORY_POINTS,
+  type Attachment,
+  type Board,
+  type TicketType,
+} from '@ab/shared';
+import { Dependencies } from '../components/Dependencies';
 import {
   useAddComment,
   useDeleteTicket,
@@ -275,6 +284,18 @@ export function TicketPanel({
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 text-[13px]">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>
+            <dt className="text-ink-muted">Typ</dt>
+            <dd className="m-0">
+              <select
+                aria-label="Typ"
+                value={t.type ?? 'story'}
+                onChange={(e) => update.mutate({ type: e.target.value as TicketType })}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-ink"
+              >
+                <option value="story">Story</option>
+                <option value="bug">Bug</option>
+              </select>
+            </dd>
             <dt className="text-ink-muted">Storypoints</dt>
             <dd className="m-0">
               <select
@@ -340,6 +361,7 @@ export function TicketPanel({
               ),
             )}
 
+<Dependencies ticketKey={t.key} />
           {detail.data.parentKey && (
             <p className="small m-0 text-ink-muted">
               Unter-Ticket von{' '}
@@ -392,7 +414,12 @@ export function TicketPanel({
             </section>
           )}
 
-          <AgentRuns ticketId={t.id} ticketKey={t.key} storyPoints={t.storyPoints} />
+          <AgentRuns
+            ticketId={t.id}
+            ticketKey={t.key}
+            storyPoints={t.storyPoints}
+            blocked={openBlockers(t.blockedBy).length > 0}
+          />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">

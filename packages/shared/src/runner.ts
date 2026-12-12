@@ -25,7 +25,9 @@ import {
   stepOf,
   clip,
   SUMMARY_MAX,
+  RATE_WINDOW_KEYS,
   ReportProgressInputSchema,
+  type RateWindows,
   type RunActivity,
   type RunProgress,
 } from './activity';
@@ -107,7 +109,21 @@ export interface SpawnOptionsLike {
   signal: AbortSignal;
 }
 
+/**
+ * HIVE-78 (Claude Code docs, "Environment variables"): no auto-backgrounding of long commands, and a
+ * 10 minute limit per Bash command (default and max).
+ */
+export const AGENT_CLI_ENV: Record<string, string> = {
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+  BASH_DEFAULT_TIMEOUT_MS: '600000',
+  BASH_MAX_TIMEOUT_MS: '600000',
+};
+/** HIVE-78: silence after the ticket was moved that ends the run as done */
+const IDLE_DONE_MS = 3 * 60_000;
+
 export interface RunnerDeps {
+  /** HIVE-78: override of the idle-after-move limit (tests) */
+  idleDoneMs?: number;
   sdk: () => Promise<SdkLike>;
   /** HIVE-54: spawn the Claude process (local app), so its process tree can be tracked per run */
   spawnProcess?: (options: SpawnOptionsLike, runId: string) => unknown;
@@ -175,6 +191,8 @@ export class ActivityRecorder {
   private readonly edits = new Map<string, number>();
   private lastSent = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
+  /** HIVE-65: latest rate windows, sent along with every progress message once known */
+  windows: RateWindows = {};
 
   constructor(
     private readonly runId: string,
@@ -275,6 +293,7 @@ export class ActivityRecorder {
       step: this.step,
       codegraphCalls: this.codegraphCalls,
       entries: this.buffer.splice(0, 500),
+      ...(Object.keys(this.windows).length ? { windows: { ...this.windows } } : {}),
     };
     this.queue = this.queue.then(() => this.send(progress)).catch(() => undefined);
     return this.queue;
@@ -287,6 +306,7 @@ const BOARD_TOOLS = [
   'comment',
   'update_ticket',
   'set_points',
+  'set_dependency',
   'move_status',
   'attach_file',
   'ask_user',
@@ -357,6 +377,7 @@ const ORCHESTRATOR_TOOLS = [
   'get_ticket',
   'update_ticket',
   'create_tickets',
+  'set_ticket_dependency',
   'start_agent',
   'stop_agent',
   'search_docs',
@@ -380,6 +401,37 @@ export const mimeOf = (file: string): string =>
 /** rate limit resets come as epoch seconds; accept ms too */
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
+
+type RateWindowKey = (typeof RATE_WINDOW_KEYS)[number];
+
+/** HIVE-65: remembers the latest utilization of a rate window from a `rate_limit_info`; returns the key if it was one. */
+export function noteRateLimit(windows: RateWindows, info: Record<string, unknown>): RateWindowKey | null {
+  const type = info.rateLimitType;
+  if (typeof type !== 'string' || !(RATE_WINDOW_KEYS as readonly string[]).includes(type)) return null;
+  const key = type as RateWindowKey;
+  const util = info.utilization;
+  const resets = typeof info.resetsAt === 'number' ? toMs(info.resetsAt) : undefined;
+  const prev = windows[key];
+  if (typeof util !== 'number' && resets === undefined) return key;
+  windows[key] = {
+    utilization: typeof util === 'number' ? Math.round(util) : (prev?.utilization ?? 0),
+    resetsAt: resets ?? prev?.resetsAt ?? null,
+  };
+  return key;
+}
+
+/** HIVE-65: reads the experimental `query.usage` result ({ rate_limits: { five_hour: { utilization, resets_at } } }). */
+export function windowsFromUsage(usage: unknown): RateWindows {
+  const out: RateWindows = {};
+  const limits = (usage as { rate_limits?: Record<string, { utilization?: unknown; resets_at?: unknown } | null> } | null)?.rate_limits;
+  for (const key of RATE_WINDOW_KEYS) {
+    const w = limits?.[key];
+    if (!w || typeof w.utilization !== 'number') continue;
+    const at = typeof w.resets_at === 'number' ? toMs(w.resets_at) : typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
+    out[key] = { utilization: Math.round(w.utilization), resetsAt: Number.isFinite(at) ? (at as number) : null };
+  }
+  return out;
+}
 
 /** server error text when a run is not running on the calling machine (HIVE-64) */
 export const RUN_NOT_ACTIVE = 'Lauf ist nicht aktiv';
@@ -493,6 +545,39 @@ export class RunManager {
     return { accepted: true };
   }
 
+  /**
+   * HIVE-65: idle check of the rate windows via the experimental SDK usage call and report to the server.
+   * Never throws: the API may change or be missing. Returns the windows that were sent.
+   */
+  async pollUsage(): Promise<RateWindows | null> {
+    if (this.active.size > 0) return null;
+    try {
+      const windows = await this.fetchUsage();
+      if (!Object.keys(windows).length) return null;
+      await this.deps.request('usage.report', { windows });
+      return windows;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchUsage(): Promise<RateWindows> {
+    const sdk = await this.deps.sdk();
+    // keeps the input open, no turn is ever started
+    const idle = { [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<never>>(() => undefined) }) };
+    const q = sdk.query({ prompt: idle as unknown as string, options: {} }) as unknown as {
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (o: { skipBehaviors: boolean }) => Promise<unknown>;
+      close?: () => void;
+    };
+    try {
+      const fn = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+      if (typeof fn !== 'function') return {};
+      return windowsFromUsage(await fn.call(q, { skipBehaviors: true }));
+    } finally {
+      q.close?.();
+    }
+  }
+
   /** `run.stop` handler */
   stop(params: unknown): { stopped: boolean } {
     const { runId } = z.object({ runId: z.string() }).parse(params);
@@ -533,12 +618,16 @@ export class RunManager {
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
     let resetsAt: number | undefined;
+    let limitedWindow: RateWindowKey | undefined;
     let resultSeen = false;
     let reply: string | undefined;
     let worktree: string | undefined;
     let lastStep: string | undefined;
     let budgetNote: string | undefined;
     let rec: ActivityRecorder | undefined;
+    let moved = false;
+    let idleDone = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       // the log starts right away, before the (possibly slow) worktree setup
       rec = new ActivityRecorder(
@@ -654,7 +743,7 @@ export class RunManager {
           abortController: entry.abort,
           settingSources: ['project'],
           // HIVE-54: few test workers per command
-          env: { ...process.env, ...AGENT_TEST_ENV },
+          env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
           // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
@@ -664,6 +753,17 @@ export class RunManager {
       const usageProbe = (messages as { getContextUsage?: (o: { detail: string }) => Promise<unknown> }).getContextUsage;
       let probed = false;
       for await (const m of messages) {
+        // HIVE-78: any message shows life; the idle timer only runs once the ticket was moved
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = undefined;
+        if (m.type === 'assistant' && movedTicket(m.message)) moved = true;
+        if (moved && m.type !== 'result') {
+          idleTimer = setTimeout(() => {
+            idleDone = true;
+            recorder.system('Lauf war nach dem Verschieben des Tickets still und wird beendet');
+            entry.abort.abort();
+          }, this.deps.idleDoneMs ?? IDLE_DONE_MS);
+        }
         if (!probed && usageProbe) {
           probed = true;
           void Promise.resolve()
@@ -690,8 +790,10 @@ export class RunManager {
         }
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
+          const key = noteRateLimit(recorder.windows, info as Record<string, unknown>);
           if (info.status === 'rejected') {
             entry.reason = 'limited';
+            limitedWindow = key ?? undefined;
             resetsAt = toMs(info.resetsAt);
             entry.abort.abort();
           }
@@ -711,11 +813,12 @@ export class RunManager {
         recorder.system(s.summary, s.detail);
       }
     } catch (e) {
-      if (!entry.reason) {
+      if (!entry.reason && !idleDone) {
         status = 'failed';
         error = e instanceof Error ? e.message : String(e);
       }
     }
+    if (idleTimer) clearTimeout(idleTimer);
     if (entry.reason) status = entry.reason;
     if (status === 'budget') error = budgetNote;
     // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
@@ -752,6 +855,8 @@ export class RunManager {
         usage,
         error: error?.slice(0, 2000),
         resetsAt,
+        limitedWindow,
+        windows: rec && Object.keys(rec.windows).length ? { ...rec.windows } : undefined,
         budget: status === 'budget' ? p.budget : undefined,
         reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
       },
@@ -790,6 +895,7 @@ export class RunManager {
       description: s.optional(),
       column: s.optional().describe('Spalte, z. B. Neu, Bereit, Fertig'),
       points: z.number().optional(),
+      type: z.enum(['story', 'bug']).optional().describe('story (default) or bug'),
     });
     return [
       sdk.tool('list_tickets', 'List tickets, optionally of one column.', { column: s.optional() }, (a) =>
@@ -822,6 +928,12 @@ export class RunManager {
       ),
       sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
         call('board.create_tickets', a),
+      ),
+      sdk.tool(
+        'set_ticket_dependency',
+        'Make `ticket` wait for `blockedBy` (same project, no cycles); remove=true lifts it. The queue starts it once the blocker is done and merged.',
+        { ticket: s, blockedBy: s, remove: z.boolean().optional() },
+        (a) => call('board.set_ticket_dependency', a),
       ),
       sdk.tool(
         'start_agent',
@@ -894,12 +1006,18 @@ export class RunManager {
       ),
       sdk.tool(
         'update_ticket',
-        'Replace title and/or description (Markdown).',
-        { title: s.optional(), description: s.optional() },
+        'Replace title and/or description (Markdown); type: "story" or "bug".',
+        { title: s.optional(), description: s.optional(), type: z.enum(['story', 'bug']).optional() },
         (a) => call('board.update_ticket', a),
       ),
       sdk.tool('set_points', 'Story points: 1, 2, 3, 5, 8 or 13.', { points: z.number() }, (a) =>
         call('board.set_points', a),
+      ),
+      sdk.tool(
+        'set_dependency',
+        'This ticket waits for `blockedBy` (ticket key, same project, no cycles); remove=true lifts it. It starts only after the blocker is done and merged.',
+        { blockedBy: s, remove: z.boolean().optional() },
+        (a) => call('board.set_dependency', a),
       ),
       sdk.tool(
         'split_ticket',
@@ -1022,6 +1140,10 @@ function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
   u.outputTokens = 0;
   u.cacheTokens = 0;
   addUsage(u, raw);
+}
+function movedTicket(message: unknown): boolean {
+  const content = (message as { content?: unknown })?.content;
+  return Array.isArray(content) && content.some((b) => b?.type === 'tool_use' && String(b.name).endsWith('move_status'));
 }
 /** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
 function lastToolOf(message: unknown): string | undefined {
