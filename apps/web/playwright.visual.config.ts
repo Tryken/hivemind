@@ -7,14 +7,14 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   testMatch: '*.spec.ts',
-  snapshotPathTemplate: '{testDir}/__screenshots__/{arg}{ext}',
+  snapshotPathTemplate: '{testDir}/__screenshots__/{platform}/{arg}{ext}',
   timeout: 60_000,
   workers: 1,
   retries: 0,
   reporter: 'list',
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled' } },
   use: {
-    baseURL: 'http://localhost:5174',
+    baseURL: 'http://localhost:5175',
     viewport: { width: 1280, height: 800 },
     browserName: 'chromium',
     reducedMotion: 'reduce',
@@ -22,9 +22,9 @@ export default defineConfig({
     locale: 'de-DE',
   },
   webServer: {
-    command: 'pnpm exec vite --port 5174 --strictPort',
-    url: 'http://localhost:5174',
+    command: 'pnpm exec vite --port 5175 --strictPort',
+    url: 'http://localhost:5175',
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    timeout: 120_000,
   },
 });

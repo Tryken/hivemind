@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { configSources, resolveAgentConfig } from '@ab/shared';
 
 const now = '2026-12-01T10:00:00.000Z';
 const project = {
@@ -39,7 +40,8 @@ const tickets = [ticket(1, 'c1', 'Login prüfen'), ticket(2, 'c2', 'Board gestal
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 async function mockApi(page: Page, opts: { signedIn: boolean; mfa?: boolean }) {
-  await page.route('**/api/**', (route) => {
+  page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+  await page.route((u) => u.pathname.startsWith('/api/'), (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api/, '');
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
@@ -51,8 +53,20 @@ async function mockApi(page: Page, opts: { signedIn: boolean; mfa?: boolean }) {
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
     if (path === '/projects') return json([project]);
     if (path === '/projects/HIVE/board') return json({ project, columns, tickets });
-    if (path === '/projects/HIVE/settings' || path === '/settings') return json({ archiveAfterDays: 14 });
-    if (path === '/tickets/HIVE-1') return json({ ...tickets[0], comments: [], attachments: [], children: [], runs: [] });
+    if (path === '/projects/HIVE/settings')
+      return json({
+        ...project,
+        projectDoc: '',
+        agentConfig: { effective: resolveAgentConfig(undefined, undefined), sources: configSources(undefined, undefined), file: null },
+      });
+    if (path === '/projects/HIVE/docs/rebuild')
+      return json({ status: 'idle', done: 0, total: 0, repo: { status: 'idle', done: 0, total: 0 } });
+    if (path === '/projects/HIVE/model-settings') {
+      const role = { model: 'sonnet', modelTiers: [] };
+      return json({ consultant: role, developer: role, reviewer: role, designer: role });
+    }
+    if (path === '/settings')return json({ archiveAfterDays: 14 });
+    if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
