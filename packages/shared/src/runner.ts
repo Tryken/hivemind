@@ -325,6 +325,8 @@ export const mimeOf = (file: string): string =>
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
 
+/** server error text when a run is not running on the calling machine (HIVE-64) */
+export const RUN_NOT_ACTIVE = 'Lauf ist nicht aktiv';
 type Stop = 'stopped' | 'waiting' | 'limited' | 'budget';
 
 /**
@@ -367,7 +369,15 @@ export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<
 
 /** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
 export class RunManager {
-  private readonly active = new Map<string, { abort: AbortController; reason: Stop | null }>();
+  private readonly active = new Map<
+    string,
+    { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string }
+  >();
+
+  /** HIVE-64: ticket keys (orchestrator: role) of the active runs, for the "busy" answer */
+  get activeTickets(): string[] {
+    return [...this.active.values()].map((e) => e.label);
+  }
 
   constructor(private readonly deps: RunnerDeps) {}
 
@@ -375,17 +385,55 @@ export class RunManager {
     return this.active.size;
   }
 
+  /** HIVE-64: ids of the runs this app considers active (sent to the server for the reconcile) */
+  get activeIds(): string[] {
+    return [...this.active.keys()];
+  }
+
+  /**
+   * HIVE-64: the server says these runs are not running on this machine (any more). End them here:
+   * abort, clean up the process tree, drop them from `active`, never deliver a result nobody waits for.
+   */
+  drop(runIds: string[]): string[] {
+    const dropped: string[] = [];
+    for (const runId of runIds) {
+      const entry = this.active.get(runId);
+      if (!entry) continue;
+      entry.dropped = true;
+      entry.reason ??= 'stopped';
+      entry.abort.abort();
+      this.active.delete(runId);
+      void this.deps.cleanupProcesses?.(runId).catch(() => undefined);
+      dropped.push(runId);
+    }
+    if (dropped.length) this.deps.onChange?.(this.active.size);
+    return dropped;
+  }
+
+  /** HIVE-64: asks the server which of our runs it no longer knows as running here, and ends those. */
+  async reconcile(): Promise<string[]> {
+    const runIds = this.activeIds;
+    if (runIds.length === 0) return [];
+    const r = (await this.deps.request('runs.sync', { runIds })) as { stale?: unknown };
+    const stale = Array.isArray(r?.stale) ? r.stale.filter((x): x is string => typeof x === 'string') : [];
+    return this.drop(stale);
+  }
+
   /** `run.start` handler: accepts at once, works in the background. */
   start(params: unknown): { accepted: true } {
     const p = RunStartSchema.parse(params);
     if (this.active.has(p.runId)) throw new Error('Lauf läuft bereits');
-    const entry = { abort: new AbortController(), reason: null as Stop | null };
+    const entry = { abort: new AbortController(), reason: null as Stop | null, label: p.ticketKey || p.role };
     this.active.set(p.runId, entry);
     this.deps.onChange?.(this.active.size);
-    void this.execute(p, entry).finally(() => {
-      this.active.delete(p.runId);
-      this.deps.onChange?.(this.active.size);
-    });
+    void this.execute(p, entry)
+      .catch((e: unknown) => console.warn(`[runner ${p.runId}]`, e))
+      .finally(() => {
+        // HIVE-64: a dropped run was removed already; a re-queued run with the same id must stay
+        if (this.active.get(p.runId) !== entry) return;
+        this.active.delete(p.runId);
+        this.deps.onChange?.(this.active.size);
+      });
     return { accepted: true };
   }
 
@@ -399,7 +447,10 @@ export class RunManager {
     return { stopped: true };
   }
 
-  private async execute(p: RunStart, entry: { abort: AbortController; reason: Stop | null }): Promise<void> {
+  private async execute(
+    p: RunStart,
+    entry: { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string },
+  ): Promise<void> {
     const usage: RunUsage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
@@ -593,16 +644,20 @@ export class RunManager {
       rec.system(`Lauf beendet: ${STATUS_TEXT[status]}${error ? ` · ${error.split('\n')[0]}` : ''}`);
       await rec.flush(true);
     }
-    await this.deliver({
-      checkpoint,
-      runId: p.runId,
-      status,
-      usage,
-      error: error?.slice(0, 2000),
-      resetsAt,
-      budget: status === 'budget' ? p.budget : undefined,
-      reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
-    });
+    if (entry.dropped) return;
+    await this.deliver(
+      {
+        checkpoint,
+        runId: p.runId,
+        status,
+        usage,
+        error: error?.slice(0, 2000),
+        resetsAt,
+        budget: status === 'budget' ? p.budget : undefined,
+        reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
+      },
+      entry,
+    );
   }
 
   /** CodeGraph hint: log + ticket comment, best effort, never fails the run. */
@@ -612,13 +667,16 @@ export class RunManager {
   }
 
   /** The result must reach the server; retry while the tunnel is down (up to ~30 min). */
-  private async deliver(result: RunFinished): Promise<void> {
+  private async deliver(result: RunFinished, entry: { dropped?: boolean }): Promise<void> {
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     for (let attempt = 0; attempt < 360; attempt++) {
       try {
         await this.deps.request('run.finished', result);
         return;
-      } catch {
+      } catch (e) {
+        // HIVE-64: the server already closed this run (stopped, re-queued): retrying can never succeed
+        if (e instanceof Error && e.message.includes(RUN_NOT_ACTIVE)) return;
+        if (entry.dropped) return;
         await sleep(5000);
       }
     }

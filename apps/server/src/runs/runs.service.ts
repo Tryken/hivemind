@@ -296,6 +296,17 @@ export class RunsService {
     return rows.length;
   }
 
+  /** HIVE-64: of these run ids, the ones the server does NOT know as running on this machine. */
+  async staleOn(machineId: string, runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running'), inArray(agentRuns.id, runIds)));
+    const alive = new Set(rows.map((r) => r.id));
+    return runIds.filter((id) => !alive.has(id));
+  }
+
   /** The run must be running on exactly this machine (`null` = the server itself); anything else is refused. */
   async runningOn(machineId: string | null, runId: string): Promise<RunRow> {
     const row = await this.get(runId);

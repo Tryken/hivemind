@@ -374,6 +374,44 @@ describe('RunManager', () => {
     expect(((await s.finished).error as string).length).toBe(2000);
   });
 
+  it('HIVE-64: stops retrying run.finished when the server closed the run', async () => {
+    const s = setup(async function* () {
+      yield { type: 'assistant', message: {} };
+    });
+    s.request.mockImplementation(async (m: string) => {
+      if (m === 'run.finished') throw new Error('Lauf ist nicht aktiv');
+      return { ok: true };
+    });
+    s.mgr.start(start());
+    await vi.waitFor(() => expect(s.mgr.running).toBe(0));
+    expect(s.request.mock.calls.filter((c) => c[0] === 'run.finished')).toHaveLength(1);
+  });
+
+  it('HIVE-64: reconcile ends runs the server does not know and cleans up their processes', async () => {
+    const s = setup(async function* ({ options }) {
+      yield { type: 'assistant', message: {} };
+      await new Promise((r) => abortable(options).addEventListener('abort', r));
+      throw new Error('aborted');
+    });
+    const cleanup = vi.fn(async () => undefined);
+    const mgr = new RunManager({ ...s.deps, cleanupProcesses: cleanup });
+    expect(await mgr.reconcile()).toEqual([]); // nothing active: no request
+    mgr.start(start());
+    mgr.start(start({ runId: 'r2', ticketKey: 'HM-2' }));
+    expect(mgr.activeTickets).toEqual(['HM-1', 'HM-2']);
+    s.request.mockImplementation(async (m: string, p: unknown) =>
+      m === 'runs.sync' ? { stale: ['r1', 'unknown'] } : { ok: true, p },
+    );
+    expect(await mgr.reconcile()).toEqual(['r1']);
+    expect(mgr.activeIds).toEqual(['r2']);
+    expect(cleanup).toHaveBeenCalledWith('r1');
+    await new Promise((r) => setTimeout(r, 20));
+    // the dropped run never reports a result
+    expect(s.request.mock.calls.filter((c) => c[0] === 'run.finished' && (c[1] as { runId: string }).runId === 'r1')).toHaveLength(0);
+    mgr.stop({ runId: 'r2' });
+    await vi.waitFor(() => expect(mgr.running).toBe(0));
+  });
+
   it('stops on request and retries delivering the result', async () => {
     let attempts = 0;
     const s = setup(async function* ({ options }) {
