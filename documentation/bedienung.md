@@ -70,6 +70,8 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
 - **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
+- **Doku neu aufbauen:** verarbeitet einmalig alle Tickets in „Fertig“ und im Archiv sowie die Repo-Doku (`docs/` und `documentation/`) und zeigt den Fortschritt („x von y Tickets“, „x von y Dateien“). Die Repo-Doku liest der Rechner des Projekts aus dem Stand der Basis-Branch. Ist der Rechner offline, bleibt der Lauf wartend („Wartet auf den Rechner“) und läuft weiter, sobald er online ist. Dasselbe startet das Connector-Werkzeug `rebuild_docs`.
+- **Repo-Doku nach dem Merge:** Nach jedem erfolgreichen Reviewer-Lauf schickt die Windows-App geänderte Markdown-Dateien aus `docs/` und `documentation/` an den Server. Unveränderte Dateien werden übersprungen (SHA-256 je Datei, der Stand liegt pro Projektordner auf dem Rechner).
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
 ## Server-Läufe
@@ -96,6 +98,7 @@ Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Proj
 - **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
 - **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
 - **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole. Ist der Wissensgraph (Neo4j) nicht erreichbar, steht dort „Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung.“ mit der Schaltfläche „Erneut versuchen“. Die genaue Ursache (HTTP-Status oder Cypher-Meldung, nie das Passwort) steht im Server-Log. Der Server startet auch ohne Neo4j und richtet das Schema beim nächsten Zugriff ein.
+- **Tickets:** ein Eintrag je erledigtem Ticket mit Link zum Ticket. Sobald ein Ticket nach „Fertig“ wechselt, setzt der Server den Eintrag ohne KI aus Titel, Ziel, abgehakten Kriterien, dem letzten Entwickler- und Reviewer-Kommentar, betroffenen Dateien und F-IDs zusammen. Wechselt das Ticket erneut, wird derselbe Eintrag aktualisiert.
 
 Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
 

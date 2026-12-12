@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { BookOpen, Gavel, Search } from 'lucide-react';
+import { BookOpen, Gavel, Search, Ticket } from 'lucide-react';
 import { ApiError } from '../api/client';
-import { useDecisions, useDocDetail, useDocSearch, useProjectDoc } from '../api/docs';
+import { useDecisions, useDocDetail, useDocSearch, useProjectDoc, useTicketDocs } from '../api/docs';
 import { Button, EmptyState, ErrorState, Input, Skeleton } from '../ui/components';
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
@@ -113,6 +113,44 @@ function DecisionsSection({ project }: { project: string }) {
   );
 }
 
+function TicketDocsSection({ project }: { project: string }) {
+  const q = useTicketDocs(project);
+  return (
+    <Section title="Tickets" icon={<Ticket size={16} />}>
+      {q.isPending ? (
+        <Loading label="Ticket-Doku lädt" />
+      ) : q.isError ? (
+        <ErrorState message={message(q.error)} onRetry={() => void q.refetch()} />
+      ) : q.data.state === 'unavailable' ? (
+        <ErrorState
+          message="Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung."
+          onRetry={() => void q.refetch()}
+        />
+      ) : q.data.items.length === 0 ? (
+        <EmptyState
+          icon={<Ticket size={18} />}
+          title="Noch keine Ticket-Einträge"
+          description="Sobald ein Ticket nach „Fertig“ wechselt, erscheint hier sein Eintrag."
+        />
+      ) : (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {q.data.items.map((t) => (
+            <li key={t.key} className="flex flex-col gap-1 border-b border-line px-4 py-3 last:border-b-0">
+              <div className="flex items-center gap-2">
+                <Link to={`/p/${project}/t/${t.key}`} className="mono small">
+                  {t.key}
+                </Link>
+                <span className="font-medium">{t.title.replace(`${t.key}: `, '')}</span>
+              </div>
+              <p className="small m-0 text-ink-muted">{t.summary}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 function Detail({ project, id }: { project: string; id: string }) {
   const q = useDocDetail(project, id);
   if (q.isPending) return <Loading label="Details laden" />;
@@ -207,6 +245,7 @@ export function DocsPage() {
       <SearchSection project={projectKey} />
       <ProjectDocSection project={projectKey} />
       <DecisionsSection project={projectKey} />
+      <TicketDocsSection project={projectKey} />
     </div>
   );
 }

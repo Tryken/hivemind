@@ -218,12 +218,17 @@ describe('RunManager', () => {
       yield { type: 'result', subtype: 'success', usage: {} };
     });
     const cleanup = vi.fn(async () => true);
-    const mgr2 = new RunManager({ ...deps, cleanupWorktree: cleanup });
+    // HIVE-58: repo docs go out after the merge; a failing sync must not fail the run
+    const syncDocs = vi.fn(async () => Promise.reject(new Error('offline')));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const mgr2 = new RunManager({ ...deps, cleanupWorktree: cleanup, syncDocs });
     void mgr;
     mgr2.start(start({ role: 'reviewer', config: { ...DEFAULT_AGENT_CONFIG.reviewer, tools: ['Read', 'Edit', 'Bash'], commands: ['git push'] } }));
     expect(await finished).toMatchObject({ status: 'done' });
     expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function), expect.any(AbortSignal));
     expect(cleanup).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
+    expect(syncDocs).toHaveBeenCalledWith({ repoPath: '/work/hm', baseBranch: 'dev', runId: expect.any(String) });
+    warn.mockRestore();
   });
 
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
@@ -490,6 +495,11 @@ describe('RunManager orchestrator', () => {
         'stop_agent',
       ]);
       expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
+      // HIVE-58: the orchestrator is offered the doc tools
+      expect(orchestratorToolNames).toEqual(
+        expect.arrayContaining(['mcp__board__search_docs', 'mcp__board__expand_doc']),
+      );
+      expect(Object.keys(tools)).toEqual(expect.arrayContaining(['search_docs', 'expand_doc']));
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });

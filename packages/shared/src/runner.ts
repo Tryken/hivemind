@@ -104,6 +104,8 @@ export interface RunnerDeps {
   ) => Promise<Checkpoint>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
+  /** HIVE-58: after a finished reviewer run: send changed repo docs to the doc graph; must not throw */
+  syncDocs?: (p: { repoPath: string; baseBranch: string; runId: string }) => Promise<unknown>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
@@ -535,6 +537,10 @@ export class RunManager {
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
     if (p.role === 'reviewer' && status === 'done') {
+      // HIVE-58: repo docs of the merged state go to the graph while the run is still open on the server
+      await this.deps
+        .syncDocs?.({ repoPath: p.repoPath, baseBranch: p.baseBranch, runId: p.runId })
+        .catch((e: unknown) => console.warn(`[runner ${p.runId}] Repo-Doku nicht übertragen:`, e));
       await this.deps.cleanupWorktree?.(p.repoPath, p.branch, p.baseBranch).catch(() => undefined);
     }
     if (rec) {
