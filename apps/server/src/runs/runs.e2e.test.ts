@@ -532,4 +532,38 @@ describe('agent runs, queue and board tools', () => {
     expect(d.ticket.columnId).toBe(col('Rückfrage').id);
     expect(d.comments.at(-1)!.body).toContain('Abgebrochen');
   });
+
+  it('HIVE-29: enqueue stores the model of the story point tier and the run start uses it', async () => {
+    await req('PATCH', '/projects/HM', { maxParallelAgents: 8 });
+    const settings = {
+      consultant: { model: 'haiku', modelTiers: [] },
+      developer: { model: 'sonnet', modelTiers: [{ minPoints: 8, model: 'opus' }] },
+      reviewer: { model: 'sonnet', modelTiers: [] },
+      designer: { model: 'sonnet', modelTiers: [] },
+    };
+    expect((await req('PATCH', '/projects/HM/model-settings', settings)).statusCode).toBe(200);
+    expect((await req('GET', '/projects/HM/model-settings')).json()).toEqual(settings);
+    // duplicate or unknown thresholds are refused
+    const bad = { ...settings, developer: { model: 'sonnet', modelTiers: [{ minPoints: 4, model: 'opus' }] } };
+    expect((await req('PATCH', '/projects/HM/model-settings', bad)).statusCode).toBe(400);
+
+    const before = machine.starts.length;
+    const big = (
+      await req('POST', '/projects/HM/tickets', { title: 'Gross', columnId: col('Bereit').id, storyPoints: 8 })
+    ).json();
+    await until(() => machine.starts.length === before + 1, 'tiered developer start');
+    expect(machine.starts[before]).toMatchObject({ ticketKey: big.key, config: { model: 'opus' } });
+    expect((await runs(big.key))[0]!.model).toBe('opus');
+
+    const small = (
+      await req('POST', '/projects/HM/tickets', { title: 'Klein', columnId: col('Bereit').id, storyPoints: 5 })
+    ).json();
+    await until(() => machine.starts.length === before + 2, 'default developer start');
+    expect(machine.starts[before + 1]).toMatchObject({ ticketKey: small.key, config: { model: 'sonnet' } });
+    expect((await runs(small.key))[0]!.model).toBe('sonnet');
+
+    const none = (await req('POST', '/projects/HM/tickets', { title: 'Offen', columnId: col('Bereit').id })).json();
+    await until(async () => (await runs(none.key)).length === 1, 'run without points');
+    expect((await runs(none.key))[0]!.model).toBe('sonnet');
+  });
 });
