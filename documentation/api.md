@@ -20,7 +20,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | Methode und Pfad                                                           | Zweck                                                      |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `GET /projects`, `POST /projects`                                          | Projekte auflisten, anlegen (`name`, `key`)                |
-| `GET /projects/:key/board`                                                 | Projekt, Spalten, Tickets                                  |
+| `GET /projects/:key/board`                                                 | Projekt, Spalten, Tickets; `?tag=a&tag=b` filtert (UND, ohne Seitenlimit) |
+| `GET /projects/:key/tags`                                                  | Eigene Tags des Projekts (Vorschläge)                      |
 | `GET /projects/:key/settings`, `PATCH /projects/:key`                      | Einstellungen lesen, ändern                                |
 | `POST /projects/:key/columns`, `PATCH /columns/:id`, `DELETE /columns/:id` | Spalten                                                    |
 | `POST /projects/:key/tickets`                                              | Ticket anlegen                                             |
@@ -34,6 +35,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
 | `GET /notifications`, `POST /notifications/read`                           | Benachrichtigungen, `{ ids: [...] }` oder `{ ids: "all" }` |
+
+**Tags (HIVE-22):** Jedes Ticket trägt `tags` (eigene) und `systemTags` (vom Server). `PATCH /tickets/:key` und das MCP-Werkzeug `update_ticket` akzeptieren `tags` (Liste, ersetzt die bisherigen): kleingeschrieben, 1 bis 24 Zeichen (Buchstaben, Ziffern, Leerzeichen, `_ . -`), höchstens 10, Duplikate entfallen. „Rückfrage“ und „Freigabe“ sind reserviert und werden mit 400 abgelehnt. `get_board` (mit optionalem `tags`-Filter) und `get_ticket` liefern beide Felder. Spalten werden auch über den alten Namen „Rückfrage“ gefunden (`move_ticket`, `create_tickets`).
 
 ## Rechner
 

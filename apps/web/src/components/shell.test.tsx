@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import type { Notification } from '@ab/shared';
+import { configSources, resolveAgentConfig, type Notification } from '@ab/shared';
 import { mockApi, renderAt, status } from '../test-utils';
 import { NotificationBell } from './NotificationBell';
 import { CommandPalette } from './CommandPalette';
@@ -9,6 +9,8 @@ import { BoardPage } from '../pages/BoardPage';
 import { board } from '../board/logic.test';
 import { useUi } from '../stores/ui';
 import { patchNotifications } from '../board/logic';
+
+const AGENT_VIEW = { effective: resolveAgentConfig(), sources: configSources(), file: null };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -125,7 +127,7 @@ describe('CommandPalette', () => {
 describe('ProjectSettingsPage', () => {
   it('loads, validates and saves settings', async () => {
     const calls = mockApi({
-      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '# Ziel' }),
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '# Ziel', agentConfig: AGENT_VIEW }),
       'PATCH /projects/CBS': (b) => ({ ...board().project, ...(b as object) }),
       'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
     });
@@ -153,7 +155,7 @@ describe('ProjectSettingsPage', () => {
   it('sets, replaces and deletes the server token without ever showing it', async () => {
     let present: { present: boolean; updatedAt: string | null } = { present: false, updatedAt: null };
     const calls = mockApi({
-      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
       'GET /server/claude-token': () => present,
       'PUT /server/claude-token': () => (present = { present: true, updatedAt: '2026-01-02T10:00:00Z' }),
       'DELETE /server/claude-token': () => (present = { present: false, updatedAt: null }),
@@ -174,7 +176,7 @@ describe('ProjectSettingsPage', () => {
 
   it('shows token errors', async () => {
     mockApi({
-      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
       'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
       'PUT /server/claude-token': () => status(400, 'nein'),
     });
@@ -192,7 +194,7 @@ describe('ProjectSettingsPage', () => {
 
   it('shows an error state when the token status cannot be loaded', async () => {
     mockApi({
-      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
       'GET /server/claude-token': () => status(500, 'Token-Status kaputt'),
     });
     renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
@@ -201,7 +203,7 @@ describe('ProjectSettingsPage', () => {
 
   it('shows server errors and load errors', async () => {
     mockApi({
-      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '' }),
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
       'PATCH /projects/CBS': () => status(400, 'kaputt'),
     });
     renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');

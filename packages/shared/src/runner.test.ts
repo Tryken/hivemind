@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_AGENT_CONFIG, type RunStart } from './agents';
+import { DEFAULT_AGENT_CONFIG, type AgentsFileState, type RunStart } from './agents';
 import {
   boardToolNames,
   boardToolNamesFor,
@@ -677,5 +677,74 @@ describe('RunManager orchestrator', () => {
     });
     s.mgr.start(start({ role: 'orchestrator', config: DEFAULT_AGENT_CONFIG.orchestrator }));
     expect((await s.finished).reply).toBeUndefined();
+  });
+});
+
+describe('RunManager agents.yaml (HIVE-38)', () => {
+  const done = async function* () {
+    yield { type: 'result', subtype: 'success', usage: {} };
+  };
+  const withFile = (state: AgentsFileState, over: Partial<RunStart> = {}) => {
+    const s = setup(done);
+    const loadAgentsFile = vi.fn(async (_repo: string) => state);
+    (s.deps as { loadAgentsFile?: unknown }).loadAgentsFile = loadAgentsFile;
+    return { ...s, loadAgentsFile, run: () => s.mgr.start(start({ projectConfig: {}, systemPromptTemplate: 'base {{BASE}}', ...over })) };
+  };
+
+  it('merges default < file < project, rebuilds the prompt and reports the file', async () => {
+    const s = withFile(
+      { status: 'ok', config: { baseBranch: 'main', consultant: { model: 'opus', prompt: 'Datei', maxTurns: 3 } } },
+      { projectConfig: { consultant: { model: 'sonnet', prompt: 'Projekt' } } },
+    );
+    s.run();
+    await s.finished;
+    expect(s.loadAgentsFile).toHaveBeenCalledWith('/work/hm');
+    expect(s.seen.options).toMatchObject({ model: 'sonnet', maxTurns: 3, systemPrompt: 'base main\n\nProject rules:\nProjekt' });
+    expect(s.request).toHaveBeenCalledWith('agents.file', { runId: 'r1', status: 'ok', config: expect.any(Object) }, 10_000);
+  });
+
+  it('works without a file (only default + project) and keeps the prompt when there is no template', async () => {
+    const s = withFile({ status: 'missing' }, { systemPromptTemplate: undefined, projectConfig: { consultant: { maxTurns: 7 } } });
+    s.run();
+    await s.finished;
+    expect(s.seen.options).toMatchObject({ model: 'haiku', maxTurns: 7, systemPrompt: 'sys' });
+  });
+
+  it('does not start the run when the file is invalid and shows the message as error', async () => {
+    const error = 'agents.yaml, Zeile 4: Feld „developer.maxTurns“ muss ein Wert vom Typ Zahl sein';
+    const s = withFile({ status: 'invalid', error });
+    s.run();
+    const r = await s.finished;
+    expect(r).toMatchObject({ status: 'failed', error });
+    expect(s.seen.options).toBeUndefined();
+    expect(s.deps.ensureWorktree).not.toHaveBeenCalled();
+    expect(s.request).toHaveBeenCalledWith('agents.file', expect.objectContaining({ status: 'invalid', error }), 10_000);
+  });
+
+  it('uses a generic message for an invalid file without text and survives a failing report', async () => {
+    const s = withFile({ status: 'invalid' });
+    s.request.mockImplementation(async (m: string, p: unknown) => {
+      if (m === 'agents.file') throw new Error('Tunnel weg');
+      return { ok: true, ...(m === 'run.finished' ? {} : {}), p };
+    });
+    s.run();
+    await vi.waitFor(() =>
+      expect(s.request).toHaveBeenCalledWith('run.finished', expect.objectContaining({ status: 'failed', error: 'agents.yaml ist ungültig' })),
+    );
+  });
+
+  it('reads the file before every run, never from a cache', async () => {
+    const s = withFile({ status: 'missing' });
+    s.run();
+    await s.finished;
+    s.mgr.start(start({ runId: 'r2', projectConfig: {} }));
+    await vi.waitFor(() => expect(s.loadAgentsFile).toHaveBeenCalledTimes(2));
+  });
+
+  it('ignores the file when the run carries no project config (server runs)', async () => {
+    const s = withFile({ status: 'invalid', error: 'x' });
+    s.mgr.start(start());
+    await s.finished;
+    expect(s.loadAgentsFile).not.toHaveBeenCalled();
   });
 });
