@@ -12,7 +12,7 @@ import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
 import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git } from '../git';
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
-import { installDeps } from '../deps';
+import { prewarm, setupDeps, type SetupOptions } from '../deps-cache';
 import { claudeExecutable } from '../claude-path';
 import { clearClaudeToken, setClaudeToken, withClaudeToken } from '../claude-token';
 import { readFile } from 'node:fs/promises';
@@ -147,6 +147,24 @@ const docHashStore: HashStore = {
   save: async (repo, hashes) => writeFileSync(docHashFile(), JSON.stringify({ ...readAllHashes(), [repo]: hashes })),
 };
 
+/** HIVE-82: inputs for the dependency cache (pnpm version from package.json "packageManager") */
+async function depsOptions(
+  dir: string,
+  repo: string,
+  base: string,
+  note?: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<SetupOptions> {
+  let pnpmVersion = '';
+  try {
+    pnpmVersion = String(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).packageManager ?? '');
+  } catch {
+    // unknown pnpm version: key still depends on lockfile and Node major
+  }
+  const baseLock = await git(repo, ['show', `origin/${base}:pnpm-lock.yaml`]).catch(() => null);
+  return { dir, git, baseLock, pnpmVersion, nodeMajor: process.versions.node.split('.')[0]!, note, signal };
+}
+
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
 // HIVE-54: tracks each run's process tree and kills what is left when it ends
 const reaper = new ProcessReaper({ list: osProcessList(), kill: osKill() });
@@ -172,14 +190,19 @@ const runner = new RunManager({
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
   ensureWorktree: async (repo, branch, base, note, signal) => {
     const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
-    const problem = await installDeps(dir, undefined, undefined, undefined, note, undefined, signal);
+    const problem = await setupDeps(await depsOptions(dir, repo, base, note, signal));
     if (problem) {
       console.warn(problem);
       note?.(problem);
     }
     return dir;
   },
-  baseWorktree: (repo, base, note, signal) => ensureBaseWorktree(repo, base, undefined, undefined, note, signal),
+  baseWorktree: async (repo, base, note, signal) => {
+    const dir = await ensureBaseWorktree(repo, base, undefined, undefined, note, signal);
+    // HIVE-82: warm the install cache for the fresh origin/<base> in the background
+    void depsOptions(dir, repo, base, undefined, undefined).then(prewarm, () => undefined);
+    return dir;
+  },
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),

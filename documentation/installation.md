@@ -108,6 +108,12 @@ Damit der Install schnell bleibt:
 - Lege `.hivemind-worktrees` und den pnpm-Store auf dasselbe Laufwerk, und zwar auf ein NTFS-Laufwerk (Hardlinks gehen nicht auf exFAT/FAT32 oder Netzlaufwerken).
 - Nimm bei Bedarf `.hivemind-worktrees` und den Store vom Virenscan aus (Windows-Sicherheit, Ausschlüsse). Die App ändert das nicht selbst.
 
+### Install-Cache (schnelle Arbeitsordner)
+
+Die App baut pro Lockfile-Stand einmal einen Install-Cache unter `.hivemind-worktrees/<Repo>/_deps/<Hash>` (Hash aus `pnpm-lock.yaml`, pnpm-Version und Node-Hauptversion). Neue Arbeitsordner bekommen ihre `node_modules` als Junctions auf diesen Cache, das dauert Sekunden statt Minuten. Verweise auf Workspace-Pakete zeigen dabei auf den Arbeitsordner, Änderungen am eigenen Code werden also gesehen.
+
+Im Lauf-Protokoll steht eine von drei Meldungen: "Abhängigkeiten: Cache-Treffer (…)", "Cache aufgebaut in Xs" oder "Lokale Installation (Lockfile geändert)". Ändert ein Ticket die Abhängigkeiten (Lockfile weicht von `origin/dev` ab), installiert die App lokal im Arbeitsordner und schreibt nie in den Cache. Zwei Läufe mit gleichem Hash lösen nur einen Install aus. Nach jedem Abgleich von `origin/dev` für den Basis-Ordner wärmt die App den Cache im Hintergrund vor. Aufgeräumt wird auf die Caches, die ein Arbeitsordner nutzt, plus die zwei neuesten.
+
 Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivemind`, ohne Administrator-Abfrage und ohne Verzeichniswahl (Ein-Klick-Installer). Updates laufen dadurch still durch.
 
 Hast du eine ältere Version in einem geschützten Ordner (z. B. `C:\Program Files`) installiert, bleibt sie unverändert. Beim Start erscheint einmalig der Hinweis "Bitte einmal neu installieren". Führe dann den aktuellen Installer einmal aus und entferne die alte Installation unter "Apps".

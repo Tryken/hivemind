@@ -1,0 +1,201 @@
+import { describe, expect, it, vi } from 'vitest';
+import { join, resolve } from 'node:path';
+import { buildCache, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
+
+/** in-memory file system: files map path → content, dirs set, links map path → target */
+function memFs() {
+  const files = new Map<string, string>();
+  const dirs = new Set<string>();
+  const links = new Map<string, string>();
+  const mt = new Map<string, number>();
+  const under = (p: string) => (q: string) => q === p || q.startsWith(p + '\\') || q.startsWith(p + '/');
+  const fs: Fs = {
+    exists: (p) => files.has(p) || dirs.has(p) || links.has(p),
+    read: (p) => files.get(p) ?? null,
+    write: (p, d) => void files.set(p, d),
+    mkdir: (p) => void dirs.add(p),
+    rm: (p) => {
+      for (const m of [files, links, mt as Map<string, unknown>]) for (const k of [...m.keys()]) if (under(p)(k)) m.delete(k);
+      for (const k of [...dirs]) if (under(p)(k)) dirs.delete(k);
+    },
+    copy: (a, b) => void files.set(b, files.get(a) ?? ''),
+    list: (p) => {
+      const out = new Set<string>();
+      for (const k of [...files.keys(), ...dirs, ...links.keys()]) {
+        if (k.startsWith(p + '\\') || k.startsWith(p + '/')) out.add(k.slice(p.length + 1).split(/[\\/]/)[0]!);
+      }
+      return [...out];
+    },
+    isDir: (p) => dirs.has(p),
+    linkTarget: (p) => links.get(p) ?? null,
+    link: (t, p) => void links.set(p, t),
+    mtime: (p) => mt.get(p) ?? 0,
+  };
+  return { fs, files, dirs, links, mt };
+}
+
+const KEY_ARGS = ['pnpm@9', '22'] as const;
+const git = (dirs: string[] = ['', 'apps/web']) =>
+  vi.fn(async (_c: string, args: string[]) => (args[0] === 'ls-files' ? (args.includes('package.json') ? dirs.map((d) => (d ? `${d}/package.json` : 'package.json')).join('\0') : 'pnpm-lock.yaml\0package.json') : ''));
+
+function setup(lock = 'LOCK', baseLock: string | null = 'LOCK') {
+  const m = memFs();
+  const root = resolve('/wt');
+  const dir = join(root, 'HIVE-1');
+  m.files.set(join(dir, 'pnpm-lock.yaml'), lock);
+  const g = git();
+  const run = vi.fn(async (_c: string, _a: string[], o: { cwd: string }) => {
+    m.dirs.add(join(o.cwd, 'node_modules'));
+    m.dirs.add(join(o.cwd, 'apps/web', 'node_modules'));
+    m.files.set(join(o.cwd, 'node_modules', '.hm-lock-hash'), 'H');
+  });
+  const note = vi.fn();
+  const opts = { dir, git: g, baseLock, pnpmVersion: KEY_ARGS[0], nodeMajor: KEY_ARGS[1], run, fs: m.fs, platform: 'linux' as const, note };
+  return { m, root, dir, g, run, note, opts };
+}
+
+describe('cacheKey', () => {
+  it('depends on lock, pnpm version and node major', () => {
+    const a = cacheKey('x', 'p9', '22');
+    expect(a).toBe(cacheKey('x', 'p9', '22'));
+    expect(a).not.toBe(cacheKey('y', 'p9', '22'));
+    expect(a).not.toBe(cacheKey('x', 'p10', '22'));
+    expect(a).not.toBe(cacheKey('x', 'p9', '24'));
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('setupDeps', () => {
+  it('builds the cache once when lock equals base, then links', async () => {
+    const s = setup();
+    // installDeps hashes via the real fs; it needs the lock there, so stub through a missing lock = skip install
+    expect(await setupDeps({ ...s.opts, fs: s.m.fs })).toBeNull();
+    expect(s.note).toHaveBeenCalledWith(expect.stringMatching(/Cache aufgebaut in \d+s/));
+  });
+
+  it('hits an existing cache', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    const cache = cacheDir(s.root, key);
+    s.m.files.set(join(cache, '.hm-ready'), key);
+    s.m.dirs.add(join(cache, 'node_modules'));
+    s.m.files.set(join(cache, 'node_modules', '.hm-lock-hash'), 'H');
+    s.m.dirs.add(join(cache, 'node_modules', '.pnpm'));
+    expect(await setupDeps(s.opts)).toBeNull();
+    expect(s.note).toHaveBeenCalledWith(`Abhängigkeiten: Cache-Treffer (${key.slice(0, 8)})`);
+    expect(s.m.links.get(join(s.dir, 'node_modules', '.pnpm'))).toBe(join(cache, 'node_modules', '.pnpm'));
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(key);
+    expect(s.run).not.toHaveBeenCalled();
+    // second call: already linked, nothing happens
+    s.note.mockClear();
+    expect(await setupDeps(s.opts)).toBeNull();
+    expect(s.note).not.toHaveBeenCalled();
+  });
+
+  it('installs locally when the lockfile differs from base and never writes the cache', async () => {
+    const s = setup('CHANGED', 'LOCK');
+    await setupDeps(s.opts);
+    expect(s.note).toHaveBeenCalledWith('Lokale Installation (Lockfile geändert)');
+    expect(s.m.dirs.has(join(s.root, '_deps'))).toBe(false);
+    expect(s.run.mock.calls[0]![2].cwd).toBe(s.dir);
+  });
+
+  it('installs locally when the base lock is unknown', async () => {
+    const s = setup('LOCK', null);
+    await setupDeps(s.opts);
+    expect(s.note).toHaveBeenCalledWith('Lokale Installation (Lockfile geändert)');
+  });
+
+  it('skips without lockfile', async () => {
+    const s = setup();
+    s.m.files.clear();
+    expect(await setupDeps(s.opts)).toBeNull();
+    expect(s.run).not.toHaveBeenCalled();
+  });
+
+  it('removes stale links before a local install', async () => {
+    const s = setup('NEW', 'OLD');
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-linked'), 'oldkey');
+    s.m.links.set(join(s.dir, 'node_modules', '.pnpm'), join(s.root, '_deps', 'oldkey'));
+    await setupDeps(s.opts);
+    expect(s.m.links.size).toBe(0);
+    expect(s.m.files.has(join(s.dir, 'node_modules', '.hm-linked'))).toBe(false);
+  });
+
+  it('falls back to a local install when linking throws', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    s.m.files.set(join(cacheDir(s.root, key), '.hm-ready'), key);
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules'));
+    s.m.fs.link = () => {
+      throw new Error('EPERM');
+    };
+    s.m.files.set(join(cacheDir(s.root, key), 'node_modules', 'x'), '');
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
+    await setupDeps(s.opts);
+    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('Cache nicht nutzbar (EPERM)'));
+  });
+});
+
+describe('buildCache', () => {
+  it('runs a single install for parallel callers with the same key', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    const [a, b] = await Promise.all([buildCache(s.opts, key), buildCache(s.opts, key)]);
+    expect([a, b]).toEqual([null, null]);
+    expect(s.run).toHaveBeenCalledTimes(1);
+    expect(s.note).toHaveBeenCalledWith('wartet auf Cache-Aufbau eines anderen Laufs');
+  });
+
+  it('removes the cache folder when the install fails', async () => {
+    const s = setup();
+    s.run.mockRejectedValue(new Error('boom'));
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    const problem = await buildCache(s.opts, key);
+    expect(problem).toContain('boom');
+    expect(s.m.fs.exists(join(cacheDir(s.root, key), '.hm-ready'))).toBe(false);
+  });
+});
+
+describe('linkModules', () => {
+  it('points workspace links into the worktree and keeps scoped folders real', () => {
+    const m = memFs();
+    const cache = resolve('/c');
+    const wt = resolve('/w');
+    m.dirs.add(join(cache, 'apps/web/node_modules'));
+    m.dirs.add(join(cache, 'apps/web/node_modules/@ab'));
+    m.links.set(join(cache, 'apps/web/node_modules/@ab/shared'), join(cache, 'packages/shared'));
+    m.dirs.add(join(cache, 'apps/web/node_modules/@types'));
+    m.dirs.add(join(cache, 'apps/web/node_modules/@types/node'));
+    m.files.set(join(cache, 'apps/web/node_modules/.modules.yaml'), 'y');
+    linkModules(cache, wt, ['apps/web'], m.fs);
+    expect(m.links.get(join(wt, 'apps/web/node_modules/@ab/shared'))).toBe(join(wt, 'packages/shared'));
+    expect(m.links.get(join(wt, 'apps/web/node_modules/@types/node'))).toBe(join(cache, 'apps/web/node_modules/@types/node'));
+    expect(m.files.get(join(wt, 'apps/web/node_modules/.modules.yaml'))).toBe('y');
+  });
+});
+
+describe('cleanupCaches', () => {
+  it('keeps referenced and the two newest caches', () => {
+    const m = memFs();
+    const root = resolve('/wt');
+    for (const [k, t] of [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5]] as const) {
+      m.dirs.add(join(root, '_deps', k));
+      m.mt.set(join(root, '_deps', k), t);
+    }
+    m.files.set(join(root, 'HIVE-1', 'node_modules', '.hm-linked'), 'a');
+    m.dirs.add(join(root, 'HIVE-1'));
+    expect(cleanupCaches(root, m.fs).sort()).toEqual(['b', 'c']);
+  });
+});
+
+describe('prewarm', () => {
+  it('builds for the base lock and cleans up; skips when ready', async () => {
+    const s = setup();
+    await prewarm(s.opts);
+    expect(s.run).toHaveBeenCalledTimes(1);
+    await prewarm(s.opts);
+    expect(s.run).toHaveBeenCalledTimes(1);
+    await prewarm({ ...s.opts, dir: join(s.root, 'none') });
+  });
+});
