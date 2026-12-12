@@ -186,6 +186,26 @@ export function useLoadOlderComments(ticketKey: string) {
   });
 }
 
+/** HIVE-31: add/remove a predecessor; the server answer patches the panel, live events patch the cards. */
+export function useDependencies(ticketKey: string) {
+  const qc = useQueryClient();
+  const patch = (t: Ticket) =>
+    qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) => (d ? { ...d, ticket: t } : d));
+  const add = useMutation({
+    mutationFn: (blockedBy: string) =>
+      api<Ticket>(`/tickets/${ticketKey}/dependencies`, { method: 'POST', body: { blockedBy } }),
+    onSuccess: patch,
+    onError: (err) => toast.error('Vorgänger nicht gesetzt', err instanceof Error ? err.message : undefined),
+  });
+  const remove = useMutation({
+    mutationFn: (blockedBy: string) =>
+      api<Ticket>(`/tickets/${ticketKey}/dependencies/${blockedBy}`, { method: 'DELETE' }),
+    onSuccess: patch,
+    onError: (err) => toast.error('Vorgänger nicht entfernt', err instanceof Error ? err.message : undefined),
+  });
+  return { add, remove };
+}
+
 export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: boardApi.notifications });
 export const useProjectSettings = (projectKey: string) =>
   useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });

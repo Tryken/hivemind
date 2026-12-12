@@ -6,6 +6,7 @@ import {
   CreateProjectInputSchema,
   CreateTicketInputSchema,
   MoveTicketInputSchema,
+  SetDependencyInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
@@ -122,6 +123,22 @@ export class BoardController {
     const { ticket } = await this.board.ticketByKey(key);
     await this.board.deleteTicket(key);
     await this.attachments.removeTicketFiles(ticket.id);
+  }
+
+  /** HIVE-31: predecessors ("blockiert durch") */
+  @Get('tickets/:key/dependencies')
+  dependencies(@Param('key') key: string) {
+    return this.board.blockers(key);
+  }
+
+  @Post('tickets/:key/dependencies')
+  addDependency(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.addDependency(key, parseBody(SetDependencyInputSchema, body).blockedBy);
+  }
+
+  @Delete('tickets/:key/dependencies/:blocker')
+  removeDependency(@Param('key') key: string, @Param('blocker') blocker: string) {
+    return this.board.removeDependency(key, blocker);
   }
 
   @Get('tickets/:key/comments')

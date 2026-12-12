@@ -5,6 +5,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -129,11 +130,28 @@ export const tickets = pgTable(
     /** HIVE-3: set while the ticket sits in "Fertig"; archivedAt set by the archive job */
     doneAt: timestamp('done_at', { withTimezone: true }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
+    forceStart: boolean('force_start').notNull().default(false),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),
     index('tickets_column_idx').on(t.columnId),
   ],
+);
+
+/** HIVE-31: `ticketId` is blocked by `blockedById` (n:m); rows vanish with either ticket. */
+export const ticketDependencies = pgTable(
+  'ticket_dependencies',
+  {
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    blockedById: uuid('blocked_by_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.ticketId, t.blockedById] }), index('ticket_deps_blocker_idx').on(t.blockedById)],
 );
 
 /** HIVE-3: global key/value settings (e.g. archiveAfterDays) */

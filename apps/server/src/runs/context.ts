@@ -15,7 +15,7 @@ const ROLE_PROMPTS: Record<RunnableRole, string> = {
 Steps:
 1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Glob/Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
 2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. Markdown, German.
-3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
+3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
@@ -55,6 +55,7 @@ const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI
 - Use list_tickets when you need the current state; the summary below may be shortened.
 - Images are references like attachment:HM-12/<id>. You never load them. Find valid references with list_attachments and copy them unchanged into your reply; the chat shows them as images.
 - search_docs finds project docs and decisions (read-only); expand_doc deepens one hit. E.g. "which decisions affect F-12?": search_docs, then expand_doc. Empty result = no hits.
+- set_ticket_dependency makes a ticket wait for another (same project, no cycles); the queue starts it once the blocker is done and merged.
 - start_agent / stop_agent only when the user asks.
 - Refer to tickets by key (e.g. HM-12). Never paste long content back.
 - Your final message is shown in the chat: say what you did in a few lines.`;

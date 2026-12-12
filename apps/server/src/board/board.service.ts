@@ -1,5 +1,13 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, desc, eq, gt, gte, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   BOARD_PAGE_SIZE,
   COMMENT_PAGE_SIZE,
@@ -11,7 +19,9 @@ import {
   type StoredQuestion,
   DEFAULT_COLUMNS,
   isDoneColumn,
+  openBlockers,
   parseTicketKey,
+  type TicketBlocker,
   ticketKey,
   type Board,
   type Column,
@@ -31,7 +41,18 @@ import {
   type Attachment,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, attachments, boardColumns, comments, machines, projects, serverSettings, tickets, users } from '../db/schema';
+import {
+  agentRuns,
+  attachments,
+  boardColumns,
+  comments,
+  machines,
+  projects,
+  serverSettings,
+  ticketDependencies,
+  tickets,
+  users,
+} from '../db/schema';
 import { EventsService } from '../events/events.service';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -194,7 +215,7 @@ export class BoardService {
     return {
       project: toProject(p),
       columns: cols.map(toColumn),
-      tickets: rows.map((r) => toTicket(r.t, p.key, r.n)),
+      tickets: await this.withBlockers(rows.map((r) => toTicket(r.t, p.key, r.n))),
       hidden,
     };
   }
@@ -210,7 +231,7 @@ export class BoardService {
       .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset)))
       .orderBy(asc(tickets.position))
       .limit(limit);
-    return rows.map((r) => toTicket(r.t, p!.key, r.n));
+    return this.withBlockers(rows.map((r) => toTicket(r.t, p!.key, r.n)));
   }
 
   // ---------- columns ----------
@@ -308,7 +329,7 @@ export class BoardService {
         .returning();
       return t!;
     });
-    const dto = this.emitTicket(toTicket(row, p.key, 0));
+    const dto = await this.emitTicket(toTicket(row, p.key, 0));
     this.events.emit({ name: 'ticket.entered', data: { ticketId: row.id, projectId: p.id, columnId } });
     return dto;
   }
@@ -329,7 +350,7 @@ export class BoardService {
       .where(eq(attachments.ticketId, ticket.id))
       .orderBy(asc(attachments.createdAt));
     return {
-      ticket: toTicket(ticket, project.key, await this.countComments(ticket.id)),
+      ticket: (await this.withBlockers([toTicket(ticket, project.key, await this.countComments(ticket.id))]))[0]!,
       comments: list.map(toComment),
       attachments: files.map(toAttachment),
     };
@@ -367,7 +388,7 @@ export class BoardService {
       .set({ ...input, updatedAt: new Date() })
       .where(eq(tickets.id, ticket.id))
       .returning();
-    return this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+    return await this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
   }
 
   /** Moves a ticket to (column, position) and closes the gaps; one transaction, so positions stay dense. */
@@ -417,7 +438,8 @@ export class BoardService {
       .from(tickets)
       .where(and(eq(tickets.projectId, project.id), isNull(tickets.archivedAt), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
     this.events.emit({ name: 'tickets.reordered', data: { projectId: project.id, positions: affected } });
-    const dto = this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+    const dto = await this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+    if (!!ticket.doneAt !== !!moved.doneAt) await this.emitTicketsById(await this.dependentIds(ticket.id));
     if (ticket.columnId !== target.id)
       this.events.emit({
         name: 'ticket.entered',
@@ -435,6 +457,7 @@ export class BoardService {
       .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'running')));
     const cancel = running.filter((r): r is { id: string; machineId: string } => !!r.machineId);
     if (cancel.length) this.events.emit({ name: 'runs.cancel', data: { runs: cancel } });
+    const dependents = await this.dependentIds(ticket.id);
     await this.db.transaction(async (tx) => {
       await tx.delete(tickets).where(eq(tickets.id, ticket.id));
       if (!ticket.archivedAt)
@@ -444,6 +467,7 @@ export class BoardService {
         .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
     });
     this.events.emit({ name: 'ticket.deleted', data: { id: ticket.id, projectId: ticket.projectId } });
+    await this.emitTicketsById(dependents);
   }
 
   // ---------- comments ----------
@@ -472,7 +496,7 @@ export class BoardService {
       .returning();
     const comment = toComment(row!);
     this.events.emit({ name: 'comment.created', data: { ...comment, projectId: project.id } });
-    this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+    await this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
     return comment;
   }
 
@@ -582,8 +606,131 @@ export class BoardService {
     return dto;
   }
 
-  private emitTicket(t: Ticket): Ticket {
-    this.events.emit({ name: 'ticket.upserted', data: t });
-    return t;
+  private async emitTicket(t: Ticket): Promise<Ticket> {
+    const [full] = await this.withBlockers([t]);
+    this.events.emit({ name: 'ticket.upserted', data: full! });
+    return full!;
+  }
+
+  // ---------- HIVE-31: dependencies ("blocked by") ----------
+
+  /** Fills `blockedBy` (all predecessors with status) for a batch of tickets in one query. */
+  async withBlockers(list: Ticket[]): Promise<Ticket[]> {
+    if (!list.length) return list;
+    const blocker = alias(tickets, 'blocker');
+    const rows = await this.db
+      .select({
+        ticketId: ticketDependencies.ticketId,
+        id: blocker.id,
+        number: blocker.number,
+        title: blocker.title,
+        doneAt: blocker.doneAt,
+        projectKey: projects.key,
+      })
+      .from(ticketDependencies)
+      .innerJoin(blocker, eq(blocker.id, ticketDependencies.blockedById))
+      .innerJoin(projects, eq(projects.id, blocker.projectId))
+      .where(
+        inArray(
+          ticketDependencies.ticketId,
+          list.map((t) => t.id),
+        ),
+      )
+      .orderBy(asc(ticketDependencies.createdAt), asc(blocker.number));
+    const byTicket = new Map<string, TicketBlocker[]>();
+    for (const r of rows) {
+      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt };
+      byTicket.set(r.ticketId, [...(byTicket.get(r.ticketId) ?? []), entry]);
+    }
+    return list.map((t) => ({ ...t, blockedBy: byTicket.get(t.id) ?? [] }));
+  }
+
+  /** Keys of predecessors that are not finished and merged yet (empty = free to start). */
+  async openBlockerKeys(ticketId: string): Promise<string[]> {
+    const [t] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!t) return [];
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, t.projectId));
+    const [full] = await this.withBlockers([toTicket(t, p!.key, 0)]);
+    return openBlockers(full!.blockedBy).map((b) => b.key);
+  }
+
+  async blockers(key: string): Promise<TicketBlocker[]> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const [full] = await this.withBlockers([toTicket(ticket, project.key, 0)]);
+    return full!.blockedBy ?? [];
+  }
+
+  /**
+   * Sets "ticket is blocked by blockerKey". Same project only; self reference and cycles are refused with 422.
+   * The cycle check runs in a transaction under a per-project advisory lock, so two clients cannot close a cycle together.
+   */
+  async addDependency(key: string, blockerKey: string): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const { ticket: blocker } = await this.ticketByKey(blockerKey);
+    if (blocker.id === ticket.id) throw new UnprocessableEntityException('Ein Ticket kann nicht auf sich selbst warten');
+    if (blocker.projectId !== ticket.projectId)
+      throw new UnprocessableEntityException('Das Vorgänger-Ticket muss im selben Projekt liegen');
+    await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'deps:' + project.id}))`);
+      const edges = await tx
+        .select({ from: ticketDependencies.ticketId, to: ticketDependencies.blockedById })
+        .from(ticketDependencies)
+        .innerJoin(tickets, eq(tickets.id, ticketDependencies.ticketId))
+        .where(eq(tickets.projectId, project.id));
+      // a cycle closes if the new blocker already waits (transitively) for this ticket
+      const seen = new Set<string>();
+      const stack = [blocker.id];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        if (cur === ticket.id)
+          throw new UnprocessableEntityException(
+            `Zyklus: ${ticketKey(project.key, blocker.number)} wartet bereits (direkt oder über andere Tickets) auf ${ticketKey(project.key, ticket.number)}`,
+          );
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        for (const e of edges) if (e.from === cur) stack.push(e.to);
+      }
+      await tx.insert(ticketDependencies).values({ ticketId: ticket.id, blockedById: blocker.id }).onConflictDoNothing();
+    });
+    return this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+  }
+
+  async removeDependency(key: string, blockerKey: string): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const { ticket: blocker } = await this.ticketByKey(blockerKey);
+    await this.db
+      .delete(ticketDependencies)
+      .where(and(eq(ticketDependencies.ticketId, ticket.id), eq(ticketDependencies.blockedById, blocker.id)));
+    return this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** Tickets waiting for `ticketId`; their cards change when it moves in or out of "Fertig" or is deleted. */
+  private async dependentIds(ticketId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: ticketDependencies.ticketId })
+      .from(ticketDependencies)
+      .where(eq(ticketDependencies.blockedById, ticketId));
+    return rows.map((r) => r.id);
+  }
+
+  private async emitTicketsById(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const rows = await this.db
+      .select({ t: tickets, p: projects.key, n: commentCount })
+      .from(tickets)
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(inArray(tickets.id, ids));
+    for (const r of await this.withBlockers(rows.map((x) => toTicket(x.t, x.p, x.n))))
+      this.events.emit({ name: 'ticket.upserted', data: r });
+  }
+
+  /** One-time override of the lock: reset by the queue as soon as the next run starts. */
+  async setForceStart(ticketId: string, value: boolean): Promise<void> {
+    await this.db.update(tickets).set({ forceStart: value }).where(eq(tickets.id, ticketId));
+  }
+
+  async isForceStart(ticketId: string): Promise<boolean> {
+    const [t] = await this.db.select({ f: tickets.forceStart }).from(tickets).where(eq(tickets.id, ticketId));
+    return !!t?.f;
   }
 }

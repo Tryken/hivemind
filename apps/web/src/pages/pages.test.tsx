@@ -309,6 +309,23 @@ describe('BoardPage', () => {
     expect(screen.getByTitle('3 Storypoints')).toBeTruthy();
     expect(screen.getByTitle('Entwickler')).toBeTruthy();
   });
+
+  it('shows a lock with the first open predecessor and the rest in the tooltip (HIVE-31)', () => {
+    const blockedBy = [
+      { id: 'a', key: 'CBS-1', title: 'A', done: true },
+      { id: 'b', key: 'CBS-2', title: 'B', done: false },
+      { id: 'c', key: 'CBS-3', title: 'C', done: false },
+    ];
+    renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
+    expect(screen.getByText('wartet auf CBS-2')).toBeTruthy();
+    expect(screen.getByTitle('Wartet außerdem auf CBS-3')).toBeTruthy();
+  });
+
+  it('shows no lock once every predecessor is done', () => {
+    const blockedBy = [{ id: 'a', key: 'CBS-1', title: 'A', done: true }];
+    renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
+    expect(screen.queryByText(/wartet auf/)).toBeNull();
+  });
 });
 
 describe('App routing and auth', () => {

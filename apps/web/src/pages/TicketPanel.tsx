@@ -3,7 +3,8 @@ import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { attachmentUrl, openBlockers, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { Dependencies } from '../components/Dependencies';
 import {
   useAddComment,
   useDeleteTicket,
@@ -251,7 +252,8 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
               ),
             )}
 
-          <AgentRuns ticketId={t.id} ticketKey={t.key} />
+          <Dependencies ticketKey={t.key} />
+          <AgentRuns ticketId={t.id} ticketKey={t.key} blocked={openBlockers(t.blockedBy).length > 0} />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">

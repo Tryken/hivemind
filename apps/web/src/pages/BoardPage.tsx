@@ -24,8 +24,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
-import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
+import { Archive, BookOpen, Lock, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
+import { openBlockers, type AgentRun, type Board, type Column, type Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
@@ -59,6 +59,7 @@ export function TicketCard({
 }) {
   const state = runState(run);
   const qc = useQueryClient();
+  const open = openBlockers(ticket.blockedBy);
   return (
     <article
       onClick={onOpen}
@@ -82,6 +83,16 @@ export function TicketCard({
         {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
       </div>
       <div className="body-strong">{ticket.title}</div>
+      {open.length > 0 && (
+        <div
+          className="flex items-center gap-1 text-[12px] text-wait"
+          title={open.length > 1 ? `Wartet außerdem auf ${open.slice(1).map((b) => b.key).join(', ')}` : undefined}
+        >
+          <Lock size={13} aria-hidden />
+          <span className="truncate">wartet auf {open[0]!.key}</span>
+          {open.length > 1 && <span>+{open.length - 1}</span>}
+        </div>
+      )}
       {(ticket.assignedRole || ticket.commentCount > 0 || state) && (
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-2">

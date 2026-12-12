@@ -464,6 +464,7 @@ describe('RunManager orchestrator', () => {
         'list_attachments',
         'list_tickets',
         'search_docs',
+        'set_ticket_dependency',
         'start_agent',
         'stop_agent',
       ]);
@@ -489,6 +490,7 @@ describe('RunManager orchestrator', () => {
       'board.list_tickets',
       'board.list_attachments',
       'board.create_tickets',
+      'board.set_ticket_dependency',
       'board.start_agent',
       'board.stop_agent',
       'docs.search',

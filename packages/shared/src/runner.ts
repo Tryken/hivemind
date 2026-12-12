@@ -227,6 +227,7 @@ const BOARD_TOOLS = [
   'comment',
   'update_ticket',
   'set_points',
+  'set_dependency',
   'move_status',
   'attach_file',
   'ask_user',
@@ -241,6 +242,7 @@ const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
   'create_tickets',
+  'set_ticket_dependency',
   'start_agent',
   'stop_agent',
   'search_docs',
@@ -544,6 +546,12 @@ export class RunManager {
         call('board.create_tickets', a),
       ),
       sdk.tool(
+        'set_ticket_dependency',
+        'Make `ticket` wait for `blockedBy` (same project, no cycles); remove=true lifts it. The queue starts it once the blocker is done and merged.',
+        { ticket: s, blockedBy: s, remove: z.boolean().optional() },
+        (a) => call('board.set_ticket_dependency', a),
+      ),
+      sdk.tool(
         'start_agent',
         'Start an agent on a ticket.',
         { ticket: s, role: z.enum(['consultant', 'developer']) },
@@ -595,6 +603,12 @@ export class RunManager {
       ),
       sdk.tool('set_points', 'Story points: 1, 2, 3, 5, 8 or 13.', { points: z.number() }, (a) =>
         call('board.set_points', a),
+      ),
+      sdk.tool(
+        'set_dependency',
+        'This ticket waits for `blockedBy` (ticket key, same project, no cycles); remove=true lifts it. It starts only after the blocker is done and merged.',
+        { blockedBy: s, remove: z.boolean().optional() },
+        (a) => call('board.set_dependency', a),
       ),
       sdk.tool('move_status', 'Move the ticket to a board column by name.', { column: s }, (a) =>
         call('board.move_status', a),

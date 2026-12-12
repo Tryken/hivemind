@@ -26,6 +26,7 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /projects/:key/tickets`                                              | Ticket anlegen                                             |
 | `GET /tickets/:key`, `PATCH /tickets/:key`, `DELETE /tickets/:key`         | Ticket mit Kommentaren und Anhängen                        |
 | `POST /tickets/:key/move`                                                  | `{ columnId, position }`                                   |
+| `GET /tickets/:key/dependencies`, `POST /tickets/:key/dependencies`, `DELETE /tickets/:key/dependencies/:blocker` | Vorgänger („blockiert durch“); POST `{ blockedBy }`, 422 bei Zyklus, Selbstverweis oder fremdem Projekt. `POST /tickets/:key/runs` nimmt zusätzlich `force: true` (einmalige Übersteuerung) |
 | `GET /projects/:key/tickets/search`                                        | `?q=&scope=archived\|active\|all`, Suche inkl. Archiv      |
 | `POST /tickets/:key/restore`                                               | Archiviertes Ticket zurück nach Fertig                     |
 | `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |

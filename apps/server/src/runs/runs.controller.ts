@@ -43,9 +43,9 @@ export class RunsController {
 
   /** Manual start, e.g. "Agent starten" in the ticket panel. */
   @Post('tickets/:key/runs')
-  start(@Param('key') key: string, @Body() body: unknown): Promise<{ queued: boolean }> {
-    const { role } = parseBody(z.object({ role: RunnableRoleSchema }), body);
-    return this.control.start(key, role);
+  start(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown): Promise<{ queued: boolean }> {
+    const { role, force } = parseBody(z.object({ role: RunnableRoleSchema, force: z.boolean().optional() }), body);
+    return this.control.start(key, role, force ? { userId: req.session!.userId } : undefined);
   }
 
   /** HIVE-24: Agenten overview, optionally one project */

@@ -328,6 +328,21 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(moved.key).toBe('COZY-2');
     await expect(call('move_ticket', { ticket: 'COZY-2', column: 'Weg' })).rejects.toThrow(/gibt es nicht/);
 
+    // HIVE-31: dependencies through the connector
+    const dep = await call<{ ticket: string; blockedBy: { key: string }[] }>('set_dependency', {
+      ticket: 'COZY-2',
+      blockedBy: 'COZY-1',
+    });
+    expect(dep.blockedBy.map((b) => b.key)).toEqual(['COZY-1']);
+    await expect(call('set_dependency', { ticket: 'COZY-1', blockedBy: 'COZY-2' })).rejects.toThrow(/Zyklus/);
+    await expect(call('set_dependency', { ticket: 'COZY-2', blockedBy: 'GEH-1' })).rejects.toThrow();
+    const lifted = await call<{ blockedBy: unknown[] }>('set_dependency', {
+      ticket: 'COZY-2',
+      blockedBy: 'COZY-1',
+      remove: true,
+    });
+    expect(lifted.blockedBy).toEqual([]);
+
     expect(await call('ask_orchestrator', { project: 'COZY', message: 'Was ist offen?' })).toHaveProperty('id');
     const chat = await call<{ busy: boolean; messages: { role: string; text: string }[] }>('read_orchestrator_chat', {
       project: 'COZY',
