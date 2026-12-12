@@ -130,6 +130,19 @@ export class McpToolsService {
         return brief(await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 }));
       },
     );
+    tool(
+      'set_dependency',
+      'Setzt oder entfernt „blockiert durch“: Das Ticket startet erst, wenn der Vorgänger fertig und gemergt ist. Gleiches Projekt, keine Zyklen.',
+      { ticket: ticketArg, blockedBy: ticketArg, remove: z.boolean().optional() },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        await this.ticket(who, a.blockedBy);
+        const t = a.remove
+          ? await this.board.removeDependency(a.ticket, a.blockedBy)
+          : await this.board.addDependency(a.ticket, a.blockedBy);
+        return { ticket: t.key, blockedBy: t.blockedBy };
+      },
+    );
     tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
       await this.ticket(who, a.ticket);
       const c = await this.board.addComment(a.ticket, { role: 'human', name: CONNECTOR_AUTHOR }, a.text);

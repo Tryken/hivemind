@@ -159,6 +159,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       if (project.paused) continue; // a paused project still answers in the chat
+      // HIVE-31: open predecessors hold the run back unless a human overrode the lock once
+      const forced = !!run.ticketId && (await this.board.isForceStart(run.ticketId));
+      if (run.ticketId && !forced && (await this.board.openBlockerKeys(run.ticketId)).length > 0) continue;
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
       let limit = limits.get(project.id);
@@ -167,7 +170,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         limits.set(project.id, limit);
       }
       if (busy >= limit) continue;
-      if (await this.dispatch(run, project, onServer)) running.set(project.id, busy + 1);
+      if (await this.dispatch(run, project, onServer)) {
+        running.set(project.id, busy + 1);
+        if (forced) await this.board.setForceStart(run.ticketId!, false);
+      }
     }
   }
 
@@ -319,6 +325,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         else await this.machines.hub.call(r.machineId, 'run.stop', { runId: r.id }, 5_000).catch(() => undefined);
       }
     } else if (e.name === 'project.upserted') {
+      await this.tick();
+    } else if (e.name === 'ticket.deleted' || (e.name === 'ticket.upserted' && e.data.doneAt)) {
+      // HIVE-31: a predecessor finished or vanished; waiting tickets may be free now
       await this.tick();
     }
   }

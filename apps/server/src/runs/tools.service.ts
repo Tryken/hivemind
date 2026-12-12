@@ -56,6 +56,7 @@ const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.create_tickets',
   'board.start_agent',
   'board.stop_agent',
+  'board.set_ticket_dependency',
 ]);
 /** HIVE-39: only the consultant may split tickets */
 const CONSULTANT_TOOLS = new Set<string>(['board.split_ticket']);
@@ -266,6 +267,17 @@ export class AgentToolsService implements OnModuleInit {
         }
         return { created };
       }
+      case 'board.set_ticket_dependency': {
+        const { ticket, blockedBy, remove } = input as { ticket: string; blockedBy: string; remove?: boolean };
+        // the orchestrator only reaches tickets of its own project
+        for (const k of [ticket, blockedBy])
+          if ((await this.board.ticketByKey(k)).project.id !== run.projectId)
+            throw new NotFoundException('Ticket nicht gefunden');
+        const t = remove
+          ? await this.board.removeDependency(ticket, blockedBy)
+          : await this.board.addDependency(ticket, blockedBy);
+        return { ticket: t.key, blockedBy: (t.blockedBy ?? []).map((b) => b.key) };
+      }
       case 'board.start_agent': {
         const { ticket, role } = input as { ticket: string; role: RunnableRole };
         const { ticket: row } = await this.board.ticketByKey(ticket);
@@ -404,6 +416,15 @@ export class AgentToolsService implements OnModuleInit {
         await this.board.moveTicket(key, { columnId: col.id, position: 0 });
         if (/test/i.test(col.name)) await this.notifications.create('ready', `${key} ist bereit zum Testen`, ticket.id);
         return { ok: true };
+      }
+      case 'board.set_dependency': {
+        const { blockedBy, remove } = input as { blockedBy: string; remove?: boolean };
+        if ((await this.board.ticketByKey(blockedBy)).project.id !== run.projectId)
+          throw new NotFoundException('Ticket nicht gefunden');
+        const t = remove
+          ? await this.board.removeDependency(key, blockedBy)
+          : await this.board.addDependency(key, blockedBy);
+        return { ticket: t.key, blockedBy: (t.blockedBy ?? []).map((b) => b.key) };
       }
       case 'board.attach_file': {
         const f = input as { fileName: string; mimeType: string; dataBase64: string };

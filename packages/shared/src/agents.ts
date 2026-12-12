@@ -676,6 +676,15 @@ export const BoardToolSchemas = {
     points: z.number().refine((n) => (STORY_POINTS as readonly number[]).includes(n)),
   }),
   'board.move_status': z.object({ runId: z.string(), column: z.string().min(1).max(40) }),
+  /** HIVE-31: this ticket waits for `blockedBy` (consultant); `remove` lifts it again */
+  'board.set_dependency': z.object({ runId: z.string(), blockedBy: z.string().max(40), remove: z.boolean().optional() }),
+  /** HIVE-31 (orchestrator): same for any ticket of the project */
+  'board.set_ticket_dependency': z.object({
+    runId: z.string(),
+    ticket: z.string().max(40),
+    blockedBy: z.string().max(40),
+    remove: z.boolean().optional(),
+  }),
   'board.attach_file': z.object({
     runId: z.string(),
     fileName: z.string().min(1).max(200),

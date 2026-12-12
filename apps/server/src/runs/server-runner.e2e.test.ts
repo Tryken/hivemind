@@ -128,6 +128,7 @@ describe('server runner (F-16)', () => {
         'list_attachments',
         'list_tickets',
         'search_docs',
+        'set_ticket_dependency',
         'start_agent',
         'stop_agent',
         'update_ticket',

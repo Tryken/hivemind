@@ -133,6 +133,19 @@ export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentR
 
 /** F-04 */
 export const PrioritySchema = z.number().int().min(1).max(4); // 1 dringend … 4 niedrig
+/** HIVE-31: a ticket that blocks another; `done` = it sits in "Fertig" (finished and merged). */
+export const TicketBlockerSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  title: z.string(),
+  done: z.boolean(),
+});
+export type TicketBlocker = z.infer<typeof TicketBlockerSchema>;
+export const SetDependencyInputSchema = z.object({ blockedBy: z.string().trim().min(1).max(40) });
+export type SetDependencyInput = z.infer<typeof SetDependencyInputSchema>;
+/** Open blockers first: "wartet auf HIVE-12". */
+export const openBlockers = (blockers: readonly TicketBlocker[] | undefined): TicketBlocker[] =>
+  (blockers ?? []).filter((b) => !b.done);
 /** HIVE-30 */
 export const TICKET_TYPE_LABELS: Record<TicketType, string> = { story: 'Story', bug: 'Bug' };
 export const BUG_TEMPLATE = '## Schritte zum Nachstellen\n\n\n## Erwartet\n\n\n## Tatsächlich\n';
@@ -164,6 +177,8 @@ export const TicketSchema = z.object({
   doneAt: iso.nullable().optional(),
   /** HIVE-3: set by the archive job; archived tickets are hidden from the board */
   archivedAt: iso.nullable().optional(),
+  /** HIVE-31: tickets this one waits for (all, with status); omitted where not loaded */
+  blockedBy: z.array(TicketBlockerSchema).optional(),
   /** HIVE-39: id of the umbrella ticket this one was split off from */
   parentId: z.string().nullable().optional(),
 });

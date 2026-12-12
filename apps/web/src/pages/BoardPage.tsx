@@ -25,8 +25,16 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
-import { SYSTEM_TAGS, type AgentRun, type Board, type Column, type Ticket, type TicketType } from '@ab/shared';
+import { Archive, BookOpen, Lock, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
+import {
+  openBlockers,
+  SYSTEM_TAGS,
+  type AgentRun,
+  type Board,
+  type Column,
+  type Ticket,
+  type TicketType,
+} from '@ab/shared';
 import {
   boardApi,
   keys,
@@ -78,6 +86,7 @@ export function TicketCard({
 }) {
   const state = runState(run);
   const qc = useQueryClient();
+  const open = openBlockers(ticket.blockedBy);
   // HIVE-57: context menu (right click or ⋯) at a fixed screen position
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -144,6 +153,16 @@ export function TicketCard({
           document.body,
         )}
       <div className="body-strong">{ticket.title}</div>
+      {open.length > 0 && (
+        <div
+          className="flex items-center gap-1 text-[12px] text-wait"
+          title={open.length > 1 ? `Wartet außerdem auf ${open.slice(1).map((b) => b.key).join(', ')}` : undefined}
+        >
+          <Lock size={13} aria-hidden />
+          <span className="truncate">wartet auf {open[0]!.key}</span>
+          {open.length > 1 && <span>+{open.length - 1}</span>}
+        </div>
+      )}
       {(ticket.tags.length > 0 || ticket.systemTags.length > 0) && (
         <div className="flex flex-wrap gap-1" aria-label="Tags">
           {ticket.systemTags.map((t) => (

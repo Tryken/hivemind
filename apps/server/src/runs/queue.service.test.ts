@@ -39,6 +39,14 @@ describe('QueueService edge cases', () => {
     expect(merge({ developer: 'kaputt' })).toEqual({});
   });
 
+  it('ignores an invalid or missing project agent config when merging', () => {
+    const { q } = make(async () => ({}));
+    const merge = (q as unknown as { fileMerge: (p: object, r: string) => { projectConfig: object } }).fileMerge.bind(q);
+    expect(merge({ agentConfig: { developer: { maxTurns: -5 } } }, 'developer').projectConfig).toEqual({});
+    expect(merge({ agentConfig: null }, 'developer').projectConfig).toEqual({});
+    expect(merge({ agentConfig: { developer: { model: 'haiku' } } }, 'developer').projectConfig).toMatchObject({ developer: { model: 'haiku' } });
+  });
+
   it('skips a run another pass already claimed', async () => {
     const { dispatch, runs } = make(async () => ({}), null);
     expect(await dispatch(run, project)).toBe(false);

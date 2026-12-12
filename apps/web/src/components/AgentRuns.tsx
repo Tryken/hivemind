@@ -65,10 +65,13 @@ function RunRow({ r, open, onToggle }: { r: AgentRun; open: boolean; onToggle: (
 export function AgentRuns({
   ticketId,
   ticketKey,
+  blocked = false,
   storyPoints,
 }: {
   ticketId: string;
   ticketKey: string;
+  /** HIVE-31: open predecessors hold the ticket back; "Trotzdem starten" overrides once */
+  blocked?: boolean;
   storyPoints?: number | null;
 }) {
   const runs = useTicketRuns(ticketId, ticketKey);
@@ -85,6 +88,19 @@ export function AgentRuns({
     <section className="flex flex-col gap-3" aria-label="Agenten">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="heading m-0 flex-1">Agenten</h2>
+        {blocked && (!active || active.status === 'queued') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Play size={13} />}
+            loading={start.isPending}
+            onClick={() =>
+              start.mutate({ role: active && active.role !== 'orchestrator' ? active.role : 'developer', force: true })
+            }
+          >
+            Trotzdem starten
+          </Button>
+        )}
         {active ? (
           <Button
             size="sm"

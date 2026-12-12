@@ -4,7 +4,16 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { attachmentUrl, linkDesignRefs, STORY_POINTS, type Attachment, type Board, type TicketType } from '@ab/shared';
+import {
+  attachmentUrl,
+  linkDesignRefs,
+  openBlockers,
+  STORY_POINTS,
+  type Attachment,
+  type Board,
+  type TicketType,
+} from '@ab/shared';
+import { Dependencies } from '../components/Dependencies';
 import {
   useAddComment,
   useDeleteTicket,
@@ -352,6 +361,7 @@ export function TicketPanel({
               ),
             )}
 
+<Dependencies ticketKey={t.key} />
           {detail.data.parentKey && (
             <p className="small m-0 text-ink-muted">
               Unter-Ticket von{' '}
@@ -404,7 +414,12 @@ export function TicketPanel({
             </section>
           )}
 
-          <AgentRuns ticketId={t.id} ticketKey={t.key} storyPoints={t.storyPoints} />
+          <AgentRuns
+            ticketId={t.id}
+            ticketKey={t.key}
+            storyPoints={t.storyPoints}
+            blocked={openBlockers(t.blockedBy).length > 0}
+          />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
