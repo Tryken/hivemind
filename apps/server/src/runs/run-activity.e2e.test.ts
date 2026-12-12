@@ -100,6 +100,32 @@ describe('run activity', () => {
     expect((await live()).live).toMatchObject({ codegraphCalls: 3, inputTokens: 0, outputTokens: 0 });
   });
 
+  it('keeps the last live usage when a run ends without a final number (HIVE-61)', async () => {
+    const tools = app.get(AgentToolsService);
+    const zero = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+    const get = async () => ((await req('GET', '/tickets/HM-1/runs')).json() as AgentRun[]).find((r) => r.id === runId)!;
+    const restart = () => app.get<Db>(DB).update(agentRuns).set({ status: 'running', machineId, live: null });
+
+    // stopped by the user
+    await progress([]);
+    await app.get(RunsService).stopForTicket((await get()).ticketId!);
+    expect(await get()).toMatchObject({ status: 'stopped', ...usage });
+
+    // failed with an empty final number
+    await restart();
+    await app.get<Db>(DB).update(agentRuns).set({ inputTokens: 0, outputTokens: 0, cacheTokens: 0 });
+    await progress([]);
+    await tools.handle(machineId, 'run.finished', { runId, status: 'failed', error: 'x', usage: zero });
+    expect(await get()).toMatchObject({ status: 'failed', ...usage });
+
+    // 5h limit: requeued, usage kept
+    await restart();
+    await app.get<Db>(DB).update(agentRuns).set({ inputTokens: 0, outputTokens: 0, cacheTokens: 0 });
+    await progress([]);
+    await tools.handle(machineId, 'run.finished', { runId, status: 'limited', usage: zero });
+    expect(await get()).toMatchObject({ status: 'queued', ...usage });
+  });
+
   it('keeps at most the newest lines per run and purges old logs', async () => {
     const many = Array.from({ length: 500 }, (_, i) => entry(`zeile ${i}`));
     for (let i = 0; i < 5; i++) await progress(many);
