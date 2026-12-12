@@ -12,6 +12,10 @@ export const StoryPointsSchema = z.union([
 ]);
 export type StoryPoints = (typeof STORY_POINTS)[number];
 
+/** HIVE-30 */
+export const TicketTypeSchema = z.enum(['story', 'bug']);
+export type TicketType = z.infer<typeof TicketTypeSchema>;
+
 /** F-10: agent roles; `human` for comments written in the UI. */
 export const AgentRoleSchema = z.enum(['orchestrator', 'consultant', 'developer', 'reviewer', 'human']);
 export type AgentRole = z.infer<typeof AgentRoleSchema>;

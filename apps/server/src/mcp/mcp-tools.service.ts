@@ -8,6 +8,8 @@ import {
   PrioritySchema,
   RunnableRoleSchema,
   StoryPointsSchema,
+  TicketTypeSchema,
+  type TicketType,
   type StoredQuestion,
   type Ticket,
 } from '@ab/shared';
@@ -94,14 +96,16 @@ export class McpToolsService {
         column: z.string().max(40).optional().describe('Spaltenname, z. B. Bereit'),
         priority: PrioritySchema.optional().describe('1 dringend … 4 niedrig'),
         storyPoints: StoryPointsSchema.optional(),
+        type: TicketTypeSchema.optional().describe('story (Standard) oder bug'),
       },
       (a) => this.createTicket(who, a),
     );
     tool(
       'update_ticket',
-      'Ändert Titel, Beschreibung, Priorität oder Storypunkte.',
+      'Ändert Titel, Beschreibung, Typ (story/bug), Priorität oder Storypunkte.',
       {
         ticket: ticketArg,
+        type: TicketTypeSchema.optional(),
         title: z.string().trim().min(1).max(200).optional(),
         description: z.string().max(50_000).optional(),
         priority: PrioritySchema.optional(),
@@ -521,7 +525,15 @@ export class McpToolsService {
 
   private async createTicket(
     who: McpPrincipal,
-    a: { project: string; title: string; description?: string; column?: string; priority?: number; storyPoints?: number },
+    a: {
+      project: string;
+      title: string;
+      description?: string;
+      column?: string;
+      priority?: number;
+      storyPoints?: number;
+      type?: TicketType;
+    },
   ) {
     const p = await this.project(who, a.project);
     const columnId = a.column ? (await this.column(p.id, a.column)).id : undefined;
@@ -529,6 +541,7 @@ export class McpToolsService {
       title: a.title,
       description: a.description ?? '',
       columnId,
+      type: a.type ?? 'story',
       priority: a.priority ?? 2,
       storyPoints: (a.storyPoints ?? null) as Ticket['storyPoints'],
     });
@@ -586,5 +599,5 @@ export class McpToolsService {
 }
 
 function brief(t: Ticket) {
-  return { key: t.key, title: t.title, points: t.storyPoints };
+  return { key: t.key, title: t.title, type: t.type, points: t.storyPoints };
 }

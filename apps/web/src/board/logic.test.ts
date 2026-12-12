@@ -4,6 +4,7 @@ import {
   appendPage,
   applyMove,
   dropTarget,
+  filterByType,
   hasOlderComments,
   hiddenIn,
   patchBoard,
@@ -23,6 +24,7 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   position,
   title: id,
   description: '',
+  type: 'story',
   priority: 2,
   storyPoints: null,
   assignedRole: null,
@@ -30,6 +32,25 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   createdAt: '',
   updatedAt: '',
   ...extra,
+});
+
+describe('filterByType (HIVE-30)', () => {
+  const mixed = (): Board => {
+    const b = board();
+    return { ...b, tickets: [t('1', 'c1', 0), t('2', 'c1', 1, { type: 'bug' })] };
+  };
+  it('returns the same board for "all"', () => {
+    const b = mixed();
+    expect(filterByType(b, 'all')).toBe(b);
+  });
+  it('keeps only the chosen type', () => {
+    expect(filterByType(mixed(), 'bug').tickets.map((x) => x.id)).toEqual(['2']);
+    expect(filterByType(mixed(), 'story').tickets.map((x) => x.id)).toEqual(['1']);
+  });
+  it('yields an empty list when nothing matches', () => {
+    const b = { ...mixed(), tickets: [t('1', 'c1', 0)] };
+    expect(filterByType(b, 'bug').tickets).toEqual([]);
+  });
 });
 export const board = (): Board => ({
   project: {

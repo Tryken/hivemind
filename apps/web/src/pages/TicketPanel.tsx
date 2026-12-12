@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { attachmentUrl, STORY_POINTS, type Attachment, type Board, type TicketType } from '@ab/shared';
 import {
   useAddComment,
   useDeleteTicket,
@@ -194,6 +194,18 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 text-[13px]">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>
+            <dt className="text-ink-muted">Typ</dt>
+            <dd className="m-0">
+              <select
+                aria-label="Typ"
+                value={t.type ?? 'story'}
+                onChange={(e) => update.mutate({ type: e.target.value as TicketType })}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-ink"
+              >
+                <option value="story">Story</option>
+                <option value="bug">Bug</option>
+              </select>
+            </dd>
             <dt className="text-ink-muted">Storypoints</dt>
             <dd className="m-0">
               <select

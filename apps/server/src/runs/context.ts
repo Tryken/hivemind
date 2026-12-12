@@ -26,7 +26,7 @@ const ROLE_PROMPTS: Record<RunnableRole, string> = {
 Steps:
 1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
 2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
-3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
+3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). Set the ticket type with update_ticket (type "story" or "bug"); for bugs keep the sections "## Schritte zum Nachstellen", "## Erwartet", "## Tatsächlich".
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
@@ -36,6 +36,7 @@ ${PROGRESS_RULE}`,
 Rules:
 - Explore code with CodeGraph first (codegraph_explore); only then Glob/Grep/Read.
 ${CODEGRAPH_RULE}
+- Ticket type "bug" (see "Typ:" below): first write a test that reproduces the bug and see it fail, then fix it and make the test pass.
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
 - While working, test narrowly: "pnpm --filter <package> test <file>". Do not run the full checks (coverage, lint, typecheck): the reviewer does that once with "pnpm verify". Only lint/typecheck your package if you are unsure.
@@ -64,6 +65,7 @@ ${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
 - Turn goals and lists into tickets with create_tickets: one clear outcome per ticket, title verb-first, short description with acceptance criteria. Small and clear → column "Bereit" (developer starts). Unclear or bigger → column "Neu" (consultant refines). Done items → "Fertig".
+- Set type "bug" for defects, otherwise "story" (default); change it later with update_ticket.
 - Use list_tickets when you need the current state; the summary below may be shortened.
 - Images are references like attachment:HM-12/<id>. You never load them. Find valid references with list_attachments and copy them unchanged into your reply; the chat shows them as images.
 - search_docs finds project docs and decisions (read-only); expand_doc deepens one hit. E.g. "which decisions affect F-12?": search_docs, then expand_doc. Empty result = no hits.
@@ -117,6 +119,8 @@ export function taskPrompt(input: {
   title: string;
   description: string;
   storyPoints: number | null;
+  /** HIVE-30 */
+  type?: 'story' | 'bug';
   comments: Comment[];
   /** HIVE-23: the previous run was cut off and left a checkpoint */
   baseBranch?: string;
@@ -137,7 +141,7 @@ export function taskPrompt(input: {
     `# Projekt: ${input.projectName}`,
     clip(input.projectDoc || '(kein Projektdokument)', 8000),
     `# Ticket ${input.ticketKey}: ${input.title}`,
-    `Storypunkte: ${input.storyPoints ?? 'offen'}`,
+    `Typ: ${input.type ?? 'story'} · Storypunkte: ${input.storyPoints ?? 'offen'}`,
     clip(input.description || '(keine Beschreibung)', 12000),
     `# Verlauf (neueste zuletzt)`,
     thread,

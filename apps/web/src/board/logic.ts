@@ -1,8 +1,14 @@
-import type { Board, BoardEvent, Column, Comment, Notification, Ticket, TicketDetail } from '@ab/shared';
+import type { Board, BoardEvent, Column, Comment, Notification, Ticket, TicketDetail, TicketType } from '@ab/shared';
 
 const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
 
-export const ticketsIn = (board: Board, columnId: string): Ticket[] =>
+export type TypeFilter = 'all' | TicketType;
+
+/** HIVE-30: view of the board with only tickets of one type; 'all' returns the same object. */
+export const filterByType = (board: Board, filter: TypeFilter): Board =>
+  filter === 'all' ? board : { ...board, tickets: board.tickets.filter((t) => (t.type ?? 'story') === filter) };
+
+export const ticketsIn =(board: Board, columnId: string): Ticket[] =>
   board.tickets.filter((t) => t.columnId === columnId).sort(byPosition);
 
 /** Same algorithm as the server's moveTicket, so the optimistic state matches the confirmed one. */

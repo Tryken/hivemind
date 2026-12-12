@@ -30,6 +30,9 @@ Jedes neue Projekt bekommt die Spalten:
 ## Board
 
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
+- **Ticket-Typen:** Jedes Ticket ist eine Story (Standard) oder ein Bug. Beim Anlegen wählst du den Typ unter dem Titelfeld. Die Karte zeigt ein Symbol (Lesezeichen für Story, Käfer für Bug) mit Farbe, Screenreader lesen „Story“ oder „Bug“. Bestehende Tickets sind Stories.
+- **Filter:** Oben rechts filterst du das Board nach Alle, Story oder Bug. Passt kein Ticket, steht dort ein Hinweis, mit „Alle“ siehst du wieder alles.
+- **Bug-Vorlage:** Hat ein Bug noch keine Beschreibung, füllt das Ticket sie mit den Abschnitten „Schritte zum Nachstellen“, „Erwartet“ und „Tatsächlich“. Eine vorhandene Beschreibung bleibt unverändert. Der Entwickler-Agent schreibt bei Bugs zuerst einen Test, der den Fehler zeigt, und behebt ihn dann.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
 - **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
@@ -41,6 +44,7 @@ Jedes neue Projekt bekommt die Spalten:
 Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geöffnete Tickets erscheinen sofort, weil sie im Speicher bleiben. Schon beim Überfahren mit der Maus wird das Ticket vorgeladen.
 
 - Titel direkt im Feld ändern, Enter speichert.
+- **Typ:** Story oder Bug. Orchestrator, Consultant und der Connector können ihn ebenfalls setzen.
 - Storypoints (1, 2, 3, 5, 8, 13) und Priorität (Dringend, Hoch, Mittel, Niedrig) wählen.
 - **Beschreibung** ist Markdown, inklusive Checklisten (`- [ ]`), Code und Tabellen. „Bearbeiten“ öffnet den Editor.
 - **Anhänge:** „Datei anhängen“ lädt eine Datei hoch (bis 20 MB). Bilder werden als Vorschau gezeigt.

@@ -623,6 +623,7 @@ export class RunManager {
       description: s.optional(),
       column: s.optional().describe('Spalte, z. B. Neu, Bereit, Fertig'),
       points: z.number().optional(),
+      type: z.enum(['story', 'bug']).optional().describe('story (default) or bug'),
     });
     return [
       sdk.tool('list_tickets', 'List tickets, optionally of one column.', { column: s.optional() }, (a) =>
@@ -708,8 +709,8 @@ export class RunManager {
       ),
       sdk.tool(
         'update_ticket',
-        'Replace title and/or description (Markdown).',
-        { title: s.optional(), description: s.optional() },
+        'Replace title and/or description (Markdown); type: "story" or "bug".',
+        { title: s.optional(), description: s.optional(), type: z.enum(['story', 'bug']).optional() },
         (a) => call('board.update_ticket', a),
       ),
       sdk.tool('set_points', 'Story points: 1, 2, 3, 5, 8 or 13.', { points: z.number() }, (a) =>

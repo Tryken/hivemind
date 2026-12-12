@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { MachineEvent } from './machines';
 import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
 import type { RunActivityEvent } from './activity';
-import { AgentRoleSchema, StoryPointsSchema } from './tickets';
+import { AgentRoleSchema, StoryPointsSchema, TicketTypeSchema, type TicketType } from './tickets';
 import { RunLocationSchema } from './server-settings';
 
 const iso = z.string();
@@ -87,6 +87,13 @@ export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentR
 
 /** F-04 */
 export const PrioritySchema = z.number().int().min(1).max(4); // 1 dringend … 4 niedrig
+/** HIVE-30 */
+export const TICKET_TYPE_LABELS: Record<TicketType, string> = { story: 'Story', bug: 'Bug' };
+export const BUG_TEMPLATE = '## Schritte zum Nachstellen\n\n\n## Erwartet\n\n\n## Tatsächlich\n';
+/** Pre-fills an empty description for bugs; never overwrites existing text. */
+export const applyBugTemplate = (type: TicketType, description: string): string =>
+  type === 'bug' && description.trim() === '' ? BUG_TEMPLATE : description;
+
 export const TicketSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -96,6 +103,7 @@ export const TicketSchema = z.object({
   position: z.number().int(),
   title: z.string(),
   description: z.string(),
+  type: TicketTypeSchema.default('story'),
   priority: PrioritySchema,
   storyPoints: StoryPointsSchema.nullable(),
   assignedRole: AgentRoleSchema.nullable(),
@@ -113,6 +121,7 @@ export const CreateTicketInputSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().max(50_000).default(''),
   columnId: z.string().uuid().optional(),
+  type: TicketTypeSchema.default('story'),
   priority: PrioritySchema.default(2),
   storyPoints: StoryPointsSchema.nullable().default(null),
 });
@@ -122,6 +131,7 @@ export const UpdateTicketInputSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
     description: z.string().max(50_000),
+    type: TicketTypeSchema,
     priority: PrioritySchema,
     storyPoints: StoryPointsSchema.nullable(),
     assignedRole: AgentRoleSchema.nullable(),

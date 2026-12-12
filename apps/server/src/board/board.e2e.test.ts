@@ -120,6 +120,23 @@ describe('board api', () => {
     expect((await call('POST', '/projects/COZY/tickets', { title: '' })).statusCode).toBe(400);
   });
 
+  it('defaults to story, templates bugs and updates the type (HIVE-30)', async () => {
+    const story = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'S' });
+    expect(story.type).toBe('story');
+    expect(story.description).toBe('');
+    const bug = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'B', type: 'bug' });
+    expect(bug.type).toBe('bug');
+    expect(bug.description).toContain('## Schritte zum Nachstellen');
+    const own = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'O', type: 'bug', description: 'Mein Text' });
+    expect(own.description).toBe('Mein Text');
+    const changed = await json<Ticket>('PATCH', '/tickets/COZY-1', { type: 'bug' });
+    expect(changed.type).toBe('bug');
+    expect(changed.description).toContain('## Erwartet');
+    const keep = await json<Ticket>('PATCH', '/tickets/COZY-3', { type: 'story' });
+    expect(keep).toMatchObject({ type: 'story', description: 'Mein Text' });
+    expect((await call('PATCH', '/tickets/COZY-1', { type: 'epic' })).statusCode).toBe(400);
+  });
+
   it('refuses a column of another project', async () => {
     await json('POST', '/projects', { name: 'Other', key: 'OTHER' });
     const foreign = (await json<Board>('GET', '/projects/OTHER/board')).columns[0]!.id;
