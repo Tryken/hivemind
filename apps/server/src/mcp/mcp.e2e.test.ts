@@ -294,7 +294,7 @@ describe('MCP connector (OAuth + tools)', () => {
     // an agent question, answered through the connector
     const boardSvc = app.get(BoardService);
     const wait = (await call<{ columns: { name: string }[] }>('get_board', { project: 'COZY' })).columns.find(
-      (c) => c.name === 'Rückfrage',
+      (c) => c.name === 'Rückfrage / Freigabe',
     );
     expect(wait).toBeDefined();
     await boardSvc.addComment('COZY-1', { role: 'developer', name: 'Entwickler' }, 'Frage', {

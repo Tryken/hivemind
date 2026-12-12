@@ -72,7 +72,7 @@ describe('board api', () => {
     const b = await board();
     expect(b.columns.map((c) => c.name)).toEqual([
       'Neu',
-      'Rückfrage',
+      'Rückfrage / Freigabe',
       'Bereit',
       'In Arbeit',
       'Review',

@@ -23,6 +23,7 @@ import {
   type RunFinished,
   type RunProgress,
   type RunnableRole,
+  WAIT_COLUMN_NAME,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
@@ -211,7 +212,7 @@ export class AgentToolsService implements OnModuleInit {
     permission?: PermissionRequest,
   ): Promise<void> {
     const { ticket } = await this.board.ticketByKey(key);
-    const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
+    const waitCol = await this.board.columnByName(ticket.projectId, WAIT_COLUMN_NAME);
     // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
     // not "In Arbeit", which starts nobody); boards without such a column keep the old place
     const back = (await this.board.columnForRole(ticket.projectId, role))?.id ?? ticket.columnId;
@@ -222,6 +223,8 @@ export class AgentToolsService implements OnModuleInit {
     });
     if (waitCol && waitCol.id !== ticket.columnId)
       await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
+    // HIVE-22: the board says why the ticket waits; the answer (or any move out of the column) clears it again
+    await this.board.setSystemTag(key, permission ? 'Freigabe' : 'Rückfrage', true);
     await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
   }
 

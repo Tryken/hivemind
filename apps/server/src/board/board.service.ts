@@ -10,6 +10,10 @@ import {
   type Answers,
   type StoredQuestion,
   DEFAULT_COLUMNS,
+  LEGACY_WAIT_COLUMN_NAME,
+  WAIT_COLUMN_NAME,
+  isWaitColumnName,
+  type SystemTag,
   isDoneColumn,
   parseTicketKey,
   ticketKey,
@@ -173,8 +177,20 @@ export class BoardService {
     return dto;
   }
 
-  async board(key: string): Promise<Board> {
+  /** HIVE-22: ticket carries all given tags (custom or system), AND-combined, case-insensitive. */
+  private tagFilter(tagList: string[]) {
+    const wanted = [...new Set(tagList.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    return wanted.map(
+      (t) =>
+        sql`exists (select 1 from jsonb_array_elements_text(${tickets.tags} || ${tickets.systemTags}) x where lower(x) = ${t})`,
+    );
+  }
+
+  async board(key: string, tagList: string[] = []): Promise<Board> {
     const p = await this.projectByKey(key);
+    const filter = this.tagFilter(tagList);
+    // a tag filter is applied on the server over all tickets; the page cap would hide matches, so it is dropped
+    const page = filter.length ? undefined : lt(tickets.position, BOARD_PAGE_SIZE);
     const cols = await this.db
       .select()
       .from(boardColumns)
@@ -184,7 +200,7 @@ export class BoardService {
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt), lt(tickets.position, BOARD_PAGE_SIZE)))
+      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt), page, ...filter))
       .orderBy(asc(tickets.position));
     const totals = await this.db
       .select({ columnId: tickets.columnId, n: count() })
@@ -192,7 +208,7 @@ export class BoardService {
       .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt)))
       .groupBy(tickets.columnId);
     const hidden: Record<string, number> = {};
-    for (const t of totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
+    for (const t of filter.length ? [] : totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
     return {
       project: toProject(p),
       columns: cols.map(toColumn),
@@ -202,14 +218,14 @@ export class BoardService {
   }
 
   /** Next page of a long column ("Mehr laden"). */
-  async columnTickets(columnId: string, offset: number, limit = BOARD_PAGE_SIZE): Promise<Ticket[]> {
+  async columnTickets(columnId: string, offset: number, limit = BOARD_PAGE_SIZE, tagList: string[] = []): Promise<Ticket[]> {
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, columnId));
     if (!col) throw new NotFoundException('Spalte nicht gefunden');
     const [p] = await this.db.select().from(projects).where(eq(projects.id, col.projectId));
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset)))
+      .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset), ...this.tagFilter(tagList)))
       .orderBy(asc(tickets.position))
       .limit(limit);
     return rows.map((r) => toTicket(r.t, p!.key, r.n));
@@ -409,7 +425,14 @@ export class BoardService {
         );
       const [row] = await tx
         .update(tickets)
-        .set({ columnId: target.id, position, doneAt, updatedAt: new Date() })
+        // HIVE-22: system tags only live while the ticket sits in the shared wait column
+        .set({
+          columnId: target.id,
+          position,
+          doneAt,
+          updatedAt: new Date(),
+          ...(isWaitColumnName(target.name) ? {} : { systemTags: [] }),
+        })
         .where(eq(tickets.id, ticket.id))
         .returning();
       return row!;
@@ -501,6 +524,7 @@ export class BoardService {
       }
     }
     await this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, text);
+    await this.clearSystemTags(key);
     if (question.returnColumnId) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));
       if (col) await this.moveTicket(key, { columnId: col.id, position: 0 });
@@ -543,6 +567,14 @@ export class BoardService {
     if (has === on) return;
     const systemTags = on ? [...ticket.systemTags, tag] : ticket.systemTags.filter((t) => t !== tag);
     const [row] = await this.db.update(tickets).set({ systemTags }).where(eq(tickets.id, ticket.id)).returning();
+    this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** HIVE-22: the answer ends the wait, so every system tag goes (idempotent). */
+  async clearSystemTags(key: string): Promise<void> {
+    const { ticket, project } = await this.ticketByKey(key);
+    if (!ticket.systemTags.length) return;
+    const [row] = await this.db.update(tickets).set({ systemTags: [] }).where(eq(tickets.id, ticket.id)).returning();
     this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
   }
 

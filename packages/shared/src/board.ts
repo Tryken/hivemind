@@ -80,6 +80,8 @@ export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
 /** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
 export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe'] as const;
 export type SystemTag = (typeof SYSTEM_TAGS)[number];
+export const isWaitColumnName = (n: string): boolean =>
+  [WAIT_COLUMN_NAME, LEGACY_WAIT_COLUMN_NAME].some((w) => w.toLowerCase() === n.trim().toLowerCase());
 export const MAX_TAGS_PER_TICKET = 10;
 export const isSystemTag = (t: string): boolean => SYSTEM_TAGS.some((s) => s.toLowerCase() === t.trim().toLowerCase());
 /** One custom tag: trimmed, lower-cased, letters/digits/space/_ . -, 1–24 chars, not a system tag. */
