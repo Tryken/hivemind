@@ -7,7 +7,7 @@ import { DocsController } from './docs.controller';
 import { DocsService } from './docs.service';
 import { DocsRebuildService } from './docs-rebuild.service';
 import { DOC_SEARCH, DocsViewService, StubDocSearch } from './docs-view.service';
-import { EMBEDDER, HashEmbedder } from './embedder';
+import { EMBEDDER, HashEmbedder, NeuralEmbedder, transformersLoader, type Embedder } from './embedder';
 import { Neo4jHttp } from './neo4j-http';
 import { TicketDocService } from './ticket-doc.service';
 
@@ -26,7 +26,12 @@ const unavailable: GraphPort = {
     DocsRebuildService,
     // TODO(F-21): swap the stub for the real graph search.
     { provide: DOC_SEARCH, useClass: StubDocSearch },
-    { provide: EMBEDDER, useFactory: () => new HashEmbedder() },
+    { provide: EMBEDDER, 
+      useFactory: (): Embedder =>
+        process.env.EMBEDDER === 'hash' || process.env.NODE_ENV === 'test'
+          ? new HashEmbedder()
+          : new NeuralEmbedder(transformersLoader(process.env.MODEL_DIR ?? '/app/models')),
+    },
     {
       provide: GRAPH,
       inject: [CONFIG],

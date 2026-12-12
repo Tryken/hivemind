@@ -1,5 +1,6 @@
 export interface Embedder {
-  embed(text: string): number[];
+  /** `mode` matters for e5 models (query vs passage prefix); ignored by the hash embedder. */
+  embed(text: string, mode?: 'query' | 'passage'): number[] | Promise<number[]>;
 }
 export const EMBEDDER = Symbol('EMBEDDER');
 
@@ -29,6 +30,60 @@ export class HashEmbedder implements Embedder {
     }
     const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0));
     return norm === 0 ? v : v.map((x) => x / norm);
+  }
+}
+
+type Extractor = (
+  text: string,
+  opts: { pooling: 'mean'; normalize: boolean },
+) => Promise<{ data: ArrayLike<number> }>;
+export type ExtractorLoader = () => Promise<Extractor>;
+
+/** Loads the local multilingual-e5-small (quantised) from `modelDir`; never touches the network. */
+export function transformersLoader(modelDir: string, model = 'multilingual-e5-small'): ExtractorLoader {
+  return async () => {
+    const spec = '@huggingface/transformers';
+    const tf = (await import(/* @vite-ignore */ spec)) as {
+      env: { allowRemoteModels: boolean; allowLocalModels: boolean; localModelPath: string };
+      pipeline: (task: string, model: string, opts: { dtype: string }) => Promise<Extractor>;
+    };
+    tf.env.allowRemoteModels = false;
+    tf.env.allowLocalModels = true;
+    tf.env.localModelPath = modelDir;
+    return tf.pipeline('feature-extraction', model, { dtype: 'q8' });
+  };
+}
+
+/**
+ * Neural embedder (multilingual-e5-small, 384 dims). A load failure switches permanently to the hash
+ * fallback with a warning, so one process never mixes both vector kinds. Rebuild the docs after a switch.
+ */
+export class NeuralEmbedder implements Embedder {
+  private extractor: Promise<Extractor | null> | null = null;
+  private readonly fallback = new HashEmbedder();
+  constructor(
+    private readonly load: ExtractorLoader,
+    private readonly warn: (msg: string) => void = (m) => console.warn(m),
+  ) {}
+
+  /** True when the neural model is in use (after the first embed call). */
+  async isNeural(): Promise<boolean> {
+    return (await this.get()) !== null;
+  }
+
+  private get(): Promise<Extractor | null> {
+    this.extractor ??= this.load().catch((e: unknown) => {
+      this.warn(`Embedding-Modell nicht ladbar, Fallback auf HashEmbedder: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    return this.extractor;
+  }
+
+  async embed(text: string, mode: 'query' | 'passage' = 'passage'): Promise<number[]> {
+    const ex = await this.get();
+    if (!ex) return this.fallback.embed(text);
+    const out = await ex(`${mode}: ${text.slice(0, 2000)}`, { pooling: 'mean', normalize: true });
+    return Array.from(out.data);
   }
 }
 
