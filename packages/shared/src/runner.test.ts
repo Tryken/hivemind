@@ -110,7 +110,8 @@ describe('HIVE-69 tool filtering', () => {
     expect(rev).not.toContain('mcp__board__comment');
     expect(rev.some((t) => t.startsWith('mcp__codegraph'))).toBe(false);
     const dev = disallowedToolsFor('developer', true);
-    expect(dev.some((t) => t.startsWith('mcp__board__'))).toBe(false);
+    for (const t of boardToolNamesFor('developer')) expect(dev).not.toContain(t);
+    expect(dev).toContain('mcp__board__split_ticket');
     expect(dev).toContain('mcp__codegraph__codegraph_callers');
     expect(dev).not.toContain('mcp__codegraph__codegraph_explore');
     expect(disallowedToolsFor('consultant', false)).not.toContain('mcp__board__split_ticket');
