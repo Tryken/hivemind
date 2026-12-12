@@ -15,6 +15,7 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
+import type { RateWindow } from '@ab/shared';
 import { useHealth } from '../api/health';
 import { useQueue } from '../api/runs';
 import { AdminOnly } from '../auth/AdminOnly';
@@ -82,7 +83,47 @@ function DisabledItem({ label, icon, collapsed }: ItemProps) {
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
-/** 5h window: derived from the queue/limit state. */
+const WARN_AT = 80;
+const dayTime = (ms: number, weekday: boolean) =>
+  new Date(ms).toLocaleString('de-DE', { ...(weekday ? { weekday: 'short' as const } : {}), hour: '2-digit', minute: '2-digit' });
+
+/** HIVE-65: "5h-Fenster 42 %, neu ab 14:30"; reached windows keep the old limit text. */
+function windowLine(label: string, w: RateWindow, reached: boolean, until: string | null, weekday: boolean): string {
+  if (reached && until) return `${label}: Limit erreicht, weiter ab ${dayTime(new Date(until).getTime(), weekday)}`;
+  const pct = `${Math.round(w.utilization)} %`;
+  return w.resetsAt ? `${label} ${pct}, neu ab ${dayTime(w.resetsAt, weekday)}` : `${label} ${pct}`;
+}
+
+const barTone = (w: RateWindow, reached: boolean) => (reached ? 'bg-error' : w.utilization >= WARN_AT ? 'bg-wait' : 'bg-accent');
+
+function MiniBar({ w }: { w: RateWindow }) {
+  return (
+    <span aria-hidden className="h-1 w-5 overflow-hidden rounded-full bg-line">
+      <span className={`block h-full ${barTone(w, false)}`} style={{ width: `${Math.min(100, w.utilization)}%` }} />
+    </span>
+  );
+}
+
+function WindowRow({ label, w, reached, line }: { label: string; w: RateWindow; reached: boolean; line: string }) {
+  const warn = reached || w.utilization >= WARN_AT;
+  return (
+    <div className="flex flex-col gap-1" data-testid={`window-${label}`}>
+      <span className={`truncate ${warn ? 'text-wait' : ''}`}>{line}</span>
+      <span
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.min(100, Math.round(w.utilization))}
+        className="h-1 overflow-hidden rounded-full bg-line"
+      >
+        <span className={`block h-full ${barTone(w, reached)}`} style={{ width: `${Math.min(100, w.utilization)}%` }} />
+      </span>
+    </div>
+  );
+}
+
+/** 5h window and weekly budget: derived from the queue/limit state. */
 export function TokenWindow({ collapsed }: { collapsed: boolean }) {
   const { data, isPending, isError } = useQueue();
   const icon = <Gauge size={16} aria-hidden className="shrink-0" />;
@@ -100,13 +141,53 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
     tone = 'text-error';
   } else if (data.pausedReason === 'update') {
     text = 'Pausiert für Update';
-  } else if (data.pausedUntil) {
-    text = `Limit erreicht, weiter ab ${time(data.pausedUntil)}`;
+  } else if (data.pausedUntil && data.pausedReason !== 'budget') {
+    text = `${data.pausedReason === 'weekly' ? 'Wochenlimit' : 'Limit'} erreicht, weiter ab ${time(data.pausedUntil)}`;
     tone = 'text-wait';
   } else if (data.running === 0 && data.queued === 0) {
     text = 'Keine Läufe aktiv';
   } else {
     text = `${data.running} laufen, ${data.queued} wartend`;
+  }
+  if (!isError && data) {
+    const five = data.windows?.five_hour;
+    const week = data.windows?.seven_day;
+    if (five || week || data.pausedReason === 'budget') {
+      const rows: ReactNode[] = [];
+      const lines: string[] = [];
+      const fiveReached = data.pausedReason === 'limit';
+      const weekReached = data.pausedReason === 'weekly';
+      if (five) {
+        const l = windowLine('5h-Fenster', five, fiveReached, data.pausedUntil, false);
+        lines.push(l);
+        rows.push(<WindowRow key="5h" label="5h-Fenster" w={five} reached={fiveReached} line={l} />);
+      }
+      if (week) {
+        const l = windowLine('Woche', week, weekReached, data.pausedUntil, true);
+        lines.push(l);
+        rows.push(<WindowRow key="week" label="Woche" w={week} reached={weekReached} line={l} />);
+      }
+      const budget = data.pausedReason === 'budget' ? `Wochenbudget erreicht (${data.weeklyBudget ?? '?'} %), Agenten pausiert` : null;
+      if (budget) lines.push(budget);
+      const all = lines.join(', ');
+      if (collapsed) {
+        return (
+          <div role="status" title={all} className="flex flex-col items-center gap-1 px-2 text-[12px] text-ink-muted">
+            {icon}
+            <span className="sr-only">{all}</span>
+            {five && <MiniBar w={five} />}
+            {week && <MiniBar w={week} />}
+          </div>
+        );
+      }
+      return (
+        <div role="status" className="flex flex-col gap-1 px-2 text-[12px] text-ink-muted">
+          {rows}
+          {budget && <span className="text-wait">{budget}</span>}
+          {!budget && tone === 'text-wait' && !five && !week && <span className={tone}>{text}</span>}
+        </div>
+      );
+    }
   }
   return (
     <div

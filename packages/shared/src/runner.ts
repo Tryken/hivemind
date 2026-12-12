@@ -425,6 +425,40 @@ export class RunManager {
     return { accepted: true };
   }
 
+  /**
+   * HIVE-65: idle check of the rate windows via the experimental SDK usage call and report to the server.
+   * Never throws: the API may change or be missing. Returns the windows that were sent.
+   */
+  async pollUsage(): Promise<RateWindows | null> {
+    if (this.active.size > 0) return null;
+    try {
+      const windows = await this.fetchUsage();
+      if (!Object.keys(windows).length) return null;
+      await this.deps.request('usage.report', { windows });
+      return windows;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchUsage(): Promise<RateWindows> {
+    const sdk = await this.deps.sdk();
+    const idle = (async function* () {
+      await new Promise<void>(() => undefined); // keeps the input open, no turn is ever started
+    })();
+    const q = sdk.query({ prompt: idle as unknown as string, options: {} }) as unknown as {
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (o: { skipBehaviors: boolean }) => Promise<unknown>;
+      close?: () => void;
+    };
+    try {
+      const fn = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+      if (typeof fn !== 'function') return {};
+      return windowsFromUsage(await fn.call(q, { skipBehaviors: true }));
+    } finally {
+      q.close?.();
+    }
+  }
+
   /** `run.stop` handler */
   stop(params: unknown): { stopped: boolean } {
     const { runId } = z.object({ runId: z.string() }).parse(params);
@@ -440,8 +474,7 @@ export class RunManager {
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
     let resetsAt: number | undefined;
-    let limitedWindow: RateWindowKey | undefined;
-    let resultSeen = false;
+    let limitedWindow: RateWindowKey | undefined;    let resultSeen = false;
     let reply: string | undefined;
     let worktree: string | undefined;
     let lastStep: string | undefined;

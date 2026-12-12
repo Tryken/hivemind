@@ -186,6 +186,9 @@ const runner = new RunManager({
   },
 });
 
+// HIVE-65: every 15 minutes while idle, ask the SDK for the rate windows (experimental, errors are swallowed)
+setInterval(() => void runner.pollUsage(), 15 * 60_000).unref();
+
 function startTunnel() {
   tunnel?.stop();
   tunnel = null;

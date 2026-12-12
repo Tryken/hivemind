@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { SetUpdateWebhookInputSchema, type UpdateCheckError } from '@ab/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { SetUpdateWebhookInputSchema, SetWeeklyBudgetInputSchema, type UpdateCheckError } from '@ab/shared';
+import { runKeys, runsApi, useQueue } from '../api/runs';
 import { useIsAdmin, useMe } from '../api/auth';
 import { ApiError } from '../api/client';
 import { useHealth } from '../api/health';
@@ -269,6 +271,62 @@ function UpdateCard() {
   );
 }
 
+/** HIVE-65: agents stop starting from this weekly utilization; off by default */
+function WeeklyBudgetCard() {
+  const queue = useQueue();
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [value, setValue] = useState<string>();
+  const current = queue.data?.weeklyBudget ?? null;
+  const shown = value ?? (current === null ? '' : String(current));
+  const save = async (percent: number | null) => {
+    setBusy(true);
+    try {
+      client.setQueryData(runKeys.queue, await runsApi.setWeeklyBudget(percent));
+      setValue(undefined);
+      toast.success(percent === null ? 'Wochenbudget ist aus' : `Agenten pausieren ab ${percent} % Wochenauslastung`);
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = SetWeeklyBudgetInputSchema.safeParse({ percent: Number(shown) });
+    if (!parsed.success || shown.trim() === '') return toast.error('Prozentwert zwischen 1 und 100 angeben');
+    void save(parsed.data.percent);
+  };
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="weekly-budget-title">
+      <h2 id="weekly-budget-title" className="m-0 text-[15px] font-semibold text-ink">
+        Wochenbudget für Agenten
+      </h2>
+      {queue.isPending ? (
+        <Skeleton className="h-8 w-2/3" />
+      ) : queue.isError ? (
+        <ErrorState message={(queue.error as Error).message} onRetry={() => void queue.refetch()} />
+      ) : (
+        <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
+          <Field label="Agenten pausieren ab (% Wochenauslastung)" hint="Leer lassen oder entfernen: kein Budget. So bleibt für deine eigene Arbeit etwas übrig.">
+            <Input name="weeklyBudget" inputMode="numeric" value={shown} onChange={(e) => setValue(e.target.value)} />
+          </Field>
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" loading={busy}>
+              Budget speichern
+            </Button>
+            {current !== null && (
+              <Button disabled={busy} onClick={() => void save(null)}>
+                Budget entfernen
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /** HIVE-16: global server settings, admins only. The server enforces the role; this page is comfort. */
 export function ServerSettingsPage() {
   const me = useMe();
@@ -282,7 +340,10 @@ export function ServerSettingsPage() {
       {me.isPending ? (
         <Skeleton className="h-8 w-2/3" />
       ) : admin ? (
-        <UpdateCard />
+        <>
+          <WeeklyBudgetCard />
+          <UpdateCard />
+        </>
       ) : (
         <EmptyState icon={<span aria-hidden>🔒</span>} title="Nur für Admins" description="Server-Einstellungen darf nur ein Admin ändern." />
       )}

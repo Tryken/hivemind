@@ -34,6 +34,9 @@ export const runsApi = {
   pauseAll: (projectKey: string) => api<{ paused: true; stopped: number }>(`/projects/${projectKey}/pause-all`, { method: 'POST' }),
   resumeAll: (projectKey: string) => api<{ paused: false; resumed: number }>(`/projects/${projectKey}/resume-all`, { method: 'POST' }),
   queue: () => api<QueueState>('/queue'),
+  /** HIVE-65: `null` switches the weekly budget for agents off */
+  setWeeklyBudget: (percent: number | null) =>
+    api<QueueState>('/queue/weekly-budget', { method: 'PUT', body: { percent } }),
   active: () => api<ActiveRun[]>('/runs/active'),
   activity: (runId: string, q: { after?: number; before?: number; limit?: number } = {}) => {
     const qs = Object.entries(q)
