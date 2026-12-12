@@ -753,12 +753,12 @@ export class RunManager {
         call('board.set_points', a),
       ),
       sdk.tool(
-<<<<<<< HEAD
         'set_dependency',
         'This ticket waits for `blockedBy` (ticket key, same project, no cycles); remove=true lifts it. It starts only after the blocker is done and merged.',
         { blockedBy: s, remove: z.boolean().optional() },
         (a) => call('board.set_dependency', a),
-=======
+      ),
+      sdk.tool(
         'split_ticket',
         'Consultant only: split this ticket (estimated 13 points or more) into 2-10 sub-tickets. Each has title, description, points (1, 2, 3, 5, 8, 13) and optional dependsOn (0-based indexes of sub-tickets in this list that must be done first). Not possible if the ticket already has sub-tickets or is a sub-ticket itself.',
         {
@@ -772,7 +772,6 @@ export class RunManager {
           ),
         },
         (a) => call('board.split_ticket', a),
->>>>>>> origin/dev
       ),
       sdk.tool('move_status', 'Move the ticket to a board column by name.', { column: s }, (a) =>
         call('board.move_status', a),

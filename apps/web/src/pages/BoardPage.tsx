@@ -24,13 +24,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-<<<<<<< HEAD
-import { Archive, BookOpen, Lock, MessageSquare, Plus, Settings, Trash2 } from 'lucide-react';
+import { Archive, BookOpen, Lock, MessageSquare, Palette, Plus, Settings, Trash2 } from 'lucide-react';
 import { openBlockers, type AgentRun, type Board, type Column, type Ticket } from '@ab/shared';
-=======
-import { Archive, BookOpen, MessageSquare, Palette, Plus, Settings, Trash2 } from 'lucide-react';
-import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
->>>>>>> origin/dev
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';

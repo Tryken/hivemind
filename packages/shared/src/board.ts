@@ -123,13 +123,10 @@ export const TicketSchema = z.object({
   doneAt: iso.nullable().optional(),
   /** HIVE-3: set by the archive job; archived tickets are hidden from the board */
   archivedAt: iso.nullable().optional(),
-<<<<<<< HEAD
   /** HIVE-31: tickets this one waits for (all, with status); omitted where not loaded */
   blockedBy: z.array(TicketBlockerSchema).optional(),
-=======
   /** HIVE-39: id of the umbrella ticket this one was split off from */
   parentId: z.string().nullable().optional(),
->>>>>>> origin/dev
 });
 export type Ticket = z.infer<typeof TicketSchema>;
 

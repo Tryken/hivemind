@@ -3,13 +3,16 @@ import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-<<<<<<< HEAD
-import { attachmentUrl, openBlockers, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
-import { Dependencies } from '../components/Dependencies';
-=======
 import { Link } from 'react-router-dom';
-import { attachmentUrl, linkDesignRefs, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
->>>>>>> origin/dev
+import {
+  attachmentUrl,
+  linkDesignRefs,
+  openBlockers,
+  STORY_POINTS,
+  type Attachment,
+  type Board,
+} from '@ab/shared';
+import { Dependencies } from '../components/Dependencies';
 import {
   useAddComment,
   useDeleteTicket,
@@ -313,10 +316,7 @@ export function TicketPanel({
               ),
             )}
 
-<<<<<<< HEAD
-          <Dependencies ticketKey={t.key} />
-          <AgentRuns ticketId={t.id} ticketKey={t.key} blocked={openBlockers(t.blockedBy).length > 0} />
-=======
+<Dependencies ticketKey={t.key} />
           {detail.data.parentKey && (
             <p className="small m-0 text-ink-muted">
               Unter-Ticket von{' '}
@@ -369,8 +369,7 @@ export function TicketPanel({
             </section>
           )}
 
-          <AgentRuns ticketId={t.id} ticketKey={t.key} />
->>>>>>> origin/dev
+          <AgentRuns ticketId={t.id} ticketKey={t.key} blocked={openBlockers(t.blockedBy).length > 0} />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
