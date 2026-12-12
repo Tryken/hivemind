@@ -79,6 +79,29 @@ describe('Sidebar', () => {
     expect(await screen.findByText('Wochenbudget erreicht (70 %), Agenten pausiert')).toBeTruthy();
   });
 
+  it('shows the daily budget as third row, reached and overridden (HIVE-65)', async () => {
+    const daily = { enabled: true, allowance: 10, used: 4.5, base: 60, override: null, raisedBy: null };
+    const base = { pausedUntil: null, running: 0, queued: 0, weeklyBudget: 80, windows: { seven_day: { utilization: 64.5, resetsAt: null } } };
+    api(() => ({ ...base, daily }));
+    const a = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget 4,5 von 10 %')).toBeTruthy();
+    a.unmount();
+
+    api(() => ({ ...base, pausedUntil: '2026-01-06T23:00:00.000Z', pausedReason: 'daily', daily: { ...daily, used: 10 } }));
+    const b = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget erreicht, weiter ab 00:00')).toBeTruthy();
+    b.unmount();
+
+    api(() => ({ ...base, daily: { ...daily, override: 'raise', raisedBy: 5 } }));
+    const c = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget 4,5 von 15 %')).toBeTruthy();
+    c.unmount();
+
+    api(() => ({ ...base, daily: { ...daily, override: 'off' } }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Tagesbudget heute aus')).toBeTruthy();
+  });
+
   it('shows the windows with a tooltip when collapsed', async () => {
     useUi.setState({ sidebarCollapsed: true });
     api(() => ({

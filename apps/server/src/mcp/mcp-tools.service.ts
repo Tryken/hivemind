@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   AnswersSchema,
   CONNECTOR_AUTHOR,
+  DailyBudgetActionSchema,
   PrioritySchema,
   RunnableRoleSchema,
   StoryPointsSchema,
@@ -202,7 +203,19 @@ export class McpToolsService {
       },
       true,
     );
-    tool('queue_state', 'Warteschlange: laufende und wartende Agenten, Pause wegen 5h-Limit oder Update.', {}, () => this.queue.state(), true);
+    tool(
+      'queue_state',
+      'Warteschlange: laufende und wartende Agenten, Pause (5h-Limit, Wochenlimit, Wochenbudget, Tagesbudget, Update), 5h-/Wochen-Auslastung, Wochenobergrenze und Tagesbudget mit Übersteuerung.',
+      {},
+      () => this.queue.state(),
+      true,
+    );
+    tool(
+      'set_daily_budget',
+      'Tagesbudget der Agenten übersteuern: today_off (heute aus), raise (heute um percent Prozentpunkte anheben), reset (Übersteuerung zurücknehmen), disable/enable (Funktion ganz aus/an). Übersteuerungen gelten nur heute und werden im Verlauf vermerkt.',
+      { action: z.enum(['today_off', 'raise', 'reset', 'disable', 'enable']), percent: z.number().min(0.5).max(100).optional() },
+      (a) => this.queue.dailyOverride(DailyBudgetActionSchema.parse(a)),
+    );
     tool(
       'ask_orchestrator',
       'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',

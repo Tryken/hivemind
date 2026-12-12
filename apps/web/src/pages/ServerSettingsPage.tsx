@@ -2,7 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { SetUpdateWebhookInputSchema, SetWeeklyBudgetInputSchema, type UpdateCheckError } from '@ab/shared';
+import {
+  SetUpdateWebhookInputSchema,
+  SetWeeklyBudgetInputSchema,
+  type DailyBudgetAction,
+  type QueueState,
+  type UpdateCheckError,
+} from '@ab/shared';
 import { runKeys, runsApi, useQueue } from '../api/runs';
 import { useIsAdmin, useMe } from '../api/auth';
 import { ApiError } from '../api/client';
@@ -321,9 +327,79 @@ function WeeklyBudgetCard() {
               </Button>
             )}
           </div>
+          {current !== null && <DailyBudgetControls queue={queue.data} />}
         </form>
       )}
     </section>
+  );
+}
+
+/** HIVE-65: daily budget = (cap − total) ÷ days to reset; overrides hold for today only */
+function DailyBudgetControls({ queue }: { queue: QueueState }) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [raise, setRaise] = useState('');
+  const d = queue.daily;
+  const send = async (body: DailyBudgetAction, ok: string) => {
+    setBusy(true);
+    try {
+      client.setQueryData(runKeys.queue, await runsApi.dailyBudget(body));
+      toast.success(ok);
+    } catch (err) {
+      toast.error('Speichern fehlgeschlagen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  return (
+    <div className="flex flex-col gap-2" role="group" aria-label="Tagesbudget">
+      <h3 className="m-0 text-[13px] font-semibold text-ink">Tagesbudget</h3>
+      <p className="m-0 text-[13px] text-ink-muted">
+        {d === null || d === undefined
+          ? 'Sobald die Wochenauslastung bekannt ist, wird das Tagesbudget berechnet.'
+          : !d.enabled
+            ? 'Das Tagesbudget ist ausgeschaltet.'
+            : `Heute ${fmt(d.used)} von ${fmt(d.allowance + (d.override === 'raise' ? (d.raisedBy ?? 0) : 0))} % verbraucht${d.override === 'off' ? ' (heute übersteuert: aus)' : ''}.`}
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Button disabled={busy || !d?.enabled} onClick={() => void send({ action: 'today_off' }, 'Tagesbudget gilt heute nicht')}>
+          Für heute ausschalten
+        </Button>
+        <Input
+          aria-label="Prozentpunkte zum Anheben"
+          inputMode="decimal"
+          className="w-24"
+          value={raise}
+          onChange={(e) => setRaise(e.target.value)}
+        />
+        <Button
+          disabled={busy || !d?.enabled}
+          onClick={() => {
+            const percent = Number(raise.replace(',', '.'));
+            if (!(percent >= 0.5 && percent <= 100)) return toast.error('Prozentpunkte zwischen 0,5 und 100 angeben');
+            void send({ action: 'raise', percent }, `Tagesbudget heute um ${percent} % angehoben`);
+          }}
+        >
+          Für heute anheben
+        </Button>
+        {d?.override && (
+          <Button disabled={busy} onClick={() => void send({ action: 'reset' }, 'Übersteuerung zurückgenommen')}>
+            Übersteuerung zurücknehmen
+          </Button>
+        )}
+        <Button
+          disabled={busy}
+          onClick={() =>
+            void (d?.enabled === false
+              ? send({ action: 'enable' }, 'Tagesbudget ist an')
+              : send({ action: 'disable' }, 'Tagesbudget ist aus'))
+          }
+        >
+          {d?.enabled === false ? 'Tagesbudget einschalten' : 'Tagesbudget ausschalten'}
+        </Button>
+      </div>
+    </div>
   );
 }
 

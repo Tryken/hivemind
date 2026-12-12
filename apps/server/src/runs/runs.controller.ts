@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, Use
 import { z } from 'zod';
 import {
   AnswersSchema,
+  DailyBudgetActionSchema,
   RunnableRoleSchema,
   SetWeeklyBudgetInputSchema,
   type ActiveRun,
@@ -36,6 +37,12 @@ export class RunsController {
   @UseGuards(AdminGuard)
   weeklyBudget(@Body() body: unknown): Promise<QueueState> {
     return this.queue.setWeeklyBudget(parseBody(SetWeeklyBudgetInputSchema, body).percent);
+  }
+
+  @Put('queue/daily-budget')
+  @UseGuards(AdminGuard)
+  dailyBudget(@Body() body: unknown): Promise<QueueState> {
+    return this.queue.dailyOverride(parseBody(DailyBudgetActionSchema, body));
   }
 
   @Get('projects/:key/runs')

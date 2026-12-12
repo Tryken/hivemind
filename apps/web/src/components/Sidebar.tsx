@@ -152,6 +152,7 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
   if (!isError && data) {
     const five = data.windows?.five_hour;
     const week = data.windows?.seven_day;
+    const daily = data.daily?.enabled ? data.daily : null;
     if (five || week || data.pausedReason === 'budget') {
       const rows: ReactNode[] = [];
       const lines: string[] = [];
@@ -167,6 +168,20 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
         lines.push(l);
         rows.push(<WindowRow key="week" label="Woche" w={week} reached={weekReached} line={l} />);
       }
+      if (daily) {
+        const dailyReached = data.pausedReason === 'daily';
+        const allowance = daily.allowance + (daily.override === 'raise' ? (daily.raisedBy ?? 0) : 0);
+        const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+        const l =
+          daily.override === 'off'
+            ? 'Tagesbudget heute aus'
+            : dailyReached
+              ? 'Tagesbudget erreicht, weiter ab 00:00'
+              : `Tagesbudget ${fmt(daily.used)} von ${fmt(allowance)} %`;
+        const pseudo: RateWindow = { utilization: allowance > 0 ? (daily.used / allowance) * 100 : 100, resetsAt: null };
+        lines.push(l);
+        rows.push(<WindowRow key="daily" label="Tagesbudget" w={pseudo} reached={dailyReached} line={l} />);
+      }
       const budget = data.pausedReason === 'budget' ? `Wochenbudget erreicht (${data.weeklyBudget ?? '?'} %), Agenten pausiert` : null;
       if (budget) lines.push(budget);
       const all = lines.join(', ');
@@ -177,6 +192,7 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
             <span className="sr-only">{all}</span>
             {five && <MiniBar w={five} />}
             {week && <MiniBar w={week} />}
+            {daily && <MiniBar w={{ utilization: daily.allowance > 0 ? (daily.used / daily.allowance) * 100 : 100, resetsAt: null }} />}
           </div>
         );
       }

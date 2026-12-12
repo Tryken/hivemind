@@ -128,6 +128,7 @@ describe('QueueService edge cases', () => {
   it('skips queued runs whose project is gone', async () => {
     const { q, runs } = make(async () => ({}));
     (runs as unknown as { queued: () => Promise<object[]> }).queued = async () => [{ projectId: 'weg' }];
+    (q as unknown as { budgetLoaded: boolean }).budgetLoaded = true;
     (q as unknown as { db: object }).db = { select: () => ({ from: () => ({ where: async () => [] }) }) };
     await q.tick();
     expect(runs.claim).not.toHaveBeenCalled();
@@ -247,7 +248,7 @@ describe('QueueService edge cases', () => {
     await q.pause(null, 'update'); // second call is a no-op
     expect(notifications.create).toHaveBeenCalledTimes(1);
     expect(notifications.create).toHaveBeenCalledWith('limit', 'Warteschlange pausiert für das Server-Update', null);
-    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, weeklyBudget: null });
+    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, weeklyBudget: null, daily: null });
     const before = (r.queued as ReturnType<typeof vi.fn>).mock.calls.length;
     await q.tick();
     expect(r.queued).toHaveBeenCalledTimes(before); // the pass returned early, no run was looked at
@@ -344,8 +345,122 @@ describe('QueueService edge cases', () => {
       await q.reportWindows(week(90));
       expect(await q.weeklyBudget()).toBeNull();
       expect((await q.setWeeklyBudget(80)).pausedReason).toBe('budget');
-      expect(settings.saved).toEqual([{ id: 1, weeklyBudget: 80 }]);
+      expect(settings.saved[0]).toEqual({ id: 1, weeklyBudget: 80 });
       expect((await q.setWeeklyBudget(null)).pausedReason).toBeNull();
+    });
+  });
+
+  describe('daily budget (HIVE-65)', () => {
+    const DAY = 86_400_000;
+    const stub = (runs: unknown) => {
+      const r = runs as Record<string, unknown>;
+      r.queued = vi.fn(async () => []);
+      r.countAllRunning = vi.fn(async () => 0);
+    };
+    const week = (utilization: number, resetsAt: number | null = 2 * DAY) => ({ seven_day: { utilization, resetsAt } });
+    const midnight = (ms: number) => {
+      const d = new Date(ms);
+      d.setHours(24, 0, 0, 0);
+      return d.getTime();
+    };
+    const p = { machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, maxParallelAgents: 2 } as never;
+    const setup = (cap: number | null = 80) => {
+      const m = make(async () => ({}), { id: 'r' }, cap);
+      stub(m.runs);
+      return m;
+    };
+
+    it('computes (cap − total) ÷ days to reset, pauses until midnight once used up, resumes the next day', async () => {
+      const { q, runs, notifications } = setup();
+      await q.reportWindows(week(60));
+      expect((await q.state()).daily).toEqual({ enabled: true, allowance: 10, used: 0, base: 60, override: null, raisedBy: null });
+      await q.reportWindows(week(65));
+      expect((await q.state()).pausedReason).toBeNull();
+      await q.reportWindows(week(70));
+      await q.reportWindows(week(71));
+      expect(notifications.create).toHaveBeenCalledTimes(1);
+      expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('Tagesbudget erreicht'), null);
+      expect(await q.state()).toMatchObject({ pausedReason: 'daily', pausedUntil: new Date(midnight(0)).toISOString() });
+      expect(q.waitReason({ status: 'queued', role: 'developer' } as never, p, 0)).toBe('Tagesbudget erreicht, weiter ab 00:00');
+      const queued = (runs as unknown as { queued: ReturnType<typeof vi.fn> }).queued;
+      const before = queued.mock.calls.length;
+      await q.tick();
+      expect(queued).toHaveBeenCalledTimes(before);
+      // next day: new baseline 71, allowance (80 − 71) ÷ 1 day left
+      (q as unknown as { now: () => number }).now = () => DAY + 1;
+      expect(await q.state()).toMatchObject({ pausedReason: null, daily: { base: 71, used: 0 } });
+      await q.tick();
+      expect(queued.mock.calls.length).toBeGreaterThan(before);
+    });
+
+    it('lets the weekly cap win over the daily pause and spreads over 7 days without reset time', async () => {
+      const { q, notifications } = setup(70);
+      await q.reportWindows(week(20, null));
+      expect((await q.state()).daily?.allowance).toBeCloseTo(50 / 7);
+      await q.reportWindows(week(75, null));
+      expect((await q.state()).pausedReason).toBe('budget');
+      expect(notifications.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts a fresh baseline when the week turned over and never goes below zero', async () => {
+      const { q } = setup(50);
+      await q.reportWindows(week(60));
+      expect((await q.state()).daily).toMatchObject({ allowance: 0, base: 60 });
+      await q.reportWindows(week(5));
+      expect((await q.state()).daily).toMatchObject({ base: 5 });
+    });
+
+    it('overrides: today off, raise, reset, disable and enable are noted in the history', async () => {
+      const { q, notifications } = setup();
+      expect((await q.dailyOverride({ action: 'today_off' })).daily).toBeNull(); // nothing known yet
+      await q.reportWindows(week(60));
+      await q.reportWindows(week(70)); // used 10 of 10
+      expect((await q.state()).pausedReason).toBe('daily');
+      expect((await q.dailyOverride({ action: 'today_off' })).pausedReason).toBeNull();
+      expect(notifications.create).toHaveBeenCalledWith('limit', 'Tagesbudget für heute ausgeschaltet', null);
+      expect((await q.state()).daily?.override).toBe('off');
+      expect((await q.dailyOverride({ action: 'raise', percent: 5 })).pausedReason).toBeNull();
+      expect(notifications.create).toHaveBeenCalledWith('limit', 'Tagesbudget für heute um 5 % angehoben', null);
+      await q.reportWindows(week(76)); // 16 ≥ 15
+      expect((await q.state()).pausedReason).toBe('daily');
+      expect((await q.dailyOverride({ action: 'reset' })).daily).toMatchObject({ override: null, raisedBy: null });
+      expect((await q.dailyOverride({ action: 'disable' })).pausedReason).toBeNull();
+      expect(notifications.create).toHaveBeenCalledWith('limit', 'Tagesbudget ausgeschaltet', null);
+      expect((await q.state()).daily?.enabled).toBe(false);
+      expect((await q.dailyOverride({ action: 'enable' })).pausedReason).toBe('daily');
+      expect(notifications.create).toHaveBeenCalledWith('limit', 'Tagesbudget eingeschaltet', null);
+    });
+
+    it('an override of today ends with the day', async () => {
+      const { q } = setup();
+      await q.reportWindows(week(60));
+      await q.dailyOverride({ action: 'today_off' });
+      (q as unknown as { now: () => number }).now = () => DAY + 1;
+      expect((await q.state()).daily?.override).toBeNull();
+    });
+
+    it('persists the day and loads it again, ignoring broken data', async () => {
+      const a = setup();
+      await a.q.reportWindows(week(60));
+      const saved = a.settings.saved.at(-1) as { dailyEnabled: boolean; dailyState: string };
+      expect(JSON.parse(saved.dailyState)).toMatchObject({ base: 60, allowance: 10 });
+      const b = setup();
+      b.settings.rows = [{ v: 80, e: false, d: saved.dailyState }];
+      expect((await b.q.state()).daily).toBeNull(); // no weekly value yet after a restart
+      expect(await b.q.weeklyBudget()).toBe(80);
+      for (const d of ['{kaputt', '{"day":1}', null]) {
+        const c = setup();
+        c.settings.rows = [{ v: 80, d }];
+        await c.q.reportWindows(week(60));
+        expect((await c.q.state()).daily).toMatchObject({ enabled: true, base: 60 });
+      }
+    });
+
+    it('is off without a weekly cap', async () => {
+      const { q } = setup(null);
+      await q.reportWindows(week(99));
+      expect((await q.state()).daily).toBeNull();
+      expect((await q.state()).pausedReason).toBeNull();
     });
   });
 

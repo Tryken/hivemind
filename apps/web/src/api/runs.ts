@@ -7,6 +7,7 @@ import type {
   Answers,
   BoardEvent,
   Comment,
+  DailyBudgetAction,
   QueueState,
   RunActivity,
   RunnableRole,
@@ -37,6 +38,8 @@ export const runsApi = {
   /** HIVE-65: `null` switches the weekly budget for agents off */
   setWeeklyBudget: (percent: number | null) =>
     api<QueueState>('/queue/weekly-budget', { method: 'PUT', body: { percent } }),
+  /** HIVE-65: override the daily budget (today only, or switch the feature off/on) */
+  dailyBudget: (body: DailyBudgetAction) => api<QueueState>('/queue/daily-budget', { method: 'PUT', body }),
   active: () => api<ActiveRun[]>('/runs/active'),
   activity: (runId: string, q: { after?: number; before?: number; limit?: number } = {}) => {
     const qs = Object.entries(q)

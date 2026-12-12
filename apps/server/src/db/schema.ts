@@ -68,6 +68,9 @@ export const serverSettings = pgTable('server_settings', {
   autoUpdate: boolean('auto_update').notNull().default(false),
   /** HIVE-65: agents pause from this weekly utilization (percent); null = off */
   weeklyBudget: integer('weekly_budget'),
+  /** HIVE-65: daily budget switch (only effective with a weekly cap) and the day's baseline/override as JSON */
+  dailyEnabled: boolean('daily_enabled').notNull().default(true),
+  dailyState: text('daily_state'),
 });
 
 /** F-01, F-02 */

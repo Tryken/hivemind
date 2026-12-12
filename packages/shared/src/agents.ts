@@ -267,15 +267,41 @@ export type RunFinished = z.infer<typeof RunFinishedSchema>;
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
   /** why the queue is paused; `update` has no end (pausedUntil stays null) */
-  pausedReason: z.enum(['limit', 'weekly', 'budget', 'update']).nullable().optional(),
+  pausedReason: z.enum(['limit', 'weekly', 'budget', 'daily', 'update']).nullable().optional(),
   running: z.number().int(),
   queued: z.number().int(),
   /** HIVE-65: last known rate windows of the Claude account */
   windows: RateWindowsSchema.optional(),
-  /** HIVE-65: agents pause from this weekly percentage on; null = off */
+  /** HIVE-65: agents pause from this weekly percentage on (weekly cap); null = off */
   weeklyBudget: z.number().int().min(1).max(100).nullable().optional(),
+  /** HIVE-65: daily budget derived from the weekly cap; null while the cap is off or no weekly value is known */
+  daily: z
+    .object({
+      /** false = feature switched off completely */
+      enabled: z.boolean(),
+      /** percentage points of weekly utilization agents may use today (incl. a raise) */
+      allowance: z.number(),
+      /** percentage points used since the start of the day */
+      used: z.number(),
+      /** weekly utilization at the start of the day */
+      base: z.number(),
+      /** today's override: `off` = no daily limit today, `raise` = allowance raised by `raisedBy` */
+      override: z.enum(['off', 'raise']).nullable(),
+      raisedBy: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type QueueState = z.infer<typeof QueueStateSchema>;
+/** HIVE-65: override of the daily budget (UI and connector); `off`/`raise` hold for today only */
+export const DailyBudgetActionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('today_off') }),
+  z.object({ action: z.literal('raise'), percent: z.number().min(0.5).max(100) }),
+  z.object({ action: z.literal('reset') }),
+  z.object({ action: z.literal('disable') }),
+  z.object({ action: z.literal('enable') }),
+]);
+export type DailyBudgetAction = z.infer<typeof DailyBudgetActionSchema>;
 /** HIVE-65: `percent: null` switches the weekly budget off */
 export const SetWeeklyBudgetInputSchema = z.object({ percent: z.number().int().min(1).max(100).nullable() });
 

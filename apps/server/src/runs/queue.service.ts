@@ -6,6 +6,7 @@ import {
   RunStartSchema,
   ticketBranch,
   type BoardEvent,
+  type DailyBudgetAction,
   type QueueState,
   type RateWindows,
   type RunStart,
@@ -25,7 +26,26 @@ import { ServerRunnerService } from './server-runner.service';
 export const IN_PROGRESS_COLUMN = 'In Arbeit';
 export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
-export type PauseReason = 'limit' | 'weekly' | 'budget' | 'update';
+export type PauseReason = 'limit' | 'weekly' | 'budget' | 'daily' | 'update';
+
+/** HIVE-65: baseline of the current day for the daily budget (persisted as JSON) */
+interface DayState {
+  day: string;
+  base: number;
+  allowance: number;
+  override: 'off' | 'raise' | null;
+  raisedBy: number | null;
+}
+
+function parseDay(raw: string | null | undefined): DayState | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as DayState;
+    return typeof v.day === 'string' && typeof v.base === 'number' && typeof v.allowance === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * F-13 queue. One pass ("tick") hands queued runs to their project's machine while the project is not
@@ -48,6 +68,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private budgetValue: number | null = null;
   private budgetLoaded = false;
   private budgetNotified = false;
+  private dailyEnabled = true;
+  private day: DayState | null = null;
+  private dailyNotified = false;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -75,24 +98,122 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   async state(): Promise<QueueState> {
     const queued = await this.runs.queued();
     const running = await this.runs.countAllRunning();
-    const budget = this.budgetPausedUntil();
+    const weeklyBudget = await this.weeklyBudget();
+    await this.rollDay();
+    const budget = this.budgetPausedUntil() ?? this.dailyPausedUntil();
     return {
       pausedUntil: this.pausedIso() ?? (budget === null ? null : new Date(budget).toISOString()),
       pausedReason: this.pausedReason(),
       running,
       queued: queued.length,
       windows: this.windows,
-      weeklyBudget: await this.weeklyBudget(),
+      weeklyBudget,
+      daily: this.dailyView(),
     };
   }
 
-  /** HIVE-65: the weekly share agents may use (percent), null = no budget. Cached; loaded once from the settings. */
+  /** HIVE-65: the weekly cap agents may use (percent), null = no budget. Cached; loaded once from the settings. */
   async weeklyBudget(): Promise<number | null> {
     if (this.budgetLoaded) return this.budgetValue;
-    const [row] = await this.db.select({ v: serverSettings.weeklyBudget }).from(serverSettings);
+    const [row] = await this.db
+      .select({ v: serverSettings.weeklyBudget, e: serverSettings.dailyEnabled, d: serverSettings.dailyState })
+      .from(serverSettings);
     this.budgetValue = row?.v ?? null;
+    this.dailyEnabled = row?.e ?? true;
+    this.day = parseDay(row?.d);
     this.budgetLoaded = true;
     return this.budgetValue;
+  }
+
+  private async persistDaily(): Promise<void> {
+    const dailyState = this.day ? JSON.stringify(this.day) : null;
+    await this.db
+      .insert(serverSettings)
+      .values({ id: 1, dailyEnabled: this.dailyEnabled, dailyState })
+      .onConflictDoUpdate({ target: serverSettings.id, set: { dailyEnabled: this.dailyEnabled, dailyState } });
+  }
+
+  private localDay(): string {
+    const d = new Date(this.now());
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  }
+
+  /** epoch ms of the next 00:00 local time */
+  private nextMidnight(): number {
+    const d = new Date(this.now());
+    d.setHours(24, 0, 0, 0);
+    return d.getTime();
+  }
+
+  /**
+   * HIVE-65: at the first weekly value of a new day (or after the week turned over) the baseline and today's allowance
+   * are fixed: (weekly cap − current total) ÷ days until the reset. Private use shrinks the allowance automatically.
+   */
+  private liveWeek() {
+    const week = this.windows.seven_day;
+    return week && (week.resetsAt === null || week.resetsAt > this.now()) ? week : undefined; // stale: the week has turned over
+  }
+
+  private async rollDay(): Promise<void> {
+    const week = this.liveWeek();
+    if (this.budgetValue === null || !week) return;
+    const today = this.localDay();
+    if (this.day && this.day.day === today && week.utilization >= this.day.base) return;
+    const left = week.resetsAt === null ? 7 : Math.max(1, Math.ceil((week.resetsAt - this.now()) / 86_400_000));
+    const allowance = Math.max(0, (this.budgetValue - week.utilization) / left);
+    this.day = { day: today, base: week.utilization, allowance, override: null, raisedBy: null };
+    this.dailyNotified = false;
+    await this.persistDaily();
+  }
+
+  /** epoch ms (next midnight) until which the daily budget holds agents back; null when off or not used up. */
+  private dailyPausedUntil(): number | null {
+    const d = this.day;
+    const week = this.liveWeek();
+    if (!this.dailyEnabled || this.budgetValue === null || !d || !week || d.override === 'off') return null;
+    const allowance = d.allowance + (d.override === 'raise' ? (d.raisedBy ?? 0) : 0);
+    return week.utilization - d.base >= allowance ? this.nextMidnight() : null;
+  }
+
+  private dailyView(): QueueState['daily'] {
+    const d = this.day;
+    const week = this.liveWeek();
+    if (this.budgetValue === null || !d || !week) return null;
+    return {
+      enabled: this.dailyEnabled,
+      allowance: d.allowance,
+      used: Math.max(0, week.utilization - d.base),
+      base: d.base,
+      override: d.override,
+      raisedBy: d.raisedBy,
+    };
+  }
+
+  /** HIVE-65: override of the daily budget. `today_off`/`raise` hold for today only; every change is noted in the history. */
+  async dailyOverride(a: DailyBudgetAction): Promise<QueueState> {
+    await this.weeklyBudget();
+    await this.rollDay();
+    const note = async (text: string) => this.notifications.create('limit', text, null);
+    if (a.action === 'disable' || a.action === 'enable') {
+      this.dailyEnabled = a.action === 'enable';
+      await note(this.dailyEnabled ? 'Tagesbudget eingeschaltet' : 'Tagesbudget ausgeschaltet');
+    } else if (this.day) {
+      if (a.action === 'today_off') {
+        this.day = { ...this.day, override: 'off', raisedBy: null };
+        await note('Tagesbudget für heute ausgeschaltet');
+      } else if (a.action === 'raise') {
+        this.day = { ...this.day, override: 'raise', raisedBy: a.percent };
+        await note(`Tagesbudget für heute um ${a.percent} % angehoben`);
+      } else {
+        this.day = { ...this.day, override: null, raisedBy: null };
+        await note('Übersteuerung des Tagesbudgets zurückgenommen');
+      }
+    }
+    await this.persistDaily();
+    await this.evaluateBudget();
+    await this.publishState();
+    await this.tick();
+    return this.state();
   }
 
   async setWeeklyBudget(percent: number | null): Promise<QueueState> {
@@ -102,6 +223,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       .onConflictDoUpdate({ target: serverSettings.id, set: { weeklyBudget: percent } });
     this.budgetValue = percent;
     this.budgetLoaded = true;
+    this.day = null; // a new cap changes today's allowance: recompute from the current level
+    await this.rollDay();
     await this.evaluateBudget();
     await this.publishState();
     await this.tick();
@@ -114,6 +237,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (JSON.stringify(merged) === JSON.stringify(this.windows)) return;
     this.windows = merged;
     await this.weeklyBudget();
+    await this.rollDay();
     await this.evaluateBudget();
     await this.publishState();
   }
@@ -132,6 +256,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       this.budgetNotified = true;
       await this.notifications.create('limit', `Wochenbudget für Agenten erreicht (${this.budgetValue} %), Warteschlange pausiert`, null);
     } else if (!active) this.budgetNotified = false;
+    const daily = this.dailyPausedUntil() !== null;
+    if (daily && !active && !this.dailyNotified) {
+      this.dailyNotified = true;
+      await this.notifications.create('limit', 'Tagesbudget erreicht, Warteschlange pausiert bis 00:00', null);
+    }
   }
 
   /**
@@ -170,6 +299,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (this.pausedUntil !== null && this.now() < this.pausedUntil)
       return `${this.limitKind === 'weekly' ? 'Wochenlimit' : '5h-Limit'}, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
     if (this.budgetPausedUntil() !== null) return `Wochenbudget (${this.budgetValue} %) erreicht`;
+    if (this.dailyPausedUntil() !== null) return 'Tagesbudget erreicht, weiter ab 00:00';
     const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'designer';
     if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
     if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
@@ -211,6 +341,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     }
     await this.weeklyBudget();
     if (this.budgetPausedUntil() !== null) return;
+    await this.rollDay();
+    if (this.dailyPausedUntil() !== null) return;
     const running = new Map<string, number>();
     for (const run of await this.runs.queued()) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
@@ -362,7 +494,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private pausedReason(): PauseReason | null {
     if (this.pausedForUpdate) return 'update';
     if (this.pausedUntil !== null) return this.limitKind;
-    return this.budgetPausedUntil() !== null ? 'budget' : null;
+    if (this.budgetPausedUntil() !== null) return 'budget';
+    return this.dailyPausedUntil() !== null ? 'daily' : null;
   }
 
   private pausedIso(): string | null {
