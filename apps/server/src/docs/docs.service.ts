@@ -1,5 +1,15 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { DOC_LIMITS, type DocHit, type RecordDecisionInput } from '@ab/shared';
+import { DOC_LIMITS, type DocHit, type RecordDecisionInput, type TocResult } from '@ab/shared';
+import {
+  GENERAL_TOPIC,
+  PROJECT_NODE_ID,
+  buildToc,
+  subtopicId,
+  topicId,
+  topicOfPath,
+  topicOfPaths,
+  topicPathOf,
+} from './topic-map';
 import { randomBytes } from 'node:crypto';
 import { DocGraphRepository, GRAPH, type GraphPort, type Neighbour, type NodeRow } from './doc-graph.repository';
 import { cosine, EMBEDDER, type Embedder } from './embedder';
@@ -16,6 +26,8 @@ const slug = (s: string) =>
 
 export interface ExpandResult {
   node: NodeRow;
+  /** titles from the topic down to the node's parent */
+  topicPath: string[];
   related: (Omit<Neighbour, 'text' | 'path'> & { path?: string })[];
 }
 
@@ -55,22 +67,44 @@ export class DocsService implements OnModuleInit {
     return this.schemaPending;
   }
 
-  /** Entry points: top-k by vector similarity, summaries only. */
+  /**
+   * HIVE-71: makes sure Project → Topic → Subtopic exist (PART_OF) and returns the subtopic id.
+   * `key` keeps subtopics apart that share a title (e.g. files with the same name in different folders).
+   */
+  async ensureSubtopic(projectId: string, topic: string, name: string, key: string = name): Promise<string> {
+    const tid = topicId(topic);
+    const sid = subtopicId(topic, key);
+    await this.repo.upsertNode(projectId, { kind: 'Project', id: PROJECT_NODE_ID, title: 'Projekt' });
+    await this.repo.upsertNode(projectId, { kind: 'Topic', id: tid, title: topic });
+    await this.repo.upsertNode(projectId, { kind: 'Topic', id: sid, title: name });
+    await this.repo.link(projectId, tid, 'PART_OF', PROJECT_NODE_ID);
+    await this.repo.link(projectId, sid, 'PART_OF', tid);
+    return sid;
+  }
+
+  /** HIVE-71: table of contents, topic tree cut at `depth` (1 = topics only). */
+  async toc(projectId: string, depth = 2): Promise<TocResult> {
+    return buildToc(await this.repo.partOf(projectId), Math.min(4, Math.max(1, depth)));
+  }
+
+  /** Entry points: top-k by vector similarity, summaries only, with their topic path. */
   async search(projectId: string, query: string, limit: number = DOC_LIMITS.defaultK): Promise<DocHit[]> {
     const q = this.embedder.embed(query);
     const rows = await this.repo.embedded(projectId);
-    return rows
+    const top = rows
       .map((r) => ({ r, score: cosine(q, r.embedding) }))
       .filter((x) => x.score > 0.05)
       .sort((a, b) => b.score - a.score)
-      .slice(0, Math.min(limit, DOC_LIMITS.topK))
-      .map(({ r, score }) => ({
-        id: r.id,
-        kind: r.kind,
-        title: r.title,
-        summary: clip(r.summary, DOC_LIMITS.summaryChars),
-        score: Math.round(score * 1000) / 1000,
-      }));
+      .slice(0, Math.min(limit, DOC_LIMITS.topK));
+    const tree = top.length ? await this.repo.partOf(projectId) : [];
+    return top.map(({ r, score }) => ({
+      id: r.id,
+      kind: r.kind,
+      title: r.title,
+      summary: clip(r.summary, DOC_LIMITS.summaryChars),
+      score: Math.round(score * 1000) / 1000,
+      path: topicPathOf(tree, r.id),
+    }));
   }
 
   /** One level deeper: the node's text (capped) and its direct neighbours. */
@@ -79,6 +113,7 @@ export class DocsService implements OnModuleInit {
     if (!node) return null;
     const related = await this.repo.neighbours(projectId, id, DOC_LIMITS.neighbours);
     return {
+      topicPath: topicPathOf(await this.repo.partOf(projectId), id),
       node: { ...node, text: clip(node.text, DOC_LIMITS.textChars), summary: clip(node.summary, DOC_LIMITS.summaryChars) },
       related: related.map(({ text: _t, ...r }) => ({ ...r, summary: clip(r.summary, DOC_LIMITS.summaryChars) })),
     };
@@ -91,6 +126,13 @@ export class DocsService implements OnModuleInit {
       const path = f.path.replace(/\\/g, '/');
       await this.repo.deleteSectionsOf(projectId, path);
       const sections = splitMarkdown(path, f.content);
+      // HIVE-71: file = subtopic of its topic, top-level headings hang below it
+      const sub = await this.ensureSubtopic(
+        projectId,
+        topicOfPath(path) ?? GENERAL_TOPIC,
+        path.split('/').pop()!.replace(/\.md$/i, ''),
+        path,
+      );
       for (const s of sections) {
         const summary = clip(s.text.replace(/\s+/g, ' '), DOC_LIMITS.summaryChars);
         await this.repo.upsertNode(projectId, {
@@ -103,6 +145,7 @@ export class DocsService implements OnModuleInit {
           embedding: this.embedder.embed(`${s.title}\n${s.text}`),
         });
         if (s.parentId) await this.repo.link(projectId, s.id, 'BELONGS_TO', s.parentId);
+        await this.repo.link(projectId, s.id, 'PART_OF', s.parentId ?? sub);
         count++;
       }
     }
@@ -121,6 +164,9 @@ export class DocsService implements OnModuleInit {
       text: doc.text,
       embedding: this.embedder.embed(`${doc.title}\n${doc.text}`),
     });
+    // HIVE-71: mechanical topic from the affected paths, unclear → „Allgemein“
+    const topic = topicOfPaths(input.affectedFiles);
+    await this.repo.link(projectId, id, 'PART_OF', await this.ensureSubtopic(projectId, topic, 'Tickets'));
     for (const name of doc.featureIds) {
       const fid = `feat:${slug(name)}`;
       await this.repo.upsertNode(projectId, { kind: 'Feature', id: fid, title: name, summary: name, embedding: this.embedder.embed(name) });
@@ -146,6 +192,8 @@ export class DocsService implements OnModuleInit {
       text: input.summary,
       embedding: this.embedder.embed(text),
     });
+    const topic = topicOfPaths(input.symbols.map((s) => s.path));
+    await this.repo.link(projectId, id, 'PART_OF', await this.ensureSubtopic(projectId, topic, 'Entscheidungen'));
     const ticketId = `ticket:${ticketKey}`;
     // never overwrite a ticket doc entry (HIVE-58) with an empty placeholder
     if (!(await this.repo.node(projectId, ticketId)))

@@ -382,6 +382,7 @@ const ORCHESTRATOR_TOOLS = [
   'stop_agent',
   'search_docs',
   'expand_doc',
+  'doc_toc',
 ];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
@@ -953,6 +954,12 @@ export class RunManager {
         'Load one entry from search_docs: its text and direct neighbours (features, tickets, code symbols, decisions).',
         { id: s },
         (a) => call('docs.expand', a),
+      ),
+      sdk.tool(
+        'doc_toc',
+        'Table of contents of the project docs as topic tree (topic, subtopic, entry) with entry counts; depth 1-4 (default 2).',
+        { depth: z.number().int().min(1).max(4).optional() },
+        (a) => call('docs.toc', a),
       ),
     ];
   }

@@ -737,6 +737,7 @@ describe('RunManager orchestrator', () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
+        'doc_toc',
         'expand_doc',
         'get_ticket',
         'list_attachments',

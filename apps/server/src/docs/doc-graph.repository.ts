@@ -1,4 +1,5 @@
 import type { DecisionItem, DocEdgeKind, DocNodeKind } from '@ab/shared';
+import type { PartOfRow } from './topic-map';
 
 export type Row = Record<string, unknown>;
 
@@ -9,7 +10,7 @@ export interface GraphPort {
 export const GRAPH = Symbol('GRAPH');
 
 export interface NodeInput {
-  kind: DocNodeKind | 'CodeSymbol';
+  kind: DocNodeKind | 'CodeSymbol' | 'Topic' | 'Project';
   id: string;
   title: string;
   summary?: string;
@@ -37,8 +38,9 @@ export interface EmbeddedRow {
   embedding: number[];
 }
 
-const KINDS = new Set(['Feature', 'Decision', 'Ticket', 'DocSection', 'CodeSymbol']);
-const EDGES = new Set<string>(['AFFECTS', 'SUPERSEDES', 'BELONGS_TO', 'REFERS_TO_CODE']);
+const LABELS = ['Feature', 'Decision', 'Ticket', 'DocSection', 'CodeSymbol', 'Topic', 'Project'];
+const KINDS = new Set(LABELS);
+const EDGES = new Set<string>(['AFFECTS', 'SUPERSEDES', 'BELONGS_TO', 'REFERS_TO_CODE', 'PART_OF']);
 const SCOPE = 'projectId: $projectId';
 
 /**
@@ -79,7 +81,7 @@ export class DocGraphRepository {
 
   /** Constraints and indexes (idempotent). Schema statements are the only ones without projectId patterns. */
   async ensureSchema(): Promise<void> {
-    const stmts = ['Feature', 'Decision', 'Ticket', 'DocSection', 'CodeSymbol'].flatMap((l) => [
+    const stmts = LABELS.flatMap((l) => [
       `CREATE CONSTRAINT ${l.toLowerCase()}_uid IF NOT EXISTS FOR (n:${l}) REQUIRE n.uid IS UNIQUE`,
       `CREATE INDEX ${l.toLowerCase()}_project IF NOT EXISTS FOR (n:${l}) ON (n.projectId)`,
     ]);
@@ -145,6 +147,17 @@ export class DocGraphRepository {
       { uid: `${projectId}:${id}`, limit },
     );
     return rows.map((r) => ({ ...toNode(r), relation: str(r.relation), direction: r.out ? 'out' : 'in' }));
+  }
+
+  /** HIVE-71: all PART_OF edges (child → parent) of the topic tree, entries in id order. */
+  async partOf(projectId: string): Promise<PartOfRow[]> {
+    const rows = await this.exec(
+      projectId,
+      `MATCH (c {projectId: $projectId})-[r:PART_OF {projectId: $projectId}]->(p {projectId: $projectId}) ` +
+        `RETURN c.id AS id, labels(c)[0] AS kind, c.title AS title, p.id AS parent ORDER BY c.id LIMIT $limit`,
+      { limit: 50000 },
+    );
+    return rows.map((r) => ({ id: str(r.id), kind: str(r.kind), title: str(r.title), parent: str(r.parent) }));
   }
 
   /** Decision nodes with their ticket key and referenced code symbols (F-22). */

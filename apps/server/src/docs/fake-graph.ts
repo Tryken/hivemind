@@ -45,6 +45,15 @@ export class FakeGraph implements GraphPort {
       return [];
     }
     const row = (n: N): Row => ({ ...n.props, kind: n.kind });
+    if (statement.includes('p.id AS parent')) {
+      const out: Row[] = [];
+      for (const e of this.edges.filter((x) => x.type === 'PART_OF' && x.projectId === pid)) {
+        const c = mine.find((x) => x.uid === e.from);
+        const par = mine.find((x) => x.uid === e.to);
+        if (c && par) out.push({ ...row(c), parent: par.props.id });
+      }
+      return out.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    }
     if (statement.includes('startNode')) {
       const out: Row[] = [];
       for (const e of this.edges.filter((x) => x.projectId === pid)) {
