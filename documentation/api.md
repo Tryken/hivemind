@@ -83,7 +83,7 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 | `GET /projects/:key/docs/search?q=` | `{ hits, stub }`. **Platzhalter:** `hits` ist leer und `stub` true, bis F-21 angebunden ist |
 | `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt |
 
-Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
+Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.read_ticket` (Werkzeug `get_ticket`, `full` für den ganzen Verlauf), `board.edit_ticket` (Werkzeug `update_ticket`, Felder wie `PATCH /tickets/:key`, nur eigenes Projekt), `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
 
 ## Agenten live (HIVE-24)
 

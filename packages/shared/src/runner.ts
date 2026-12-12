@@ -298,6 +298,8 @@ export function contextBreakdown(p: { systemPrompt: string; prompt: string }, to
 const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
+  'get_ticket',
+  'update_ticket',
   'create_tickets',
   'start_agent',
   'stop_agent',
@@ -634,6 +636,25 @@ export class RunManager {
         'List attachment metadata (id, file name, type, ref) of a ticket. Never returns bytes.',
         { ticket: s },
         (a) => call('board.list_attachments', a),
+      ),
+      sdk.tool(
+        'get_ticket',
+        'Read a ticket of this project: title, column, acceptance criteria (checklist), last comment, attachment references (no content). full=true adds the full comment history.',
+        { ticket: s.describe('Ticket key, e.g. HIVE-32'), full: z.boolean().optional() },
+        (a) => call('board.read_ticket', a),
+      ),
+      sdk.tool(
+        'update_ticket',
+        'Change a ticket of this project. At least one field besides ticket is required: title, description, priority (1 urgent … 4 low), storyPoints (1,2,3,5,8,13 or null), assignedRole (consultant, developer, reviewer or null).',
+        {
+          ticket: s.describe('Ticket key, e.g. HIVE-32'),
+          title: s.optional(),
+          description: s.optional(),
+          priority: z.number().optional(),
+          storyPoints: z.number().nullable().optional(),
+          assignedRole: s.nullable().optional(),
+        },
+        (a) => call('board.edit_ticket', a),
       ),
       sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
         call('board.create_tickets', a),
