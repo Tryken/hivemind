@@ -366,6 +366,25 @@ describe('RunManager', () => {
     expect(s.changes.at(-1)).toBe(0);
   });
 
+  it('HIVE-59: stop during setup aborts the setup (process tree) and leaves no checkpoint pending', async () => {
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const checkpoint = vi.fn(async () => ({ files: [], pushed: false }));
+    (s.deps as Record<string, unknown>).checkpoint = checkpoint;
+    let killed = false;
+    s.deps.ensureWorktree.mockImplementation(
+      (_r: string, _b: string, _base: string, _n?: (t: string) => void, signal?: AbortSignal) =>
+        new Promise<string>((_res, rej) => signal?.addEventListener('abort', () => ((killed = true), rej(new Error('abgebrochen'))))),
+    );
+    s.mgr.start(start({ role: 'developer' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s.mgr.stop({ runId: 'r1' })).toEqual({ stopped: true });
+    expect((await s.finished).status).toBe('stopped');
+    expect(killed).toBe(true);
+    expect(checkpoint).not.toHaveBeenCalled();
+  });
+
   it('untilAborted passes results, errors and rejects on an already aborted signal', async () => {
     const c = new AbortController();
     await expect(untilAborted(Promise.resolve(1), c.signal)).resolves.toBe(1);

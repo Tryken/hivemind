@@ -150,8 +150,9 @@ const REASON: Record<string, string> = {
 };
 
 /** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
-export function handoverComment(status: string, error: string | undefined, cp: Checkpoint): string {
-  const lines = [`${HANDOVER_MARKER} ${REASON[status] ?? 'Der Lauf wurde unterbrochen.'}`];
+export function handoverComment(status: string, error: string | undefined, cp: Checkpoint, byUser = false): string {
+  const reason = byUser && status === 'stopped' ? 'Der Lauf wurde angehalten (Alle anhalten).' : REASON[status];
+  const lines = [`${HANDOVER_MARKER} ${reason ?? 'Der Lauf wurde unterbrochen.'}`];
   if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
   const files = cp.files.slice(0, 15);
   lines.push(

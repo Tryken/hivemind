@@ -256,7 +256,7 @@ export class McpToolsService {
     });
     tool(
       'pause_all',
-      'Alle anhalten (z. B. vor einem Deploy): pausiert das Projekt und stoppt alle laufenden Agenten mit Zwischenstand (WIP-Commit auf den Ticket-Branch, Übergabe-Kommentar). Sie bleiben angehalten, bis resume_all läuft.',
+      'Alle anhalten (z. B. vor einem Deploy): pausiert das Projekt und stoppt alle laufenden Agenten mit Zwischenstand (WIP-Commit auf den Ticket-Branch, Übergabe-Kommentar; Server-Läufe haben keinen Worktree und starten beim Fortsetzen neu). Sie bleiben angehalten, bis resume_all läuft.',
       { project: projectArg },
       async (a) => {
         const p = await this.project(who, a.project);
