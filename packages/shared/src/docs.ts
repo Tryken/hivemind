@@ -74,6 +74,62 @@ export const DocHitSchema =z.object({
 });
 export type DocHit = z.infer<typeof DocHitSchema>;
 
+// ---------- topic tree, table of contents (HIVE-70) ----------
+export const TOPIC_NODE_TYPES = ['project', 'topic', 'subtopic', 'entry'] as const;
+export type TopicNodeType = (typeof TOPIC_NODE_TYPES)[number];
+
+/** Kind of an entry: doc section, ticket or decision. */
+export const TOPIC_ENTRY_KINDS = ['DocSection', 'Ticket', 'Decision'] as const;
+export type TopicEntryKind = (typeof TOPIC_ENTRY_KINDS)[number];
+
+export interface TopicNode {
+  id: string;
+  type: TopicNodeType;
+  title: string;
+  /** Only for `entry` nodes. */
+  entryKind?: TopicEntryKind;
+  /** Number of entries below this node (an entry counts 1). */
+  count: number;
+  children: TopicNode[];
+}
+
+export const TopicNodeSchema: z.ZodType<TopicNode> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    type: z.enum(TOPIC_NODE_TYPES),
+    title: z.string(),
+    entryKind: z.enum(TOPIC_ENTRY_KINDS).optional(),
+    count: z.number().int().min(0),
+    children: z.array(TopicNodeSchema),
+  }),
+);
+
+export const TocQuerySchema = z.object({ depth: z.coerce.number().int().min(1).max(4).default(2) });
+export type TocQuery = z.infer<typeof TocQuerySchema>;
+
+/** TOC response: topic tree cut at `depth` (1 = topics only). */
+export const TocResultSchema = z.object({
+  depth: z.number().int().min(1).max(4),
+  /** Total number of entries in the project. */
+  total: z.number().int().min(0),
+  topics: z.array(TopicNodeSchema),
+});
+export type TocResult = z.infer<typeof TocResultSchema>;
+
+/** Search hit with topic path (titles from topic down to the hit's parent) and score. */
+export const TopicHitSchema = z.object({
+  id: z.string(),
+  kind: z.enum(DOC_NODE_KINDS),
+  title: z.string(),
+  summary: z.string(),
+  path: z.array(z.string()),
+  score: z.number(),
+});
+export type TopicHit = z.infer<typeof TopicHitSchema>;
+
+export const TopicSearchResultSchema = z.object({ hits: z.array(TopicHitSchema) });
+export type TopicSearchResult = z.infer<typeof TopicSearchResultSchema>;
+
 // ---------- docs view (HIVE-10) ----------
 export const DocsProjectDocSchema = z.object({ projectDoc: z.string() });
 export type DocsProjectDoc = z.infer<typeof DocsProjectDocSchema>;

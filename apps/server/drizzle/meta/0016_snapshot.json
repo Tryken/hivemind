@@ -1,5 +1,5 @@
 {
-  "id": "9995b72c-0b33-4298-8b57-37fd2c27c2c2",
+  "id": "18bbef9d-ffb2-4441-9d20-03fb7cff0ddf",
   "prevId": "7b1e93db-a4c8-455b-aaf8-1aa0bdbdc0a3",
   "version": "7",
   "dialect": "postgresql",
@@ -325,13 +325,6 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
-        },
-        "queue_priority": {
-          "name": "queue_priority",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {
@@ -1046,13 +1039,6 @@
           "notNull": true,
           "default": false
         },
-        "reserve_review_slot": {
-          "name": "reserve_review_slot",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "paused_at": {
           "name": "paused_at",
           "type": "timestamp with time zone",
@@ -1440,6 +1426,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "tags": {
+          "name": "tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "system_tags": {
+          "name": "system_tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",

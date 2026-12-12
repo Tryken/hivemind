@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { MACHINE_TOKEN_PREFIX, TUNNEL_CLOSE, type Machine } from '@ab/shared';
@@ -25,11 +25,11 @@ describe('machines', () => {
     await app.close();
   });
 
-  const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
+  const req = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
     app.inject({ method, url: '/api' + path, cookies, payload });
 
   /** Connects like the tray app; answers requests with `answer`. */
-  const connect = (tok: string | null, answer?: (method: string) => unknown) =>
+  const connect = (tok: string | null, answer?: (method: string, params?: unknown) => unknown) =>
     new Promise<{ ws: WebSocket; closed: Promise<number> }>((resolve, reject) => {
       const ws = new WebSocket(url, tok ? { headers: { authorization: `Bearer ${tok}` } } : {});
       sockets.push(ws);
@@ -37,7 +37,7 @@ describe('machines', () => {
       ws.on('message', (raw) => {
         const msg = JSON.parse(String(raw));
         if (msg.type !== 'request' || !answer) return;
-        const result = answer(msg.payload.method);
+        const result = answer(msg.payload.method, msg.payload.params);
         ws.send(
           JSON.stringify(
             result instanceof Error
@@ -180,6 +180,72 @@ describe('machines', () => {
     await req('DELETE', `/machines/${other.id}`);
     expect((await req('PATCH', '/projects/ZU', { machineId: other.id })).statusCode).toBe(400);
     expect((await req('PATCH', '/projects/ZU', { machineId: null })).statusCode).toBe(200);
+  });
+
+  it('HIVE-36: hands the Claude token only to registered, active, enabled machines', async () => {
+    const secret = 'sk-ant-oat01-' + 'S'.repeat(30);
+    const svc = app.get(MachinesService);
+    const pushes = (list: Array<{ token: string | null }>) => (method: string, params?: unknown) => {
+      if (method === 'claude.token') list.push(params as { token: string | null });
+      return { ok: true };
+    };
+    const connectWith = async (tok: string, id: string) => {
+      const got: Array<{ token: string | null }> = [];
+      await connect(tok, pushes(got));
+      await until(async () => (await machine(id)).online);
+      return got;
+    };
+    const lastToken = async (got: Array<{ token: string | null }>, expected: string | null) =>
+      until(async () => got.length > 0 && got[got.length - 1]!.token === expected);
+
+    // no token on the server: enabled machine stays in login mode (gets "discard", no error)
+    const on = (await req('POST', '/machines', { name: 'Frei', token: token('i') })).json() as Machine;
+    const off = (await req('POST', '/machines', { name: 'Aus', token: token('j') })).json() as Machine;
+    expect(on.claudeTokenEnabled).toBe(false);
+    const enabled = await req('PATCH', `/machines/${on.id}`, { claudeTokenEnabled: true });
+    expect(enabled.json().claudeTokenEnabled).toBe(true);
+    const gotOn = await connectWith(token('i'), on.id);
+    const gotOff = await connectWith(token('j'), off.id);
+    await lastToken(gotOn, null);
+
+    // token set: enabled machine receives it right away, the disabled one never
+    const put = await req('PUT', '/server/claude-token', { token: secret });
+    expect(JSON.stringify(put.json())).not.toContain(secret);
+    await lastToken(gotOn, secret);
+    expect(JSON.stringify(gotOff)).not.toContain(secret);
+    expect(JSON.stringify((await req('GET', '/machines')).json())).not.toContain(secret);
+
+    // switch off → discard; switch on again → token again
+    await req('PATCH', `/machines/${on.id}`, { claudeTokenEnabled: false });
+    await lastToken(gotOn, null);
+    await req('PATCH', `/machines/${on.id}`, { claudeTokenEnabled: true });
+    await lastToken(gotOn, secret);
+
+    // server token deleted → pushed as discard to running apps
+    await req('DELETE', '/server/claude-token');
+    await lastToken(gotOn, null);
+
+    // revoked and unknown machines never get one
+    await req('PUT', '/server/claude-token', { token: secret });
+    await req('DELETE', `/machines/${on.id}`);
+    expect(await svc.tokenFor({ revokedAt: new Date(), claudeTokenEnabled: true })).toBeNull();
+    expect(await svc.tokenFor({ revokedAt: null, claudeTokenEnabled: false })).toBeNull();
+    expect(await svc.tokenFor({ revokedAt: null, claudeTokenEnabled: true })).toBe(secret);
+    await expect(svc.pushToken('00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined();
+    // online link without a machine row (deleted meanwhile): nothing is sent
+    const ghost = { send: vi.fn(), close: vi.fn() };
+    svc.hub.attach('00000000-0000-4000-8000-000000000001', ghost);
+    await svc.pushToken('00000000-0000-4000-8000-000000000001');
+    expect(ghost.send).not.toHaveBeenCalled();
+    expect(await (await connect(token('i'))).closed).toBe(TUNNEL_CLOSE.unauthorized);
+    expect(await (await connect(token('k'))).closed).toBe(TUNNEL_CLOSE.unauthorized);
+    expect(JSON.stringify(gotOff)).not.toContain(secret);
+    await req('DELETE', '/server/claude-token');
+  });
+
+  it('rejects an empty machine update', async () => {
+    const m = (await req('POST', '/machines', { name: 'Leer', token: token('l') })).json() as Machine;
+    expect((await req('PATCH', `/machines/${m.id}`, {})).statusCode).toBe(400);
   });
 
   it('404s unknown machines', async () => {

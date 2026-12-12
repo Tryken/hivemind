@@ -260,7 +260,7 @@ describe('MCP connector (OAuth + tools)', () => {
       column: 'Bereit',
       storyPoints: 3,
     });
-    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', points: 3 });
+    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', type: 'story', points: 3, tags: [], systemTags: [] });
     await call('create_ticket', { project: 'COZY', title: 'Zweites' });
     await expect(call('create_ticket', { project: 'GEH', title: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
     await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Neu/);
@@ -287,6 +287,21 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(brief.comments).toEqual([expect.objectContaining({ by: 'Claude (Connector)', text: 'Bitte mit 2FA' })]);
     expect(brief.runs).toHaveLength(1);
 
+    // HIVE-22: tags are readable and settable, system tags are not
+    expect(await call('update_ticket', { ticket: 'COZY-1', tags: ['UI', 'ui', 'Bug'] })).toMatchObject({
+      tags: ['ui', 'bug'],
+      systemTags: [],
+    });
+    await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'] });
+    const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
+      project: 'COZY',
+      tags: ['bug'],
+    });
+    expect(tagged.columns.flatMap((c) => c.tickets.map((x) => x.key))).toEqual(['COZY-1']);
+    const none = await call<{ columns: { tickets: unknown[] }[] }>('get_board', { project: 'COZY', tags: ['nix'] });
+    expect(none.columns.flatMap((c) => c.tickets)).toEqual([]);
+
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
     expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toEqual({ queued: false });
@@ -295,7 +310,7 @@ describe('MCP connector (OAuth + tools)', () => {
     // an agent question, answered through the connector
     const boardSvc = app.get(BoardService);
     const wait = (await call<{ columns: { name: string }[] }>('get_board', { project: 'COZY' })).columns.find(
-      (c) => c.name === 'Rückfrage',
+      (c) => c.name === 'Rückfrage / Freigabe',
     );
     expect(wait).toBeDefined();
     await boardSvc.addComment('COZY-1', { role: 'developer', name: 'Entwickler' }, 'Frage', {
@@ -328,6 +343,21 @@ describe('MCP connector (OAuth + tools)', () => {
     const moved = await call<Ticket>('move_ticket', { ticket: 'COZY-2', column: 'in arbeit' });
     expect(moved.key).toBe('COZY-2');
     await expect(call('move_ticket', { ticket: 'COZY-2', column: 'Weg' })).rejects.toThrow(/gibt es nicht/);
+
+    // HIVE-31: dependencies through the connector
+    const dep = await call<{ ticket: string; blockedBy: { key: string }[] }>('set_dependency', {
+      ticket: 'COZY-2',
+      blockedBy: 'COZY-1',
+    });
+    expect(dep.blockedBy.map((b) => b.key)).toEqual(['COZY-1']);
+    await expect(call('set_dependency', { ticket: 'COZY-1', blockedBy: 'COZY-2' })).rejects.toThrow(/Zyklus/);
+    await expect(call('set_dependency', { ticket: 'COZY-2', blockedBy: 'GEH-1' })).rejects.toThrow();
+    const lifted = await call<{ blockedBy: unknown[] }>('set_dependency', {
+      ticket: 'COZY-2',
+      blockedBy: 'COZY-1',
+      remove: true,
+    });
+    expect(lifted.blockedBy).toEqual([]);
 
     expect(await call('ask_orchestrator', { project: 'COZY', message: 'Was ist offen?' })).toHaveProperty('id');
     const chat = await call<{ busy: boolean; messages: { role: string; text: string }[] }>('read_orchestrator_chat', {
@@ -443,7 +473,12 @@ describe('MCP connector (OAuth + tools)', () => {
 
     expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
-    expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3 });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 4, min: 2 })).toEqual({ project: 'COZY', maxParallelAgents: 4, minParallelAgents: 2 });
+    expect(await call('set_agent_override', { project: 'COZY', count: 2 })).toEqual({ project: 'COZY', effectiveAgents: 2, overridden: true });
+    await expect(call('set_agent_override', { project: 'COZY', count: 8 })).rejects.toThrow(/zwischen 2 und 4/);
+    expect(await call('set_agent_override', { project: 'COZY' })).toEqual({ project: 'COZY', effectiveAgents: 4, overridden: false });
+    expect(await call('set_parallel_agents', { project: 'COZY', count: 3, min: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
     expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
     expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });

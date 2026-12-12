@@ -8,12 +8,15 @@ import {
   PrioritySchema,
   RunnableRoleSchema,
   StoryPointsSchema,
+  TicketTypeSchema,
+  type TicketType,
   type StoredQuestion,
   type Ticket,
+  TagsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { boardColumns, comments, projects, tickets } from '../db/schema';
-import { BoardService } from '../board/board.service';
+import { BoardService, projectAgentTarget } from '../board/board.service';
 import { RunsService } from '../runs/runs.service';
 import { RunControlService } from '../runs/run-control.service';
 import { QueueService } from '../runs/queue.service';
@@ -72,9 +75,9 @@ export class McpToolsService {
     tool('list_projects', 'Alle Projekte mit Anzahl offener Tickets und offener Rückfragen.', {}, () => this.listProjects(who), true);
     tool(
       'get_board',
-      'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Agentenstatus).',
-      { project: projectArg },
-      (a) => this.getBoard(who, a.project),
+      'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Tags, Agentenstatus). Optional nur Tickets mit allen genannten Tags.',
+      { project: projectArg, tags: z.array(z.string().max(24)).max(10).optional() },
+      (a) => this.getBoard(who, a.project, a.tags ?? []),
       true,
     );
     tool(
@@ -94,14 +97,17 @@ export class McpToolsService {
         column: z.string().max(40).optional().describe('Spaltenname, z. B. Bereit'),
         priority: PrioritySchema.optional().describe('1 dringend … 4 niedrig'),
         storyPoints: StoryPointsSchema.optional(),
+        type: TicketTypeSchema.optional().describe('story (Standard) oder bug'),
       },
       (a) => this.createTicket(who, a),
     );
     tool(
       'update_ticket',
-      'Ändert Titel, Beschreibung, Priorität oder Storypunkte.',
+      'Ändert Titel, Beschreibung, Typ (story/bug), Priorität, Storypunkte oder Tags (ersetzt die eigenen Tags; Systemtags setzt nur das Board).',
       {
         ticket: ticketArg,
+        type: TicketTypeSchema.optional(),
+        tags: TagsSchema.optional(),
         title: z.string().trim().min(1).max(200).optional(),
         description: z.string().max(50_000).optional(),
         priority: PrioritySchema.optional(),
@@ -122,6 +128,19 @@ export class McpToolsService {
         const { project } = await this.ticket(who, a.ticket);
         const col = await this.column(project.id, a.column);
         return brief(await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 }));
+      },
+    );
+    tool(
+      'set_dependency',
+      'Setzt oder entfernt „blockiert durch“: Das Ticket startet erst, wenn der Vorgänger fertig und gemergt ist. Gleiches Projekt, keine Zyklen.',
+      { ticket: ticketArg, blockedBy: ticketArg, remove: z.boolean().optional() },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        await this.ticket(who, a.blockedBy);
+        const t = a.remove
+          ? await this.board.removeDependency(a.ticket, a.blockedBy)
+          : await this.board.addDependency(a.ticket, a.blockedBy);
+        return { ticket: t.key, blockedBy: t.blockedBy };
       },
     );
     tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
@@ -243,6 +262,8 @@ export class McpToolsService {
           name: p.name,
           paused: p.paused,
           maxParallelAgents: p.maxParallelAgents,
+          minParallelAgents: p.minParallelAgents,
+          effectiveAgents: projectAgentTarget(p).count,
           runLocation: p.runLocation,
           machine: machine ? { name: machine.name, online: machine.online, appVersion: machine.appVersion } : null,
           projectDoc: p.projectDoc,
@@ -276,13 +297,27 @@ export class McpToolsService {
     );
     tool(
       'set_parallel_agents',
-      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
-      { project: projectArg, count: z.number().int().min(1).max(8) },
+      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen: Max (count, 1 bis 8) und optional Min (min, ≤ Max). Ohne min folgt Min dem Max, solange beide gleich sind.',
+      { project: projectArg, count: z.number().int().min(1).max(8), min: z.number().int().min(1).max(8).optional() },
       async (a) => {
         const p = await this.project(who, a.project);
-        await this.board.updateProject(p.key, { maxParallelAgents: a.count });
+        const saved = await this.board.updateProject(p.key, {
+          maxParallelAgents: a.count,
+          ...(a.min !== undefined ? { minParallelAgents: a.min } : {}),
+        });
         await this.queue.tick();
-        return { project: p.key, maxParallelAgents: a.count };
+        return { project: p.key, maxParallelAgents: saved.maxParallelAgents, minParallelAgents: saved.minParallelAgents };
+      },
+    );
+    tool(
+      'set_agent_override',
+      'Übersteuert die aktuelle Agentenzahl eines Projekts (zwischen Min und Max) bis zum Ende des Tages. count weglassen hebt die Übersteuerung auf.',
+      { project: projectArg, count: z.number().int().min(1).max(8).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const saved = await this.board.setAgentOverride(p.key, a.count ?? null);
+        await this.queue.tick();
+        return { project: p.key, effectiveAgents: saved.effectiveAgents, overridden: saved.agentsOverridden };
       },
     );
     tool('create_column', 'Neue Spalte am Ende des Boards (ohne Agent).', { project: projectArg, name: z.string().trim().min(1).max(40) }, async (a) => {
@@ -479,7 +514,7 @@ export class McpToolsService {
 
   private async column(projectId: string, name: string) {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
-    const col = cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    const col = await this.board.columnByName(projectId, name); // HIVE-22: also finds the old "Rückfrage"
     if (!col) throw new NotFoundException(`Spalte „${name}“ gibt es nicht. Vorhanden: ${cols.map((c) => c.name).join(', ')}`);
     return col;
   }
@@ -501,9 +536,9 @@ export class McpToolsService {
     return result;
   }
 
-  private async getBoard(who: McpPrincipal, key: string) {
+  private async getBoard(who: McpPrincipal, key: string, tagList: string[]) {
     const p = await this.project(who, key);
-    const b = await this.board.board(p.key);
+    const b = await this.board.board(p.key, tagList);
     const state = new Map((await this.runs.activeForProject(p.id)).map((r) => [r.ticketId, `${r.role}: ${r.status}`]));
     return {
       project: p.key,
@@ -541,7 +576,15 @@ export class McpToolsService {
 
   private async createTicket(
     who: McpPrincipal,
-    a: { project: string; title: string; description?: string; column?: string; priority?: number; storyPoints?: number },
+    a: {
+      project: string;
+      title: string;
+      description?: string;
+      column?: string;
+      priority?: number;
+      storyPoints?: number;
+      type?: TicketType;
+    },
   ) {
     const p = await this.project(who, a.project);
     const columnId = a.column ? (await this.column(p.id, a.column)).id : undefined;
@@ -549,6 +592,7 @@ export class McpToolsService {
       title: a.title,
       description: a.description ?? '',
       columnId,
+      type: a.type ?? 'story',
       priority: a.priority ?? 2,
       storyPoints: (a.storyPoints ?? null) as Ticket['storyPoints'],
     });
@@ -606,5 +650,5 @@ export class McpToolsService {
 }
 
 function brief(t: Ticket) {
-  return { key: t.key, title: t.title, points: t.storyPoints };
+  return { key: t.key, title: t.title, type: t.type, points: t.storyPoints, tags: t.tags, systemTags: t.systemTags };
 }

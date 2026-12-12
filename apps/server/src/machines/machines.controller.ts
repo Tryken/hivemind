@@ -53,7 +53,7 @@ export class MachinesController {
 
   @Patch(':id')
   rename(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<Machine> {
-    return this.machines.rename(id, parseBody(UpdateMachineInputSchema, body).name);
+    return this.machines.update(id, parseBody(UpdateMachineInputSchema, body));
   }
 
   @Delete(':id')

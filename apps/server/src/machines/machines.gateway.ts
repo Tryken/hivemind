@@ -49,6 +49,7 @@ export class MachinesGateway implements OnGatewayConnection {
     hub.attach(machine.id, client);
     this.log.log(`machine online: ${machine.name}`);
     await this.machines.touch(machine.id);
+    void this.machines.pushToken(machine.id); // HIVE-36: only if enabled for this machine
 
     handle = (msg) => {
       if (msg.type === 'ping') client.send(serializeWsMessage({ id: msg.id, type: 'pong', payload: msg.payload }));

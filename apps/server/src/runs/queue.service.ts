@@ -1,23 +1,25 @@
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
+  AgentConfigOverrideSchema,
   onceCommands,
   RunnableRoleSchema,
   RunStartSchema,
   ticketBranch,
   type BoardEvent,
   type QueueState,
+  type RunRole,
   type RunStart,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { boardColumns, projects, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { BoardService } from '../board/board.service';
+import { adjustAgentTarget, BoardService, projectAgentTarget } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
-import { chatPrompt, runBudget, systemPrompt, taskPrompt } from './context';
+import { chatPrompt, runBudget, systemPrompt, systemPromptTemplate, taskPrompt } from './context';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
@@ -102,7 +104,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
     if (run.role === 'orchestrator') return 'startet gleich';
     if (project.paused) return 'Projekt pausiert';
-    if (running >= project.maxParallelAgents) return `Limit ${running}/${project.maxParallelAgents} erreicht`;
+    const limit = projectAgentTarget(project, new Date(this.now())).count;
+    if (running >= limit) return `Limit ${running}/${limit} erreicht`;
     return 'startet gleich';
   }
 
@@ -139,7 +142,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const running = new Map<string, number>();
     const nonReview = new Map<string, number>();
     const roleRunning = new Map<string, number>();
-    for (const run of await this.runs.queued()) {
+    const queued = await this.runs.queued();
+    const waiting = new Map<string, number>();
+    for (const r of queued) if (r.role !== 'orchestrator') waiting.set(r.projectId, (waiting.get(r.projectId) ?? 0) + 1);
+    const limits = new Map<string, number>();
+    for (const run of queued) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
@@ -154,27 +161,37 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       if (project.paused) continue; // a paused project still answers in the chat
+      // HIVE-31: open predecessors hold the run back unless a human overrode the lock once
+      const forced = !!run.ticketId && (await this.board.isForceStart(run.ticketId));
+      if (run.ticketId && !forced && (await this.board.openBlockerKeys(run.ticketId)).length > 0) continue;
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
-      if (busy >= project.maxParallelAgents) continue;
+      // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
+      let limit = limits.get(project.id);
+      if (limit === undefined) {
+        limit = await this.agentLimit(project, waiting.get(project.id)!);
+        limits.set(project.id, limit);
+      }
+      if (busy >= limit) continue;
       // HIVE-76: with a reserved review slot the other roles may use all slots but one
-      const reserved = project.reserveReviewSlot && project.maxParallelAgents > 1 && run.role !== 'reviewer';
+      const reserved = project.reserveReviewSlot && limit > 1 && run.role !== 'reviewer';
       if (reserved) {
         const others = nonReview.get(project.id) ?? (await this.runs.countRunningNonReview(project.id));
         nonReview.set(project.id, others);
-        if (others >= project.maxParallelAgents - 1) continue;
+        if (others >= limit - 1) continue;
       }
       // HIVE-76: per-column limit (agents of this role at once)
-      const limit = await this.columnLimit(run);
-      if (limit !== null) {
+      const colLimit = await this.columnLimit(run);
+      if (colLimit !== null) {
         const key = `${project.id}:${run.role}`;
         const n = roleRunning.get(key) ?? (await this.runs.countRunningRole(project.id, run.role));
         roleRunning.set(key, n);
-        if (n >= limit) continue;
+        if (n >= colLimit) continue;
       }
       if (await this.dispatch(run, project, onServer)) {
         running.set(project.id, busy + 1);
-        if (limit !== null) roleRunning.set(`${project.id}:${run.role}`, roleRunning.get(`${project.id}:${run.role}`)! + 1);
+        if (colLimit !== null) roleRunning.set(`${project.id}:${run.role}`, roleRunning.get(`${project.id}:${run.role}`)! + 1);
         if (run.role !== 'reviewer' && nonReview.has(project.id)) nonReview.set(project.id, nonReview.get(project.id)! + 1);
+        if (forced) await this.board.setForceStart(run.ticketId!, false);
       }
     }
   }
@@ -184,10 +201,18 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (!run.ticketId) return null;
     const [row] = await this.db
       .select({ limit: boardColumns.agentLimit })
-      .from(tickets)
-      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
-      .where(eq(tickets.id, run.ticketId));
+      .from(boardColumns)
+      .where(eq(boardColumns.id, sql`(select ${tickets.columnId} from ${tickets} where ${tickets.id} = ${run.ticketId})`));
     return row?.limit ?? null;
+  }
+
+  /** HIVE-77: current agent count; with a daily budget it steps towards min/max (one step per window). */
+  private async agentLimit(project: typeof projects.$inferSelect, waiting: number): Promise<number> {
+    const at = new Date(this.now());
+    if (!project.dailyTokenBudget || project.overrideParallelAgents !== null) return adjustAgentTarget(project, at, 0, waiting).count;
+    const midnight = new Date(at);
+    midnight.setHours(0, 0, 0, 0);
+    return adjustAgentTarget(project, at, await this.runs.tokensSince(project.id, midnight), waiting).count;
   }
 
   private async dispatch(run: RunRow, project: typeof projects.$inferSelect, onServer = false): Promise<boolean> {
@@ -222,6 +247,15 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (ticket.columnId !== col.id) await this.board.moveTicket(key, { columnId: col.id, position: 0 });
   }
 
+  /** HIVE-38: the app merges default < agents.yaml < project itself; it gets the raw project override and the prompt template. */
+  private fileMerge(project: typeof projects.$inferSelect, role: RunRole, ticketBranchName?: string) {
+    const projectConfig = AgentConfigOverrideSchema.safeParse(project.agentConfig ?? {});
+    return {
+      projectConfig: projectConfig.success ? projectConfig.data : {},
+      systemPromptTemplate: systemPromptTemplate(role, ticketBranchName),
+    };
+  }
+
   private async payload(run: RunRow, project: typeof projects.$inferSelect, repoPath: string | null): Promise<RunStart> {
     if (run.role === 'orchestrator') {
       const config = await this.runs.configFor(project.id);
@@ -234,6 +268,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         branch: '',
         repoPath,
         systemPrompt: systemPrompt('orchestrator', config.orchestrator.prompt),
+        ...this.fileMerge(project, 'orchestrator'),
         prompt: chatPrompt({
           projectName: project.name,
           projectDoc: project.projectDoc,
@@ -252,11 +287,17 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       role,
       ticketKey: key,
       // HIVE-63: "Nur dieses Mal" approvals of this ticket count for the run that follows the answer
-      config: { ...config[role], commands: [...config[role].commands, ...onceCommands(detail.comments)] },
+      // HIVE-29: the model chosen at enqueue time (story point tiers) wins over the role default
+      config: {
+        ...config[role],
+        model: run.model,
+        commands: [...config[role].commands, ...onceCommands(detail.comments)],
+      },
       baseBranch: config.baseBranch,
       branch,
       repoPath,
       budget: runBudget(config[role].maxTokensPerTicket, detail.ticket.storyPoints, detail.comments, role),
+      ...this.fileMerge(project, role, role === 'developer' || role === 'designer' ? branch : undefined),
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
         ticketBranch: role === 'developer' || role === 'designer' ? branch : undefined,
@@ -268,6 +309,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         title: detail.ticket.title,
         description: detail.ticket.description,
         storyPoints: detail.ticket.storyPoints,
+        type: detail.ticket.type,
         comments: detail.comments,
         baseBranch: config.baseBranch,
       }),
@@ -312,6 +354,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         else await this.machines.hub.call(r.machineId, 'run.stop', { runId: r.id }, 5_000).catch(() => undefined);
       }
     } else if (e.name === 'project.upserted') {
+      await this.tick();
+    } else if (e.name === 'ticket.deleted' || (e.name === 'ticket.upserted' && e.data.doneAt)) {
+      // HIVE-31: a predecessor finished or vanished; waiting tickets may be free now
       await this.tick();
     }
   }

@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq } from 'drizzle-orm';
 import { MACHINE_TOKEN_PREFIX, type ActiveRun, type AgentRun, type BoardEvent, type RunActivity } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, runActivity } from '../db/schema';
+import { agentRuns, projects, runActivity } from '../db/schema';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
 import { EventsService } from '../events/events.service';
@@ -139,6 +139,29 @@ describe('run activity', () => {
     await db.update(agentRuns).set({ status: 'done', finishedAt: new Date('2026-01-01') });
     await runs.purgeActivity(new Date('2026-03-01').getTime());
     expect(await db.select().from(runActivity)).toHaveLength(0);
+  });
+
+  it('HIVE-38: stores what the app found in agents.yaml and shows the source of every value', async () => {
+    const settings = async () => (await req('GET', '/projects/HM/settings')).json().agentConfig;
+    expect((await settings()).file).toBeNull();
+    expect((await settings()).sources['developer.model']).toBe('default');
+
+    const tools = app.get(AgentToolsService);
+    await tools.handle(machineId, 'agents.file', { runId, status: 'ok', config: { developer: { model: 'opus', maxTurns: 9 }, baseBranch: 'main' } });
+    await app.get<Db>(DB).update(projects).set({ agentConfig: { developer: { model: 'haiku' } } });
+    const ok = await settings();
+    expect(ok.file).toMatchObject({ status: 'ok' });
+    expect(ok.effective.developer).toMatchObject({ model: 'haiku', maxTurns: 9 });
+    expect(ok.effective.baseBranch).toBe('main');
+    expect(ok.sources).toMatchObject({ 'developer.model': 'project', 'developer.maxTurns': 'file', baseBranch: 'file', 'reviewer.model': 'default' });
+
+    await tools.handle(machineId, 'agents.file', { runId, status: 'invalid', error: 'agents.yaml, Zeile 4: Feld „developer.maxTurns“ ist zu klein' });
+    const bad = await settings();
+    expect(bad.file).toMatchObject({ status: 'invalid', error: expect.stringContaining('Zeile 4') });
+    expect(bad.sources['developer.maxTurns']).toBe('default'); // an invalid file counts for nothing
+    await tools.handle(machineId, 'agents.file', { runId, status: 'missing' });
+    expect((await settings()).file).toMatchObject({ status: 'missing' });
+    await expect(tools.handle(machineId, 'agents.file', { runId, status: 'kaputt' })).rejects.toThrow();
   });
 
   it('lists active runs with ticket, machine and why queued ones wait', async () => {

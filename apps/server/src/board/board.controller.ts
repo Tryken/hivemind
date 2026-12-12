@@ -1,17 +1,23 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CreateColumnInputSchema,
   CreateCommentInputSchema,
   CreateProjectInputSchema,
   CreateTicketInputSchema,
+  AgentOverrideInputSchema,
+  ModelSettingsSchema,
   MoveTicketInputSchema,
+  SetDependencyInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
   UpdateTicketInputSchema,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
+
+/** `?tag=a&tag=b` (repeated), at most 10 values. */
+const queryTags = (tag?: string | string[]): string[] => (tag === undefined ? [] : [tag].flat()).slice(0, 10);
 import type { AuthedRequest } from '../auth/auth.guard';
 import { BoardService } from './board.service';
 import { AttachmentsService } from './attachments.service';
@@ -63,14 +69,36 @@ export class BoardController {
     return this.board.projectSettings(key);
   }
 
+  @Get('projects/:key/model-settings')
+  modelSettings(@Param('key') key: string) {
+    return this.board.modelSettings(key);
+  }
+
+  @Patch('projects/:key/model-settings')
+  updateModelSettings(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.updateModelSettings(key, parseBody(ModelSettingsSchema, body));
+  }
+
   @Patch('projects/:key')
   updateProject(@Param('key') key: string, @Body() body: unknown) {
     return this.board.updateProject(key, parseBody(UpdateProjectInputSchema, body));
   }
 
+  /** HIVE-77: override of the current agent count (today), `{ count: null }` lifts it */
+  @Put('projects/:key/agent-override')
+  agentOverride(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.setAgentOverride(key, parseBody(AgentOverrideInputSchema, body).count);
+  }
+
   @Get('projects/:key/board')
-  getBoard(@Param('key') key: string) {
-    return this.board.board(key);
+  getBoard(@Param('key') key: string, @Query('tag') tag?: string | string[]) {
+    return this.board.board(key, queryTags(tag));
+  }
+
+  /** HIVE-22: custom tags in use in the project (suggestions) */
+  @Get('projects/:key/tags')
+  projectTags(@Param('key') key: string) {
+    return this.board.projectTags(key);
   }
 
   @Post('projects/:key/columns')
@@ -79,9 +107,13 @@ export class BoardController {
   }
 
   @Get('columns/:id/tickets')
-  columnTickets(@Param('id', ParseUUIDPipe) id: string, @Query('offset') offset?: string) {
+  columnTickets(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('offset') offset?: string,
+    @Query('tag') tag?: string | string[],
+  ) {
     const n = z.coerce.number().int().min(0).max(1_000_000).catch(0).parse(offset);
-    return this.board.columnTickets(id, n);
+    return this.board.columnTickets(id, n, undefined, queryTags(tag));
   }
 
   @Patch('columns/:id')
@@ -129,6 +161,22 @@ export class BoardController {
     const { ticket } = await this.board.ticketByKey(key);
     await this.board.deleteTicket(key);
     await this.attachments.removeTicketFiles(ticket.id);
+  }
+
+  /** HIVE-31: predecessors ("blockiert durch") */
+  @Get('tickets/:key/dependencies')
+  dependencies(@Param('key') key: string) {
+    return this.board.blockers(key);
+  }
+
+  @Post('tickets/:key/dependencies')
+  addDependency(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.addDependency(key, parseBody(SetDependencyInputSchema, body).blockedBy);
+  }
+
+  @Delete('tickets/:key/dependencies/:blocker')
+  removeDependency(@Param('key') key: string, @Param('blocker') blocker: string) {
+    return this.board.removeDependency(key, blocker);
   }
 
   @Get('tickets/:key/comments')

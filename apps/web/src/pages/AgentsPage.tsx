@@ -5,6 +5,7 @@ import type { ActiveRun } from '@ab/shared';
 import { runState, useActiveRuns, useQueue, useStopRun } from '../api/runs';
 import { ApiError } from '../api/client';
 import { useProjects } from '../api/board';
+import { AgentCountControl } from '../components/AgentCountControl';
 import { PauseAllButton } from '../components/PauseAllButton';
 import { AgentAvatar, AgentStatus, Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
 import { RunActivityLog } from '../components/RunActivityLog';
@@ -17,7 +18,6 @@ const ROLE: Record<ActiveRun['role'], string> = {
   reviewer: 'Reviewer',
   designer: 'Designer',
 };
-const ORDER: Record<ActiveRun['status'], number> = { running: 0, waiting: 1, queued: 2, done: 3, failed: 3, stopped: 3 };
 
 function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () => void }) {
   const stop = useStopRun();
@@ -79,30 +79,41 @@ export function AgentsPage() {
   const queue = useQueue();
   const projects = useProjects();
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const list = [...(runs.data ?? [])].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
-  const running = list.filter((r) => r.status === 'running').length;
+  const all = runs.data ?? [];
+  const list = all.filter((r) => r.status === 'running');
+  const queued = all.filter((r) => r.status === 'queued');
+  const waiting = all.filter((r) => r.status === 'waiting');
+  const boardKey = (waiting[0] ?? queued[0])?.projectKey;
+  const pausedProject = projects.data?.find((p) => p.paused);
+  const pauseReason = pausedProject
+    ? 'Projekt pausiert'
+    : queue.data?.pausedReason === 'limit'
+      ? `Limit erreicht${queue.data.pausedUntil ? ` bis ${new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+      : queue.data?.pausedReason === 'update'
+        ? 'Server-Update'
+        : null;
 
   return (
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-6 py-8">
       <div className="flex items-baseline gap-3">
         <h1 className="title m-0">Agenten</h1>
-        {runs.isSuccess && (
+        {runs.isSuccess && (queued.length > 0 || waiting.length > 0) && (
           <span className="small text-ink-muted">
-            {running} arbeiten, {list.length - running} warten
-            {queue.data?.pausedReason === 'limit' && queue.data.pausedUntil
-              ? ` · 5h-Limit bis ${new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`
-              : queue.data?.pausedReason === 'update'
-                ? ' · pausiert für das Server-Update'
-                : ''}
+            <Link to={boardKey ? `/p/${boardKey}` : '/'}>
+              {queued.length} in der Warteschlange · {waiting.length} warten auf dich
+            </Link>
           </span>
         )}
       </div>
+      {projects.isPending && <Skeleton className="h-6 w-64" />}
+      {projects.isError && <span className="small text-ink-muted">Agentenzahl nicht ladbar</span>}
       {projects.data && projects.data.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           {projects.data.map((p) => (
-            <span key={p.id} className="inline-flex items-center gap-2">
+            <span key={p.id} className="inline-flex flex-wrap items-center gap-2">
               <span className="mono text-ink-muted">{p.key}</span>
               <PauseAllButton projectKey={p.key} paused={p.paused} pausedAt={p.pausedAt} />
+              <AgentCountControl project={p} />
             </span>
           ))}
         </div>
@@ -119,7 +130,7 @@ export function AgentsPage() {
             onRetry={() => void runs.refetch()}
           />
         ) : list.length === 0 ? (
-          <EmptyState icon={<Bot size={18} />} title="Gerade arbeitet kein Agent" description="Laufende und wartende Agenten aller Projekte erscheinen hier live." />
+          <EmptyState icon={<Bot size={18} />} title="Gerade arbeitet kein Agent." description={pauseReason ?? 'Laufende Agenten aller Projekte erscheinen hier live.'} />
         ) : (
           <ul className="m-0 list-none p-0">
             {list.map((r) => (

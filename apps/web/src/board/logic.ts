@@ -1,9 +1,22 @@
-import type { Board, BoardEvent, Column, Comment, Notification, Ticket, TicketDetail } from '@ab/shared';
+import type { Board, BoardEvent, Column, Comment, Notification, Ticket, TicketDetail, TicketType } from '@ab/shared';
 
 const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
 
-export const ticketsIn = (board: Board, columnId: string): Ticket[] =>
+export type TypeFilter = 'all' | TicketType;
+
+/** HIVE-30: view of the board with only tickets of one type; 'all' returns the same object. */
+export const filterByType = (board: Board, filter: TypeFilter): Board =>
+  filter === 'all' ? board : { ...board, tickets: board.tickets.filter((t) => (t.type ?? 'story') === filter) };
+
+export const ticketsIn =(board: Board, columnId: string): Ticket[] =>
   board.tickets.filter((t) => t.columnId === columnId).sort(byPosition);
+
+/** HIVE-57: the column right of `columnId` in board order, or undefined for the last one. */
+export function nextColumn(columns: Column[], columnId: string): Column | undefined {
+  const sorted = [...columns].sort(byPosition);
+  const i = sorted.findIndex((c) => c.id === columnId);
+  return i >= 0 ? sorted[i + 1] : undefined;
+}
 
 /** Same algorithm as the server's moveTicket, so the optimistic state matches the confirmed one. */
 export function applyMove(board: Board, ticketId: string, columnId: string, position: number): Board {
@@ -30,7 +43,24 @@ export function upsertTicket(board: Board, ticket: Ticket): Board {
   };
 }
 
-const upsertColumn = (board: Board, column: Column): Board => {
+/** HIVE-22: ticket carries every wanted tag (custom or system, case-insensitive). */
+export const hasTags = (t: Pick<Ticket, 'tags' | 'systemTags'>, wanted: string[]): boolean => {
+  const own = new Set([...t.tags, ...t.systemTags].map((x) => x.toLowerCase()));
+  return wanted.every((w) => own.has(w.toLowerCase()));
+};
+
+/**
+ * HIVE-22: board under a tag filter. The live cache wins; matches the server found beyond the loaded page
+ * (`filtered`) are added; every card is re-checked so live tag changes drop or add cards at once.
+ */
+export function filterBoard(board: Board, filtered: Board | undefined, wanted: string[]): Board {
+  if (!wanted.length) return board;
+  const known = new Set(board.tickets.map((t) => t.id));
+  const extra = (filtered?.tickets ?? []).filter((t) => !known.has(t.id));
+  return { ...board, tickets: [...board.tickets, ...extra].filter((t) => hasTags(t, wanted)), hidden: {} };
+}
+
+const upsertColumn =(board: Board, column: Column): Board => {
   if (column.projectId !== board.project.id) return board;
   const rest = board.columns.filter((c) => c.id !== column.id);
   return { ...board, columns: [...rest, column].sort(byPosition) };
