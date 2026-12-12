@@ -33,7 +33,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @ab/web e2e
+      # Scharf, sobald der Workflow update-screenshots die Linux-Referenzen committet hat.
+      - name: Screenshot-Tests
+        if: ${{ hashFiles('apps/web/e2e/__screenshots__/linux/*.png') != '' }}
+        run: pnpm --filter @ab/web e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

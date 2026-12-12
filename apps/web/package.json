@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "perf:test": "playwright test",
     "e2e": "playwright test -c playwright.visual.config.ts",
-    "e2e:update": "playwright test -c playwright.visual.config.ts --update-snapshots"
+    "e2e:design": "node --experimental-strip-types e2e/design-export.ts",
+    "e2e:update":"playwright test -c playwright.visual.config.ts --update-snapshots"
   },
   "dependencies": {
     "@ab/shared": "workspace:*",
