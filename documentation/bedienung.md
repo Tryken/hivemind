@@ -221,6 +221,7 @@ Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit
 - **Rechner hinzufügen:** Token aus der Hivemind-App einfügen, siehe [Installation](installation.md#lokale-app-windows).
 - **Verbindung testen:** schickt einen Ping durch den Tunnel und zeigt die Antwortzeit.
 - **Umbenennen** und **Sperren:** Sperren trennt den Rechner sofort, das Token funktioniert danach nie wieder.
+- **Claude-Token (Schalter, Standard: aus):** Ist der Schalter an, gibt der Server den unter „Claude-Token für den Server“ hinterlegten Token über die verschlüsselte Verbindung an diesen Rechner weiter. Du musst dich dann nicht auf jedem Rechner einzeln bei Claude anmelden. Die App hält den Token nur im Arbeitsspeicher (nie in Einstellungen, Dateien oder Logs) und setzt ihn beim Start von Claude als `CLAUDE_CODE_OAUTH_TOKEN`. Gesperrte oder unbekannte Rechner und Rechner mit ausgeschaltetem Schalter bekommen nichts. Änderst oder löschst du den Token auf dem Server oder schaltest du den Schalter aus, verwirft die App ihn sofort, ohne Neustart. Ist auf dem Server kein Token hinterlegt, bleibt der Rechner bei seiner eigenen Anmeldung, ohne Fehler. Ältere App-Versionen ignorieren die Weitergabe.
 
 Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 

@@ -1,5 +1,5 @@
 {
-  "id": "dec0c63b-f0a6-4880-88e1-f4642ff42bc8",
+  "id": "7a4072b2-0271-4970-b311-9d3a04bf0c0e",
   "prevId": "dfe0987b-4e63-482c-8d2a-7d12823d156c",
   "version": "7",
   "dialect": "postgresql",
@@ -605,6 +605,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "claude_token_enabled": {
+          "name": "claude_token_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -1380,14 +1387,6 @@
           "notNull": true,
           "default": "''"
         },
-        "type": {
-          "name": "type",
-          "type": "ticket_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'story'"
-        },
         "priority": {
           "name": "priority",
           "type": "integer",
@@ -1665,14 +1664,6 @@
         "done",
         "failed",
         "stopped"
-      ]
-    },
-    "public.ticket_type": {
-      "name": "ticket_type",
-      "schema": "public",
-      "values": [
-        "story",
-        "bug"
       ]
     },
     "public.user_role": {
