@@ -534,10 +534,42 @@ describe('RunManager codegraph fallback', () => {
     expect(res).toMatchObject({ status: 'done' });
     const o = s.seen.options as { env: Record<string, string>; spawnClaudeCodeProcess: (x: unknown) => unknown };
     expect(o.env.VITEST_MAX_FORKS).toBe('2');
+    // HIVE-78: no auto-backgrounding, 10 minute command limit
+    expect(o.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1');
+    expect(o.env.BASH_DEFAULT_TIMEOUT_MS).toBe('600000');
+    expect(o.env.BASH_MAX_TIMEOUT_MS).toBe('600000');
     const opts = { command: 'node', args: [], env: {}, signal: new AbortController().signal };
     o.spawnClaudeCodeProcess(opts);
     expect(spawnProcess).toHaveBeenCalledWith(opts, 'r1');
     expect(cleanupProcesses).toHaveBeenCalledWith('r1');
+  });
+
+  const hangAfter = (toolName: string): Script =>
+    async function* ({ options }) {
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: toolName, input: {} }] } };
+      // the CLI waits for a background command: no result ever comes until the run is aborted
+      await new Promise((_, reject) => abortable(options).addEventListener('abort', () => reject(new Error('aborted'))));
+    };
+
+  it('ends a silent run as done once the ticket was moved (HIVE-78)', async () => {
+    const s = setup(hangAfter('mcp__board__move_status'));
+    const cleanupProcesses = vi.fn(async () => undefined);
+    Object.assign(s.deps, { cleanupProcesses, idleDoneMs: 20 });
+    s.mgr.start(start());
+    const res = await s.finished;
+    expect(res).toMatchObject({ status: 'done' });
+    expect(res.error).toBeUndefined();
+    expect(cleanupProcesses).toHaveBeenCalledWith('r1');
+  });
+
+  it('does not end a silent run early when the ticket was not moved (HIVE-78)', async () => {
+    const s = setup(hangAfter('Read'));
+    Object.assign(s.deps, { idleDoneMs: 20 });
+    s.mgr.start(start());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(s.request).not.toHaveBeenCalledWith('run.finished', expect.anything());
+    s.mgr.stop('r1');
+    expect(await s.finished).toMatchObject({ status: 'stopped' });
   });
 
   it('offers no codegraph at all when the host provides none (server runs)', async () => {
