@@ -24,6 +24,7 @@ function setup() {
     hub: new MachineHub(),
     authenticate: vi.fn(() => new Promise((r) => (release = r))),
     touch: vi.fn(async () => null),
+    pushToken: vi.fn(async () => undefined),
   };
   const gateway = new MachinesGateway(service as unknown as MachinesService);
   const client = new FakeClient();
@@ -43,6 +44,7 @@ describe('MachinesGateway (timing)', () => {
     expect(service.touch).toHaveBeenCalledWith('m1', '1.0.0');
     expect(JSON.parse(client.sent[0]!).type).toBe('pong');
     expect(service.hub.isOnline('m1')).toBe(true);
+    expect(service.pushToken).toHaveBeenCalledWith('m1');
   });
 
   it('does not attach a socket that closed during the lookup', async () => {
@@ -52,6 +54,7 @@ describe('MachinesGateway (timing)', () => {
     await done;
     expect(service.hub.isOnline('m1')).toBe(false);
     expect(service.touch).not.toHaveBeenCalled();
+    expect(service.pushToken).not.toHaveBeenCalled();
   });
 
   it('answers machine requests and drops the answer if the socket closed meanwhile', async () => {
@@ -82,7 +85,7 @@ describe('MachinesGateway (timing)', () => {
   });
 
   it('refuses machine requests until a handler is registered', async () => {
-    const svc = new MachinesService({} as never, {} as never);
+    const svc = new MachinesService({} as never, {} as never, { onChange: () => undefined } as never);
     await expect(svc.handleRequest('m', 'x', {})).rejects.toThrow('Server nimmt noch keine Anfragen an');
     svc.onRequest(async () => 'ok');
     await expect(svc.handleRequest('m', 'x', {})).resolves.toBe('ok');

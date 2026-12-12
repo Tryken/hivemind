@@ -17,7 +17,10 @@ export const RegisterMachineInputSchema = z.object({
 });
 export type RegisterMachineInput = z.infer<typeof RegisterMachineInputSchema>;
 
-export const UpdateMachineInputSchema = z.object({ name: MachineNameSchema });
+/** HIVE-36: rename and/or switch central Claude-token distribution for this machine (default off) */
+export const UpdateMachineInputSchema = z
+  .object({ name: MachineNameSchema.optional(), claudeTokenEnabled: z.boolean().optional() })
+  .refine((v) => v.name !== undefined || v.claudeTokenEnabled !== undefined, 'Keine Änderung angegeben');
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInputSchema>;
 
 export const MachineSchema = z.object({
@@ -27,6 +30,8 @@ export const MachineSchema = z.object({
   appVersion: z.string().nullable(),
   lastSeenAt: z.string().nullable(),
   revokedAt: z.string().nullable(),
+  /** HIVE-36: machine may receive the server's Claude token over the tunnel */
+  claudeTokenEnabled: z.boolean().default(false),
   createdAt: z.string(),
 });
 export type Machine = z.infer<typeof MachineSchema>;
@@ -36,7 +41,14 @@ export type MachineEvent =
   | { name: 'machine.deleted'; data: { id: string } };
 
 /** RPC methods the server may call on a machine. Grows with M4 (agent runs). */
-export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update']);
+export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update', 'claude.token']);
+
+/**
+ * HIVE-36: server → machine push of the Claude token (`token: null` = discard). Sent only over the tunnel.
+ * Apps that don't know the method answer with an error, which the server ignores.
+ */
+export const ClaudeTokenPushSchema = z.object({ token: z.string().min(1).nullable() });
+export type ClaudeTokenPush = z.infer<typeof ClaudeTokenPushSchema>;
 
 /** HIVE-49: result of a forced app update (only with auto-update switched on in the app) */
 export const AppUpdateResultSchema = z.object({

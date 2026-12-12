@@ -3,6 +3,7 @@ import { Check, Download, Monitor, Plus, Radio, Ban, Pencil } from 'lucide-react
 import { RegisterMachineInputSchema, type Machine } from '@ab/shared';
 import { machinesApi, sortMachines, useMachineMutation, useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
+import { useServerToken } from '../api/server-token';
 import { Button, EmptyState, ErrorState, Field, IconButton, Input, Skeleton } from '../ui/components';
 import { toast } from '../ui/toast';
 import { ago } from '../ui/time';
@@ -77,7 +78,12 @@ function AddMachine({ onDone }: { onDone: () => void }) {
   );
 }
 
-function MachineRow({ m }: { m: Machine }) {
+function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | undefined }) {
+  const toggle = useMachineMutation(machinesApi.setClaudeToken);
+  const tokenHint =
+    tokenPresent === false
+      ? 'Auf dem Server ist kein Claude-Token hinterlegt. Der Rechner bleibt bei seiner eigenen Anmeldung.'
+      : 'Der Server gibt seinen Claude-Token an diesen Rechner weiter. Er bleibt nur im Arbeitsspeicher.';
   const [editing, setEditing] = useState(false);
   const [pinging, setPinging] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -149,6 +155,24 @@ function MachineRow({ m }: { m: Machine }) {
       <td className="small border-b border-line px-4 py-3 text-ink-muted">
         {m.online ? 'jetzt' : m.lastSeenAt ? ago(m.lastSeenAt) : 'noch nie'}
       </td>
+      <td className="small border-b border-line px-4 py-3">
+        {revoked ? (
+          '–'
+        ) : (
+          <label className="inline-flex items-center gap-2" title={tokenHint}>
+            <input
+              type="checkbox"
+              checked={m.claudeTokenEnabled}
+              disabled={toggle.isPending}
+              aria-label={`Claude-Token für ${m.name} verteilen`}
+              onChange={(e) =>
+                toggle.mutate([m.id, e.target.checked], { onError: (err) => toast.error(message(err)) })
+              }
+            />
+            {m.claudeTokenEnabled ? 'An' : 'Aus'}
+          </label>
+        )}
+      </td>
       <td className="border-b border-line px-4 py-3">
         {!revoked && (
           <div className="flex justify-end gap-1">
@@ -184,6 +208,7 @@ function MachineRow({ m }: { m: Machine }) {
 /** P-10 (F-31, F-33): machines connected through the tray app. */
 export function MachinesPage() {
   const machines = useMachines();
+  const serverToken = useServerToken();
   const [adding, setAdding] = useState(false);
 
   return (
@@ -242,6 +267,9 @@ export function MachinesPage() {
                 <th scope="col" className="w-[14%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
                   Zuletzt gesehen
                 </th>
+                <th scope="col" className="w-[12%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
+                  Claude-Token
+                </th>
                 <th scope="col" className="border-b border-line bg-surface-sunken px-4 py-2">
                   <span className="sr-only">Aktionen</span>
                 </th>
@@ -249,7 +277,7 @@ export function MachinesPage() {
             </thead>
             <tbody>
               {sortMachines(machines.data).map((m) => (
-                <MachineRow key={m.id} m={m} />
+                <MachineRow key={m.id} m={m} tokenPresent={serverToken.data?.present} />
               ))}
             </tbody>
           </table>

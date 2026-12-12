@@ -56,6 +56,8 @@ export const machines = pgTable('machines', {
   appVersion: text('app_version'),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** HIVE-36: per machine opt-in for receiving the server's Claude token over the tunnel */
+  claudeTokenEnabled: boolean('claude_token_enabled').notNull().default(false),
   createdAt: createdAt(),
 });
 
