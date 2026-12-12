@@ -1,5 +1,5 @@
 {
-  "id": "6465de20-585e-4985-8c8f-945f235c6799",
+  "id": "c4c6bc9f-1ff9-427c-8992-93c659aafc16",
   "prevId": "7a4072b2-0271-4970-b311-9d3a04bf0c0e",
   "version": "7",
   "dialect": "postgresql",
@@ -1338,89 +1338,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.ticket_dependencies": {
-      "name": "ticket_dependencies",
-      "schema": "",
-      "columns": {
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "blocked_by_id": {
-          "name": "blocked_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ticket_deps_blocker_idx": {
-          "name": "ticket_deps_blocker_idx",
-          "columns": [
-            {
-              "expression": "blocked_by_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ticket_dependencies_ticket_id_tickets_id_fk": {
-          "name": "ticket_dependencies_ticket_id_tickets_id_fk",
-          "tableFrom": "ticket_dependencies",
-          "tableTo": "tickets",
-          "columnsFrom": [
-            "ticket_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "ticket_dependencies_blocked_by_id_tickets_id_fk": {
-          "name": "ticket_dependencies_blocked_by_id_tickets_id_fk",
-          "tableFrom": "ticket_dependencies",
-          "tableTo": "tickets",
-          "columnsFrom": [
-            "blocked_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "ticket_dependencies_ticket_id_blocked_by_id_pk": {
-          "name": "ticket_dependencies_ticket_id_blocked_by_id_pk",
-          "columns": [
-            "ticket_id",
-            "blocked_by_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.tickets": {
       "name": "tickets",
       "schema": "",
@@ -1469,6 +1386,14 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "type": {
+          "name": "type",
+          "type": "ticket_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'story'"
         },
         "priority": {
           "name": "priority",
@@ -1562,13 +1487,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "force_start": {
-          "name": "force_start",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -1754,6 +1672,14 @@
         "done",
         "failed",
         "stopped"
+      ]
+    },
+    "public.ticket_type": {
+      "name": "ticket_type",
+      "schema": "public",
+      "values": [
+        "story",
+        "bug"
       ]
     },
     "public.user_role": {

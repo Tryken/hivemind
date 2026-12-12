@@ -8,8 +8,8 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react';
-import { Loader2 } from 'lucide-react';
-import type { AgentRole, AgentState } from '@ab/shared';
+import { Bookmark, Bug, Loader2 } from 'lucide-react';
+import { TICKET_TYPE_LABELS, type AgentRole, type AgentState, type TicketType } from '@ab/shared';
 
 /* Component set mirrors the Agenten-Board design system (design/README.md). Tokens only. */
 
@@ -167,6 +167,23 @@ export function AgentStatus({ state }: { state: AgentState }) {
         {state === 'working' && <span className="absolute inset-0 animate-ping rounded-pill bg-current opacity-70" />}
       </span>
       {label}
+    </span>
+  );
+}
+
+/** HIVE-30: icon + token colour; the label is read by screen readers, the icon is decorative. */
+export function TicketTypeBadge({ type }: { type: TicketType }) {
+  const bug = type === 'bug';
+  const Icon = bug ? Bug : Bookmark;
+  return (
+    <span
+      title={TICKET_TYPE_LABELS[type]}
+      className={`inline-flex h-5 items-center gap-1 rounded-sm px-[5px] text-[11px] font-medium ${
+        bug ? 'bg-error-soft text-error' : 'bg-accent-soft text-accent'
+      }`}
+    >
+      <Icon size={12} aria-hidden="true" />
+      <span className="sr-only">{TICKET_TYPE_LABELS[type]}</span>
     </span>
   );
 }

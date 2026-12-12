@@ -31,6 +31,9 @@ interface UiState {
   sidebarCollapsed: boolean;
   setPalette: (open: boolean) => void;
   setBell: (open: boolean) => void;
+  /** HIVE-30: board filter by ticket type */
+  typeFilter: 'all' | 'story' | 'bug';
+  setTypeFilter: (f: 'all' | 'story' | 'bug') => void;
   /** HIVE-22: board tag filter (AND), lower-case */
   tagFilter: string[];
   toggleTag: (tag: string) => void;
@@ -45,6 +48,8 @@ export const useUi = create<UiState>((set, get) => ({
   sidebarCollapsed: readCollapsed(),
   setPalette: (paletteOpen) => set({ paletteOpen, bellOpen: false }),
   setBell: (bellOpen) => set({ bellOpen }),
+  typeFilter: 'all',
+  setTypeFilter: (typeFilter) => set({ typeFilter }),
   tagFilter: [],
   toggleTag: (tag) =>
     set((s) => ({ tagFilter: s.tagFilter.includes(tag) ? s.tagFilter.filter((t) => t !== tag) : [...s.tagFilter, tag] })),

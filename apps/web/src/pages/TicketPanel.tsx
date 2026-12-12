@@ -11,6 +11,7 @@ import {
   STORY_POINTS,
   type Attachment,
   type Board,
+  type TicketType,
 } from '@ab/shared';
 import { Dependencies } from '../components/Dependencies';
 import {
@@ -283,6 +284,18 @@ export function TicketPanel({
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 text-[13px]">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>
+            <dt className="text-ink-muted">Typ</dt>
+            <dd className="m-0">
+              <select
+                aria-label="Typ"
+                value={t.type ?? 'story'}
+                onChange={(e) => update.mutate({ type: e.target.value as TicketType })}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-ink"
+              >
+                <option value="story">Story</option>
+                <option value="bug">Bug</option>
+              </select>
+            </dd>
             <dt className="text-ink-muted">Storypoints</dt>
             <dd className="m-0">
               <select

@@ -35,6 +35,7 @@ import {
   type Answers,
   type StoredQuestion,
   DEFAULT_COLUMNS,
+  applyBugTemplate,
   LEGACY_WAIT_COLUMN_NAME,
   WAIT_COLUMN_NAME,
   isWaitColumnName,
@@ -112,6 +113,7 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   position: t.position,
   title: t.title,
   description: t.description,
+  type: t.type,
   priority: t.priority,
   storyPoints: t.storyPoints as Ticket['storyPoints'],
   assignedRole: t.assignedRole,
@@ -459,7 +461,8 @@ export class BoardService implements OnModuleInit {
           columnId,
           position: Number(n),
           title: input.title,
-          description: input.description ?? '',
+          description: applyBugTemplate(input.type ?? 'story', input.description ?? ''),
+          type: input.type ?? 'story',
           priority: input.priority ?? 2,
           storyPoints: input.storyPoints ?? null,
         })
@@ -672,9 +675,14 @@ export class BoardService implements OnModuleInit {
 
   async updateTicket(key: string, input: UpdateTicketInput): Promise<Ticket> {
     const { ticket, project } = await this.ticketByKey(key);
+    const patch = { ...input };
+    const nextType = input.type ?? ticket.type;
+    if (nextType === 'bug' && input.description === undefined) {
+      patch.description = applyBugTemplate(nextType, ticket.description);
+    }
     const [row] = await this.db
       .update(tickets)
-      .set({ ...input, updatedAt: new Date() })
+      .set({ ...patch, updatedAt: new Date() })
       .where(eq(tickets.id, ticket.id))
       .returning();
     return await this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));

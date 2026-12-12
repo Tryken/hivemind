@@ -42,6 +42,9 @@ Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Syst
 - **Tags:** Karten zeigen ihre Tags als Chips. Systemtags („Rückfrage“, „Freigabe“) sind farbig hinterlegt, setzt nur das Board und fallen nach deiner Antwort weg. Eigene Tags fügst du im Ticket-Panel hinzu (siehe unten).
 - **Nach Tags filtern:** Über der Spalten-Ansicht wählst du Tags aus. Mehrere Tags gelten zusammen (UND): Es erscheinen nur Tickets, die alle gewählten Tags tragen. Der Server sucht dabei in allen Tickets des Projekts, nicht nur in den geladenen Karten. „Filter zurücksetzen“ zeigt wieder alles.
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
+- **Ticket-Typen:** Jedes Ticket ist eine Story (Standard) oder ein Bug. Beim Anlegen wählst du den Typ unter dem Titelfeld. Die Karte zeigt ein Symbol (Lesezeichen für Story, Käfer für Bug) mit Farbe, Screenreader lesen „Story“ oder „Bug“. Bestehende Tickets sind Stories.
+- **Filter:** Oben rechts filterst du das Board nach Alle, Story oder Bug. Passt kein Ticket, steht dort ein Hinweis, mit „Alle“ siehst du wieder alles.
+- **Bug-Vorlage:** Hat ein Bug noch keine Beschreibung, füllt das Ticket sie mit den Abschnitten „Schritte zum Nachstellen“, „Erwartet“ und „Tatsächlich“. Eine vorhandene Beschreibung bleibt unverändert. Der Entwickler-Agent schreibt bei Bugs zuerst einen Test, der den Fehler zeigt, und behebt ihn dann.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
 - **Per Knopf verschieben:** Im geöffneten Ticket schiebt „Weiter nach <Spalte>“ das Ticket in die Spalte rechts davon (Tastatur: Alt+→). In der letzten Spalte fehlt der Knopf. Das Menü „Verschieben nach …“ bietet alle anderen Spalten an. Dasselbe steht auf der Karte im Rechtsklick-Menü und hinter den drei Punkten. Das Ticket landet oben in der Zielspalte, ein Agent startet wie beim Ziehen, wenn die Zielspalte einen hat. Im Menü wählst du mit Pfeil hoch/runter und Enter, Esc schließt es.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
@@ -54,6 +57,7 @@ Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Syst
 Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geöffnete Tickets erscheinen sofort, weil sie im Speicher bleiben. Schon beim Überfahren mit der Maus wird das Ticket vorgeladen.
 
 - Titel direkt im Feld ändern, Enter speichert.
+- **Typ:** Story oder Bug. Orchestrator, Consultant und der Connector können ihn ebenfalls setzen.
 - Storypoints (1, 2, 3, 5, 8, 13) und Priorität (Dringend, Hoch, Mittel, Niedrig) wählen.
 - **Tags:** Tag eintippen und Enter drücken, das Feld schlägt bereits genutzte Tags des Projekts vor. Mit dem × am Chip entfernst du einen Tag. Tags sind klein geschrieben, bis 24 Zeichen lang (Buchstaben, Ziffern, Leerzeichen, `_`, `.`, `-`), höchstens 10 pro Ticket. „Rückfrage“ und „Freigabe“ sind reserviert und nicht entfernbar.
 - **Beschreibung** ist Markdown, inklusive Checklisten (`- [ ]`), Code und Tabellen. „Bearbeiten“ öffnet den Editor.

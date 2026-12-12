@@ -18,6 +18,7 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
 export const agentRole = pgEnum('agent_role', ['orchestrator', 'consultant', 'developer', 'human', 'reviewer', 'designer']);
+export const ticketType = pgEnum('ticket_type', ['story', 'bug']);
 export const runStatus = pgEnum('run_status', ['queued', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 export const userRole = pgEnum('user_role', USER_ROLES);
@@ -125,6 +126,7 @@ export const tickets = pgTable(
     position: integer('position').notNull().default(0),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
+    type: ticketType('type').notNull().default('story'),
     priority: integer('priority').notNull().default(2),
     storyPoints: integer('story_points'),
     assignedRole: agentRole('assigned_role'),

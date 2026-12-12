@@ -27,7 +27,7 @@ const ROLE_PROMPTS: Record<RunnableRole, string> = {
 Steps:
 1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
 2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
-3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
+3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). Set the ticket type with update_ticket (type "story" or "bug"); for bugs keep the sections "## Schritte zum Nachstellen", "## Erwartet", "## Tatsächlich". If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
 6. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
@@ -38,6 +38,7 @@ ${PROGRESS_RULE}`,
 Rules:
 - Explore code with CodeGraph first (codegraph_explore); only then Glob/Grep/Read.
 ${CODEGRAPH_RULE}
+- Ticket type "bug" (see "Typ:" below): first write a test that reproduces the bug and see it fail, then fix it and make the test pass.
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
 - Every turn re-reads the whole context: plan all changes to one file first and make them in ONE Edit (Write for bigger rewrites). Independent edits to different files go in parallel in the same turn. Do not grep to verify after an Edit; the Edit result is enough.
@@ -79,6 +80,7 @@ ${PROGRESS_RULE}`,
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
 - Turn goals and lists into tickets with create_tickets: one clear outcome per ticket, title verb-first, short description with acceptance criteria. Small and clear → column "Bereit" (developer starts). Unclear or bigger → column "Neu" (consultant refines). Done items → "Fertig".
+- Set type "bug" for defects, otherwise "story" (default); change it later with update_ticket.
 - Use list_tickets when you need the current state; the summary below may be shortened.
 - Images are references like attachment:HM-12/<id>. You never load them. Find valid references with list_attachments and copy them unchanged into your reply; the chat shows them as images.
 - search_docs finds project docs and decisions (read-only); expand_doc deepens one hit. E.g. "which decisions affect F-12?": search_docs, then expand_doc. Empty result = no hits.
@@ -135,6 +137,8 @@ export function taskPrompt(input: {
   title: string;
   description: string;
   storyPoints: number | null;
+  /** HIVE-30 */
+  type?: 'story' | 'bug';
   comments: Comment[];
   /** HIVE-23: the previous run was cut off and left a checkpoint */
   baseBranch?: string;
@@ -155,7 +159,7 @@ export function taskPrompt(input: {
     `# Projekt: ${input.projectName}`,
     clip(input.projectDoc || '(kein Projektdokument)', 8000),
     `# Ticket ${input.ticketKey}: ${input.title}`,
-    `Storypunkte: ${input.storyPoints ?? 'offen'}`,
+    `Typ: ${input.type ?? 'story'} · Storypunkte: ${input.storyPoints ?? 'offen'}`,
     clip(input.description || '(keine Beschreibung)', 12000),
     `# Verlauf (neueste zuletzt)`,
     thread,

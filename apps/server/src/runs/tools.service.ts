@@ -209,6 +209,7 @@ export class AgentToolsService implements OnModuleInit {
           .map((t) => ({
             key: t.key,
             title: t.title,
+            type: t.type,
             column: board.columns.find((c) => c.id === t.columnId)?.name,
             points: t.storyPoints,
           }));
@@ -250,7 +251,7 @@ export class AgentToolsService implements OnModuleInit {
       }
       case 'board.create_tickets': {
         const { tickets: list } = input as {
-          tickets: { title: string; description?: string; column?: string; points?: number }[];
+          tickets: { title: string; description?: string; column?: string; points?: number; type?: 'story' | 'bug' }[];
         };
         const created: string[] = [];
         for (const t of list) {
@@ -259,6 +260,7 @@ export class AgentToolsService implements OnModuleInit {
             title: t.title,
             description: t.description,
             columnId: col.id,
+            type: t.type ?? 'story',
             storyPoints: t.points as never,
           });
           created.push(`${ticket.key} (${col.name})`);
@@ -373,6 +375,7 @@ export class AgentToolsService implements OnModuleInit {
           key,
           title: d.ticket.title,
           description: d.ticket.description,
+          type: d.ticket.type,
           storyPoints: d.ticket.storyPoints,
           comments: this.compactComments(d.comments),
           attachments: d.attachments.map((a) => a.fileName),
@@ -391,8 +394,8 @@ export class AgentToolsService implements OnModuleInit {
         return { ok: true };
       }
       case 'board.update_ticket': {
-        const { title, description } = input as { title?: string; description?: string };
-        await this.board.updateTicket(key, { title, description });
+        const { title, description, type } = input as { title?: string; description?: string; type?: 'story' | 'bug' };
+        await this.board.updateTicket(key, { title, description, type });
         return { ok: true };
       }
       case 'board.set_points': {
