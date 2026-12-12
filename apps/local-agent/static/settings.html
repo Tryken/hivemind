@@ -43,6 +43,14 @@
           <button type="button" id="install" hidden>Jetzt aktualisieren</button>
         </div>
       </section>
+      <section class="token" aria-labelledby="prereq-title">
+        <div class="row">
+          <h2 id="prereq-title">Voraussetzungen</h2>
+          <button type="button" id="recheck" class="secondary">Erneut prüfen</button>
+        </div>
+        <p class="muted">Das braucht dieser Rechner für Developer- und Consultant-Läufe. Hivemind installiert nichts selbst.</p>
+        <div id="prereq" aria-live="polite" aria-busy="false"></div>
+      </section>
       <form id="form" novalidate>
         <label
           >Server-Adresse

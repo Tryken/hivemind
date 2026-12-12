@@ -12,6 +12,8 @@ import { ensureWorktree } from '../git';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
 import { statusLabel, type ConnectionState } from '../status';
+import { checkPrerequisites, trayTooltip, unmetCount } from '../prerequisites';
+import type { PrerequisiteResult } from '@ab/shared';
 import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
@@ -84,7 +86,10 @@ function startTunnel() {
     handlers: {
       ping: () => ({ pong: true }),
       'machine.info': () => ({ appVersion: app.getVersion(), platform: platform(), hostname: settings.machineName }),
-      'run.start': (params) => runner.start(params),
+      'run.start': (params) => {
+        rememberRepo(params);
+        return runner.start(params);
+      },
       'run.stop': (params) => runner.stop(params),
     },
     onState: setState,
@@ -96,13 +101,49 @@ function applyAutostart() {
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.autostart, args: ['--hidden'] });
 }
 
+/** Repo paths seen in run.start (the app has no project list of its own); only paths, no secrets. */
+const reposFile = () => join(app.getPath('userData'), 'known-repos.json');
+function loadRepos(): string[] {
+  try {
+    const v: unknown = JSON.parse(readFileSync(reposFile(), 'utf8'));
+    return Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function rememberRepo(params: unknown) {
+  const p = (params as { repoPath?: unknown } | null)?.repoPath;
+  if (typeof p !== 'string' || !p || knownRepos.includes(p)) return;
+  knownRepos = [...knownRepos, p].slice(-20);
+  writeFileSync(reposFile(), JSON.stringify(knownRepos));
+}
+
+let knownRepos: string[] = [];
+let unmetPrereqs = 0;
+let prereqRun: Promise<PrerequisiteResult[]> | null = null;
+
+/** Runs all checks (shared between concurrent callers) and updates the tray warning. */
+function runPrereqCheck(): Promise<PrerequisiteResult[]> {
+  prereqRun ??= checkPrerequisites(knownRepos)
+    .then((results) => {
+      unmetPrereqs = unmetCount(results);
+      refreshTray();
+      return results;
+    })
+    .finally(() => (prereqRun = null));
+  return prereqRun;
+}
+
 function refreshTray() {
   if (!tray) return;
   const label = statusLabel(state, runningAgents);
-  tray.setToolTip(`Hivemind · ${label}`);
+  tray.setToolTip(trayTooltip(`Hivemind · ${label}`, unmetPrereqs));
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label, enabled: false },
+      ...(unmetPrereqs > 0
+        ? [{ label: `⚠ ${trayTooltip('', unmetPrereqs).slice(3)}`, click: openSettings }]
+        : []),
       { type: 'separator' },
       { label: 'Einstellungen öffnen', click: openSettings },
       { label: 'Nach Updates suchen', click: () => void autoUpdater.checkForUpdates() },
@@ -206,6 +247,10 @@ export function onAgentsIdle() {
   pendingUpdate = null;
 }
 
+ipcMain.handle('text:copy', (_e, text: unknown) => {
+  if (typeof text === 'string' && text.length <= 200) clipboard.writeText(text);
+});
+ipcMain.handle('prereq:check', () => runPrereqCheck().catch(() => null));
 ipcMain.handle('settings:load', () => settings);
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('tunnel:state', () => state);
@@ -237,6 +282,8 @@ void app.whenReady().then(() => {
   token = loadToken();
   tray = new Tray(nativeImage.createFromPath(join(__dirname, '../assets/tray.png')));
   tray.on('click', openSettings);
+  knownRepos = loadRepos();
+  void runPrereqCheck().catch(() => undefined); // non-blocking: only feeds the tray warning
   startTunnel();
   applyAutostart();
   setupUpdater();
