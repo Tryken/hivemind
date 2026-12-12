@@ -28,6 +28,26 @@ export class TokenService {
     private readonly events: EventsService,
   ) {}
 
+  private readonly listeners: Array<() => void> = [];
+
+  /** HIVE-36: called after the token was set or deleted (machines push the change to connected apps). */
+  onChange(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
+  private changed(): void {
+    for (const l of this.listeners) l();
+  }
+
+  /** HIVE-36: clear text for the tunnel push, or null when none is stored or it cannot be decrypted. */
+  async revealOrNull(): Promise<string | null> {
+    try {
+      return await this.reveal();
+    } catch {
+      return null;
+    }
+  }
+
   async status(): Promise<ClaudeTokenStatus> {
     const [row] = await this.db.select().from(serverSettings);
     return { present: !!row?.claudeTokenEnc, updatedAt: row?.claudeTokenUpdatedAt?.toISOString() ?? null };
@@ -39,6 +59,7 @@ export class TokenService {
       .insert(serverSettings)
       .values({ id: 1, ...values })
       .onConflictDoUpdate({ target: serverSettings.id, set: values });
+    this.changed();
     return this.status();
   }
 
@@ -51,6 +72,7 @@ export class TokenService {
       .where(eq(projects.runLocation, 'server'))
       .returning();
     for (const p of reset) this.events.emit({ name: 'project.upserted', data: toProject(p) });
+    this.changed();
     return this.status();
   }
 

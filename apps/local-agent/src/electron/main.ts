@@ -14,6 +14,7 @@ import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, 
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
+import { clearClaudeToken, setClaudeToken, withClaudeToken } from '../claude-token';
 import { readFile } from 'node:fs/promises';
 import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
@@ -109,6 +110,7 @@ function syncAllDesigns() {
 function setState(next: ConnectionState) {
   const wasOnline = state === 'online';
   state = next;
+  if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
   if (next === 'online' && !wasOnline) {
     setTimeout(syncAllDesigns, 500);
     reconcileRuns();
@@ -151,7 +153,7 @@ const reaper = new ProcessReaper({ list: osProcessList(), kill: osKill() });
 
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
-  spawnProcess: (options, runId) => spawnTracked(reaper, options, runId),
+  spawnProcess: (options, runId) => spawnTracked(reaper, { ...options, env: withClaudeToken(options.env) }, runId),
   cleanupProcesses: async (runId) => void (await reaper.reap(runId)),
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
@@ -219,6 +221,10 @@ function startTunnel() {
         },
         machineTokenSet: token.length > 0,
       }),
+      'claude.token': (params) => {
+        setClaudeToken((params as { token?: unknown } | undefined)?.token);
+        return { ok: true };
+      },
       'app.update': (params) =>
         forceUpdate({
           packaged: app.isPackaged,
