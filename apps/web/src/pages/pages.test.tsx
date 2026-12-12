@@ -298,6 +298,61 @@ describe('BoardPage', () => {
     expect(await screen.findByText('Ticket nicht gefunden')).toBeTruthy();
   });
 
+  it('moves a ticket with "Weiter nach" and Alt+ArrowRight, then via the card menu', async () => {
+    const b = makeBoard();
+    const calls = mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => detail(b),
+      'POST /tickets/:key/move': () => ({ ...b.tickets[0]!, columnId: 'b', position: 0 }),
+    });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    await screen.findByRole('button', { name: 'Weiter nach Bereit' });
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true });
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.includes('/move'))).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ columnId: 'b', position: 0 });
+    // now in the last column: "Weiter" disappears
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Weiter nach/ })).toBeNull());
+    // menu "Verschieben nach …" lists the other columns only
+    fireEvent.click(screen.getAllByRole('button', { name: 'Verschieben nach …' })[0]!);
+    expect(screen.getByRole('menuitem', { name: 'Neu' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Bereit' })).toBeNull();
+  });
+
+  it('offers "Verschieben nach" in the panel and the card context menu', async () => {
+    const b = makeBoard();
+    const calls = mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => ({ ...detail(b), ticket: b.tickets[3]! }),
+      'POST /tickets/:key/move': () => b.tickets[3]!,
+    });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-4', '/p/:projectKey/t/:ticketKey');
+    await screen.findByRole('button', { name: 'Verschieben nach …' });
+    // last column: no "Weiter" button
+    expect(screen.queryByRole('button', { name: /^Weiter nach/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Verschieben nach …' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Neu' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ columnId: 'a', position: 0 });
+    // context menu on a card in "Neu"
+    fireEvent.contextMenu(screen.getByText('CBS-2'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Weiter nach Bereit' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST').length).toBe(2));
+  });
+
+  it('rolls back and shows an error when moving fails', async () => {
+    const b = makeBoard();
+    mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => detail(b),
+      'POST /tickets/:key/move': () => status(500, 'Server kaputt'),
+    });
+    render(<Toaster />);
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    fireEvent.click(await screen.findByRole('button', { name: 'Weiter nach Bereit' }));
+    expect(await screen.findByText('Verschieben fehlgeschlagen')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Weiter nach Bereit' })).toBeTruthy();
+  });
+
   it('renders a dragging card', () => {
     renderAt(
       <TicketCard
@@ -308,6 +363,23 @@ describe('BoardPage', () => {
     );
     expect(screen.getByTitle('3 Storypoints')).toBeTruthy();
     expect(screen.getByTitle('Entwickler')).toBeTruthy();
+  });
+
+  it('shows a lock with the first open predecessor and the rest in the tooltip (HIVE-31)', () => {
+    const blockedBy = [
+      { id: 'a', key: 'CBS-1', title: 'A', done: true },
+      { id: 'b', key: 'CBS-2', title: 'B', done: false },
+      { id: 'c', key: 'CBS-3', title: 'C', done: false },
+    ];
+    renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
+    expect(screen.getByText('wartet auf CBS-2')).toBeTruthy();
+    expect(screen.getByTitle('Wartet außerdem auf CBS-3')).toBeTruthy();
+  });
+
+  it('shows no lock once every predecessor is done', () => {
+    const blockedBy = [{ id: 'a', key: 'CBS-1', title: 'A', done: true }];
+    renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
+    expect(screen.queryByText(/wartet auf/)).toBeNull();
   });
 });
 

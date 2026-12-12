@@ -1,6 +1,17 @@
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { z } from 'zod';
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   SPLIT_MAX,
   SPLIT_MIN,
@@ -15,13 +26,24 @@ import {
   isPersistentGrantable,
   narrowLegacyCommands,
   DEFAULT_AGENT_CONFIG,
+  configSources,
   mergeAgentConfig,
+  resolveAgentConfig,
+  StoredAgentsFileSchema,
+  type AgentsFileState,
   type AgentRole,
   type Answers,
   type StoredQuestion,
   DEFAULT_COLUMNS,
+  applyBugTemplate,
+  LEGACY_WAIT_COLUMN_NAME,
+  WAIT_COLUMN_NAME,
+  isWaitColumnName,
+  type SystemTag,
   isDoneColumn,
+  openBlockers,
   parseTicketKey,
+  type TicketBlocker,
   ticketKey,
   type Board,
   type Column,
@@ -39,15 +61,79 @@ import {
   type ProjectSettings,
   type UpdateTicketInput,
   type Attachment,
+  type ModelSettings,
+  type ModelSettingsSchema,
+  type TargetAgents,
+  targetAgentCount,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, attachments, boardColumns, comments, machines, projects, serverSettings, tickets, users } from '../db/schema';
+import {
+  agentRuns,
+  attachments,
+  boardColumns,
+  comments,
+  machines,
+  projects,
+  serverSettings,
+  ticketDependencies,
+  tickets,
+  users,
+} from '../db/schema';
 import { EventsService } from '../events/events.service';
 
 type ProjectRow = typeof projects.$inferSelect;
 type ColumnRow = typeof boardColumns.$inferSelect;
 type TicketRow = typeof tickets.$inferSelect;
 type CommentRow = typeof comments.$inferSelect;
+
+/** HIVE-77: day boundary = server local date */
+export const dayKey = (at: Date = new Date()): string =>
+  `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+
+/** HIVE-77: current agent count of a project (override of today, else automatic; without budget data = max). */
+export function projectAgentTarget(p: ProjectRow, at: Date = new Date()): TargetAgents {
+  const override = p.overrideParallelAgents !== null && p.overrideDay === dayKey(at) ? p.overrideParallelAgents : null;
+  const min = p.minParallelAgents ?? p.maxParallelAgents;
+  const base = targetAgentCount({ min, max: p.maxParallelAgents, override });
+  const s = p.dailyTokenBudget ? agentState.get(p.id) : undefined;
+  if (base.overridden || !s || s.day !== dayKey(at)) return base;
+  const count = Math.min(p.maxParallelAgents, Math.max(min, s.count));
+  return { count, overridden: false, throttleReason: count < p.maxParallelAgents ? s.reason : null };
+}
+
+/** HIVE-77: the count only changes once per step window (hysteresis; the scheduler pass runs every 10 s). */
+export const AGENT_STEP_MS = 15 * 60_000;
+const agentState = new Map<string, { count: number; reason: string | null; at: number; day: string }>();
+
+/**
+ * HIVE-77: one automatic adjustment: today's token use against the daily budget vs. the elapsed part of the day,
+ * at most one step per window. Without a budget (or with an override) nothing is stored and the count is max/override.
+ */
+export function adjustAgentTarget(p: ProjectRow, at: Date, usedTokens: number, waiting: number): TargetAgents {
+  const cur = projectAgentTarget(p, at);
+  if (cur.overridden || !p.dailyTokenBudget) {
+    agentState.delete(p.id);
+    return cur;
+  }
+  const s = agentState.get(p.id);
+  const day = dayKey(at);
+  const fresh = s !== undefined && s.day === day;
+  if (fresh && at.getTime() - s.at < AGENT_STEP_MS) return cur;
+  const midnight = new Date(at);
+  midnight.setHours(0, 0, 0, 0);
+  const t = targetAgentCount({
+    min: p.minParallelAgents ?? p.maxParallelAgents,
+    max: p.maxParallelAgents,
+    current: fresh ? cur.count : null,
+    usage: { used: usedTokens / p.dailyTokenBudget, elapsed: (at.getTime() - midnight.getTime()) / 86_400_000 },
+    waiting,
+  });
+  agentState.set(p.id, { count: t.count, reason: t.throttleReason, at: at.getTime(), day });
+  return t;
+}
+
+/** tests */
+export const resetAgentState = (): void => agentState.clear();
 
 export const toProject = (p: ProjectRow): Project => ({
   id: p.id,
@@ -58,6 +144,11 @@ export const toProject = (p: ProjectRow): Project => ({
   machineId: p.machineId,
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
+  minParallelAgents: p.minParallelAgents,
+  dailyTokenBudget: p.dailyTokenBudget,
+  effectiveAgents: projectAgentTarget(p).count,
+  agentsOverridden: projectAgentTarget(p).overridden,
+  throttleReason: projectAgentTarget(p).throttleReason,
   runLocation: p.runLocation === 'server' ? 'server' : 'local',
   archiveAfterDays: p.archiveAfterDays,
   createdAt: p.createdAt.toISOString(),
@@ -78,10 +169,13 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   position: t.position,
   title: t.title,
   description: t.description,
+  type: t.type,
   priority: t.priority,
   storyPoints: t.storyPoints as Ticket['storyPoints'],
   assignedRole: t.assignedRole,
   commentCount,
+  tags: t.tags,
+  systemTags: t.systemTags,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
   doneAt: t.doneAt?.toISOString() ?? null,
@@ -186,7 +280,9 @@ export class BoardService implements OnModuleInit {
           machineId: input.machineId || null,
           repoPath: input.repoPath || null,
           repoUrl: input.repoUrl || null,
-          ...(input.maxParallelAgents ? { maxParallelAgents: input.maxParallelAgents } : {}),
+          ...(input.maxParallelAgents
+            ? { maxParallelAgents: input.maxParallelAgents, minParallelAgents: input.maxParallelAgents }
+            : {}),
         })
         .returning()
         .catch((err: unknown) => {
@@ -210,7 +306,53 @@ export class BoardService implements OnModuleInit {
 
   async projectSettings(key: string): Promise<ProjectSettings> {
     const p = await this.projectByKey(key);
-    return { ...toProject(p), projectDoc: p.projectDoc };
+    const stored = StoredAgentsFileSchema.safeParse(p.agentsFile);
+    const file = stored.success ? stored.data : null;
+    const fileConfig = file?.status === 'ok' ? file.config : undefined;
+    return {
+      ...toProject(p),
+      projectDoc: p.projectDoc,
+      agentConfig: {
+        effective: resolveAgentConfig(fileConfig, p.agentConfig),
+        sources: configSources(fileConfig, p.agentConfig),
+        file,
+      },
+    };
+  }
+
+  /** HIVE-38: remembers what the app found in agents.yaml (for the settings page) */
+  async saveAgentsFile(projectId: string, state: AgentsFileState): Promise<void> {
+    await this.db
+      .update(projects)
+      .set({ agentsFile: { ...state, readAt: new Date().toISOString() } })
+      .where(eq(projects.id, projectId));
+  }
+
+  /** HIVE-29: effective default model and story point tiers per role (project settings over defaults). */
+  async modelSettings(key: string): Promise<ModelSettings> {
+    const p = await this.projectByKey(key);
+    const c = mergeAgentConfig(DEFAULT_AGENT_CONFIG, p.agentConfig);
+    const pick = (r: 'consultant' | 'developer' | 'reviewer' | 'designer') => ({
+      model: c[r].model,
+      modelTiers: c[r].modelTiers,
+    });
+    return {
+      consultant: pick('consultant'),
+      developer: pick('developer'),
+      reviewer: pick('reviewer'),
+      designer: pick('designer'),
+    };
+  }
+
+  /** Writes model + tiers per role into the stored project config; other keys stay as they are. */
+  async updateModelSettings(key: string, input: z.input<typeof ModelSettingsSchema>): Promise<ModelSettings> {
+    const p = await this.projectByKey(key);
+    const stored = (p.agentConfig ?? {}) as Record<string, Record<string, unknown>>;
+    const next: Record<string, Record<string, unknown>> = { ...stored };
+    for (const role of ['consultant', 'developer', 'reviewer', 'designer'] as const)
+      next[role] = { ...stored[role], model: input[role].model, modelTiers: input[role].modelTiers ?? [] };
+    await this.db.update(projects).set({ agentConfig: next }).where(eq(projects.id, p.id));
+    return this.modelSettings(key);
   }
 
   async updateProject(key: string, input: UpdateProjectInput): Promise<Project> {
@@ -223,10 +365,18 @@ export class BoardService implements OnModuleInit {
       const [s] = await this.db.select({ enc: serverSettings.claudeTokenEnc }).from(serverSettings);
       if (!s?.enc) throw new BadRequestException('Server-Runner braucht zuerst einen hinterlegten Claude-Token');
     }
+    // HIVE-77: min ≤ max; a fixed value (min = max) or a max below min drags min along when only max is sent
+    const patch: Partial<ProjectRow> = { ...input };
+    if (input.maxParallelAgents !== undefined && input.minParallelAgents === undefined) {
+      if (p.minParallelAgents === p.maxParallelAgents || input.maxParallelAgents < p.minParallelAgents)
+        patch.minParallelAgents = input.maxParallelAgents;
+    }
+    if (input.minParallelAgents !== undefined && input.minParallelAgents > (input.maxParallelAgents ?? p.maxParallelAgents))
+      throw new BadRequestException('Min darf nicht größer als Max sein');
     const [row] = await this.db.update(projects).set(
         input.paused === undefined || input.paused === p.paused
-          ? input
-          : { ...input, pausedAt: input.paused ? new Date() : null },
+          ? patch
+          : { ...patch, pausedAt: input.paused ? new Date() : null },
       )
       .where(eq(projects.id, p.id))
       .returning();
@@ -235,8 +385,35 @@ export class BoardService implements OnModuleInit {
     return dto;
   }
 
-  async board(key: string): Promise<Board> {
+  /** HIVE-77: manual override of the current agent count until the end of today; `null` lifts it. */
+  async setAgentOverride(key: string, count: number | null): Promise<Project> {
     const p = await this.projectByKey(key);
+    if (count !== null && (count < p.minParallelAgents || count > p.maxParallelAgents))
+      throw new BadRequestException(`Die Zahl muss zwischen ${p.minParallelAgents} und ${p.maxParallelAgents} liegen`);
+    const [row] = await this.db
+      .update(projects)
+      .set(count === null ? { overrideParallelAgents: null, overrideDay: null } : { overrideParallelAgents: count, overrideDay: dayKey() })
+      .where(eq(projects.id, p.id))
+      .returning();
+    const dto = toProject(row!);
+    this.events.emit({ name: 'project.upserted', data: dto });
+    return dto;
+  }
+
+  /** HIVE-22: ticket carries all given tags (custom or system), AND-combined, case-insensitive. */
+  private tagFilter(tagList: string[]) {
+    const wanted = [...new Set(tagList.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    return wanted.map(
+      (t) =>
+        sql`exists (select 1 from jsonb_array_elements_text(${tickets.tags} || ${tickets.systemTags}) x where lower(x) = ${t})`,
+    );
+  }
+
+  async board(key: string, tagList: string[] = []): Promise<Board> {
+    const p = await this.projectByKey(key);
+    const filter = this.tagFilter(tagList);
+    // a tag filter is applied on the server over all tickets; the page cap would hide matches, so it is dropped
+    const page = filter.length ? undefined : lt(tickets.position, BOARD_PAGE_SIZE);
     const cols = await this.db
       .select()
       .from(boardColumns)
@@ -246,7 +423,7 @@ export class BoardService implements OnModuleInit {
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt), lt(tickets.position, BOARD_PAGE_SIZE)))
+      .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt), page, ...filter))
       .orderBy(asc(tickets.position));
     const totals = await this.db
       .select({ columnId: tickets.columnId, n: count() })
@@ -254,27 +431,27 @@ export class BoardService implements OnModuleInit {
       .where(and(eq(tickets.projectId, p.id), isNull(tickets.archivedAt)))
       .groupBy(tickets.columnId);
     const hidden: Record<string, number> = {};
-    for (const t of totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
+    for (const t of filter.length ? [] : totals) if (t.n > BOARD_PAGE_SIZE) hidden[t.columnId] = t.n - BOARD_PAGE_SIZE;
     return {
       project: toProject(p),
       columns: cols.map(toColumn),
-      tickets: rows.map((r) => toTicket(r.t, p.key, r.n)),
+      tickets: await this.withBlockers(rows.map((r) => toTicket(r.t, p.key, r.n))),
       hidden,
     };
   }
 
   /** Next page of a long column ("Mehr laden"). */
-  async columnTickets(columnId: string, offset: number, limit = BOARD_PAGE_SIZE): Promise<Ticket[]> {
+  async columnTickets(columnId: string, offset: number, limit = BOARD_PAGE_SIZE, tagList: string[] = []): Promise<Ticket[]> {
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, columnId));
     if (!col) throw new NotFoundException('Spalte nicht gefunden');
     const [p] = await this.db.select().from(projects).where(eq(projects.id, col.projectId));
     const rows = await this.db
       .select({ t: tickets, n: commentCount })
       .from(tickets)
-      .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset)))
+      .where(and(eq(tickets.columnId, columnId), isNull(tickets.archivedAt), gte(tickets.position, offset), ...this.tagFilter(tagList)))
       .orderBy(asc(tickets.position))
       .limit(limit);
-    return rows.map((r) => toTicket(r.t, p!.key, r.n));
+    return this.withBlockers(rows.map((r) => toTicket(r.t, p!.key, r.n)));
   }
 
   // ---------- columns ----------
@@ -365,14 +542,15 @@ export class BoardService implements OnModuleInit {
           columnId,
           position: Number(n),
           title: input.title,
-          description: input.description ?? '',
+          description: applyBugTemplate(input.type ?? 'story', input.description ?? ''),
+          type: input.type ?? 'story',
           priority: input.priority ?? 2,
           storyPoints: input.storyPoints ?? null,
         })
         .returning();
       return t!;
     });
-    const dto = this.emitTicket(toTicket(row, p.key, 0));
+    const dto = await this.emitTicket(toTicket(row, p.key, 0));
     this.events.emit({ name: 'ticket.entered', data: { ticketId: row.id, projectId: p.id, columnId } });
     return dto;
   }
@@ -399,7 +577,7 @@ export class BoardService implements OnModuleInit {
       if (parent) parentKey = ticketKey(project.key, parent.number);
     }
     return {
-      ticket: toTicket(ticket, project.key, await this.countComments(ticket.id)),
+      ticket: (await this.withBlockers([toTicket(ticket, project.key, await this.countComments(ticket.id))]))[0]!,
       comments: list.map(toComment),
       attachments: files.map(toAttachment),
       children: kids.map((k) => ({
@@ -578,12 +756,17 @@ export class BoardService implements OnModuleInit {
 
   async updateTicket(key: string, input: UpdateTicketInput): Promise<Ticket> {
     const { ticket, project } = await this.ticketByKey(key);
+    const patch = { ...input };
+    const nextType = input.type ?? ticket.type;
+    if (nextType === 'bug' && input.description === undefined) {
+      patch.description = applyBugTemplate(nextType, ticket.description);
+    }
     const [row] = await this.db
       .update(tickets)
-      .set({ ...input, updatedAt: new Date() })
+      .set({ ...patch, updatedAt: new Date() })
       .where(eq(tickets.id, ticket.id))
       .returning();
-    return this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+    return await this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
   }
 
   /** Moves a ticket to (column, position) and closes the gaps; one transaction, so positions stay dense. */
@@ -625,7 +808,14 @@ export class BoardService implements OnModuleInit {
         );
       const [row] = await tx
         .update(tickets)
-        .set({ columnId: target.id, position, doneAt, updatedAt: new Date() })
+        // HIVE-22: system tags only live while the ticket sits in the shared wait column
+        .set({
+          columnId: target.id,
+          position,
+          doneAt,
+          updatedAt: new Date(),
+          ...(isWaitColumnName(target.name) ? {} : { systemTags: [] }),
+        })
         .where(eq(tickets.id, ticket.id))
         .returning();
       return row!;
@@ -635,7 +825,8 @@ export class BoardService implements OnModuleInit {
       .from(tickets)
       .where(and(eq(tickets.projectId, project.id), isNull(tickets.archivedAt), sql`${tickets.columnId} in (${ticket.columnId}, ${target.id})`));
     this.events.emit({ name: 'tickets.reordered', data: { projectId: project.id, positions: affected } });
-    const dto = this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+    const dto = await this.emitTicket(toTicket(moved, project.key, await this.countComments(ticket.id)));
+    if (!!ticket.doneAt !== !!moved.doneAt) await this.emitTicketsById(await this.dependentIds(ticket.id));
     if (ticket.columnId !== target.id)
       this.events.emit({
         name: 'ticket.entered',
@@ -657,6 +848,7 @@ export class BoardService implements OnModuleInit {
       .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'running')));
     const cancel = running.filter((r): r is { id: string; machineId: string } => !!r.machineId);
     if (cancel.length) this.events.emit({ name: 'runs.cancel', data: { runs: cancel } });
+    const dependents = await this.dependentIds(ticket.id);
     await this.db.transaction(async (tx) => {
       await tx.delete(tickets).where(eq(tickets.id, ticket.id));
       if (!ticket.archivedAt)
@@ -666,6 +858,7 @@ export class BoardService implements OnModuleInit {
         .where(and(eq(tickets.columnId, ticket.columnId), gt(tickets.position, ticket.position)));
     });
     this.events.emit({ name: 'ticket.deleted', data: { id: ticket.id, projectId: ticket.projectId } });
+    await this.emitTicketsById(dependents);
   }
 
   // ---------- comments ----------
@@ -696,7 +889,7 @@ export class BoardService implements OnModuleInit {
       .returning();
     const comment = toComment(row!);
     this.events.emit({ name: 'comment.created', data: { ...comment, projectId: project.id } });
-    this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+    await this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
     return comment;
   }
 
@@ -736,6 +929,7 @@ export class BoardService implements OnModuleInit {
         .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'waiting')));
     }
     await this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, text);
+    await this.clearSystemTags(key);
     if (question.returnColumnId && !aborted) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));
       if (col) await this.moveTicket(key, { columnId: col.id, position: 0 });
@@ -762,7 +956,38 @@ export class BoardService implements OnModuleInit {
 
   async columnByName(projectId: string, name: string): Promise<ColumnRow | null> {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
-    return cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
+    const wanted = name.trim().toLowerCase();
+    const exact = cols.find((c) => c.name.toLowerCase() === wanted);
+    if (exact) return exact;
+    // HIVE-22: old agent prompts say "Rückfrage"; that means the shared column ("Freigabe" is the design column)
+    if (wanted === LEGACY_WAIT_COLUMN_NAME.toLowerCase())
+      return cols.find((c) => c.name.toLowerCase() === WAIT_COLUMN_NAME.toLowerCase()) ?? null;
+    return null;
+  }
+
+  /** HIVE-22: sets or clears a system tag (idempotent, no duplicates) and emits the ticket. */
+  async setSystemTag(key: string, tag: SystemTag, on: boolean): Promise<void> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const has = ticket.systemTags.includes(tag);
+    if (has === on) return;
+    const systemTags = on ? [...ticket.systemTags, tag] : ticket.systemTags.filter((t) => t !== tag);
+    const [row] = await this.db.update(tickets).set({ systemTags }).where(eq(tickets.id, ticket.id)).returning();
+    this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** HIVE-22: the answer ends the wait, so every system tag goes (idempotent). */
+  async clearSystemTags(key: string): Promise<void> {
+    const { ticket, project } = await this.ticketByKey(key);
+    if (!ticket.systemTags.length) return;
+    const [row] = await this.db.update(tickets).set({ systemTags: [] }).where(eq(tickets.id, ticket.id)).returning();
+    this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** HIVE-22: distinct custom tags used in the project (suggestions for the tag input). */
+  async projectTags(key: string): Promise<string[]> {
+    const p = await this.projectByKey(key);
+    const rows = await this.db.select({ tags: tickets.tags }).from(tickets).where(eq(tickets.projectId, p.id));
+    return [...new Set(rows.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b, 'de'));
   }
 
   // ---------- helpers ----------
@@ -861,8 +1086,131 @@ export class BoardService implements OnModuleInit {
     return dto;
   }
 
-  private emitTicket(t: Ticket): Ticket {
-    this.events.emit({ name: 'ticket.upserted', data: t });
-    return t;
+  private async emitTicket(t: Ticket): Promise<Ticket> {
+    const [full] = await this.withBlockers([t]);
+    this.events.emit({ name: 'ticket.upserted', data: full! });
+    return full!;
+  }
+
+  // ---------- HIVE-31: dependencies ("blocked by") ----------
+
+  /** Fills `blockedBy` (all predecessors with status) for a batch of tickets in one query. */
+  async withBlockers(list: Ticket[]): Promise<Ticket[]> {
+    if (!list.length) return list;
+    const blocker = alias(tickets, 'blocker');
+    const rows = await this.db
+      .select({
+        ticketId: ticketDependencies.ticketId,
+        id: blocker.id,
+        number: blocker.number,
+        title: blocker.title,
+        doneAt: blocker.doneAt,
+        projectKey: projects.key,
+      })
+      .from(ticketDependencies)
+      .innerJoin(blocker, eq(blocker.id, ticketDependencies.blockedById))
+      .innerJoin(projects, eq(projects.id, blocker.projectId))
+      .where(
+        inArray(
+          ticketDependencies.ticketId,
+          list.map((t) => t.id),
+        ),
+      )
+      .orderBy(asc(ticketDependencies.createdAt), asc(blocker.number));
+    const byTicket = new Map<string, TicketBlocker[]>();
+    for (const r of rows) {
+      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt };
+      byTicket.set(r.ticketId, [...(byTicket.get(r.ticketId) ?? []), entry]);
+    }
+    return list.map((t) => ({ ...t, blockedBy: byTicket.get(t.id) ?? [] }));
+  }
+
+  /** Keys of predecessors that are not finished and merged yet (empty = free to start). */
+  async openBlockerKeys(ticketId: string): Promise<string[]> {
+    const [t] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!t) return [];
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, t.projectId));
+    const [full] = await this.withBlockers([toTicket(t, p!.key, 0)]);
+    return openBlockers(full!.blockedBy).map((b) => b.key);
+  }
+
+  async blockers(key: string): Promise<TicketBlocker[]> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const [full] = await this.withBlockers([toTicket(ticket, project.key, 0)]);
+    return full!.blockedBy ?? [];
+  }
+
+  /**
+   * Sets "ticket is blocked by blockerKey". Same project only; self reference and cycles are refused with 422.
+   * The cycle check runs in a transaction under a per-project advisory lock, so two clients cannot close a cycle together.
+   */
+  async addDependency(key: string, blockerKey: string): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const { ticket: blocker } = await this.ticketByKey(blockerKey);
+    if (blocker.id === ticket.id) throw new UnprocessableEntityException('Ein Ticket kann nicht auf sich selbst warten');
+    if (blocker.projectId !== ticket.projectId)
+      throw new UnprocessableEntityException('Das Vorgänger-Ticket muss im selben Projekt liegen');
+    await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'deps:' + project.id}))`);
+      const edges = await tx
+        .select({ from: ticketDependencies.ticketId, to: ticketDependencies.blockedById })
+        .from(ticketDependencies)
+        .innerJoin(tickets, eq(tickets.id, ticketDependencies.ticketId))
+        .where(eq(tickets.projectId, project.id));
+      // a cycle closes if the new blocker already waits (transitively) for this ticket
+      const seen = new Set<string>();
+      const stack = [blocker.id];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        if (cur === ticket.id)
+          throw new UnprocessableEntityException(
+            `Zyklus: ${ticketKey(project.key, blocker.number)} wartet bereits (direkt oder über andere Tickets) auf ${ticketKey(project.key, ticket.number)}`,
+          );
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        for (const e of edges) if (e.from === cur) stack.push(e.to);
+      }
+      await tx.insert(ticketDependencies).values({ ticketId: ticket.id, blockedById: blocker.id }).onConflictDoNothing();
+    });
+    return this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+  }
+
+  async removeDependency(key: string, blockerKey: string): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const { ticket: blocker } = await this.ticketByKey(blockerKey);
+    await this.db
+      .delete(ticketDependencies)
+      .where(and(eq(ticketDependencies.ticketId, ticket.id), eq(ticketDependencies.blockedById, blocker.id)));
+    return this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** Tickets waiting for `ticketId`; their cards change when it moves in or out of "Fertig" or is deleted. */
+  private async dependentIds(ticketId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: ticketDependencies.ticketId })
+      .from(ticketDependencies)
+      .where(eq(ticketDependencies.blockedById, ticketId));
+    return rows.map((r) => r.id);
+  }
+
+  private async emitTicketsById(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const rows = await this.db
+      .select({ t: tickets, p: projects.key, n: commentCount })
+      .from(tickets)
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(inArray(tickets.id, ids));
+    for (const r of await this.withBlockers(rows.map((x) => toTicket(x.t, x.p, x.n))))
+      this.events.emit({ name: 'ticket.upserted', data: r });
+  }
+
+  /** One-time override of the lock: reset by the queue as soon as the next run starts. */
+  async setForceStart(ticketId: string, value: boolean): Promise<void> {
+    await this.db.update(tickets).set({ forceStart: value }).where(eq(tickets.id, ticketId));
+  }
+
+  async isForceStart(ticketId: string): Promise<boolean> {
+    const [t] = await this.db.select({ f: tickets.forceStart }).from(tickets).where(eq(tickets.id, ticketId));
+    return !!t?.f;
   }
 }

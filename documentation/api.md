@@ -20,12 +20,14 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | Methode und Pfad                                                           | Zweck                                                      |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `GET /projects`, `POST /projects`                                          | Projekte auflisten, anlegen (`name`, `key`)                |
-| `GET /projects/:key/board`                                                 | Projekt, Spalten, Tickets                                  |
+| `GET /projects/:key/board`                                                 | Projekt, Spalten, Tickets; `?tag=a&tag=b` filtert (UND, ohne Seitenlimit) |
+| `GET /projects/:key/tags`                                                  | Eigene Tags des Projekts (Vorschläge)                      |
 | `GET /projects/:key/settings`, `PATCH /projects/:key`                      | Einstellungen lesen, ändern                                |
 | `POST /projects/:key/columns`, `PATCH /columns/:id`, `DELETE /columns/:id` | Spalten                                                    |
 | `POST /projects/:key/tickets`                                              | Ticket anlegen                                             |
 | `GET /tickets/:key`, `PATCH /tickets/:key`, `DELETE /tickets/:key`         | Ticket mit Kommentaren und Anhängen                        |
 | `POST /tickets/:key/move`                                                  | `{ columnId, position }`                                   |
+| `GET /tickets/:key/dependencies`, `POST /tickets/:key/dependencies`, `DELETE /tickets/:key/dependencies/:blocker` | Vorgänger („blockiert durch“); POST `{ blockedBy }`, 422 bei Zyklus, Selbstverweis oder fremdem Projekt. `POST /tickets/:key/runs` nimmt zusätzlich `force: true` (einmalige Übersteuerung) |
 | `GET /projects/:key/tickets/search`                                        | `?q=&scope=archived\|active\|all`, Suche inkl. Archiv      |
 | `POST /tickets/:key/restore`                                               | Archiviertes Ticket zurück nach Fertig                     |
 | `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |
@@ -33,6 +35,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
 | `GET /notifications`, `POST /notifications/read`                           | Benachrichtigungen, `{ ids: [...] }` oder `{ ids: "all" }` |
+
+**Tags (HIVE-22):** Jedes Ticket trägt `tags` (eigene) und `systemTags` (vom Server). `PATCH /tickets/:key` und das MCP-Werkzeug `update_ticket` akzeptieren `tags` (Liste, ersetzt die bisherigen): kleingeschrieben, 1 bis 24 Zeichen (Buchstaben, Ziffern, Leerzeichen, `_ . -`), höchstens 10, Duplikate entfallen. „Rückfrage“ und „Freigabe“ sind reserviert und werden mit 400 abgelehnt. `get_board` (mit optionalem `tags`-Filter) und `get_ticket` liefern beide Felder. Spalten werden auch über den alten Namen „Rückfrage“ gefunden (`move_ticket`, `create_tickets`).
 
 ## Rechner
 
@@ -108,7 +112,7 @@ Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Eintr�
 | `POST /oauth/token` | form-urlencoded: `authorization_code` (PKCE S256 Pflicht, Code 10 min, einmalig) oder `refresh_token` (rotiert). Access-Token 1 h, Refresh 30 Tage |
 | `GET /oauth/grants`, `DELETE /oauth/grants/:id` | Verbundene Apps, trennen |
 
-MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
 
 ## Design-Entwürfe (HIVE-33)
 

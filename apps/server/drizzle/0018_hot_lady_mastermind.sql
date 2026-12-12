@@ -1,0 +1,1 @@
+ALTER TABLE "machines" ADD COLUMN "claude_token_enabled" boolean DEFAULT false NOT NULL;

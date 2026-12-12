@@ -1,5 +1,5 @@
 {
-  "id": "85ba20ab-088e-461b-9e22-2d31d89d0bca",
+  "id": "18bbef9d-ffb2-4441-9d20-03fb7cff0ddf",
   "prevId": "7b1e93db-a4c8-455b-aaf8-1aa0bdbdc0a3",
   "version": "7",
   "dialect": "postgresql",
@@ -1240,25 +1240,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "weekly_budget": {
-          "name": "weekly_budget",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "daily_enabled": {
-          "name": "daily_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "daily_state": {
-          "name": "daily_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -1445,6 +1426,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "tags": {
+          "name": "tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "system_tags": {
+          "name": "system_tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",

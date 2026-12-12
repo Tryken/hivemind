@@ -10,11 +10,14 @@ import {
   type ProjectSettings,
 } from '@ab/shared';
 import { boardApi, keys, useGlobalSettings, useProjectSettings } from '../api/board';
+import { AgentConfigCard } from '../components/AgentConfigCard';
 import { useMachines } from '../api/machines';
 import { useRebuildState, useStartRebuild } from '../api/docs';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
+import { AgentCountControl } from '../components/AgentCountControl';
+import { ModelSettingsCard } from '../components/ModelSettingsCard';
 import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
 
 /** F-16: write-only Claude token for server runs. Shows only "stored yes/no" and when. */
@@ -156,6 +159,8 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
       machineId: String(f.get('machineId') ?? '') || null,
       repoPath: String(f.get('repoPath')).trim() || null,
       maxParallelAgents: Number(f.get('maxParallelAgents')),
+      minParallelAgents: Number(f.get('minParallelAgents')),
+      dailyTokenBudget: String(f.get('dailyTokenBudget')).trim() ? Number(f.get('dailyTokenBudget')) : null,
       runLocation: String(f.get('runLocation') ?? 'local'),
       paused: f.get('paused') === 'on',
       projectDoc: String(f.get('projectDoc')),
@@ -178,14 +183,30 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
-      <div className="grid grid-cols-[1fr_180px] gap-4">
+      <div className="grid grid-cols-[1fr_120px_120px] gap-4">
         <Field label="Projektname">
           <Input name="name" defaultValue={settings.name} />
         </Field>
-        <Field label="Agenten gleichzeitig" hint="1 bis 8">
+        <Field label="Min" hint="1 bis Max">
+          <Input
+            name="minParallelAgents"
+            type="number"
+            min={1}
+            max={8}
+            defaultValue={settings.minParallelAgents ?? settings.maxParallelAgents}
+          />
+        </Field>
+        <Field label="Max" hint="bis 8">
           <Input name="maxParallelAgents" type="number" min={1} max={8} defaultValue={settings.maxParallelAgents} />
         </Field>
       </div>
+      <Field
+        label="Tagesbudget (Tokens)"
+        hint="Optional. Mit Budget und Min unter Max passt sich die Agentenzahl dem Verbrauch an; leer = immer Max."
+      >
+        <Input name="dailyTokenBudget" type="number" min={10000} defaultValue={settings.dailyTokenBudget ?? ''} />
+      </Field>
+      <AgentCountControl project={settings} />
       <Field label="Rechner" hint="Hier laufen die Entwickler-Agenten dieses Projekts.">
         <select
           key={machines.data ? 'loaded' : 'loading'}
@@ -330,6 +351,8 @@ export function ProjectSettingsPage() {
       ) : (
         <>
           <SettingsForm settings={settings.data} />
+          <AgentConfigCard view={settings.data.agentConfig} />
+          <ModelSettingsCard projectKey={projectKey} />
           <ServerTokenCard />
           <RebuildDocsCard project={projectKey} />
         </>
