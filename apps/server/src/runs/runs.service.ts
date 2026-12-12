@@ -24,8 +24,9 @@ export type RunRow = typeof agentRuns.$inferSelect;
 
 /** HIVE-51: a queued/waiting run drops its counters but keeps the last progress report. */
 /** HIVE-53: a finished run keeps only its CodeGraph call count (zero tokens, so totals stay right) */
-const keepCalls = sql`CASE WHEN ${agentRuns.live}->'codegraphCalls' IS NULL THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'at', 'codegraphCalls', ${agentRuns.live}->'codegraphCalls') END`;
-const keepProgress =sql`CASE WHEN ${agentRuns.live}->'progress' IS NULL THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'progress'->'at', 'progress', ${agentRuns.live}->'progress') END`;
+const keepCalls = sql`CASE WHEN COALESCE((${agentRuns.live}->>'codegraphCalls')::int, 0) > 0 THEN jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'at', 'codegraphCalls', ${agentRuns.live}->'codegraphCalls') ELSE NULL END`;
+/** HIVE-53: a requeued run also keeps its CodeGraph call count, so the counter continues after the restart */
+const keepProgress = sql`CASE WHEN ${agentRuns.live}->'progress' IS NULL AND COALESCE((${agentRuns.live}->>'codegraphCalls')::int, 0) <= 0 THEN NULL ELSE jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', COALESCE(${agentRuns.live}->'progress'->'at', ${agentRuns.live}->'at')) || CASE WHEN ${agentRuns.live}->'progress' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('progress', ${agentRuns.live}->'progress') END || CASE WHEN COALESCE((${agentRuns.live}->>'codegraphCalls')::int, 0) > 0 THEN jsonb_build_object('codegraphCalls', ${agentRuns.live}->'codegraphCalls') ELSE '{}'::jsonb END END`;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 export const toRun = (r: RunRow): AgentRun => ({

@@ -79,6 +79,22 @@ describe('run activity', () => {
     expect((await req('GET', '/runs/00000000-0000-4000-8000-000000000000/activity')).statusCode).toBe(404);
   });
 
+  it('keeps the CodeGraph call count after the end and after a requeue (HIVE-53)', async () => {
+    const tools = app.get(AgentToolsService);
+    const live = async () => ((await req('GET', '/tickets/HM-1/runs')).json() as AgentRun[]).find((r) => r.id === runId)!;
+    await tools.handle(machineId, 'run.progress', { runId, usage, turns: 4, step: null, entries: [], codegraphCalls: 3 });
+    expect((await live()).live).toMatchObject({ codegraphCalls: 3 });
+
+    await app.get(RunsService).requeueMachine(machineId);
+    const queued = await live();
+    expect(queued.status).toBe('queued');
+    expect(queued.live).toMatchObject({ codegraphCalls: 3, inputTokens: 0 });
+
+    await app.get<Db>(DB).update(agentRuns).set({ status: 'running', machineId });
+    await tools.handle(machineId, 'run.finished', { runId, status: 'done', usage });
+    expect((await live()).live).toMatchObject({ codegraphCalls: 3, inputTokens: 0, outputTokens: 0 });
+  });
+
   it('keeps at most the newest lines per run and purges old logs', async () => {
     const many = Array.from({ length: 500 }, (_, i) => entry(`zeile ${i}`));
     for (let i = 0; i < 5; i++) await progress(many);
