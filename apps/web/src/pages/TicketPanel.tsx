@@ -18,7 +18,8 @@ import {
 import { hasOlderComments, nextColumn } from '../board/logic';
 import { MoveMenuButton } from '../components/MoveMenu';
 import { AgentRuns } from '../components/AgentRuns';
-import { QuestionForm } from '../components/QuestionForm';
+import { TagEditor } from '../components/TagEditor';
+import { QuestionForm }from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
@@ -308,6 +309,14 @@ export function TicketPanel({
                   </option>
                 ))}
               </select>
+            </dd>
+            <dt className="self-start pt-1 text-ink-muted">Tags</dt>
+            <dd className="m-0">
+              <TagEditor
+                ticket={t}
+                projectKey={board.project.key}
+                onChange={(tags) => update.mutate({ tags })}
+              />
             </dd>
           </dl>
 

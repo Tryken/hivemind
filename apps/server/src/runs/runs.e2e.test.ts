@@ -161,7 +161,8 @@ describe('agent runs, queue and board tools', () => {
     expect(ask.ok).toBe(true);
     await finish(id, 'waiting');
     let d = await detail('HM-1');
-    expect(d.ticket.columnId).toBe(col('Rückfrage').id);
+    expect(d.ticket.columnId).toBe(col('Rückfrage / Freigabe').id);
+    expect(d.ticket.systemTags).toEqual(['Rückfrage']);
     const q = d.comments.find((c) => c.question)!;
     // back to "Bereit" (starts the developer again), not to "In Arbeit" where it was
     expect(q.question).toMatchObject({ title: 'Wie summieren?', returnColumnId: col('Bereit').id });
@@ -173,6 +174,7 @@ describe('agent runs, queue and board tools', () => {
     expect((await req('POST', `/tickets/HM-1/comments/${q.id}/answers`, { answers: {} })).statusCode).toBe(409);
     d = await detail('HM-1');
     expect(d.ticket.columnId).toBe(col('Bereit').id);
+    expect(d.ticket.systemTags).toEqual([]);
     expect(d.comments.at(-1)!.body).toContain('Worauf?: Ticket');
     await until(() => machine.starts.length === 3, 'developer again');
     const r = await runs('HM-1');
@@ -512,8 +514,8 @@ describe('agent runs, queue and board tools', () => {
     });
     expect((await runs(created.key))[0]!.status).toBe('waiting');
     let d = await detail(created.key);
-    expect(d.ticket.columnId).toBe(col('Rückfrage').id);
-    const q = d.comments.find((c) => c.question)!;
+    expect(d.ticket.columnId).toBe(col('Rückfrage / Freigabe').id);
+    const q =d.comments.find((c) => c.question)!;
     expect(q.question!.questions[0]!.options!.map((o) => o.value)).toEqual([
       'budget:60000',
       'budget:80000',
@@ -540,7 +542,7 @@ describe('agent runs, queue and board tools', () => {
     expect(machine.starts).toHaveLength(before + 2);
     expect((await runs(created.key))[0]!.status).toBe('stopped');
     d = await detail(created.key);
-    expect(d.ticket.columnId).toBe(col('Rückfrage').id);
+    expect(d.ticket.columnId).toBe(col('Rückfrage / Freigabe').id);
     expect(d.comments.at(-1)!.body).toContain('Abgebrochen');
   });
 

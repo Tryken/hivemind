@@ -1,6 +1,6 @@
 {
-  "id": "9700cd7b-dc74-43f6-88f3-8cf9ca8698bf",
-  "prevId": "597f1b1e-446a-4dda-9cb2-5349ddc9237d",
+  "id": "6ae709c6-77e9-471f-8a8a-9fb45c770fd7",
+  "prevId": "18bbef9d-ffb2-4441-9d20-03fb7cff0ddf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1451,6 +1451,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "tags": {
+          "name": "tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "system_tags": {
+          "name": "system_tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",

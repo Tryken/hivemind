@@ -29,6 +29,8 @@ import {
   type RunFinished,
   type RunProgress,
   type RunnableRole,
+  LEGACY_WAIT_COLUMN_NAME,
+  WAIT_COLUMN_NAME,
   RunsSyncSchema,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
@@ -184,8 +186,12 @@ export class AgentToolsService implements OnModuleInit {
     if (DOC_READ_TOOLS.has(method)) return this.readDocs(method, input, run.projectId);
     const project = await this.board.projectById(run.projectId);
     const board = await this.board.board(project.key);
-    const colByName = (name: string | undefined) =>
-      board.columns.find((c) => c.name.toLowerCase() === (name ?? '').trim().toLowerCase());
+    const colByName = (name: string | undefined) => {
+      const wanted = (name ?? '').trim().toLowerCase();
+      // HIVE-22: the old name "Rückfrage" still finds the shared wait column
+      const alias = wanted === LEGACY_WAIT_COLUMN_NAME.toLowerCase() ? WAIT_COLUMN_NAME.toLowerCase() : wanted;
+      return board.columns.find((c) => c.name.toLowerCase() === wanted || c.name.toLowerCase() === alias);
+    };
     switch (method) {
       case 'board.list_tickets': {
         const { column } = input as { column?: string };
@@ -301,7 +307,7 @@ export class AgentToolsService implements OnModuleInit {
     permission?: PermissionRequest,
   ): Promise<void> {
     const { ticket } = await this.board.ticketByKey(key);
-    const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
+    const waitCol = await this.board.columnByName(ticket.projectId, WAIT_COLUMN_NAME);
     // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
     // not "In Arbeit", which starts nobody); boards without such a column keep the old place
     const back = (await this.board.columnForRole(ticket.projectId, role))?.id ?? ticket.columnId;
@@ -312,6 +318,8 @@ export class AgentToolsService implements OnModuleInit {
     });
     if (waitCol && waitCol.id !== ticket.columnId)
       await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
+    // HIVE-22: the board says why the ticket waits; the answer (or any move out of the column) clears it again
+    await this.board.setSystemTag(key, permission ? 'Freigabe' : 'Rückfrage', true);
     await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
   }
 

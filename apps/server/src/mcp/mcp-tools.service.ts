@@ -10,6 +10,7 @@ import {
   StoryPointsSchema,
   type StoredQuestion,
   type Ticket,
+  TagsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { boardColumns, comments, projects, tickets } from '../db/schema';
@@ -72,9 +73,9 @@ export class McpToolsService {
     tool('list_projects', 'Alle Projekte mit Anzahl offener Tickets und offener Rückfragen.', {}, () => this.listProjects(who), true);
     tool(
       'get_board',
-      'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Agentenstatus).',
-      { project: projectArg },
-      (a) => this.getBoard(who, a.project),
+      'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Tags, Agentenstatus). Optional nur Tickets mit allen genannten Tags.',
+      { project: projectArg, tags: z.array(z.string().max(24)).max(10).optional() },
+      (a) => this.getBoard(who, a.project, a.tags ?? []),
       true,
     );
     tool(
@@ -99,9 +100,10 @@ export class McpToolsService {
     );
     tool(
       'update_ticket',
-      'Ändert Titel, Beschreibung, Priorität oder Storypunkte.',
+      'Ändert Titel, Beschreibung, Priorität, Storypunkte oder Tags (ersetzt die eigenen Tags; Systemtags setzt nur das Board).',
       {
         ticket: ticketArg,
+        tags: TagsSchema.optional(),
         title: z.string().trim().min(1).max(200).optional(),
         description: z.string().max(50_000).optional(),
         priority: PrioritySchema.optional(),
@@ -493,7 +495,7 @@ export class McpToolsService {
 
   private async column(projectId: string, name: string) {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
-    const col = cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    const col = await this.board.columnByName(projectId, name); // HIVE-22: also finds the old "Rückfrage"
     if (!col) throw new NotFoundException(`Spalte „${name}“ gibt es nicht. Vorhanden: ${cols.map((c) => c.name).join(', ')}`);
     return col;
   }
@@ -515,9 +517,9 @@ export class McpToolsService {
     return result;
   }
 
-  private async getBoard(who: McpPrincipal, key: string) {
+  private async getBoard(who: McpPrincipal, key: string, tagList: string[]) {
     const p = await this.project(who, key);
-    const b = await this.board.board(p.key);
+    const b = await this.board.board(p.key, tagList);
     const state = new Map((await this.runs.activeForProject(p.id)).map((r) => [r.ticketId, `${r.role}: ${r.status}`]));
     return {
       project: p.key,
@@ -620,5 +622,5 @@ export class McpToolsService {
 }
 
 function brief(t: Ticket) {
-  return { key: t.key, title: t.title, points: t.storyPoints };
+  return { key: t.key, title: t.title, points: t.storyPoints, tags: t.tags, systemTags: t.systemTags };
 }

@@ -41,4 +41,20 @@ describe('queue order (HIVE-41)', () => {
     const order = (await app.get(RunsService).queued()).map((r) => r.ticketId);
     expect(order).toEqual([null, urgent.id, mid1.id, mid2.id, old.id]);
   });
+
+  it('HIVE-77: sums today\'s tokens incl. live numbers of running attempts, ignoring older runs', async () => {
+    const db = app.get<Db>(DB);
+    const p = await app.get(BoardService).projectByKey('HM');
+    await db.delete(agentRuns);
+    const base = { projectId: p.id, role: 'developer' as const, model: 'haiku', status: 'done' as const };
+    const live = { inputTokens: 5, outputTokens: 7, cacheTokens: 0, turns: 1, step: null, at: new Date().toISOString() };
+    await db.insert(agentRuns).values([
+      { ...base, inputTokens: 100, outputTokens: 50, createdAt: new Date(Date.UTC(2026, 0, 2)) },
+      { ...base, status: 'running', inputTokens: 10, outputTokens: 20, live, createdAt: new Date(Date.UTC(2026, 0, 3)) },
+      { ...base, inputTokens: 1000, outputTokens: 1000, createdAt: new Date(Date.UTC(2025, 0, 1)) },
+    ]);
+    const runs = app.get(RunsService);
+    expect(await runs.tokensSince(p.id, new Date(Date.UTC(2026, 0, 1)))).toBe(192);
+    expect(await runs.tokensSince(p.id, new Date(Date.UTC(2027, 0, 1)))).toBe(0);
+  });
 });
