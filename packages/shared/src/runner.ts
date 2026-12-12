@@ -563,9 +563,8 @@ export class RunManager {
 
   private async fetchUsage(): Promise<RateWindows> {
     const sdk = await this.deps.sdk();
-    const idle = (async function* () {
-      await new Promise<void>(() => undefined); // keeps the input open, no turn is ever started
-    })();
+    // keeps the input open, no turn is ever started
+    const idle = { [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<never>>(() => undefined) }) };
     const q = sdk.query({ prompt: idle as unknown as string, options: {} }) as unknown as {
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (o: { skipBehaviors: boolean }) => Promise<unknown>;
       close?: () => void;
@@ -619,7 +618,8 @@ export class RunManager {
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
     let resetsAt: number | undefined;
-    let limitedWindow: RateWindowKey | undefined;    let resultSeen = false;
+    let limitedWindow: RateWindowKey | undefined;
+    let resultSeen = false;
     let reply: string | undefined;
     let worktree: string | undefined;
     let lastStep: string | undefined;
