@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Token-Verbrauch</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface)}
+.t th,.t td{padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);text-align:left}
+.t thead th{background:var(--surface-sunken)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="usage" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-6);">
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3);">
+      <div style="flex-grow: 1;">
+        <h1 class="display" style="margin: 0;">Tokens</h1>
+        <p class="body" style="margin: var(--space-1) 0 0; color: var(--ink-muted);">Was jede Story wirklich kostet, und wie gut die Schätzungen des Consultants waren.</p>
+      </div>
+      <x-import component-from-global-scope="AgentenBoard.Tabs" items="{{range}}" value="week"></x-import>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3);">
+      <div style="padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-1);"><span class="small" style="color: var(--ink-muted);">Diese Woche</span><span class="title" style="font-family: var(--font-mono);">486.000</span><span class="small" style="color: var(--ink-muted);">über 23 Läufe</span></div>
+      <div style="padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-1);"><span class="small" style="color: var(--ink-muted);">Pro Storypunkt</span><span class="title" style="font-family: var(--font-mono);">11.300</span><span class="small" style="color: var(--done);">unter Budget von 12.000</span></div>
+      <div style="padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-1);"><span class="small" style="color: var(--ink-muted);">Schätzung getroffen</span><span class="title" style="font-family: var(--font-mono);">78 %</span><span class="small" style="color: var(--ink-muted);">innerhalb ±25 %</span></div>
+      <div style="padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-1);"><span class="small" style="color: var(--ink-muted);">Limit-Pausen</span><span class="title" style="font-family: var(--font-mono);">2</span><span class="small" style="color: var(--ink-muted);">zusammen 1 Std. 50 Min.</span></div>
+    </div>
+
+    <section aria-label="Verbrauch pro Tag" style="padding: var(--space-5); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-4);">
+      <div style="display: flex; align-items: center; gap: var(--space-4);">
+        <span class="heading" style="flex-grow: 1;">Pro Tag nach Rolle</span>
+        <span class="small" style="display: inline-flex; align-items: center; gap: var(--space-1);"><span style="width: 10px; height: 10px; border-radius: 2px; background: var(--run);"></span>Entwickler</span>
+        <span class="small" style="display: inline-flex; align-items: center; gap: var(--space-1);"><span style="width: 10px; height: 10px; border-radius: 2px; background: var(--wait);"></span>Consultant</span>
+        <span class="small" style="display: inline-flex; align-items: center; gap: var(--space-1);"><span style="width: 10px; height: 10px; border-radius: 2px; background: var(--accent);"></span>Orchestrator</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-4); align-items: end; height: 180px;">
+        <sc-for list="{{days}}" as="d" hint-placeholder-count="7">
+          <div style="display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); height: 100%; justify-content: flex-end;">
+            <div style="display: flex; flex-direction: column; gap: 2px; height: {{d.h}};">
+              <div style="flex: {{d.o}}; background: var(--accent); border-radius: 3px 3px 0 0;"></div>
+              <div style="flex: {{d.c}}; background: var(--wait);"></div>
+              <div style="flex: {{d.e}}; background: var(--run); border-radius: 0 0 3px 3px;"></div>
+            </div>
+            <span class="caption" style="text-align: center; color: var(--ink-muted);">{{d.label}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <div style="overflow-x: auto;">
+      <table class="t">
+        <thead>
+          <tr>
+            <th scope="col" class="caption" style="width: 40%; color: var(--ink-muted);">Story</th>
+            <th scope="col" class="caption" style="width: 10%; color: var(--ink-muted); text-align: right;">Punkte</th>
+            <th scope="col" class="caption" style="width: 14%; color: var(--ink-muted); text-align: right;">Geschätzt</th>
+            <th scope="col" class="caption" style="width: 14%; color: var(--ink-muted); text-align: right;">Verbraucht</th>
+            <th scope="col" class="caption" style="width: 12%; color: var(--ink-muted); text-align: right;">Pro Punkt</th>
+            <th scope="col" class="caption" style="width: 10%; color: var(--ink-muted); text-align: right;">Läufe</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row" class="body" style="font-weight: 400;"><span class="mono" style="color: var(--ink-muted);">HM-14</span> Tunnel zum lokalen Rechner verschlüsseln</th><td class="mono" style="text-align: right;">8</td><td class="mono" style="text-align: right;">96.000</td><td class="mono" style="text-align: right;">41.200</td><td class="mono" style="text-align: right;">5.150</td><td class="mono" style="text-align: right;">1</td></tr>
+          <tr><th scope="row" class="body" style="font-weight: 400;"><span class="mono" style="color: var(--ink-muted);">HM-11</span> Anhänge im Ticket hochladen</th><td class="mono" style="text-align: right;">3</td><td class="mono" style="text-align: right;">36.000</td><td class="mono" style="text-align: right;">33.900</td><td class="mono" style="text-align: right;">11.300</td><td class="mono" style="text-align: right;">2</td></tr>
+          <tr><th scope="row" class="body" style="font-weight: 400;"><span class="mono" style="color: var(--ink-muted);">HM-09</span> Login mit 2FA</th><td class="mono" style="text-align: right;">5</td><td class="mono" style="text-align: right;">60.000</td><td class="mono" style="text-align: right; color: var(--error);">88.400</td><td class="mono" style="text-align: right; color: var(--error);">17.680</td><td class="mono" style="text-align: right;">4</td></tr>
+          <tr><th scope="row" class="body" style="font-weight: 400;"><span class="mono" style="color: var(--ink-muted);">HM-12</span> Spalten frei definierbar machen</th><td class="mono" style="text-align: right;">3</td><td class="mono" style="text-align: right;">36.000</td><td class="mono" style="text-align: right;">29.700</td><td class="mono" style="text-align: right;">9.900</td><td class="mono" style="text-align: right;">1</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const raw = [['Mo', 62, 8, 6], ['Di', 110, 14, 9], ['Mi', 84, 10, 7], ['Do', 128, 18, 12], ['Fr', 38, 6, 4], ['Sa', 0, 0, 0], ['So', 0, 2, 3]];
+    const max = 160;
+    return {
+      theme: this.props.theme ?? 'dark',
+      range: [{ value: 'day', label: 'Heute' }, { value: 'week', label: 'Woche' }, { value: 'month', label: 'Monat' }],
+      days: raw.map(([label, e, c, o]) => ({ label, e, c, o, h: Math.max(2, Math.round((e + c + o) / max * 100)) + '%' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

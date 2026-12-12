@@ -4,6 +4,7 @@ import {
   DEFAULT_AGENT_CONFIG,
   SUMMARY_MAX,
   mergeAgentConfig,
+  pickModel,
   type AgentRun,
   type ReportProgressInput,
   type RunFinished,
@@ -104,7 +105,7 @@ export class RunsService {
     const config = await this.configFor(ticket.projectId);
     const [row] = await this.db
       .insert(agentRuns)
-      .values({ ticketId, projectId: ticket.projectId, role, model: config[role].model, status: 'queued' })
+      .values({ ticketId, projectId: ticket.projectId, role, model: pickModel(config, role, ticket.storyPoints), status: 'queued' })
       .returning();
     await this.db.update(tickets).set({ assignedRole: role }).where(eq(tickets.id, ticketId));
     return toRun(this.publish(row!));
@@ -294,6 +295,20 @@ export class RunsService {
       .returning();
     for (const r of rows) this.publish(r);
     return rows.length;
+  }
+
+  /** HIVE-64: of these run ids, the ones the server does NOT know as running on this machine. */
+  async staleOn(machineId: string, runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    // ids that are no uuid cannot be a run of ours (and would make the query fail)
+    const valid = runIds.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    if (valid.length === 0) return runIds;
+    const rows = await this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running'), inArray(agentRuns.id, valid)));
+    const alive = new Set(rows.map((r) => r.id));
+    return runIds.filter((id) => !alive.has(id));
   }
 
   /** The run must be running on exactly this machine (`null` = the server itself); anything else is refused. */

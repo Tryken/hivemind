@@ -42,6 +42,8 @@ export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update']
 export const AppUpdateResultSchema = z.object({
   result: z.enum(['installing', 'current', 'busy', 'disabled', 'dev']),
   version: z.string().optional(),
+  /** HIVE-64: with `busy`, the tickets the app considers active */
+  activeTickets: z.array(z.string()).optional(),
 });
 export type AppUpdateResult = z.infer<typeof AppUpdateResultSchema>;
 export type MachineMethod = z.infer<typeof MachineMethodSchema>;

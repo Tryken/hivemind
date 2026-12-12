@@ -11,8 +11,24 @@ export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
+/** HIVE-29: from `minPoints` story points on, the run uses `model` instead of the role default. */
+export const ModelTierSchema = z.object({
+  minPoints: z
+    .number()
+    .int()
+    .min(1)
+    .refine((n) => (STORY_POINTS as readonly number[]).includes(n), 'Schwelle muss ein Storypunkt-Wert sein'),
+  model: z.string().min(1),
+});
+export type ModelTier = z.infer<typeof ModelTierSchema>;
+
 export const RoleConfigSchema = z.object({
   model: z.string().min(1),
+  /** Stronger models for bigger tickets; empty = always `model`. Thresholds are unique. */
+  modelTiers: z
+    .array(ModelTierSchema)
+    .default([])
+    .refine((l) => new Set(l.map((t) => t.minPoints)).size === l.length, 'Doppelte Schwellen'),
   /** Extra instructions appended to the built-in role prompt. Keep short: every run pays for it. */
   prompt: z.string().max(4000).default(''),
   /** Claude Code tools besides the board tools, e.g. Read, Grep, Edit, Bash */
@@ -42,6 +58,7 @@ export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   orchestrator: {
     model: 'opus',
+    modelTiers: [],
     prompt: '',
     tools: [],
     maxTurns: 20,
@@ -51,6 +68,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   consultant: {
     model: 'haiku',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep'],
     maxTurns: 10,
@@ -60,6 +78,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   developer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 80,
@@ -89,6 +108,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   reviewer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Grep', 'Bash'],
     maxTurns: 40,
@@ -110,6 +130,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   designer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 40,
@@ -148,6 +169,25 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
     };
   }
   return out;
+}
+
+/** HIVE-29: model settings per ticket role as shown and edited in the project settings. */
+const RoleModelSchema = RoleConfigSchema.pick({ model: true, modelTiers: true });
+export const ModelSettingsSchema = z.object({
+  consultant: RoleModelSchema,
+  developer: RoleModelSchema,
+  reviewer: RoleModelSchema,
+  designer: RoleModelSchema,
+});
+export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
+
+/** HIVE-29: highest tier with `minPoints <= points` wins, else the role default; no points = default. */
+export function pickModel(config: AgentConfig, role: RunRole, points: number | null | undefined): string {
+  const r = config[role];
+  if (points == null) return r.model;
+  let best: ModelTier | undefined;
+  for (const t of r.modelTiers ?? []) if (t.minPoints <= points && (!best || t.minPoints > best.minPoints)) best = t;
+  return best?.model ?? r.model;
 }
 
 /** F-06: `<KEY>-<n>-<slug>`, ASCII, max ~60 chars */
@@ -254,6 +294,9 @@ export const RunFinishedSchema = z.object({
 });
 export type RunFinished = z.infer<typeof RunFinishedSchema>;
 
+/** HIVE-64: machine → server `runs.sync`: the run ids the app considers active; the server answers `{ stale }` */
+export const RunsSyncSchema = z.object({ runIds: z.array(z.string()).max(200) });
+
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
   /** why the queue is paused; `update` has no end (pausedUntil stays null) */
@@ -309,20 +352,59 @@ export function ungrantableReason(command: string): string | null {
   return null;
 }
 
-/** Command start = program + subcommand ("pnpm add"), without package names or flags. */
+/** Options that take a value in the next word (kept in the prefix, they are not the subcommand). */
+const VALUE_FLAGS = new Set(['--filter', '-F', '-C', '--dir', '--cwd', '--prefix']);
+/** Options that carry inline code; the code itself is never part of a prefix. */
+const CODE_FLAGS = new Set(['-e', '-c', '-p', '--eval', '--print']);
+/** Programs that run arbitrary code or shell strings: only ever "Nur dieses Mal". */
+const NEVER_PROGRAMS = new Set(['npx', 'pnpx', 'bunx', 'sh', 'bash', 'zsh', 'dash', 'cmd', 'powershell', 'pwsh', 'eval']);
+const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
+const INTERPRETERS = new Set(['node', 'python', 'python3', 'deno', 'ruby', 'perl']);
+
+/**
+ * Narrowest prefix of a command: program, its leading options (with their values) and the first
+ * subcommand, e.g. "pnpm --filter @ab/local-agent add". Package names and later arguments are left out.
+ * `run` also keeps the script name. Inline code (`node -e <code>`) is never part of it.
+ */
 export function commandPrefix(command: string): string {
-  const [program, sub] = command.trim().split(/\s+/);
-  if (!program) return '';
-  return sub && !sub.startsWith('-') ? `${program} ${sub}` : program;
+  const t = command.trim().split(/\s+/);
+  if (!t[0]) return '';
+  const out = [t[0]];
+  for (let i = 1; i < t.length; i++) {
+    const w = t[i]!;
+    if (w.startsWith('-')) {
+      out.push(w);
+      if (CODE_FLAGS.has(w)) break;
+      if (VALUE_FLAGS.has(w) && i + 1 < t.length) out.push(t[++i]!);
+      continue;
+    }
+    out.push(w);
+    if (w === 'run' && PACKAGE_MANAGERS.has(t[0]) && i + 1 < t.length && !t[i + 1]!.startsWith('-')) out.push(t[i + 1]!);
+    break;
+  }
+  return out.join(' ');
+}
+
+/** True when a command may be remembered for the project ("Immer"); false = only "Nur dieses Mal". */
+export function isPersistentGrantable(command: string): boolean {
+  const prefix = commandPrefix(command).split(' ');
+  const program = prefix[0] ?? '';
+  if (prefix.length < 2) return false; // never just the program
+  if (NEVER_PROGRAMS.has(program)) return false;
+  const rest = prefix.slice(1);
+  if (PACKAGE_MANAGERS.has(program) && rest.some((w) => w === 'exec' || w === 'dlx' || w === 'x')) return false;
+  if (INTERPRETERS.has(program) && rest.some((w) => CODE_FLAGS.has(w))) return false;
+  return true;
 }
 
 /** Marks a stored question as a permission request. */
 export const PermissionRequestSchema = RequestPermissionInputSchema.extend({ prefix: z.string() });
 export type PermissionRequest = z.infer<typeof PermissionRequestSchema>;
 
-/** Question form of a permission request: one single choice, allow or deny. */
+/** Question form of a permission request: once, always (when allowed for this command) or deny. */
 export function permissionQuestion(input: RequestPermissionInput): AskUserInput {
   const prefix = commandPrefix(input.command);
+  const always = isPersistentGrantable(input.command);
   return {
     title: `Freigabe für ${prefix}`,
     questions: [
@@ -331,13 +413,61 @@ export function permissionQuestion(input: RequestPermissionInput): AskUserInput 
         type: 'single',
         label: `Darf der Entwickler „${input.command}“ ausführen? ${input.reason}`,
         options: [
-          { value: 'allow', label: 'Erlauben', description: `Gibt „${prefix}“ für dieses Projekt frei` },
+          { value: 'once', label: 'Nur dieses Mal', description: `Erlaubt „${input.command}“ nur für diesen Lauf` },
+          ...(always
+            ? [{ value: 'always', label: 'Immer für dieses Projekt', description: `Gibt „${prefix}“ (mit beliebigen weiteren Argumenten) frei` }]
+            : []),
           { value: 'deny', label: 'Ablehnen' },
         ],
         allowOther: false,
       },
     ],
   };
+}
+
+/**
+ * HIVE-63 migration: one-word entries (e.g. "pnpm") came from the old, too broad approval. Each is replaced by
+ * the prefixes of the commands that were actually requested for it (when still grantable); otherwise removed.
+ */
+export function narrowLegacyCommands(
+  commands: string[],
+  requested: string[],
+): { commands: string[]; narrowed: Record<string, string[]>; removed: string[] } {
+  const out: string[] = [];
+  const narrowed: Record<string, string[]> = {};
+  const removed: string[] = [];
+  const add = (p: string) => {
+    if (!out.includes(p)) out.push(p);
+  };
+  for (const entry of commands) {
+    if (entry.trim().includes(' ')) {
+      add(entry);
+      continue;
+    }
+    const prefixes = [
+      ...new Set(
+        requested
+          .filter((c) => c.trim().split(/\s+/)[0] === entry && isPersistentGrantable(c))
+          .map((c) => commandPrefix(c)),
+      ),
+    ];
+    if (prefixes.length === 0) removed.push(entry);
+    else {
+      narrowed[entry] = prefixes;
+      prefixes.forEach(add);
+    }
+  }
+  return { commands: out, narrowed, removed };
+}
+
+/** Commands approved with "Nur dieses Mal" on a ticket; the next run of that ticket may use them. */
+export function onceCommands(comments: ReadonlyArray<{ question?: { permission?: { command: string } } | null; answers?: Record<string, unknown> | null }>): string[] {
+  const out: string[] = [];
+  for (const c of comments) {
+    const p = c.question?.permission;
+    if (p && (c.answers?.decision === 'once' || c.answers?.decision === 'allow')) out.push(p.command);
+  }
+  return out;
 }
 
 // ---------- HIVE-25: hard token budget per ticket ----------

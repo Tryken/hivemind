@@ -11,6 +11,13 @@ export const filterByType = (board: Board, filter: TypeFilter): Board =>
 export const ticketsIn =(board: Board, columnId: string): Ticket[] =>
   board.tickets.filter((t) => t.columnId === columnId).sort(byPosition);
 
+/** HIVE-57: the column right of `columnId` in board order, or undefined for the last one. */
+export function nextColumn(columns: Column[], columnId: string): Column | undefined {
+  const sorted = [...columns].sort(byPosition);
+  const i = sorted.findIndex((c) => c.id === columnId);
+  return i >= 0 ? sorted[i + 1] : undefined;
+}
+
 /** Same algorithm as the server's moveTicket, so the optimistic state matches the confirmed one. */
 export function applyMove(board: Board, ticketId: string, columnId: string, position: number): Board {
   const moving = board.tickets.find((t) => t.id === ticketId);

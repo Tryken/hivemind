@@ -15,6 +15,7 @@ import { useRebuildState, useStartRebuild } from '../api/docs';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
+import { ModelSettingsCard } from '../components/ModelSettingsCard';
 import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
 
 /** F-16: write-only Claude token for server runs. Shows only "stored yes/no" and when. */
@@ -330,6 +331,7 @@ export function ProjectSettingsPage() {
       ) : (
         <>
           <SettingsForm settings={settings.data} />
+          <ModelSettingsCard projectKey={projectKey} />
           <ServerTokenCard />
           <RebuildDocsCard project={projectKey} />
         </>
