@@ -489,6 +489,9 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call<string[]>('update_column', { project: 'COZY', column: 'parkplatz', name: 'Später' })).toContain('Später');
     expect((await call<string[]>('update_column', { project: 'COZY', column: 'Später', position: 0 }))[0]).toBe('Später');
     await expect(call('update_column', { project: 'COZY', column: 'Später' })).rejects.toThrow(/Nichts zu ändern/);
+    // HIVE-76: queue priority and column agent limit
+    expect(await call<string[]>('update_column', { project: 'COZY', column: 'Später', queuePriority: 7, agentLimit: 2 })).toContain('Später');
+    expect(await call<string[]>('update_column', { project: 'COZY', column: 'Später', agentLimit: null })).toContain('Später');
     expect(await call('delete_column', { project: 'COZY', column: 'Später' })).toEqual({ deleted: 'Später' });
 
     const doomed = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Weg damit' });

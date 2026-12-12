@@ -327,13 +327,26 @@ export class McpToolsService {
     });
     tool(
       'update_column',
-      'Spalte umbenennen und/oder verschieben (Position ab 0).',
-      { project: projectArg, column: z.string().min(1).max(40), name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional() },
+      'Spalte umbenennen, verschieben (Position ab 0), Warteschlangen-Priorität (höher = zuerst) und Agentenlimit der Spalte (1-8, null = nur Projektlimit) setzen.',
+      {
+        project: projectArg,
+        column: z.string().min(1).max(40),
+        name: z.string().trim().min(1).max(40).optional(),
+        position: z.number().int().min(0).optional(),
+        queuePriority: z.number().int().min(0).max(1000).optional(),
+        agentLimit: z.number().int().min(1).max(8).nullable().optional(),
+      },
       async (a) => {
         const p = await this.project(who, a.project);
         const col = await this.column(p.id, a.column);
-        if (a.name === undefined && a.position === undefined) throw new Error('Nichts zu ändern');
-        const cols = await this.board.updateColumn(col.id, { ...(a.name ? { name: a.name } : {}), ...(a.position !== undefined ? { position: a.position } : {}) });
+        if (a.name === undefined && a.position === undefined && a.queuePriority === undefined && a.agentLimit === undefined) throw new Error('Nichts zu ändern');
+        const cols = await this.board.updateColumn(col.id, {
+          ...(a.name ? { name: a.name } : {}),
+          ...(a.position !== undefined ? { position: a.position } : {}),
+          ...(a.queuePriority !== undefined ? { queuePriority: a.queuePriority } : {}),
+          ...(a.agentLimit !== undefined ? { agentLimit: a.agentLimit } : {}),
+        });
+        await this.queue.tick();
         return cols.map((c) => c.name);
       },
     );

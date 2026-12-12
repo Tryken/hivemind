@@ -52,6 +52,8 @@ const active = (over: Partial<ActiveRun> = {}): ActiveRun => ({
   projectKey: 'HIVE',
   machineName: 'PC',
   waitReason: null,
+  queueRank: null,
+  queueReason: null,
   ...over,
 });
 const log: RunActivity[] = [

@@ -69,8 +69,8 @@ export const board = (): Board => ({
     createdAt: '',
   },
   columns: [
-    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant', queuePriority: 0 },
-    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null, queuePriority: 1 },
+    { id: 'a', projectId: 'p', name: 'Neu', position: 0, triggerRole: 'consultant', queuePriority: 0, agentLimit: null },
+    { id: 'b', projectId: 'p', name: 'Bereit', position: 1, triggerRole: null, queuePriority: 1, agentLimit: null },
   ],
   tickets: [t('1', 'a', 0), t('2', 'a', 1), t('3', 'a', 2), t('4', 'b', 0)],
 });
@@ -136,7 +136,7 @@ describe('live patches', () => {
     expect(patchBoard(board(), { name: 'tickets.reordered', data: { projectId: 'x', positions: [] } })).toEqual(
       board(),
     );
-    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null, queuePriority: 0 };
+    const col = { id: 'c', projectId: 'p', name: 'Review', position: 0, triggerRole: null, queuePriority: 0, agentLimit: null };
     expect(patchBoard(board(), { name: 'column.upserted', data: col }).columns.map((c) => c.id)).toEqual([
       'a',
       'c',
