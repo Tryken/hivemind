@@ -22,6 +22,9 @@ import { BoardService } from '../board/board.service';
 
 export type RunRow = typeof agentRuns.$inferSelect;
 
+/** HIVE-59: `error` of a run that "Alle anhalten" stopped (not a failure). */
+export const PAUSED_BY_USER = 'Angehalten';
+
 /** HIVE-51: a queued/waiting run drops its counters but keeps the last progress report. */
 /** HIVE-53: a finished run keeps only its CodeGraph call count (zero tokens, so totals stay right) */
 const keepCalls = sql`CASE WHEN COALESCE((${agentRuns.live}->>'codegraphCalls')::int, 0) > 0 THEN jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'at', 'codegraphCalls', ${agentRuns.live}->'codegraphCalls') ELSE NULL END`;
@@ -223,6 +226,33 @@ export class RunsService {
       this.events.emit({ name: 'runs.cancel', data: { runs: [{ id: run.id, machineId: run.machineId }] } });
     await this.setStatus(run.id, 'stopped');
     return true;
+  }
+
+  /** HIVE-59: every run of the project that is running right now (orchestrator chat included). */
+  async runningForProject(projectId: string): Promise<RunRow[]> {
+    return this.db
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running')));
+  }
+
+  /** HIVE-59: marks a run as stopped by "Alle anhalten"; only these are picked up again on resume. */
+  async markPaused(id: string): Promise<RunRow> {
+    return this.setStatus(id, 'stopped', PAUSED_BY_USER);
+  }
+
+  /** HIVE-59: runs of the project that "Alle anhalten" stopped and that were not resumed yet. */
+  async pausedByUser(projectId: string): Promise<RunRow[]> {
+    return this.db
+      .select()
+      .from(agentRuns)
+      .where(
+        and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'stopped'), eq(agentRuns.error, PAUSED_BY_USER)),
+      );
+  }
+
+  async clearPauseMark(id: string): Promise<void> {
+    await this.db.update(agentRuns).set({ error: null }).where(eq(agentRuns.id, id));
   }
 
   /** Machine went away: its running runs go back to the queue (F-33). */

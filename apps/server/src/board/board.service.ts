@@ -44,6 +44,7 @@ export const toProject = (p: ProjectRow): Project => ({
   key: p.key,
   name: p.name,
   paused: p.paused,
+  pausedAt: p.pausedAt ? p.pausedAt.toISOString() : null,
   machineId: p.machineId,
   repoPath: p.repoPath,
   maxParallelAgents: p.maxParallelAgents,
@@ -166,7 +167,13 @@ export class BoardService {
       const [s] = await this.db.select({ enc: serverSettings.claudeTokenEnc }).from(serverSettings);
       if (!s?.enc) throw new BadRequestException('Server-Runner braucht zuerst einen hinterlegten Claude-Token');
     }
-    const [row] = await this.db.update(projects).set(input).where(eq(projects.id, p.id)).returning();
+    const [row] = await this.db.update(projects).set(
+        input.paused === undefined || input.paused === p.paused
+          ? input
+          : { ...input, pausedAt: input.paused ? new Date() : null },
+      )
+      .where(eq(projects.id, p.id))
+      .returning();
     const dto = toProject(row!);
     this.events.emit({ name: 'project.upserted', data: dto });
     return dto;

@@ -255,6 +255,24 @@ export class McpToolsService {
       return { project: p.key, paused: a.paused };
     });
     tool(
+      'pause_all',
+      'Alle anhalten (z. B. vor einem Deploy): pausiert das Projekt und stoppt alle laufenden Agenten mit Zwischenstand (WIP-Commit auf den Ticket-Branch, Übergabe-Kommentar). Sie bleiben angehalten, bis resume_all läuft.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return { project: p.key, ...(await this.control.pauseProject(p.key)) };
+      },
+    );
+    tool(
+      'resume_all',
+      'Fortsetzen nach pause_all: hebt die Projekt-Pause auf und reiht die angehaltenen Läufe wieder ein (gleicher Worktree, Übergabe-Kommentar als Kontext).',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return { project: p.key, ...(await this.control.resumeProject(p.key)) };
+      },
+    );
+    tool(
       'set_parallel_agents',
       'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
       { project: projectArg, count: z.number().int().min(1).max(8) },
