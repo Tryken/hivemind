@@ -79,6 +79,8 @@ export const projects = pgTable('projects', {
   repoUrl: text('repo_url'),
   projectDoc: text('project_doc').notNull().default(''),
   agentConfig: jsonb('agent_config').notNull().default({}),
+  /** HIVE-38: what the app found in agents.yaml at the last run (AgentsFileState + readAt); null = never reported */
+  agentsFile: jsonb('agents_file'),
   maxParallelAgents: integer('max_parallel_agents').notNull().default(1),
   paused: boolean('paused').notNull().default(false),
   /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
@@ -131,6 +133,9 @@ export const tickets = pgTable(
     parentId: uuid('parent_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
     branch: text('branch'),
     tokensUsed: integer('tokens_used').notNull().default(0),
+    /** HIVE-22: custom tags and server-set system tags */
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    systemTags: jsonb('system_tags').$type<string[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     /** HIVE-3: set while the ticket sits in "Fertig"; archivedAt set by the archive job */

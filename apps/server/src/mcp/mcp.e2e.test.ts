@@ -260,7 +260,7 @@ describe('MCP connector (OAuth + tools)', () => {
       column: 'Bereit',
       storyPoints: 3,
     });
-    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', type: 'story', points: 3});
+    expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', type: 'story', points: 3, tags: [], systemTags: [] });
     await call('create_ticket', { project: 'COZY', title: 'Zweites' });
     await expect(call('create_ticket', { project: 'GEH', title: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
     await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Neu/);
@@ -287,6 +287,21 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(brief.comments).toEqual([expect.objectContaining({ by: 'Claude (Connector)', text: 'Bitte mit 2FA' })]);
     expect(brief.runs).toHaveLength(1);
 
+    // HIVE-22: tags are readable and settable, system tags are not
+    expect(await call('update_ticket', { ticket: 'COZY-1', tags: ['UI', 'ui', 'Bug'] })).toMatchObject({
+      tags: ['ui', 'bug'],
+      systemTags: [],
+    });
+    await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'] });
+    const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
+      project: 'COZY',
+      tags: ['bug'],
+    });
+    expect(tagged.columns.flatMap((c) => c.tickets.map((x) => x.key))).toEqual(['COZY-1']);
+    const none = await call<{ columns: { tickets: unknown[] }[] }>('get_board', { project: 'COZY', tags: ['nix'] });
+    expect(none.columns.flatMap((c) => c.tickets)).toEqual([]);
+
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
     expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toEqual({ queued: false });
@@ -295,7 +310,7 @@ describe('MCP connector (OAuth + tools)', () => {
     // an agent question, answered through the connector
     const boardSvc = app.get(BoardService);
     const wait = (await call<{ columns: { name: string }[] }>('get_board', { project: 'COZY' })).columns.find(
-      (c) => c.name === 'Rückfrage',
+      (c) => c.name === 'Rückfrage / Freigabe',
     );
     expect(wait).toBeDefined();
     await boardSvc.addComment('COZY-1', { role: 'developer', name: 'Entwickler' }, 'Frage', {

@@ -1,5 +1,5 @@
 {
-  "id": "cb5ef875-265e-451d-8107-82b7ec9d0e83",
+  "id": "18bbef9d-ffb2-4441-9d20-03fb7cff0ddf",
   "prevId": "7b1e93db-a4c8-455b-aaf8-1aa0bdbdc0a3",
   "version": "7",
   "dialect": "postgresql",
@@ -1374,14 +1374,6 @@
           "notNull": true,
           "default": "''"
         },
-        "type": {
-          "name": "type",
-          "type": "ticket_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'story'"
-        },
         "priority": {
           "name": "priority",
           "type": "integer",
@@ -1434,6 +1426,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "tags": {
+          "name": "tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "system_tags": {
+          "name": "system_tags",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",
@@ -1645,14 +1651,6 @@
         "done",
         "failed",
         "stopped"
-      ]
-    },
-    "public.ticket_type": {
-      "name": "ticket_type",
-      "schema": "public",
-      "values": [
-        "story",
-        "bug"
       ]
     },
     "public.user_role": {

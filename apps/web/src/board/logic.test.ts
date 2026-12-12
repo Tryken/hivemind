@@ -5,7 +5,9 @@ import {
   applyMove,
   dropTarget,
   filterByType,
+  filterBoard,
   hasOlderComments,
+  hasTags,
   hiddenIn,
   patchBoard,
   patchTicketDetail,
@@ -29,6 +31,8 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   storyPoints: null,
   assignedRole: null,
   commentCount: 0,
+  tags: [],
+  systemTags: [],
   createdAt: '',
   updatedAt: '',
   ...extra,
@@ -206,5 +210,31 @@ describe('suggestKey', () => {
     expect(suggestKey('Hivemind')).toBe('HIVE');
     expect(suggestKey('3D Karten')).toBe('P3K');
     expect(suggestKey('  ')).toBe('');
+  });
+});
+
+describe('tag filter (HIVE-22)', () => {
+  it('matches custom and system tags with AND, case-insensitive', () => {
+    const a = t('1', 'c1', 0, { tags: ['ui', 'bug'], systemTags: ['Rückfrage'] });
+    expect(hasTags(a, ['UI', 'rückfrage'])).toBe(true);
+    expect(hasTags(a, ['ui', 'api'])).toBe(false);
+    expect(hasTags(a, [])).toBe(true);
+  });
+
+  it('keeps the board without a filter and drops non-matching cards', () => {
+    const b = board();
+    expect(filterBoard(b, undefined, [])).toBe(b);
+    const tagged = { ...b, tickets: b.tickets.map((x, i) => (i === 0 ? { ...x, tags: ['ui'] } : x)) };
+    const f = filterBoard(tagged, undefined, ['ui']);
+    expect(f.tickets.map((x) => x.id)).toEqual([tagged.tickets[0]!.id]);
+    expect(f.hidden).toEqual({});
+  });
+
+  it('adds server matches beyond the loaded page once, the live copy wins', () => {
+    const b = board();
+    const live = { ...b.tickets[0]!, tags: ['ui'] };
+    const far = t('99', b.columns[0]!.id, 500, { tags: ['ui'] });
+    const f = filterBoard({ ...b, tickets: [live, ...b.tickets.slice(1)] }, { ...b, tickets: [far, { ...live, tags: [] }] }, ['ui']);
+    expect(f.tickets.map((x) => x.id).sort()).toEqual([live.id, far.id].sort());
   });
 });

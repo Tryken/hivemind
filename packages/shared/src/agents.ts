@@ -171,6 +171,55 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
   return out;
 }
 
+// ---------- HIVE-38: agents.yaml ----------
+/** Where a value of the effective config comes from. Order of precedence: default < file < project. */
+export const CONFIG_SOURCES = ['default', 'file', 'project'] as const;
+export type ConfigSource = (typeof CONFIG_SOURCES)[number];
+export const CONFIG_ROLES = ['orchestrator', 'consultant', 'developer', 'reviewer', 'designer'] as const;
+export const ROLE_CONFIG_FIELDS = ['model', 'prompt', 'tools', 'maxTurns', 'maxTokensPerTicket', 'commands'] as const;
+export const AGENTS_FILE_NAME = 'agents.yaml';
+export const AGENTS_FILE_MAX_BYTES = 64 * 1024;
+
+/** The one place that decides the order of the sources: default < agents.yaml < project settings. */
+export function resolveAgentConfig(file?: unknown, project?: unknown): AgentConfig {
+  return mergeAgentConfig(DEFAULT_AGENT_CONFIG, file, project);
+}
+
+const parsedOverride = (raw: unknown): AgentConfigOverride => {
+  const o = AgentConfigOverrideSchema.safeParse(raw ?? {});
+  return o.success ? o.data : {};
+};
+
+/** Source per value: `baseBranch` and `<role>.<field>`. Project settings win over the file, the file over the default. */
+export function configSources(file?: unknown, project?: unknown): Record<string, ConfigSource> {
+  const f = parsedOverride(file);
+  const p = parsedOverride(project);
+  const pick = (inFile: boolean, inProject: boolean): ConfigSource => (inProject ? 'project' : inFile ? 'file' : 'default');
+  const out: Record<string, ConfigSource> = { baseBranch: pick(f.baseBranch !== undefined, p.baseBranch !== undefined) };
+  for (const role of CONFIG_ROLES)
+    for (const field of ROLE_CONFIG_FIELDS)
+      out[`${role}.${field}`] = pick(f[role]?.[field] !== undefined, p[role]?.[field] !== undefined);
+  return out;
+}
+
+/** What the app found in the repo; it reports this to the server so the settings page can show it. */
+export const AgentsFileStateSchema = z.object({
+  status: z.enum(['ok', 'missing', 'invalid']),
+  /** validated override (status ok) */
+  config: AgentConfigOverrideSchema.optional(),
+  /** German message with file, line and field path (status invalid); never contains values */
+  error: z.string().max(2000).optional(),
+});
+export type AgentsFileState = z.infer<typeof AgentsFileStateSchema>;
+/** as stored on the project and shown in the settings */
+export const StoredAgentsFileSchema = AgentsFileStateSchema.extend({ readAt: z.string() });
+
+/** System prompt = role template (with `{{BASE}}`) + the base branch + the project's extra rules. */
+export function renderSystemPrompt(template: string, baseBranch: string, extra: string): string {
+  const base = template.replaceAll('{{BASE}}', baseBranch);
+  return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
+}
+
 /** HIVE-29: model settings per ticket role as shown and edited in the project settings. */
 const RoleModelSchema = RoleConfigSchema.pick({ model: true, modelTiers: true });
 export const ModelSettingsSchema = z.object({
@@ -256,6 +305,10 @@ export const RunStartSchema = z.object({
   prompt: z.string(),
   /** HIVE-25: token budget of this run; it stops at BUDGET_STOP_FACTOR × budget. Absent = no budget. */
   budget: z.number().int().positive().optional(),
+  /** HIVE-38: raw project override. With it the app merges default < agents.yaml < project itself. */
+  projectConfig: AgentConfigOverrideSchema.optional(),
+  /** HIVE-38: system prompt without project rules, `{{BASE}}` not yet replaced (rebuilt after the merge) */
+  systemPromptTemplate: z.string().optional(),
 });
 export type RunStart = z.infer<typeof RunStartSchema>;
 
@@ -632,6 +685,8 @@ export const BoardToolSchemas = {
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
+  /** HIVE-38: the app reports what it found in `agents.yaml` before every run */
+  'agents.file': AgentsFileStateSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)

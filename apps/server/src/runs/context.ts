@@ -1,6 +1,7 @@
 import {
   BUDGET_QUESTION_ID,
   budgetDecision,
+  renderSystemPrompt,
   ticketTokenBudget,
   type Board,
   type Checkpoint,
@@ -94,19 +95,21 @@ const PUSH_RULE = (branch: string) =>
 const BASH_RULE =
   '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';
 
+/** Role prompt without project rules; `{{BASE}}` stays, the app fills it after merging agents.yaml (HIVE-38). */
+export function systemPromptTemplate(role: RunRole, ticketBranch?: string): string {
+  return role === 'orchestrator'
+    ? ORCHESTRATOR_PROMPT
+    : ROLE_PROMPTS[role]
+        .replace('{{MERGE}}', ticketBranch ? PUSH_RULE(ticketBranch) : '- Never push.')
+        .replace('{{BASH}}', BASH_RULE);
+}
+
 export function systemPrompt(
   role: RunRole,
   extra: string,
   merge: { baseBranch: string; ticketBranch?: string } = { baseBranch: 'dev' },
 ): string {
-  const base =
-    role === 'orchestrator'
-      ? ORCHESTRATOR_PROMPT
-      : ROLE_PROMPTS[role]
-          .replace('{{MERGE}}', merge.ticketBranch ? PUSH_RULE(merge.ticketBranch) : '- Never push.')
-          .replace('{{BASH}}', BASH_RULE)
-          .replaceAll('{{BASE}}', merge.baseBranch);
-  return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
+  return renderSystemPrompt(systemPromptTemplate(role, merge.ticketBranch), merge.baseBranch, extra);
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[gekürzt]` : s);

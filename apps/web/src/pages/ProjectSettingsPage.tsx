@@ -10,6 +10,7 @@ import {
   type ProjectSettings,
 } from '@ab/shared';
 import { boardApi, keys, useGlobalSettings, useProjectSettings } from '../api/board';
+import { AgentConfigCard } from '../components/AgentConfigCard';
 import { useMachines } from '../api/machines';
 import { useRebuildState, useStartRebuild } from '../api/docs';
 import { ApiError } from '../api/client';
@@ -331,6 +332,7 @@ export function ProjectSettingsPage() {
       ) : (
         <>
           <SettingsForm settings={settings.data} />
+          <AgentConfigCard view={settings.data.agentConfig} />
           <ModelSettingsCard projectKey={projectKey} />
           <ServerTokenCard />
           <RebuildDocsCard project={projectKey} />

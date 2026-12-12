@@ -188,6 +188,51 @@ export function TicketTypeBadge({ type }: { type: TicketType }) {
   );
 }
 
+/** HIVE-22: tag chip; system tags (set by the board) look different and cannot be removed. */
+export function TagChip({
+  tag,
+  system,
+  onRemove,
+  onClick,
+  active,
+}: {
+  tag: string;
+  system?: boolean;
+  onRemove?: () => void;
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const tone = system
+    ? 'bg-wait-soft text-wait'
+    : active
+      ? 'bg-accent-soft text-ink border border-control-border'
+      : 'border border-line text-ink-muted';
+  return (
+    <span
+      data-system={system ? 'true' : undefined}
+      className={`inline-flex items-center gap-1 rounded-sm px-[6px] text-[11px] font-medium ${tone}`}
+    >
+      {onClick ? (
+        <button type="button" aria-pressed={!!active} onClick={onClick} className="cursor-pointer bg-transparent p-0">
+          {tag}
+        </button>
+      ) : (
+        tag
+      )}
+      {onRemove && !system && (
+        <button
+          type="button"
+          aria-label={`Tag ${tag} entfernen`}
+          onClick={onRemove}
+          className="cursor-pointer bg-transparent p-0 leading-none"
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
 export function StoryPoints({ value }: { value: number }) {
   return (
     <span

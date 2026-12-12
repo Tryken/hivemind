@@ -43,7 +43,24 @@ export function upsertTicket(board: Board, ticket: Ticket): Board {
   };
 }
 
-const upsertColumn = (board: Board, column: Column): Board => {
+/** HIVE-22: ticket carries every wanted tag (custom or system, case-insensitive). */
+export const hasTags = (t: Pick<Ticket, 'tags' | 'systemTags'>, wanted: string[]): boolean => {
+  const own = new Set([...t.tags, ...t.systemTags].map((x) => x.toLowerCase()));
+  return wanted.every((w) => own.has(w.toLowerCase()));
+};
+
+/**
+ * HIVE-22: board under a tag filter. The live cache wins; matches the server found beyond the loaded page
+ * (`filtered`) are added; every card is re-checked so live tag changes drop or add cards at once.
+ */
+export function filterBoard(board: Board, filtered: Board | undefined, wanted: string[]): Board {
+  if (!wanted.length) return board;
+  const known = new Set(board.tickets.map((t) => t.id));
+  const extra = (filtered?.tickets ?? []).filter((t) => !known.has(t.id));
+  return { ...board, tickets: [...board.tickets, ...extra].filter((t) => hasTags(t, wanted)), hidden: {} };
+}
+
+const upsertColumn =(board: Board, column: Column): Board => {
   if (column.projectId !== board.project.id) return board;
   const rest = board.columns.filter((c) => c.id !== column.id);
   return { ...board, columns: [...rest, column].sort(byPosition) };
