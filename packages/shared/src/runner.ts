@@ -1067,11 +1067,11 @@ function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
   u.cacheTokens = 0;
   addUsage(u, raw);
 }
-/** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
 function movedTicket(message: unknown): boolean {
   const content = (message as { content?: unknown })?.content;
   return Array.isArray(content) && content.some((b) => b?.type === 'tool_use' && String(b.name).endsWith('move_status'));
 }
+/** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
 function lastToolOf(message: unknown): string | undefined {
   const content = (message as { content?: unknown })?.content;
   if (!Array.isArray(content)) return undefined;

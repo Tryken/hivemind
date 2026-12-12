@@ -632,7 +632,7 @@ describe('RunManager codegraph fallback', () => {
     s.mgr.start(start());
     await new Promise((r) => setTimeout(r, 100));
     expect(s.request).not.toHaveBeenCalledWith('run.finished', expect.anything());
-    s.mgr.stop('r1');
+    s.mgr.stop({ runId: 'r1' });
     expect(await s.finished).toMatchObject({ status: 'stopped' });
   });
 
