@@ -9,13 +9,21 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
-import { cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
 import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
-import { decideUpdate, forceUpdate, updateInterval, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
+import {
+  decideUpdate,
+  forceUpdate,
+  isReleasePending,
+  updateInterval,
+  updateMessage,
+  type UpdateInfo,
+  type UpdatePhase,
+} from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
@@ -83,6 +91,7 @@ const runner = new RunManager({
   cleanupProcesses: async (runId) => void (await reaper.reap(runId)),
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
+  checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
   ensureWorktree: async (repo, branch, base, note, signal) => {
@@ -224,7 +233,7 @@ function setupUpdater() {
   autoUpdater.on('download-progress', (p) =>
     setUpdatePhase({ phase: 'downloading', version: pendingVersion(), percent: p.percent }),
   );
-  autoUpdater.on('error', (err) => setUpdatePhase({ phase: 'error', message: err.message.split('\n')[0]! }));
+  autoUpdater.on('error', (err) => reportUpdateError(err));
   autoUpdater.on('update-downloaded', (info) => {
     setUpdatePhase({ phase: 'ready', version: info.version });
     const decision = decideUpdate(app.getVersion(), info, runningAgents, undefined, settings.autoUpdate);
@@ -236,6 +245,16 @@ function setupUpdater() {
     void autoUpdater.checkForUpdates();
     scheduleUpdateChecks();
   }
+}
+
+let retryTimer: NodeJS.Timeout | undefined;
+/** 404 on latest.yml/installer = release still uploading: not an error, retry in 10 minutes. */
+function reportUpdateError(err: Error) {
+  const message = err.message.split('\n')[0]!;
+  if (!isReleasePending(err.message)) return setUpdatePhase({ phase: 'error', message });
+  setUpdatePhase({ phase: 'pending' });
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void autoUpdater.checkForUpdates().catch(() => undefined), 10 * 60 * 1000);
 }
 
 let updateTimer: NodeJS.Timeout | undefined;
@@ -253,7 +272,7 @@ function pendingVersion(): string {
 ipcMain.handle('update:state', () => (app.isPackaged ? updatePhase : { phase: 'dev' }));
 ipcMain.handle('update:check', () => {
   if (!app.isPackaged) return setUpdatePhase({ phase: 'dev' });
-  void autoUpdater.checkForUpdates().catch((err: Error) => setUpdatePhase({ phase: 'error', message: err.message }));
+  void autoUpdater.checkForUpdates().catch((err: Error) => reportUpdateError(err));
 });
 ipcMain.handle('update:install', async () => {
   if (updatePhase.phase !== 'ready') return;

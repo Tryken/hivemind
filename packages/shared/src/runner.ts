@@ -1,6 +1,14 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { AskUserInputSchema, RequestPermissionInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
+import {
+  AskUserInputSchema,
+  RequestPermissionInputSchema,
+  RunStartSchema,
+  type Checkpoint,
+  type RunFinished,
+  type RunStart,
+  type RunUsage,
+} from './agents';
 import { decide, pushTargetFor } from './permissions';
 import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
@@ -86,6 +94,14 @@ export interface RunnerDeps {
     signal?: AbortSignal,
   ) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
+  /** HIVE-23: saves unfinished work of an interrupted developer run (WIP commit + push); must not throw */
+  checkpoint?: (
+    worktree: string,
+    ticketKey: string,
+    branch: string,
+    baseBranch: string,
+    lastStep?: string,
+  ) => Promise<Checkpoint>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
   /** waits between delivery attempts of the final result */
@@ -313,6 +329,8 @@ export class RunManager {
     let resetsAt: number | undefined;
     let resultSeen = false;
     let reply: string | undefined;
+    let worktree: string | undefined;
+    let lastStep: string | undefined;
     let rec: ActivityRecorder | undefined;
     try {
       // the log starts right away, before the (possibly slow) worktree setup
@@ -344,6 +362,7 @@ export class RunManager {
           entry.abort.signal,
         );
         log.setRoot(cwd);
+        if (p.role === 'developer') worktree = cwd;
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
@@ -424,6 +443,7 @@ export class RunManager {
         recorder.feed(m);
         void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
+        if (m.type === 'assistant') lastStep = lastToolOf(m.message) ?? lastStep;
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
           if (info.status === 'rejected') {
@@ -449,6 +469,18 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
+    let checkpoint: Checkpoint | undefined;
+    if (worktree && status !== 'done' && this.deps.checkpoint)
+      checkpoint = await this.deps
+        .checkpoint(worktree, p.ticketKey, p.branch, p.baseBranch, lastStep)
+        .catch(
+          (e): Checkpoint => ({
+            files: [],
+            pushed: false,
+            error: `Sicherung fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500),
+          }),
+        );
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
     if (p.role === 'reviewer' && status === 'done') {
@@ -459,6 +491,7 @@ export class RunManager {
       await rec.flush(true);
     }
     await this.deliver({
+      checkpoint,
       runId: p.runId,
       status,
       usage,
@@ -669,6 +702,18 @@ function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
   u.outputTokens = 0;
   u.cacheTokens = 0;
   addUsage(u, raw);
+}
+/** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
+function lastToolOf(message: unknown): string | undefined {
+  const content = (message as { content?: unknown })?.content;
+  if (!Array.isArray(content)) return undefined;
+  for (const b of [...content].reverse()) {
+    if (b?.type !== 'tool_use') continue;
+    const i = (b.input ?? {}) as Record<string, unknown>;
+    const arg = i.file_path ?? i.command ?? i.pattern ?? i.path;
+    return `${String(b.name)}${typeof arg === 'string' ? ` ${arg}` : ''}`.slice(0, 300);
+  }
+  return undefined;
 }
 function errorOf(m: Record<string, unknown>): string {
   const errs = m.errors as string[] | undefined;

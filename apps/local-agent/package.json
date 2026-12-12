@@ -58,7 +58,7 @@
         "provider": "github",
         "owner": "Tryken",
         "repo": "hivemind",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "asarUnpack": [

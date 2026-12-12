@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import type { Checkpoint } from '@ab/shared';
 import { osKill } from './reaper';
 
 /** Runs git without a shell; resolves stdout, rejects with git's message. */
@@ -78,6 +79,15 @@ export async function ensureWorktree(
     await run(repoPath, ['worktree', 'add', dir, branch]);
     return dir;
   }
+  // HIVE-23: a run on another machine may have pushed this branch; take it over from the remote
+  await run(repoPath, ['fetch', 'origin', branch]).catch(() => undefined);
+  const pushed = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`]).catch(
+    () => '',
+  );
+  if (pushed.trim()) {
+    await run(repoPath, ['worktree', 'add', '-b', branch, dir, `origin/${branch}`]);
+    return dir;
+  }
   // New branches start from the freshly fetched origin/<base>, not the possibly stale local branch
   const fetched = await fetchBase(repoPath, base, run);
   if (fetched) await warn(fetched);
@@ -128,4 +138,52 @@ export async function ensureBaseWorktree(
   if (exists(dir)) await run(dir, ['checkout', '--detach', '--force', target]);
   else await run(repoPath, ['worktree', 'add', '--detach', dir, target]);
   return dir;
+}
+
+const BRANCH_SCHEMA = /^[A-Za-z][A-Za-z0-9]*-\d+(-[a-z0-9-]+)?$/;
+const SECRET_FILE = /(^|\/)(\.env(\..*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519))$/i;
+
+/**
+ * HIVE-23: the app (not the agent) saves unfinished work: WIP commit + push of the ticket branch.
+ * Never throws; problems come back in `error`. The base branch is never pushed.
+ */
+export async function checkpoint(
+  worktree: string,
+  key: string,
+  branch: string,
+  baseBranch: string,
+  lastStep?: string,
+  run: Git = git,
+): Promise<Checkpoint> {
+  const result: Checkpoint = { files: [], pushed: false, ...(lastStep ? { lastStep } : {}) };
+  if (branch === baseBranch || !BRANCH_SCHEMA.test(branch) || !branch.startsWith(`${key}`)) {
+    result.error = `Branch ${branch} ist kein Ticket-Branch, es wurde nichts gesichert`;
+    return result;
+  }
+  try {
+    const status = await run(worktree, ['status', '--porcelain', '-uall']);
+    const changed = status
+      .split('\n')
+      .filter((l) => l.length > 3)
+      .map((l) => l.slice(3).replace(/^"|"$/g, ''));
+    const skipped = changed.filter((f) => SECRET_FILE.test(f));
+    const files = changed.filter((f) => !SECRET_FILE.test(f));
+    if (skipped.length) result.skipped = skipped.slice(0, 20);
+    result.files = files.slice(0, 50);
+    if (files.length) {
+      await run(worktree, ['add', '-A', '--', '.', ...skipped.map((f) => `:(exclude)${f}`)]);
+      await run(worktree, ['commit', '--no-verify', '-m', `${key}: WIP`]);
+      result.commit = (await run(worktree, ['rev-parse', '--short', 'HEAD'])).trim();
+    }
+  } catch (e) {
+    result.error = `Commit fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
+  }
+  try {
+    await run(worktree, ['push', '--no-verify', 'origin', branch]);
+    result.pushed = true;
+  } catch (e) {
+    const msg = `Push fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
+    result.error = result.error ? `${result.error}; ${msg}`.slice(0, 500) : msg;
+  }
+  return result;
 }

@@ -7,6 +7,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
+import { handoverComment } from './context';
 import { MachinesService } from '../machines/machines.service';
 import {
   BoardToolSchemas,
@@ -94,6 +95,20 @@ export class AgentToolsService implements OnModuleInit {
 
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
+    // HIVE-23: hand-over comment; server runs have no worktree and send no checkpoint. Never blocks delivery.
+    if (result.checkpoint && run.ticketId && run.role !== 'orchestrator' && result.status !== 'done') {
+      try {
+        const key = await this.runs.ticketKeyOf(run);
+        const role = run.role as RunnableRole;
+        await this.board.addComment(
+          key,
+          { role, name: ROLE_NAME[role] },
+          handoverComment(result.status, result.error, result.checkpoint),
+        );
+      } catch {
+        // the comment is a courtesy; the run result matters more
+      }
+    }
     await this.runs.purgeActivity();
     if (run.role === 'orchestrator') {
       const text =

@@ -1,4 +1,4 @@
-import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
+import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
@@ -91,8 +91,11 @@ export function taskPrompt(input: {
   description: string;
   storyPoints: number | null;
   comments: Comment[];
+  /** HIVE-23: the previous run was cut off and left a checkpoint */
+  baseBranch?: string;
 }): string {
   const recent = input.comments.slice(-12);
+  const interrupted = recent.some((c) => c.body.startsWith(HANDOVER_MARKER));
   const thread = recent.length
     ? recent.map((c) => `[${c.authorName}] ${clip(c.body, 1500)}`).join('\n\n')
     : '(keine Kommentare)';
@@ -104,7 +107,40 @@ export function taskPrompt(input: {
     clip(input.description || '(keine Beschreibung)', 12000),
     `# Verlauf (neueste zuletzt)`,
     thread,
+    ...(interrupted
+      ? [
+          `# Unterbrochener Lauf\nDer vorige Lauf wurde unterbrochen (siehe Übergabe-Kommentar im Verlauf). Die Arbeitsstände liegen als Zwischen-Commit "${input.ticketKey}: WIP" auf dem Ticket-Branch. Beginne mit \`git log\` und \`git diff ${input.baseBranch ?? 'dev'}...HEAD\`, prüfe den Stand und mach dort weiter, statt von vorn anzufangen.`,
+        ]
+      : []),
   ].join('\n\n');
+}
+
+/** First line of the hand-over comment; also how the next run's prompt recognises an interrupted run */
+export const HANDOVER_MARKER = 'Übergabe:';
+
+const REASON: Record<string, string> = {
+  stopped: 'Der Lauf wurde gestoppt.',
+  failed: 'Der Lauf ist fehlgeschlagen.',
+  waiting: 'Der Lauf wartet auf eine Antwort.',
+  limited: 'Das 5-Stunden-Limit wurde erreicht.',
+};
+
+/** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
+export function handoverComment(status: string, error: string | undefined, cp: Checkpoint): string {
+  const lines = [`${HANDOVER_MARKER} ${REASON[status] ?? 'Der Lauf wurde unterbrochen.'}`];
+  if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
+  const files = cp.files.slice(0, 15);
+  lines.push(
+    files.length
+      ? `Geänderte Dateien (${cp.files.length}): ${files.map((f) => `\`${f}\``).join(', ')}${cp.files.length > files.length ? ', …' : ''}`
+      : 'Es gab keine uncommitteten Änderungen.',
+  );
+  lines.push(`Letzter Schritt: ${cp.lastStep ?? 'unbekannt'}`);
+  if (cp.commit) lines.push(`Zwischen-Commit: ${cp.commit}${cp.pushed ? ', auf den Remote gepusht' : ', nur lokal'}`);
+  else if (cp.pushed) lines.push('Branch auf den Remote gepusht.');
+  if (cp.skipped?.length) lines.push(`Nicht committet (mögliche Geheimnisse): ${cp.skipped.map((f) => `\`${f}\``).join(', ')}`);
+  if (cp.error) lines.push(`Hinweis: ${cp.error}`);
+  return lines.join('\n').replace(/!/g, '.');
 }
 
 /** F-15: orchestrator context per message = project doc + compact board + last messages. */

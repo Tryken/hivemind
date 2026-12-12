@@ -115,12 +115,21 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           npm pkg set version="${TAG#v}"
-          if [[ "$TAG" == *-* ]]; then npm pkg set 'build.publish[0].releaseType=prerelease'; fi
       - name: Build and publish to the release
         working-directory: apps/local-agent
         run: pnpm release:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # electron-builder uploads into a draft (invisible to the updater); publish only when all files are there
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          flag=""
+          if [[ "$TAG" == *-* ]]; then flag="--prerelease"; fi
+          gh release edit "$TAG" --draft=false $flag
       - uses: actions/upload-artifact@v4
         with:
           name: hivemind-windows
