@@ -89,7 +89,7 @@ const PUSH_RULE = (branch: string) =>
 - Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
 
 const BASH_RULE =
-  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write.';
+  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';
 
 export function systemPrompt(
   role: RunRole,

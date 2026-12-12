@@ -502,6 +502,13 @@ export class RunManager {
             if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
             if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+            // A background command wakes the agent after its turn ended; by then the SDK has closed the
+            // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
+            if (input.run_in_background) {
+              const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
+              recorder.denied(name, input, message);
+              return { behavior: 'deny', message };
+            }
             // HIVE-54: turbo one package at a time
             const command = serializeTurbo(input.command);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
