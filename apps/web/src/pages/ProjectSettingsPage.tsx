@@ -176,6 +176,23 @@ function QueuePriorityFields({ projectKey }: { projectKey: string }) {
               }}
               className="w-24"
             />
+            <span className="text-ink-muted">Limit</span>
+            <Input
+              aria-label={`Limit ${c.name}`}
+              type="number"
+              min={1}
+              max={8}
+              step={1}
+              placeholder="–"
+              defaultValue={c.agentLimit ?? ''}
+              onBlur={(e) => {
+                const v = e.currentTarget.value.trim();
+                const n = v === '' ? null : Number(v);
+                if (n !== null && (!Number.isInteger(n) || n < 1 || n > 8)) return toast.error('Ungültiger Wert', 'Gib 1 bis 8 ein oder lass das Feld leer');
+                if (n !== c.agentLimit) void boardApi.updateColumn(c.id, { agentLimit: n }).then(() => qc.invalidateQueries({ queryKey: keys.board(projectKey) }));
+              }}
+              className="w-20"
+            />
           </label>
         ))}
       </div>

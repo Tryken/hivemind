@@ -70,6 +70,8 @@ export const ColumnSchema = z.object({
   triggerRole: AgentRoleSchema.nullable(),
   /** HIVE-76: queue rank of this column's agent runs; higher starts first */
   queuePriority: z.number().int().default(0),
+  /** HIVE-76: max agents of this column's role at once; null = only the project limit */
+  agentLimit: z.number().int().nullable().default(null),
 });
 export type Column = z.infer<typeof ColumnSchema>;
 export const CreateColumnInputSchema = z.object({ name: z.string().trim().min(1).max(40) });
@@ -78,6 +80,7 @@ export const UpdateColumnInputSchema = z
     name: z.string().trim().min(1).max(40),
     position: z.number().int().min(0),
     queuePriority: z.number().int().min(0).max(1000),
+    agentLimit: z.number().int().min(1).max(8).nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');

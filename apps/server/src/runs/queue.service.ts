@@ -138,6 +138,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     }
     const running = new Map<string, number>();
     const nonReview = new Map<string, number>();
+    const roleRunning = new Map<string, number>();
     for (const run of await this.runs.queued()) {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
@@ -162,11 +163,31 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         nonReview.set(project.id, others);
         if (others >= project.maxParallelAgents - 1) continue;
       }
+      // HIVE-76: per-column limit (agents of this role at once)
+      const limit = await this.columnLimit(run);
+      if (limit !== null) {
+        const key = `${project.id}:${run.role}`;
+        const n = roleRunning.get(key) ?? (await this.runs.countRunningRole(project.id, run.role));
+        roleRunning.set(key, n);
+        if (n >= limit) continue;
+      }
       if (await this.dispatch(run, project, onServer)) {
         running.set(project.id, busy + 1);
+        if (limit !== null) roleRunning.set(`${project.id}:${run.role}`, roleRunning.get(`${project.id}:${run.role}`)! + 1);
         if (run.role !== 'reviewer' && nonReview.has(project.id)) nonReview.set(project.id, nonReview.get(project.id)! + 1);
       }
     }
+  }
+
+  /** HIVE-76: agent limit of the column the run's ticket sits in; null = none */
+  private async columnLimit(run: RunRow): Promise<number | null> {
+    if (!run.ticketId) return null;
+    const [row] = await this.db
+      .select({ limit: boardColumns.agentLimit })
+      .from(tickets)
+      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+      .where(eq(tickets.id, run.ticketId));
+    return row?.limit ?? null;
   }
 
   private async dispatch(run: RunRow, project: typeof projects.$inferSelect, onServer = false): Promise<boolean> {

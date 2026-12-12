@@ -216,6 +216,15 @@ export class RunsService {
     return r!.n;
   }
 
+  /** HIVE-76: running runs of one role (per-column limit). */
+  async countRunningRole(projectId: string, role: string): Promise<number> {
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running'), sql`${agentRuns.role} = ${role}`));
+    return r!.n;
+  }
+
   async countRunning(projectId: string): Promise<number> {
     const [r] = await this.db
       .select({ n: sql<number>`count(*)::int` })

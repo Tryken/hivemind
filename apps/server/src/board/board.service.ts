@@ -70,6 +70,7 @@ const toColumn = (c: ColumnRow): Column => ({
   position: c.position,
   triggerRole: c.triggerRole,
   queuePriority: c.queuePriority,
+  agentLimit: c.agentLimit,
 });
 export const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticket => ({
   id: t.id,
@@ -306,13 +307,14 @@ export class BoardService implements OnModuleInit {
       ...col,
       name: input.name ?? col.name,
       queuePriority: input.queuePriority ?? col.queuePriority,
+      agentLimit: input.agentLimit === undefined ? col.agentLimit : input.agentLimit,
     });
     const changed = await this.db.transaction(async (tx) =>
       Promise.all(
         order.map(async (c, position) => {
           const [row] = await tx
             .update(boardColumns)
-            .set({ position, name: c.name, queuePriority: c.queuePriority })
+            .set({ position, name: c.name, queuePriority: c.queuePriority, agentLimit: c.agentLimit })
             .where(eq(boardColumns.id, c.id))
             .returning();
           return row!;
