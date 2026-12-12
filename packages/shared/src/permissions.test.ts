@@ -95,6 +95,18 @@ describe('agent permissions', () => {
     });
   });
 
+  it('HIVE-63: a narrow approval does not free the whole program', () => {
+    const c = { ...dev, commands: ['pnpm --filter @ab/local-agent add'] };
+    expect(checkCommand(c, 'pnpm --filter @ab/local-agent add yaml')).toEqual(ok);
+    expect(checkCommand(c, 'pnpm exec rm')).toMatchObject({ behavior: 'deny' });
+    expect(checkCommand(c, 'pnpm dlx cowsay')).toMatchObject({ behavior: 'deny' });
+    expect(checkCommand(c, 'pnpm --filter @ab/server add yaml')).toMatchObject({ behavior: 'deny' });
+    // "Nur dieses Mal": the exact command is passed as a one-off entry
+    const once = { ...dev, commands: ['pnpm exec tsc --noEmit'] };
+    expect(checkCommand(once, 'pnpm exec tsc --noEmit')).toEqual(ok);
+    expect(checkCommand(once, 'pnpm exec rm -rf x')).toMatchObject({ behavior: 'deny' });
+  });
+
   it('points to request_permission for blocked plain commands, but not for chaining or push', () => {
     expect(checkCommand(dev, 'pnpm remove zod')).toMatchObject({ message: expect.stringMatching(/request_permission/) });
     expect(checkCommand(dev, 'pnpm test; rm x')).toMatchObject({ message: expect.not.stringMatching(/request_permission/) });

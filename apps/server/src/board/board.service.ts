@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
@@ -11,6 +11,9 @@ import {
   answersAsText,
   BUDGET_QUESTION_ID,
   budgetDecision,
+  commandPrefix,
+  isPersistentGrantable,
+  narrowLegacyCommands,
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   type AgentRole,
@@ -111,7 +114,52 @@ const commentCount = sql<number>`(select count(*)::int from comments c where c.t
 
 /** F-01, F-03, F-04: projects, dynamic columns, tickets with positions, human comments. Emits live events. */
 @Injectable()
-export class BoardService {
+export class BoardService implements OnModuleInit {
+  private readonly log = new Logger(BoardService.name);
+
+  async onModuleInit(): Promise<void> {
+    await this.narrowLegacyApprovals().catch((err: unknown) =>
+      this.log.error(`Freigaben konnten nicht eingeengt werden: ${err instanceof Error ? err.message : String(err)}`),
+    );
+  }
+
+  /** HIVE-63: one-word approvals ("pnpm") shrink to the command that was requested, or are removed (logged). */
+  async narrowLegacyApprovals(): Promise<void> {
+    const rows = await this.db.select({ id: projects.id, key: projects.key, agentConfig: projects.agentConfig }).from(projects);
+    for (const p of rows) {
+      const stored = (p.agentConfig ?? null) as Record<string, { commands?: string[] }> | null;
+      if (!stored) continue;
+      let changed = false;
+      let requested: string[] | null = null;
+      const next: Record<string, unknown> = { ...stored };
+      for (const role of ['developer', 'reviewer', 'designer'] as const) {
+        const cmds = stored[role]?.commands;
+        if (!cmds?.some((c) => !c.trim().includes(' '))) continue;
+        requested ??= await this.approvedCommands(p.id);
+        const r = narrowLegacyCommands(cmds, requested);
+        next[role] = { ...stored[role], commands: r.commands };
+        changed = true;
+        for (const [from, to] of Object.entries(r.narrowed))
+          this.log.warn(`Projekt ${p.key}: Freigabe „${from}“ (${role}) eingeengt auf ${to.map((t) => `„${t}“`).join(', ')}`);
+        for (const from of r.removed) this.log.warn(`Projekt ${p.key}: Freigabe „${from}“ (${role}) entfernt, ursprünglicher Befehl unbekannt`);
+      }
+      if (changed) await this.db.update(projects).set({ agentConfig: next }).where(eq(projects.id, p.id));
+    }
+  }
+
+  /** Commands the human once approved with the old "Erlauben" in this project. */
+  private async approvedCommands(projectId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ question: comments.question, answers: comments.answers })
+      .from(comments)
+      .innerJoin(tickets, eq(tickets.id, comments.ticketId))
+      .where(and(eq(tickets.projectId, projectId), sql`${comments.question} is not null`));
+    return rows
+      .filter((r) => (r.answers as Answers | null)?.decision === 'allow')
+      .map((r) => (r.question as StoredQuestion).permission?.command)
+      .filter((c): c is string => !!c);
+  }
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly events: EventsService,
@@ -667,9 +715,12 @@ export class BoardService {
     const permission = question.permission;
     let text = `Antworten:\n${answersAsText(question, answers)}`;
     if (permission) {
-      if (answers.decision === 'allow') {
-        await this.allowCommand(ticket.projectId, permission.prefix);
-        text = `Freigabe erteilt: „${permission.prefix}“ ist ab jetzt erlaubt.`;
+      if (answers.decision === 'always' && isPersistentGrantable(permission.command)) {
+        const prefix = commandPrefix(permission.command);
+        await this.allowCommand(ticket.projectId, prefix);
+        text = `Freigabe erteilt: „${prefix}“ ist ab jetzt für dieses Projekt erlaubt.`;
+      } else if (answers.decision === 'once' || answers.decision === 'always' || answers.decision === 'allow') {
+        text = `Freigabe erteilt: „${permission.command}“ ist nur dieses Mal erlaubt.`;
       } else {
         text = `Freigabe abgelehnt: „${permission.command}“ ist nicht erlaubt. Mach ohne diesen Befehl weiter.`;
       }
