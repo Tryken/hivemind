@@ -70,9 +70,21 @@ export interface RunnerDeps {
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
-  ensureWorktree: (repoPath: string, branch: string, base: string, note?: (text: string) => void) => Promise<string>;
+  ensureWorktree: (
+    repoPath: string,
+    branch: string,
+    base: string,
+    note?: (text: string) => void,
+    /** HIVE-55: aborted when the run is stopped; setup steps must end their child processes */
+    signal?: AbortSignal,
+  ) => Promise<string>;
   /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
-  baseWorktree?: (repoPath: string, base: string, note?: (text: string) => void) => Promise<string>;
+  baseWorktree?: (
+    repoPath: string,
+    base: string,
+    note?: (text: string) => void,
+    signal?: AbortSignal,
+  ) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
@@ -247,6 +259,19 @@ const STATUS_TEXT: Record<RunFinished['status'], string> = {
   limited: '5h-Limit erreicht',
 };
 
+/** HIVE-55: a setup step that ignores the signal must not keep a stopped run alive. */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    return Promise.reject(new Error('Lauf abgebrochen'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('Lauf abgebrochen'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 /** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
 export class RunManager {
   private readonly active = new Map<string, { abort: AbortController; reason: Stop | null }>();
@@ -305,18 +330,35 @@ export class RunManager {
       if (p.role === 'developer' || p.role === 'reviewer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
-        cwd = await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch, (text) => {
-          log.system(text);
-          void log.flush(true);
-        });
+        cwd = await untilAborted(
+          this.deps.ensureWorktree(
+            p.repoPath,
+            p.branch,
+            p.baseBranch,
+            (text) => {
+              log.system(text);
+              void log.flush(true);
+            },
+            entry.abort.signal,
+          ),
+          entry.abort.signal,
+        );
         log.setRoot(cwd);
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
-        cwd = await this.deps.baseWorktree(p.repoPath, p.baseBranch, (text) => {
-          log.system(text);
-          void log.flush(true);
-        });
+        cwd = await untilAborted(
+          this.deps.baseWorktree(
+            p.repoPath,
+            p.baseBranch,
+            (text) => {
+              log.system(text);
+              void log.flush(true);
+            },
+            entry.abort.signal,
+          ),
+          entry.abort.signal,
+        );
         log.setRoot(cwd);
       }
       const orchestrator = p.role === 'orchestrator';
@@ -324,9 +366,12 @@ export class RunManager {
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
-        codegraph = await this.deps
-          .codegraph(cwd, p.repoPath)
-          .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }));
+        codegraph = await untilAborted(
+          this.deps
+            .codegraph(cwd, p.repoPath)
+            .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' })),
+          entry.abort.signal,
+        );
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
         log.system(codegraphStatusLine(codegraph));
       }

@@ -7,6 +7,7 @@ import {
   orchestratorToolNames,
   RunManager,
   toMs,
+  untilAborted,
   type CodegraphResult,
   type SdkLike,
 } from './runner';
@@ -120,7 +121,7 @@ describe('RunManager', () => {
       error: undefined,
       resetsAt: undefined,
     });
-    expect(baseWorktree).toHaveBeenCalledWith('/work/hm', 'dev', expect.any(Function));
+    expect(baseWorktree).toHaveBeenCalledWith('/work/hm', 'dev', expect.any(Function), expect.any(AbortSignal));
     // setup notes go to the run log, not into ticket comments
     expect(request).not.toHaveBeenCalledWith('board.comment', expect.objectContaining({ body: 'Fetch fehlgeschlagen' }));
     expect(seen.options).toMatchObject({
@@ -166,7 +167,7 @@ describe('RunManager', () => {
     void mgr;
     mgr2.start(start({ role: 'reviewer', config: { ...DEFAULT_AGENT_CONFIG.reviewer, tools: ['Read', 'Edit', 'Bash'], commands: ['git push'] } }));
     expect(await finished).toMatchObject({ status: 'done' });
-    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function));
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function), expect.any(AbortSignal));
     expect(cleanup).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev');
   });
 
@@ -185,7 +186,7 @@ describe('RunManager', () => {
     mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
     const result = await finished;
     expect(result).toMatchObject({ status: 'waiting', usage: { inputTokens: 2, outputTokens: 2, cacheTokens: 0 } });
-    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function));
+    expect(deps.ensureWorktree).toHaveBeenCalledWith('/work/hm', 'HM-1-x', 'dev', expect.any(Function), expect.any(AbortSignal));
     expect(deps.readFile).toHaveBeenCalledWith(join('/wt/HM-1-x', 'shots/a.png'));
     const attach = request.mock.calls.find((c) => c[0] === 'board.attach_file')![1];
     expect(attach).toMatchObject({
@@ -281,6 +282,36 @@ describe('RunManager', () => {
     expect(s.mgr.stop({ runId: 'r1' })).toEqual({ stopped: true });
     expect((await s.finished).status).toBe('stopped');
     expect(attempts).toBe(3);
+  });
+
+  it('HIVE-55: stop during a hanging setup ends the run at once', async () => {
+    let seenSignal: AbortSignal | undefined;
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    s.deps.ensureWorktree.mockImplementation(
+      (_r: string, _b: string, _base: string, _n?: (t: string) => void, signal?: AbortSignal) => {
+        seenSignal = signal;
+        return new Promise<string>(() => undefined); // never settles, like a stuck pnpm install
+      },
+    );
+    s.mgr.start(start({ role: 'developer' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s.mgr.running).toBe(1);
+    expect(s.mgr.stop({ runId: 'r1' })).toEqual({ stopped: true });
+    expect((await s.finished).status).toBe('stopped');
+    expect(seenSignal?.aborted).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s.mgr.running).toBe(0);
+    expect(s.changes.at(-1)).toBe(0);
+  });
+
+  it('untilAborted passes results, errors and rejects on an already aborted signal', async () => {
+    const c = new AbortController();
+    await expect(untilAborted(Promise.resolve(1), c.signal)).resolves.toBe(1);
+    await expect(untilAborted(Promise.reject(new Error('x')), c.signal)).rejects.toThrow('x');
+    c.abort();
+    await expect(untilAborted(Promise.resolve(1), c.signal)).rejects.toThrow(/abgebrochen/);
   });
 
   it('gives up delivering after many attempts and uses real timers by default', async () => {

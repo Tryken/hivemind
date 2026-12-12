@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { installDeps, INSTALL_ARGS, type HashIo } from './deps';
+import { ExecTimeout, installDeps, INSTALL_ARGS, INSTALL_TIMEOUT_MS, type HashIo } from './deps';
 
 const has =
   (...files: string[]) =>
@@ -30,6 +30,37 @@ describe('installDeps', () => {
     const env = (run.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
     expect(env).toMatchObject({ CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' });
     expect(io.files['.hm-lock-hash']).toBe(HASH);
+  });
+
+  it('HIVE-55: passes signal and the 10 minute limit to the install', async () => {
+    const run = vi.fn(async () => undefined);
+    const c = new AbortController();
+    await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', undefined, memIo({ 'pnpm-lock.yaml': LOCK }), c.signal);
+    expect(run).toHaveBeenCalledWith(
+      'pnpm',
+      INSTALL_ARGS,
+      expect.objectContaining({ signal: c.signal, timeoutMs: INSTALL_TIMEOUT_MS }),
+    );
+    expect(INSTALL_TIMEOUT_MS).toBe(10 * 60_000);
+  });
+
+  it('HIVE-55: a timeout gives a hint, no hash, and the run goes on', async () => {
+    const io = memIo({ 'pnpm-lock.yaml': LOCK });
+    const run = () => Promise.reject(new ExecTimeout('Zeitlimit erreicht'));
+    const r = await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', undefined, io, undefined, 600_000);
+    expect(r).toMatch(/10 Minuten.*ohne Install/);
+    expect(io.files['.hm-lock-hash']).toBeUndefined();
+  });
+
+  it('HIVE-55: an abort reports the stop and does not store the hash', async () => {
+    const io = memIo({ 'pnpm-lock.yaml': LOCK });
+    const c = new AbortController();
+    const run = async () => {
+      c.abort();
+      throw new Error('Lauf abgebrochen');
+    };
+    expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', undefined, io, c.signal)).toMatch(/abgebrochen/);
+    expect(io.files['.hm-lock-hash']).toBeUndefined();
   });
 
   it('uses pnpm.cmd through a shell on Windows', async () => {
