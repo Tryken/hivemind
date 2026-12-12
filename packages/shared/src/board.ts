@@ -55,6 +55,8 @@ export const ProjectSchema = z.object({
   /** HIVE-77: German reason when the count is throttled */
   throttleReason: z.string().nullable().optional(),
   runLocation: RunLocationSchema,
+  /** HIVE-76: keep one slot free for reviews */
+  reserveReviewSlot: z.boolean().optional(),
   /** HIVE-3: project override of the archive delay in days; null = global value */
   archiveAfterDays: z.number().int().min(1).nullable().optional(),
   createdAt: iso,
@@ -83,11 +85,20 @@ export const ColumnSchema = z.object({
   name: z.string(),
   position: z.number().int(),
   triggerRole: AgentRoleSchema.nullable(),
+  /** HIVE-76: queue rank of this column's agent runs; higher starts first */
+  queuePriority: z.number().int().default(0),
+  /** HIVE-76: max agents of this column's role at once; null = only the project limit */
+  agentLimit: z.number().int().nullable().default(null),
 });
 export type Column = z.infer<typeof ColumnSchema>;
 export const CreateColumnInputSchema = z.object({ name: z.string().trim().min(1).max(40) });
 export const UpdateColumnInputSchema = z
-  .object({ name: z.string().trim().min(1).max(40), position: z.number().int().min(0) })
+  .object({
+    name: z.string().trim().min(1).max(40),
+    position: z.number().int().min(0),
+    queuePriority: z.number().int().min(0).max(1000),
+    agentLimit: z.number().int().min(1).max(8).nullable(),
+  })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
 export type CreateColumnInput = z.infer<typeof CreateColumnInputSchema>;
@@ -341,6 +352,7 @@ export const UpdateProjectInputSchema = z
     maxParallelAgents: z.number().int().min(1).max(8),
     minParallelAgents: z.number().int().min(1, 'Mindestens 1 Agent').max(8),
     runLocation: RunLocationSchema,
+    reserveReviewSlot: z.boolean(),
     archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
     dailyTokenBudget: z.number().int().min(10_000, 'Mindestens 10.000 Tokens').max(1_000_000_000).nullable(),
   })

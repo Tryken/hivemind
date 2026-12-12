@@ -219,6 +219,86 @@ describe('QueueService edge cases', () => {
     });
   });
 
+  describe('HIVE-76: column limit and reserved review slot', () => {
+    const proj = {
+      id: 'p1', machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, reserveReviewSlot: false,
+      minParallelAgents: 1, maxParallelAgents: 3, overrideParallelAgents: null, overrideDay: null, dailyTokenBudget: null,
+    };
+    function setup(opts: { project?: object; colLimit: number | null; queued: string[]; running?: number; roleRunning?: number; nonReview?: number; claimOk?: boolean }) {
+      resetAgentState();
+      const runs = {
+        queued: vi.fn(async () => opts.queued.map((role, i) => ({ id: `r${i}`, projectId: 'p1', role, ticketId: 't' }))),
+        countRunning: vi.fn(async () => opts.running ?? 0),
+        countRunningRole: vi.fn(async () => opts.roleRunning ?? 0),
+        countRunningNonReview: vi.fn(async () => opts.nonReview ?? 0),
+        tokensSince: vi.fn(async () => 0),
+        claim: vi.fn(async () => (opts.claimOk ? { id: 'x' } : null)),
+      };
+      const project = { ...proj, ...opts.project };
+      const q = new QueueService(
+        { select: () => ({ from: () => Object.assign(Promise.resolve([]), { where: async () => [{ ...project, limit: opts.colLimit }] }) }) } as never,
+        () => Date.now(),
+        runs as never,
+        { hub: { isOnline: () => true, call: vi.fn() } } as never,
+        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []) } as never,
+        { emit: vi.fn(), subscribe: vi.fn() } as never,
+        { create: vi.fn() } as never,
+        {} as never,
+        {} as never,
+      );
+      (q as unknown as { payload: () => Promise<object> }).payload = async () => ({});
+      return { q, runs };
+    }
+
+    it('holds a run back once its role fills the column limit', async () => {
+      const { q, runs } = setup({ colLimit: 1, queued: ['consultant'], roleRunning: 1 });
+      await q.tick();
+      expect(runs.claim).not.toHaveBeenCalled();
+    });
+
+    it('starts a run below the column limit and ignores columns without limit', async () => {
+      const below = setup({ colLimit: 2, queued: ['consultant'], roleRunning: 1 });
+      await below.q.tick();
+      expect(below.runs.claim).toHaveBeenCalledTimes(1);
+      const none = setup({ colLimit: null, queued: ['consultant'], roleRunning: 5 });
+      await none.q.tick();
+      expect(none.runs.countRunningRole).not.toHaveBeenCalled();
+      expect(none.runs.claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts started runs against the column limit within one pass', async () => {
+      const { q, runs } = setup({ colLimit: 1, queued: ['reviewer', 'reviewer'], claimOk: true });
+      await q.tick();
+      expect(runs.claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the project limit as the upper bound over the column limit', async () => {
+      const { q, runs } = setup({ colLimit: 8, queued: ['reviewer'], running: 3 });
+      await q.tick();
+      expect(runs.claim).not.toHaveBeenCalled();
+    });
+
+    it('reserves one slot for reviews: others stop one slot early, reviewers do not', async () => {
+      const reserve = { reserveReviewSlot: true };
+      const dev = setup({ project: reserve, colLimit: null, queued: ['developer'], running: 2, nonReview: 2 });
+      await dev.q.tick();
+      expect(dev.runs.claim).not.toHaveBeenCalled();
+      const rev = setup({ project: reserve, colLimit: null, queued: ['reviewer'], running: 2, nonReview: 2 });
+      await rev.q.tick();
+      expect(rev.runs.claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('combines reserved slot and column limit, counting started non-review runs', async () => {
+      const reserve = { reserveReviewSlot: true };
+      const a = setup({ project: reserve, colLimit: 1, queued: ['consultant', 'consultant'], running: 0, nonReview: 0, roleRunning: 0, claimOk: true });
+      await a.q.tick();
+      expect(a.runs.claim).toHaveBeenCalledTimes(1); // second one: column limit 1 reached
+      const b = setup({ project: reserve, colLimit: 1, queued: ['consultant'], running: 1, nonReview: 1, roleRunning: 1 });
+      await b.q.tick();
+      expect(b.runs.claim).not.toHaveBeenCalled();
+    });
+  });
+
   it('explains why a queued run waits', async () => {
     const online = vi.fn(() => true);
     const runsStub = { queued: async () => [], countAllRunning: async () => 0 };

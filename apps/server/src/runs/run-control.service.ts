@@ -5,7 +5,7 @@ import { DB, type Db } from '../db/db';
 import { machines, projects, tickets } from '../db/schema';
 import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
-import { RunsService, toRun } from './runs.service';
+import { RunsService, queueReason, toRun } from './runs.service';
 import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
 
@@ -112,6 +112,9 @@ export class RunControlService {
     const running = new Map<string, number>();
     for (const r of rows)
       if (r.status === 'running' && r.role !== 'orchestrator') running.set(r.projectId, (running.get(r.projectId) ?? 0) + 1);
+    const ranked = new Map(
+      (await this.runs.queuedRanked()).map((q, i) => [q.run.id, { rank: i + 1, reason: queueReason(q) }]),
+    );
     return rows.map((r) => {
       const p = project.get(r.projectId)!;
       const t = r.ticketId ? ticket.get(r.ticketId) : undefined;
@@ -122,6 +125,8 @@ export class RunControlService {
         projectKey: p.key,
         machineName: r.machineId ? (machineName.get(r.machineId) ?? null) : r.status === 'running' ? 'Server' : null,
         waitReason: this.queue.waitReason(r, p, running.get(r.projectId) ?? 0),
+        queueRank: ranked.get(r.id)?.rank ?? null,
+        queueReason: ranked.get(r.id)?.reason ?? null,
       };
     });
   }

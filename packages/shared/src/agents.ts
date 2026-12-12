@@ -295,6 +295,9 @@ export const ActiveRunSchema = AgentRunSchema.extend({
   machineName: z.string().nullable(),
   /** why a queued run does not start yet */
   waitReason: z.string().nullable(),
+  /** HIVE-76: place in the start order (1 = next) and why it is ahead of the following runs; null if not queued */
+  queueRank: z.number().int().nullable().default(null),
+  queueReason: z.string().nullable().default(null),
 });
 export type ActiveRun = z.infer<typeof ActiveRunSchema>;
 

@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   AgentConfigOverrideSchema,
   onceCommands,
@@ -347,6 +347,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     await this.rollDay();
     if (this.dailyPausedUntil() !== null) return;
     const running = new Map<string, number>();
+    const nonReview = new Map<string, number>();
+    const roleRunning = new Map<string, number>();
     const queued = await this.runs.queued();
     const waiting = new Map<string, number>();
     for (const r of queued) if (r.role !== 'orchestrator') waiting.set(r.projectId, (waiting.get(r.projectId) ?? 0) + 1);
@@ -377,11 +379,38 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         limits.set(project.id, limit);
       }
       if (busy >= limit) continue;
+      // HIVE-76: with a reserved review slot the other roles may use all slots but one
+      const reserved = project.reserveReviewSlot && limit > 1 && run.role !== 'reviewer';
+      if (reserved) {
+        const others = nonReview.get(project.id) ?? (await this.runs.countRunningNonReview(project.id));
+        nonReview.set(project.id, others);
+        if (others >= limit - 1) continue;
+      }
+      // HIVE-76: per-column limit (agents of this role at once)
+      const colLimit = await this.columnLimit(run);
+      if (colLimit !== null) {
+        const key = `${project.id}:${run.role}`;
+        const n = roleRunning.get(key) ?? (await this.runs.countRunningRole(project.id, run.role));
+        roleRunning.set(key, n);
+        if (n >= colLimit) continue;
+      }
       if (await this.dispatch(run, project, onServer)) {
         running.set(project.id, busy + 1);
+        if (colLimit !== null) roleRunning.set(`${project.id}:${run.role}`, roleRunning.get(`${project.id}:${run.role}`)! + 1);
+        if (run.role !== 'reviewer' && nonReview.has(project.id)) nonReview.set(project.id, nonReview.get(project.id)! + 1);
         if (forced) await this.board.setForceStart(run.ticketId!, false);
       }
     }
+  }
+
+  /** HIVE-76: agent limit of the column the run's ticket sits in; null = none */
+  private async columnLimit(run: RunRow): Promise<number | null> {
+    if (!run.ticketId) return null;
+    const [row] = await this.db
+      .select({ limit: boardColumns.agentLimit })
+      .from(boardColumns)
+      .where(eq(boardColumns.id, sql`(select ${tickets.columnId} from ${tickets} where ${tickets.id} = ${run.ticketId})`));
+    return row?.limit ?? null;
   }
 
   /** HIVE-77: current agent count; with a daily budget it steps towards min/max (one step per window). */

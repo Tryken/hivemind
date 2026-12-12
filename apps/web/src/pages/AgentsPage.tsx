@@ -21,7 +21,8 @@ const ROLE: Record<ActiveRun['role'], string> = {
 
 function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () => void }) {
   const stop = useStopRun();
-  const what = r.status === 'running' ? (r.live?.step ?? 'startet') : r.status === 'waiting' ? 'wartet auf deine Antwort' : r.waitReason;
+  const base = r.status === 'running' ? (r.live?.step ?? 'startet') : r.status === 'waiting' ? 'wartet auf deine Antwort' : r.waitReason;
+  const what = r.queueRank ? `${base} · Platz ${r.queueRank}: ${r.queueReason}` : base;
   return (
     <li className="flex flex-col border-b border-line last:border-b-0">
       <div className="flex items-center gap-3 px-4 py-3">

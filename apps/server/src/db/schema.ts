@@ -98,6 +98,8 @@ export const projects = pgTable('projects', {
   /** HIVE-77: daily token budget (input + output) of the project; null = no budget data, the count stays at max */
   dailyTokenBudget: integer('daily_token_budget'),
   paused: boolean('paused').notNull().default(false),
+  /** HIVE-76: keep one agent slot free for reviews while other roles wait (only with 2+ slots) */
+  reserveReviewSlot: boolean('reserve_review_slot').notNull().default(false),
   /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
   pausedAt: timestamp('paused_at', { withTimezone: true }),
   /** F-16: where orchestrator and consultant run (local | server); developers always run locally */
@@ -119,6 +121,10 @@ export const boardColumns = pgTable(
     name: text('name').notNull(),
     position: integer('position').notNull(),
     triggerRole: agentRole('trigger_role'),
+    /** HIVE-76: queue rank of the agent runs of this column; higher starts first (default: position) */
+    queuePriority: integer('queue_priority').notNull().default(0),
+    /** HIVE-76: max agents of this column's role running at once; null = only the project limit */
+    agentLimit: integer('agent_limit'),
   },
   (t) => [index('columns_project_idx').on(t.projectId)],
 );

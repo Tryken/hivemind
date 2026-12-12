@@ -159,8 +159,15 @@
     {
       "idx": 22,
       "version": "7",
-      "when": 1797083683615,
-      "tag": "0022_weekly_budget",
+      "when": 1797083522135,
+      "tag": "0022_queue_column_priority",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797085049501,
+      "tag": "0023_weekly_budget",
       "breakpoints": true
     }
   ]
