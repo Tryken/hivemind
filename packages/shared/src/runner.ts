@@ -274,6 +274,11 @@ const tokensOfChars = (n: number): number => Math.ceil(n / 4);
  * HIVE-60: what the base context of a run is made of, as one log line (estimate, chars / 4).
  * The prompt is split at its headings: project doc, ticket, thread of comments.
  */
+/** HIVE-68: setup note text that says the run continues without `pnpm install` */
+export const DEPS_MISSING_MARKER = 'ohne Install weiter';
+export const DEPS_MISSING_HINT =
+  'Hinweis: Die Einrichtung konnte die Abhängigkeiten nicht installieren, sie könnten fehlen. Du darfst `pnpm install --frozen-lockfile` selbst ausführen.';
+
 export function contextBreakdown(p: { systemPrompt: string; prompt: string }, toolChars: number): { summary: string; detail: string } {
   const at = (marker: string): number => {
     const i = p.prompt.indexOf(marker);
@@ -423,6 +428,7 @@ export class RunManager {
       void log.flush(true);
       const sdk = await this.deps.sdk();
       let cwd = p.repoPath;
+      let depsMissing = false;
       if (p.role === 'developer' || p.role === 'reviewer' || p.role === 'designer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
@@ -432,6 +438,7 @@ export class RunManager {
             p.branch,
             p.baseBranch,
             (text) => {
+              if (text.includes(DEPS_MISSING_MARKER)) depsMissing = true;
               log.system(text);
               void log.flush(true);
             },
@@ -487,7 +494,7 @@ export class RunManager {
         baseBranch: p.baseBranch,
       };
       const messages = sdk.query({
-        prompt: p.prompt,
+        prompt: depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt,
         options: {
           cwd,
           model: p.config.model,
