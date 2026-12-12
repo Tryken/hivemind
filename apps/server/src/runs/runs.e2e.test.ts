@@ -12,6 +12,7 @@ import {
 } from '@ab/shared';
 import { createTestApp, signIn } from '../test-utils';
 import { QueueService } from './queue.service';
+import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
 import { eq } from 'drizzle-orm';
 import { DB, type Db } from '../db/db';
@@ -416,6 +417,68 @@ describe('agent runs, queue and board tools', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(await runs(created.key)).toEqual([]);
     expect(machine.starts.length).toBe(before);
+  });
+
+  it('"Alle anhalten" stops with a checkpoint, keeps runs stopped and "Fortsetzen" requeues them (HIVE-59)', async () => {
+    // earlier tests leave runs behind: close them and lift the limit so the new run can start
+    (app.get(QueueService) as unknown as { pausedUntil: number | null }).pausedUntil = null; // 5h pause of an earlier test
+    await app.get(RunControlService).pauseProject('HM', 100);
+    await req('PATCH', '/projects/HM', { paused: false, maxParallelAgents: 8 });
+    const created = (await req('POST', '/projects/HM/tickets', { title: 'Anhalten', columnId: col('Bereit').id })).json();
+    const before = machine.starts.length;
+    await app.get(QueueService).tick();
+    await until(async () => (await runs(created.key))[0]?.status === 'running', 'run started');
+    const run =(await runs(created.key))[0]!;
+    expect(machine.starts.length).toBeGreaterThan(before - 1);
+
+    const stopsBefore = machine.stops.length;
+    const running = ((await req('GET', '/runs/active')).json() as { id: string; status: string }[]).filter(
+      (r) => r.status === 'running',
+    );
+    const pausing = req('POST', '/projects/HM/pause-all');
+    await until(() => running.every((r) => machine.stops.slice(stopsBefore).includes(r.id)), 'stop sent');
+    // the app makes its checkpoint, then reports every stopped run
+    for (const r of running)
+      await finish(r.id, 'stopped', { checkpoint: { files: ['a.ts'], pushed: true, lastStep: 'Edit a.ts' } });
+    const res = (await pausing).json();
+    expect(res.paused).toBe(true);
+    expect(res.stopped).toBeGreaterThanOrEqual(1);
+
+    const project = (await req('GET', '/projects/HM/board')).json().project;
+    expect(project.paused).toBe(true);
+    expect(project.pausedAt).toEqual(expect.any(String));
+    const stopped = (await runs(created.key))[0]!;
+    expect(stopped).toMatchObject({ status: 'stopped', error: 'Angehalten' });
+    expect(stopped.finishedAt).toEqual(expect.any(String));
+    const handover = (await detail(created.key)).comments.filter((c) => c.body.startsWith('Übergabe:'));
+    expect(handover.length).toBe(1);
+    expect(handover[0]!.body).toContain('a.ts');
+    expect(run.id).toBe(running.find((r) => r.id === run.id)?.id);
+    const startsWhilePaused = machine.starts.length;
+
+    // nothing starts while paused; a second call is harmless
+    expect((await req('POST', '/projects/HM/pause-all')).json().stopped).toBe(0);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(machine.starts.length).toBe(startsWhilePaused);
+
+    const resumed = (await req('POST', '/projects/HM/resume-all')).json();
+    expect(resumed).toMatchObject({ paused: false });
+    expect(resumed.resumed).toBeGreaterThanOrEqual(1);
+    await until(() => machine.starts.length > startsWhilePaused, 'resumed run starts');
+    expect((await runs(created.key))[0]!.status).toBe('running');
+    expect((await req('GET', '/projects/HM/board')).json().project.pausedAt).toBeNull();
+    // resuming again queues nothing twice
+    expect((await req('POST', '/projects/HM/resume-all')).json().resumed).toBe(0);
+  });
+
+  it('"Alle anhalten" closes a run that does not report back in time', async () => {
+    const control = app.get(RunControlService);
+    const key = (await req('POST', '/projects/HM/tickets', { title: 'Haengt', columnId: col('Bereit').id })).json().key;
+    await until(async () => (await runs(key))[0]?.status === 'running', 'run started');
+    const res = await control.pauseProject('HM', 150);
+    expect(res.stopped).toBeGreaterThanOrEqual(1);
+    expect((await runs(key))[0]).toMatchObject({ status: 'stopped', error: 'Angehalten' });
+    await control.resumeProject('HM');
   });
 
   it('HIVE-25: budget stop asks, continues with more budget or aborts without a new run', async () => {
