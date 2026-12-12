@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { builtinCommands, checkCommand, decide, pushTargetFor, type PermissionContext } from './permissions';
+import { builtinCommands, checkCommand, checkPath, decide, pushTargetFor, type PermissionContext } from './permissions';
 
 const dev: PermissionContext = {
   root: '/work/hm',
@@ -58,6 +58,12 @@ describe('agent permissions', () => {
     expect(decide(des, 'Edit', { file_path: 'apps/web/src/a.ts' })).toMatchObject({
       message: expect.stringMatching(/nur Design-Dateien/),
     });
+    for (const role of ['consultant', 'reviewer'] as const)
+      expect(checkPath({ ...dev, role }, 'design/a.md', true)).toMatchObject({
+        behavior: 'deny',
+        message: expect.stringMatching(/schreibgeschützt/),
+      });
+    expect(checkPath({ ...dev, role: 'reviewer' }, 'design/a.md', false)).toEqual(ok);
     expect(decide(des, 'Bash', { command: 'git status' })).toEqual(ok);
     expect(decide(des, 'Bash', { command: 'git push origin HEAD:T-1-x' }).behavior).toBe('deny');
     expect(decide({ ...des, pushTarget: 'T-1-x', baseBranch: 'dev' }, 'Bash', { command: 'git push origin HEAD:T-1-x' })).toEqual(ok);

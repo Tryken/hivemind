@@ -63,10 +63,12 @@ export function checkPath(ctx: PermissionContext, p: string, write: boolean): De
   if (rel.startsWith('..') || path.isAbsolute(rel)) return deny(`Pfad außerhalb des Projekts: ${p}`);
   const parts = rel.split(path.sep);
   if (parts.some((part) => BLOCKED_DIRS.includes(part))) return deny(`Ordner gesperrt: ${p}`);
-  if (write && parts[0] === 'design') return deny('Der Ordner design/ ist schreibgeschützt (Entwürfe ändert nur der Mensch)');
   if (write && rel.endsWith('.meta')) return deny('Unity-.meta-Dateien werden nicht von Agenten geändert');
   if (write && ctx.role === 'developer' && isDesignPath(rel))
     return deny(`Design-Dateien ändert nur der Designer: ${p}. Gestaltungsfragen gehen zuerst an den Designer.`);
+  // design/ (Entwürfe) is writable only by the designer (and the human); every other role is locked out.
+  if (write && ctx.role !== 'designer' && parts[0] === 'design')
+    return deny('Der Ordner design/ ist schreibgeschützt (Entwürfe ändert nur der Designer oder der Mensch)');
   if (write && ctx.role === 'designer' && !isDesignPath(rel)) return deny(`Der Designer ändert nur Design-Dateien: ${p}`);
   return allow;
 }
