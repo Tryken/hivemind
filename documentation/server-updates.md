@@ -2,6 +2,10 @@
 
 Admins können den Server aus Hivemind heraus aktualisieren. Du findest die Funktion unter **Server** (Symbol in der Kopfzeile, nur für Admins) → **Server-Updates**.
 
+## App-Update ohne Administratorrechte
+
+Das stille Update der Windows-App braucht keine Administratorrechte und zeigt keinen Dialog. Die App startet danach selbst neu. Das gilt für Installationen pro Nutzer. Eine alte Installation in einem geschützten Ordner kann so nicht still updaten; sie zeigt einmal den Hinweis zur Neuinstallation (siehe `installation.md`).
+
 ## Ablauf
 
 1. **Auf Updates prüfen**: Der Server liest die Releases auf GitHub und nimmt die höchste Version (Entwürfe nie). Läuft eine Pre-Release-Version (z. B. `0.1.0-dev.9`), zählen auch Pre-Releases mit, sonst nur normale Releases. Die gefundene Version wird mit der laufenden verglichen. Es gibt keine automatische Prüfung, nur diesen Button. Das Ergebnis (Version, Zeitpunkt, Fehler) bleibt bis zum Neustart im Speicher.

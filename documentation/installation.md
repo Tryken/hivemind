@@ -32,6 +32,10 @@ server {
 }
 ```
 
+## Neo4j (Wissensgraph)
+
+`NEO4J_URL` muss eine HTTP-Adresse sein, z. B. `http://neo4j:7474` (nicht `bolt://neo4j:7687`). Hivemind spricht Neo4j über HTTP an. Bei `bolt://` meldet der Start das im Log, der Graph gilt als nicht bereit und die Docs-Seite zeigt den Fehlerzustand. Der Server startet trotzdem. Dazu `NEO4J_PASSWORD` setzen.
+
 ## Erster Start
 
 Hivemind immer über die https-Adresse aufrufen. `COOKIE_SECURE=auto` (Standard) setzt das Sitzungs-Cookie über https als sicher und lässt reine http-Tests im Heimnetz trotzdem zu. Ruft man mit `COOKIE_SECURE=true` die http-Adresse auf, verwirft der Browser das Cookie und die Anmeldung scheint nichts zu tun; die Oberfläche sagt das jetzt ausdrücklich.
@@ -84,6 +88,12 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 GitHub Actions baut dann das Server-Image (`latest` und `0.1.0`) und hängt den Windows-Installer an das Release.
+
+## Windows-App: Installationsort
+
+Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivemind`, ohne Administrator-Abfrage und ohne Verzeichniswahl (Ein-Klick-Installer). Updates laufen dadurch still durch.
+
+Hast du eine ältere Version in einem geschützten Ordner (z. B. `C:\Program Files`) installiert, bleibt sie unverändert. Beim Start erscheint einmalig der Hinweis "Bitte einmal neu installieren". Führe dann den aktuellen Installer einmal aus und entferne die alte Installation unter "Apps".
 
 ## Backup
 

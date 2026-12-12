@@ -33,6 +33,7 @@ ${CODEGRAPH_RULE}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
+- For every decision you add to docs/decisions.md, also call record_decision (title, short summary of what and why, symbols = code paths/symbols it touches, affects = feature names such as F-21, supersedes = id of an older decision if it replaces one). One call per decision, before you move the ticket to "Review".
 - Blocked by a product decision: ask_user once and stop immediately.
 - A command is blocked (e.g. pnpm add): call request_permission(command, reason) once and stop immediately. Chained/redirected commands and git push cannot be approved. If denied, continue without the command.
 - When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
