@@ -69,6 +69,14 @@ describe('agent permissions', () => {
     });
   });
 
+  it('points to request_permission for blocked plain commands, but not for chaining or push', () => {
+    expect(checkCommand(dev, 'pnpm remove zod')).toMatchObject({ message: expect.stringMatching(/request_permission/) });
+    expect(checkCommand(dev, 'pnpm test; rm x')).toMatchObject({ message: expect.not.stringMatching(/request_permission/) });
+    expect(checkCommand({ ...dev, commands: ['git'] }, 'git push')).toMatchObject({
+      message: expect.not.stringMatching(/request_permission/),
+    });
+  });
+
   it('lets the developer push only the ticket branch, never the base branch', () => {
     const d = { ...dev, commands: ['git'], pushTarget: 'HM-1-x', baseBranch: 'dev' };
     expect(checkCommand(d, 'git push origin HEAD:HM-1-x')).toEqual(ok);

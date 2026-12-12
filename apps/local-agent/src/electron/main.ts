@@ -86,16 +86,16 @@ const runner = new RunManager({
   checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
-  ensureWorktree: async (repo, branch, base, note) => {
-    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note);
-    const problem = await installDeps(dir, undefined, undefined, undefined, note);
+  ensureWorktree: async (repo, branch, base, note, signal) => {
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note, undefined, signal);
     if (problem) {
       console.warn(problem);
       note?.(problem);
     }
     return dir;
   },
-  baseWorktree: (repo, base, note) => ensureBaseWorktree(repo, base, undefined, undefined, note),
+  baseWorktree: (repo, base, note, signal) => ensureBaseWorktree(repo, base, undefined, undefined, note, signal),
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),

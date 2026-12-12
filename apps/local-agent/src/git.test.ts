@@ -175,6 +175,21 @@ describe('git worktrees', () => {
     expect(await fetchBase('/r/hm', 'dev', run)).toBeNull();
   });
 
+  it('HIVE-55: passes the abort signal to every git call of the setup, and stops on an aborted signal', async () => {
+    const c = new AbortController();
+    const signals: unknown[] = [];
+    const run = async (_cwd: string, args: string[], signal?: AbortSignal) => {
+      signals.push(signal);
+      if (args[0] === 'rev-parse') throw new Error('no ref');
+      return '';
+    };
+    await ensureBaseWorktree('/r/hm', 'dev', run, () => false, undefined, c.signal);
+    expect(signals.length).toBeGreaterThan(1);
+    expect(signals.every((s) => s === c.signal)).toBe(true);
+    c.abort();
+    await expect(git(tmpdir(), ['--version'], c.signal)).rejects.toThrow(/abgebrochen/);
+  });
+
   it('reports git errors readably', async () => {
     await expect(git(tmpdir(), ['rev-parse', '--verify', 'does-not-exist-xyz'])).rejects.toThrow();
   });
