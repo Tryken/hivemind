@@ -299,10 +299,13 @@ export class RunsService {
   /** HIVE-64: of these run ids, the ones the server does NOT know as running on this machine. */
   async staleOn(machineId: string, runIds: string[]): Promise<string[]> {
     if (runIds.length === 0) return [];
+    // ids that are no uuid cannot be a run of ours (and would make the query fail)
+    const valid = runIds.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    if (valid.length === 0) return runIds;
     const rows = await this.db
       .select({ id: agentRuns.id })
       .from(agentRuns)
-      .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running'), inArray(agentRuns.id, runIds)));
+      .where(and(eq(agentRuns.machineId, machineId), eq(agentRuns.status, 'running'), inArray(agentRuns.id, valid)));
     const alive = new Set(rows.map((r) => r.id));
     return runIds.filter((id) => !alive.has(id));
   }

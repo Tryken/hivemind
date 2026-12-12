@@ -187,6 +187,17 @@ describe('agent runs, queue and board tools', () => {
     expect(machine.starts).toHaveLength(3);
   });
 
+  it('HIVE-64: runs.sync names the runs the server does not know as running on the machine', async () => {
+    const live = machine.starts[2]!.runId;
+    const gone = machine.starts[0]!.runId;
+    const r = await machine.call('runs.sync', { runIds: [live, gone, 'unbekannt'] });
+    expect(r.error?.message).toBeUndefined();
+    // all finished by now; nothing the server knows as running
+    expect(r.result).toEqual({ stale: [live, gone, 'unbekannt'] });
+    expect((await machine.call('runs.sync', { runIds: [] })).result).toEqual({ stale: [] });
+    expect((await machine.call('runs.sync', {})).ok).toBe(false);
+  });
+
   it('refuses tool calls that are malformed, unknown or for runs it does not own', async () => {
     expect((await machine.call('board.hack', {})).error!.message).toMatch(/Unbekannte Methode/);
     expect((await machine.call('board.comment', { runId: 'x' })).ok).toBe(false);
