@@ -14,7 +14,9 @@ import {
   BoardToolSchemas,
   commandPrefix,
   permissionQuestion,
+  UpdateTicketInputSchema,
   ungrantableReason,
+  ticketKey,
   budgetQuestion,
   type AskUserInput,
   type Comment,
@@ -43,12 +45,20 @@ const ROLE_NAME: Record<RunnableRole, string> = {
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',
   'board.list_attachments',
+  'board.read_ticket',
+  'board.edit_ticket',
   'board.create_tickets',
   'board.start_agent',
   'board.stop_agent',
 ]);
 /** read-only doc tools: allowed for every role (the orchestrator gets no record_decision) */
 const DOC_READ_TOOLS = new Set<string>(['docs.search', 'docs.expand']);
+/** Checklist lines (`- [ ] …` / `- [x] …`) of a ticket description. */
+export const acceptanceCriteria = (description: string): string[] =>
+  description
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => /^[-*]\s+\[[ xX]\]\s/.test(l));
 const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSchemas, m);
 
 /**
@@ -182,6 +192,37 @@ export class AgentToolsService implements OnModuleInit {
         const { ticket } = input as { ticket: string };
         return this.attachments.listForProject(run.projectId, ticket);
       }
+      case 'board.read_ticket': {
+        const { ticket, full } = input as { ticket: string; full?: boolean };
+        const key = await this.ownTicketKey(run.projectId, ticket);
+        const d = await this.board.ticketDetail(key);
+        const last = d.comments.at(-1);
+        return {
+          key,
+          title: d.ticket.title,
+          column: board.columns.find((c) => c.id === d.ticket.columnId)?.name,
+          priority: d.ticket.priority,
+          storyPoints: d.ticket.storyPoints,
+          assignedRole: d.ticket.assignedRole,
+          acceptanceCriteria: acceptanceCriteria(d.ticket.description),
+          ...(full
+            ? { comments: d.comments.map((c) => ({ author: c.authorName, body: c.body })) }
+            : { lastComment: last ? { author: last.authorName, body: last.body } : null }),
+          commentCount: d.ticket.commentCount,
+          attachments: { count: d.attachments.length, items: d.attachments.map((a) => ({ id: a.id, name: a.fileName })) },
+        };
+      }
+      case 'board.edit_ticket': {
+        const { runId: _r, ticket, ...changes } = input as { runId: string; ticket: string } & Record<string, unknown>;
+        const key = await this.ownTicketKey(run.projectId, ticket);
+        const parsed = UpdateTicketInputSchema.safeParse(changes);
+        if (!parsed.success)
+          throw new BadRequestException(
+            parsed.error.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message)).join(', '),
+          );
+        const updated = await this.board.updateTicket(key, parsed.data);
+        return { ok: true, key, title: updated.title, changed: Object.keys(parsed.data) };
+      }
       case 'board.create_tickets': {
         const { tickets: list } = input as {
           tickets: { title: string; description?: string; column?: string; points?: number }[];
@@ -212,6 +253,13 @@ export class AgentToolsService implements OnModuleInit {
         return { stopped: await this.runs.stopForTicket(row.id) };
       }
     }
+  }
+
+  /** Orchestrator tickets: only the own project; foreign tickets look like missing ones. */
+  private async ownTicketKey(projectId: string, key: string): Promise<string> {
+    const { ticket, project } = await this.board.ticketByKey(key);
+    if (ticket.projectId !== projectId) throw new NotFoundException('Ticket nicht gefunden');
+    return ticketKey(project.key, ticket.number);
   }
 
   /** Doc lookups for the orchestrator: project from the run, no board load, graph errors reported in German. */

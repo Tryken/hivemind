@@ -468,6 +468,10 @@ export const BoardToolSchemas = {
       .max(40),
   }),
   'board.list_attachments': z.object({ runId: z.string(), ticket: z.string().max(40) }),
+  // HIVE-32: orchestrator tools `get_ticket` / `update_ticket` (own method names, the agent ones are `board.get_ticket` …)
+  'board.read_ticket': z.object({ runId: z.string(), ticket: z.string().max(40), full: z.boolean().optional() }),
+  // the changed fields are validated on the server with UpdateTicketInputSchema (board.ts imports this file, no cycle)
+  'board.edit_ticket': z.object({ runId: z.string(), ticket: z.string().max(40) }).passthrough(),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
   ...DocToolSchemas,
