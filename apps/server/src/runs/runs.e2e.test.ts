@@ -17,7 +17,7 @@ import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
 import { eq } from 'drizzle-orm';
 import { DB, type Db } from '../db/db';
-import { runActivity } from '../db/schema';
+import { comments, runActivity } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 
 const token = MACHINE_TOKEN_PREFIX + 'r'.repeat(43);
@@ -623,6 +623,15 @@ describe('agent runs, queue and board tools', () => {
     expect((await runs(t.key))[0]!.status).toBe('waiting');
     const queue = app.get(QueueService);
     const before = machine.starts.length;
+    const db = app.get<Db>(DB);
+    const base = { ticketId: run.ticketId!, authorRole: 'consultant' as const, authorName: 'x', body: 'Frage', question: { title: 'F', questions: [] } };
+    // a budget stop answered by the user waits on purpose: never requeued
+    const [budget] = await db.insert(comments).values({ ...base, answers: { budget_decision: 'abort' } }).returning();
+    expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(0);
+    await db.delete(comments).where(eq(comments.id, budget!.id));
+    // no answered question at all: not requeued either
+    expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(0);
+    await db.insert(comments).values({ ...base, answers: { a: 'x' } });
     expect(await app.get(RunsService).requeueStalledWaiting(60_000)).toHaveLength(0);
     expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(1);
     await queue.tick();

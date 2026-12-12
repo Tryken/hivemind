@@ -138,6 +138,12 @@ export class RunsService {
       if (!ticket || ticket.archivedAt) continue;
       const cs = await this.db.select().from(comments).where(eq(comments.ticketId, ticketId));
       if (cs.some((c) => c.question && !c.answers)) continue;
+      // only a run whose question was answered is stalled; a budget stop (HIVE-25) waits for the user on purpose
+      const answered = cs
+        .filter((c) => c.question && c.answers && c.createdAt.getTime() >= run.createdAt.getTime())
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      const lastAnswered = answered.at(-1);
+      if (!lastAnswered || 'budget_decision' in (lastAnswered.answers as Record<string, unknown>)) continue;
       const last = Math.max(ticket.updatedAt.getTime(), run.createdAt.getTime(), ...cs.map((c) => c.createdAt.getTime()));
       if (now.getTime() - last < graceMs) continue;
       const queued = await this.enqueue(ticketId, run.role as RunnableRole).catch(() => null);
