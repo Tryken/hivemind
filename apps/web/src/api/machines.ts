@@ -8,6 +8,8 @@ export const machinesApi = {
   list: () => api<Machine[]>('/machines'),
   register: (name: string, token: string) => api<Machine>('/machines', { method: 'POST', body: { name, token } }),
   rename: (id: string, name: string) => api<Machine>(`/machines/${id}`, { method: 'PATCH', body: { name } }),
+  setClaudeToken: (id: string, claudeTokenEnabled: boolean) =>
+    api<Machine>(`/machines/${id}`, { method: 'PATCH', body: { claudeTokenEnabled } }),
   revoke: (id: string) => api<Machine>(`/machines/${id}`, { method: 'DELETE' }),
   ping: (id: string) => api<PingResult>(`/machines/${id}/ping`, { method: 'POST' }),
   info: (id: string) => api<MachineInfo>(`/machines/${id}/info`),

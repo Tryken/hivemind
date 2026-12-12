@@ -116,6 +116,8 @@ export interface ForceUpdateDeps {
   /** connector calls need the auto-update switch; a person clicking in the server UI does not */
   requireAutoUpdate: boolean;
   runningAgents: number;
+  /** HIVE-64: ticket keys of the runs counted in `runningAgents` */
+  activeTickets?: string[];
   current: string;
   /** look for a newer version; `download` resolves once it is downloaded */
   check: () => Promise<{ version: string; download?: Promise<unknown> } | null>;
@@ -123,13 +125,17 @@ export interface ForceUpdateDeps {
   install: () => void;
 }
 
-export type ForceUpdateResult = { result: 'installing' | 'current' | 'busy' | 'disabled' | 'dev'; version?: string };
+export type ForceUpdateResult = {
+  result: 'installing' | 'current' | 'busy' | 'disabled' | 'dev';
+  version?: string;
+  activeTickets?: string[];
+};
 
 /** Only with auto-update on and no agent running; installs silently, never with a window. */
 export async function forceUpdate(d: ForceUpdateDeps): Promise<ForceUpdateResult> {
   if (!d.packaged) return { result: 'dev' };
   if (d.requireAutoUpdate && !d.autoUpdate) return { result: 'disabled' };
-  if (d.runningAgents > 0) return { result: 'busy' };
+  if (d.runningAgents > 0) return { result: 'busy', activeTickets: d.activeTickets ?? [] };
   const found = await d.check();
   if (!found || !isNewer(found.version, d.current)) return { result: 'current', version: d.current };
   await found.download;

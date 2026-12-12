@@ -21,6 +21,7 @@ const m = (over: Partial<Machine> = {}): Machine => ({
   appVersion: '0.4.0',
   lastSeenAt: null,
   revokedAt: null,
+  claudeTokenEnabled: false,
   createdAt: '2026-12-10T10:00:00Z',
   ...over,
 });

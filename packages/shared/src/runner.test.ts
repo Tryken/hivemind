@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_AGENT_CONFIG, type RunStart } from './agents';
+import { DEFAULT_AGENT_CONFIG, type AgentsFileState, type RunStart } from './agents';
 import {
   boardToolNames,
   boardToolNamesFor,
   contextBreakdown,
+  contextUsageLine,
+  disallowedToolsFor,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -100,6 +102,30 @@ describe('contextBreakdown (HIVE-60)', () => {
   });
 });
 
+describe('HIVE-69 tool filtering', () => {
+  it('removes board tools a role does not use, none for the developer', () => {
+    const rev = disallowedToolsFor('reviewer', false);
+    expect(rev).toContain('mcp__board__update_ticket');
+    expect(rev).toContain('mcp__board__attach_file');
+    expect(rev).not.toContain('mcp__board__comment');
+    expect(rev.some((t) => t.startsWith('mcp__codegraph'))).toBe(false);
+    const dev = disallowedToolsFor('developer', true);
+    for (const t of boardToolNamesFor('developer')) expect(dev).not.toContain(t);
+    expect(dev).toContain('mcp__board__split_ticket');
+    expect(dev).toContain('mcp__codegraph__codegraph_callers');
+    expect(dev).not.toContain('mcp__codegraph__codegraph_explore');
+    expect(disallowedToolsFor('consultant', false)).not.toContain('mcp__board__split_ticket');
+    expect(disallowedToolsFor('orchestrator', true)).toEqual([]);
+  });
+
+  it('formats the SDK context usage and survives odd input', () => {
+    const l = contextUsageLine({ totalTokens: 100, categories: [{ name: 'System', tokens: 60 }, { name: 'X', tokens: 0 }], mcpTools: [{ serverName: 'board', name: 'a', tokens: 5 }] });
+    expect(l.summary).toBe('Kontext (SDK): 100 Token · System 60');
+    expect(l.detail).toContain('MCP board a: 5');
+    expect(contextUsageLine(null).summary).toContain('?');
+  });
+});
+
 describe('RunManager', () => {
   it('helpers', () => {
     expect(boardToolNames).toContain('mcp__board__ask_user');
@@ -155,7 +181,8 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 10,
-      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph'],
+      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph__codegraph_explore'],
+      disallowedTools: expect.arrayContaining(['mcp__codegraph__codegraph_search', 'mcp__board__request_permission']),
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
       },
@@ -372,6 +399,43 @@ describe('RunManager', () => {
     });
     s.mgr.start(start());
     expect(((await s.finished).error as string).length).toBe(2000);
+  });
+
+  it('HIVE-64: stops retrying run.finished when the server closed the run', async () => {
+    const s = setup(async function* () {
+      yield { type: 'assistant', message: {} };
+    });
+    s.request.mockImplementation(async (m: string) => {
+      if (m === 'run.finished') throw new Error('Lauf ist nicht aktiv');
+      return { ok: true };
+    });
+    s.mgr.start(start());
+    await vi.waitFor(() => expect(s.mgr.running).toBe(0));
+    expect(s.request.mock.calls.filter((c) => c[0] === 'run.finished')).toHaveLength(1);
+  });
+
+  it('HIVE-64: reconcile ends runs the server does not know and cleans up their processes', async () => {
+    const s = setup(async function* ({ options }) {
+      yield { type: 'assistant', message: {} };
+      await new Promise((r) => abortable(options).addEventListener('abort', r));
+      throw new Error('aborted');
+    });
+    const cleanup = vi.fn(async () => undefined);
+    const mgr = new RunManager({ ...s.deps, cleanupProcesses: cleanup });
+    expect(await mgr.reconcile()).toEqual([]); // nothing active: no request
+    mgr.start(start());
+    mgr.start(start({ runId: 'r2', ticketKey: 'HM-2' }));
+    expect(mgr.activeTickets).toEqual(['HM-1', 'HM-2']);
+    s.request.mockImplementation((async (m: string, p: unknown) =>
+      m === 'runs.sync' ? { stale: ['r1', 'unknown'] } : { ok: true, p }) as never);
+    expect(await mgr.reconcile()).toEqual(['r1']);
+    expect(mgr.activeIds).toEqual(['r2']);
+    expect(cleanup).toHaveBeenCalledWith('r1');
+    await new Promise((r) => setTimeout(r, 20));
+    // the dropped run never reports a result
+    expect(s.request.mock.calls.filter((c) => c[0] === 'run.finished' && (c[1] as { runId: string }).runId === 'r1')).toHaveLength(0);
+    mgr.stop({ runId: 'r2' });
+    await vi.waitFor(() => expect(mgr.running).toBe(0));
   });
 
   it('stops on request and retries delivering the result', async () => {
@@ -594,6 +658,7 @@ describe('RunManager orchestrator', () => {
         'list_attachments',
         'list_tickets',
         'search_docs',
+        'set_ticket_dependency',
         'start_agent',
         'stop_agent',
         'update_ticket',
@@ -630,6 +695,7 @@ describe('RunManager orchestrator', () => {
       'board.read_ticket',
       'board.edit_ticket',
       'board.create_tickets',
+      'board.set_ticket_dependency',
       'board.start_agent',
       'board.stop_agent',
       'docs.search',
@@ -643,5 +709,74 @@ describe('RunManager orchestrator', () => {
     });
     s.mgr.start(start({ role: 'orchestrator', config: DEFAULT_AGENT_CONFIG.orchestrator }));
     expect((await s.finished).reply).toBeUndefined();
+  });
+});
+
+describe('RunManager agents.yaml (HIVE-38)', () => {
+  const done = async function* () {
+    yield { type: 'result', subtype: 'success', usage: {} };
+  };
+  const withFile = (state: AgentsFileState, over: Partial<RunStart> = {}) => {
+    const s = setup(done);
+    const loadAgentsFile = vi.fn(async (_repo: string) => state);
+    (s.deps as { loadAgentsFile?: unknown }).loadAgentsFile = loadAgentsFile;
+    return { ...s, loadAgentsFile, run: () => s.mgr.start(start({ projectConfig: {}, systemPromptTemplate: 'base {{BASE}}', ...over })) };
+  };
+
+  it('merges default < file < project, rebuilds the prompt and reports the file', async () => {
+    const s = withFile(
+      { status: 'ok', config: { baseBranch: 'main', consultant: { model: 'opus', prompt: 'Datei', maxTurns: 3 } } },
+      { projectConfig: { consultant: { model: 'sonnet', prompt: 'Projekt' } } },
+    );
+    s.run();
+    await s.finished;
+    expect(s.loadAgentsFile).toHaveBeenCalledWith('/work/hm');
+    expect(s.seen.options).toMatchObject({ model: 'sonnet', maxTurns: 3, systemPrompt: 'base main\n\nProject rules:\nProjekt' });
+    expect(s.request).toHaveBeenCalledWith('agents.file', { runId: 'r1', status: 'ok', config: expect.any(Object) }, 10_000);
+  });
+
+  it('works without a file (only default + project) and keeps the prompt when there is no template', async () => {
+    const s = withFile({ status: 'missing' }, { systemPromptTemplate: undefined, projectConfig: { consultant: { maxTurns: 7 } } });
+    s.run();
+    await s.finished;
+    expect(s.seen.options).toMatchObject({ model: 'haiku', maxTurns: 7, systemPrompt: 'sys' });
+  });
+
+  it('does not start the run when the file is invalid and shows the message as error', async () => {
+    const error = 'agents.yaml, Zeile 4: Feld „developer.maxTurns“ muss ein Wert vom Typ Zahl sein';
+    const s = withFile({ status: 'invalid', error });
+    s.run();
+    const r = await s.finished;
+    expect(r).toMatchObject({ status: 'failed', error });
+    expect(s.seen.options).toBeUndefined();
+    expect(s.deps.ensureWorktree).not.toHaveBeenCalled();
+    expect(s.request).toHaveBeenCalledWith('agents.file', expect.objectContaining({ status: 'invalid', error }), 10_000);
+  });
+
+  it('uses a generic message for an invalid file without text and survives a failing report', async () => {
+    const s = withFile({ status: 'invalid' });
+    s.request.mockImplementation(async (m: string, p: unknown) => {
+      if (m === 'agents.file') throw new Error('Tunnel weg');
+      return { ok: true, ...(m === 'run.finished' ? {} : {}), p };
+    });
+    s.run();
+    await vi.waitFor(() =>
+      expect(s.request).toHaveBeenCalledWith('run.finished', expect.objectContaining({ status: 'failed', error: 'agents.yaml ist ungültig' })),
+    );
+  });
+
+  it('reads the file before every run, never from a cache', async () => {
+    const s = withFile({ status: 'missing' });
+    s.run();
+    await s.finished;
+    s.mgr.start(start({ runId: 'r2', projectConfig: {} }));
+    await vi.waitFor(() => expect(s.loadAgentsFile).toHaveBeenCalledTimes(2));
+  });
+
+  it('ignores the file when the run carries no project config (server runs)', async () => {
+    const s = withFile({ status: 'invalid', error: 'x' });
+    s.mgr.start(start());
+    await s.finished;
+    expect(s.loadAgentsFile).not.toHaveBeenCalled();
   });
 });

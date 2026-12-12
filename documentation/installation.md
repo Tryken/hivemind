@@ -99,7 +99,14 @@ git tag v0.1.0 && git push origin v0.1.0
 
 GitHub Actions baut dann das Server-Image (`latest` und `0.1.0`) und hängt den Windows-Installer an das Release.
 
-## Windows-App: Installationsort
+## Abhängigkeiten in Arbeitsordnern (Laufwerk und Virenscanner)
+
+Neue Arbeitsordner bekommen ihr `node_modules` per `pnpm install`. Die App führt Installs nacheinander aus (ein zweiter Lauf wartet) und nutzt die Import-Methode `hardlink`. Geht das nicht, versucht sie es mit `copy` und schreibt einen Hinweis ins Lauf-Protokoll. Nach 60 Sekunden ohne Ausgabe steht "pnpm hängt bei: …" im Protokoll, nach 5 Minuten bricht die Einrichtung ab und der Lauf geht ohne Install weiter.
+
+Damit der Install schnell bleibt:
+
+- Lege `.hivemind-worktrees` und den pnpm-Store auf dasselbe Laufwerk, und zwar auf ein NTFS-Laufwerk (Hardlinks gehen nicht auf exFAT/FAT32 oder Netzlaufwerken).
+- Nimm bei Bedarf `.hivemind-worktrees` und den Store vom Virenscan aus (Windows-Sicherheit, Ausschlüsse). Die App ändert das nicht selbst.
 
 Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivemind`, ohne Administrator-Abfrage und ohne Verzeichniswahl (Ein-Klick-Installer). Updates laufen dadurch still durch.
 

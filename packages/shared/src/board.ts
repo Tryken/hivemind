@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import type { MachineEvent } from './machines';
-import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
+import {
+  AgentConfigSchema,
+  StoredAgentsFileSchema,
+  AnswersSchema,
+  CONFIG_SOURCES,
+  StoredQuestionSchema,
+  type AgentRun, type ChatMessage, type QueueState } from './agents';
 import type { RunActivityEvent } from './activity';
-import { AgentRoleSchema, StoryPointsSchema } from './tickets';
+import { AgentRoleSchema, StoryPointsSchema, TicketTypeSchema, type TicketType } from './tickets';
 import { RunLocationSchema } from './server-settings';
 
 const iso = z.string();
@@ -36,7 +42,18 @@ export const ProjectSchema = z.object({
   pausedAt: z.string().nullable().optional(),
   machineId: z.string().nullable(),
   repoPath: z.string().nullable(),
+  /** HIVE-77: upper bound of parallel agents (Max) */
   maxParallelAgents: z.number().int(),
+  /** HIVE-77: lower bound (Min, ≤ Max) */
+  minParallelAgents: z.number().int().optional(),
+  /** HIVE-77: daily token budget (input + output) the automatic count measures against; null = none */
+  dailyTokenBudget: z.number().int().nullable().optional(),
+  /** HIVE-77: current count within Min..Max */
+  effectiveAgents: z.number().int().optional(),
+  /** HIVE-77: manual override of today is active */
+  agentsOverridden: z.boolean().optional(),
+  /** HIVE-77: German reason when the count is throttled */
+  throttleReason: z.string().nullable().optional(),
   runLocation: RunLocationSchema,
   /** HIVE-3: project override of the archive delay in days; null = global value */
   archiveAfterDays: z.number().int().min(1).nullable().optional(),
@@ -76,10 +93,35 @@ export const UpdateColumnInputSchema = z
 export type CreateColumnInput = z.infer<typeof CreateColumnInputSchema>;
 export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 
+/** HIVE-22: shared column for tickets waiting on an answer or approval; the old name stays a lookup fallback. */
+export const WAIT_COLUMN_NAME = 'Rückfrage / Freigabe';
+export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
+/** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
+export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe'] as const;
+export type SystemTag = (typeof SYSTEM_TAGS)[number];
+export const isWaitColumnName = (n: string): boolean =>
+  [WAIT_COLUMN_NAME, LEGACY_WAIT_COLUMN_NAME].some((w) => w.toLowerCase() === n.trim().toLowerCase());
+export const MAX_TAGS_PER_TICKET = 10;
+export const isSystemTag = (t: string): boolean => SYSTEM_TAGS.some((s) => s.toLowerCase() === t.trim().toLowerCase());
+/** One custom tag: trimmed, lower-cased, letters/digits/space/_ . -, 1–24 chars, not a system tag. */
+export const TagSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, 'Gib einen Tag ein')
+  .max(24, 'Ein Tag darf höchstens 24 Zeichen haben')
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u, 'Erlaubt sind Buchstaben, Ziffern, Leerzeichen sowie _ . -')
+  .refine((t) => !isSystemTag(t), 'Dieser Tag ist für das System reserviert');
+/** Tag list without duplicates (order of first use kept). */
+export const TagsSchema = z
+  .array(TagSchema)
+  .max(MAX_TAGS_PER_TICKET, `Höchstens ${MAX_TAGS_PER_TICKET} Tags pro Ticket`)
+  .transform((l) => [...new Set(l)]);
+
 /** Default board for a new project; the first and third columns start agents. */
 export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentRoleSchema> | null }[] = [
   { name: 'Neu', triggerRole: 'consultant' },
-  { name: 'Rückfrage', triggerRole: null },
+  { name: WAIT_COLUMN_NAME, triggerRole: null },
   { name: 'Design', triggerRole: 'designer' },
   { name: 'Freigabe', triggerRole: null }, // HIVE-34: you approve design changes here
   { name: 'Bereit', triggerRole: 'developer' },
@@ -91,6 +133,26 @@ export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentR
 
 /** F-04 */
 export const PrioritySchema = z.number().int().min(1).max(4); // 1 dringend … 4 niedrig
+/** HIVE-31: a ticket that blocks another; `done` = it sits in "Fertig" (finished and merged). */
+export const TicketBlockerSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  title: z.string(),
+  done: z.boolean(),
+});
+export type TicketBlocker = z.infer<typeof TicketBlockerSchema>;
+export const SetDependencyInputSchema = z.object({ blockedBy: z.string().trim().min(1).max(40) });
+export type SetDependencyInput = z.infer<typeof SetDependencyInputSchema>;
+/** Open blockers first: "wartet auf HIVE-12". */
+export const openBlockers = (blockers: readonly TicketBlocker[] | undefined): TicketBlocker[] =>
+  (blockers ?? []).filter((b) => !b.done);
+/** HIVE-30 */
+export const TICKET_TYPE_LABELS: Record<TicketType, string> = { story: 'Story', bug: 'Bug' };
+export const BUG_TEMPLATE = '## Schritte zum Nachstellen\n\n\n## Erwartet\n\n\n## Tatsächlich\n';
+/** Pre-fills an empty description for bugs; never overwrites existing text. */
+export const applyBugTemplate = (type: TicketType, description: string): string =>
+  type === 'bug' && description.trim() === '' ? BUG_TEMPLATE : description;
+
 export const TicketSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -100,16 +162,23 @@ export const TicketSchema = z.object({
   position: z.number().int(),
   title: z.string(),
   description: z.string(),
+  type: TicketTypeSchema.default('story'),
   priority: PrioritySchema,
   storyPoints: StoryPointsSchema.nullable(),
   assignedRole: AgentRoleSchema.nullable(),
   commentCount: z.number().int(),
+  /** HIVE-22: custom tags (lower-case) */
+  tags: z.array(z.string()).default([]),
+  /** HIVE-22: server-managed tags while an agent waits */
+  systemTags: z.array(z.string()).default([]),
   createdAt: iso,
   updatedAt: iso,
   /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */
   doneAt: iso.nullable().optional(),
   /** HIVE-3: set by the archive job; archived tickets are hidden from the board */
   archivedAt: iso.nullable().optional(),
+  /** HIVE-31: tickets this one waits for (all, with status); omitted where not loaded */
+  blockedBy: z.array(TicketBlockerSchema).optional(),
   /** HIVE-39: id of the umbrella ticket this one was split off from */
   parentId: z.string().nullable().optional(),
 });
@@ -129,6 +198,7 @@ export const CreateTicketInputSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().max(50_000).default(''),
   columnId: z.string().uuid().optional(),
+  type: TicketTypeSchema.default('story'),
   priority: PrioritySchema.default(2),
   storyPoints: StoryPointsSchema.nullable().default(null),
 });
@@ -138,9 +208,11 @@ export const UpdateTicketInputSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
     description: z.string().max(50_000),
+    type: TicketTypeSchema,
     priority: PrioritySchema,
     storyPoints: StoryPointsSchema.nullable(),
     assignedRole: AgentRoleSchema.nullable(),
+    tags: TagsSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
@@ -267,12 +339,31 @@ export const UpdateProjectInputSchema = z
     repoPath: z.string().trim().max(500).nullable(),
     projectDoc: z.string().max(40_000),
     maxParallelAgents: z.number().int().min(1).max(8),
+    minParallelAgents: z.number().int().min(1, 'Mindestens 1 Agent').max(8),
     runLocation: RunLocationSchema,
     archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
+    dailyTokenBudget: z.number().int().min(10_000, 'Mindestens 10.000 Tokens').max(1_000_000_000).nullable(),
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
+  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern')
+  .refine(
+    (v) => v.minParallelAgents === undefined || v.maxParallelAgents === undefined || v.minParallelAgents <= v.maxParallelAgents,
+    'Min darf nicht größer als Max sein',
+  );
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
 
-export const ProjectSettingsSchema = ProjectSchema.extend({ projectDoc: z.string() });
+/** HIVE-77: manual override of the current agent count (today only); null lifts it */
+export const AgentOverrideInputSchema = z.object({ count: z.number().int().min(1).max(8).nullable() });
+export type AgentOverrideInput = z.infer<typeof AgentOverrideInputSchema>;
+
+/** HIVE-38: effective agent config with the source of every value (default | file | project) */
+export const AgentConfigViewSchema = z.object({
+  effective: AgentConfigSchema,
+  sources: z.record(z.enum(CONFIG_SOURCES)),
+  /** what the app found in agents.yaml at the last run; null = no run yet */
+  file: StoredAgentsFileSchema.nullable(),
+});
+export type AgentConfigView = z.infer<typeof AgentConfigViewSchema>;
+
+export const ProjectSettingsSchema = ProjectSchema.extend({ projectDoc: z.string(), agentConfig: AgentConfigViewSchema });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;

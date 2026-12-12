@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ReportProgressInputSchema, RunLiveSchema,RunProgressSchema, RunUsageSchema } from './activity';
-import { STORY_POINTS } from './tickets';
+import { STORY_POINTS, TicketTypeSchema } from './tickets';
 import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
@@ -11,8 +11,24 @@ export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
+/** HIVE-29: from `minPoints` story points on, the run uses `model` instead of the role default. */
+export const ModelTierSchema = z.object({
+  minPoints: z
+    .number()
+    .int()
+    .min(1)
+    .refine((n) => (STORY_POINTS as readonly number[]).includes(n), 'Schwelle muss ein Storypunkt-Wert sein'),
+  model: z.string().min(1),
+});
+export type ModelTier = z.infer<typeof ModelTierSchema>;
+
 export const RoleConfigSchema = z.object({
   model: z.string().min(1),
+  /** Stronger models for bigger tickets; empty = always `model`. Thresholds are unique. */
+  modelTiers: z
+    .array(ModelTierSchema)
+    .default([])
+    .refine((l) => new Set(l.map((t) => t.minPoints)).size === l.length, 'Doppelte Schwellen'),
   /** Extra instructions appended to the built-in role prompt. Keep short: every run pays for it. */
   prompt: z.string().max(4000).default(''),
   /** Claude Code tools besides the board tools, e.g. Read, Grep, Edit, Bash */
@@ -42,6 +58,7 @@ export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   orchestrator: {
     model: 'opus',
+    modelTiers: [],
     prompt: '',
     tools: [],
     maxTurns: 20,
@@ -51,6 +68,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   consultant: {
     model: 'haiku',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep'],
     maxTurns: 10,
@@ -60,6 +78,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   developer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 80,
@@ -89,6 +108,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   reviewer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Grep', 'Bash'],
     maxTurns: 40,
@@ -110,6 +130,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   designer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 40,
@@ -148,6 +169,74 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
     };
   }
   return out;
+}
+
+// ---------- HIVE-38: agents.yaml ----------
+/** Where a value of the effective config comes from. Order of precedence: default < file < project. */
+export const CONFIG_SOURCES = ['default', 'file', 'project'] as const;
+export type ConfigSource = (typeof CONFIG_SOURCES)[number];
+export const CONFIG_ROLES = ['orchestrator', 'consultant', 'developer', 'reviewer', 'designer'] as const;
+export const ROLE_CONFIG_FIELDS = ['model', 'prompt', 'tools', 'maxTurns', 'maxTokensPerTicket', 'commands'] as const;
+export const AGENTS_FILE_NAME = 'agents.yaml';
+export const AGENTS_FILE_MAX_BYTES = 64 * 1024;
+
+/** The one place that decides the order of the sources: default < agents.yaml < project settings. */
+export function resolveAgentConfig(file?: unknown, project?: unknown): AgentConfig {
+  return mergeAgentConfig(DEFAULT_AGENT_CONFIG, file, project);
+}
+
+const parsedOverride = (raw: unknown): AgentConfigOverride => {
+  const o = AgentConfigOverrideSchema.safeParse(raw ?? {});
+  return o.success ? o.data : {};
+};
+
+/** Source per value: `baseBranch` and `<role>.<field>`. Project settings win over the file, the file over the default. */
+export function configSources(file?: unknown, project?: unknown): Record<string, ConfigSource> {
+  const f = parsedOverride(file);
+  const p = parsedOverride(project);
+  const pick = (inFile: boolean, inProject: boolean): ConfigSource => (inProject ? 'project' : inFile ? 'file' : 'default');
+  const out: Record<string, ConfigSource> = { baseBranch: pick(f.baseBranch !== undefined, p.baseBranch !== undefined) };
+  for (const role of CONFIG_ROLES)
+    for (const field of ROLE_CONFIG_FIELDS)
+      out[`${role}.${field}`] = pick(f[role]?.[field] !== undefined, p[role]?.[field] !== undefined);
+  return out;
+}
+
+/** What the app found in the repo; it reports this to the server so the settings page can show it. */
+export const AgentsFileStateSchema = z.object({
+  status: z.enum(['ok', 'missing', 'invalid']),
+  /** validated override (status ok) */
+  config: AgentConfigOverrideSchema.optional(),
+  /** German message with file, line and field path (status invalid); never contains values */
+  error: z.string().max(2000).optional(),
+});
+export type AgentsFileState = z.infer<typeof AgentsFileStateSchema>;
+/** as stored on the project and shown in the settings */
+export const StoredAgentsFileSchema = AgentsFileStateSchema.extend({ readAt: z.string() });
+
+/** System prompt = role template (with `{{BASE}}`) + the base branch + the project's extra rules. */
+export function renderSystemPrompt(template: string, baseBranch: string, extra: string): string {
+  const base = template.replaceAll('{{BASE}}', baseBranch);
+  return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
+}
+
+/** HIVE-29: model settings per ticket role as shown and edited in the project settings. */
+const RoleModelSchema = RoleConfigSchema.pick({ model: true, modelTiers: true });
+export const ModelSettingsSchema = z.object({
+  consultant: RoleModelSchema,
+  developer: RoleModelSchema,
+  reviewer: RoleModelSchema,
+  designer: RoleModelSchema,
+});
+export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
+
+/** HIVE-29: highest tier with `minPoints <= points` wins, else the role default; no points = default. */
+export function pickModel(config: AgentConfig, role: RunRole, points: number | null | undefined): string {
+  const r = config[role];
+  if (points == null) return r.model;
+  let best: ModelTier | undefined;
+  for (const t of r.modelTiers ?? []) if (t.minPoints <= points && (!best || t.minPoints > best.minPoints)) best = t;
+  return best?.model ?? r.model;
 }
 
 /** F-06: `<KEY>-<n>-<slug>`, ASCII, max ~60 chars */
@@ -216,6 +305,10 @@ export const RunStartSchema = z.object({
   prompt: z.string(),
   /** HIVE-25: token budget of this run; it stops at BUDGET_STOP_FACTOR × budget. Absent = no budget. */
   budget: z.number().int().positive().optional(),
+  /** HIVE-38: raw project override. With it the app merges default < agents.yaml < project itself. */
+  projectConfig: AgentConfigOverrideSchema.optional(),
+  /** HIVE-38: system prompt without project rules, `{{BASE}}` not yet replaced (rebuilt after the merge) */
+  systemPromptTemplate: z.string().optional(),
 });
 export type RunStart = z.infer<typeof RunStartSchema>;
 
@@ -253,6 +346,9 @@ export const RunFinishedSchema = z.object({
   reply: z.string().max(40_000).optional(),
 });
 export type RunFinished = z.infer<typeof RunFinishedSchema>;
+
+/** HIVE-64: machine → server `runs.sync`: the run ids the app considers active; the server answers `{ stale }` */
+export const RunsSyncSchema = z.object({ runIds: z.array(z.string()).max(200) });
 
 export const QueueStateSchema = z.object({
   pausedUntil: z.string().nullable(),
@@ -573,12 +669,22 @@ export const BoardToolSchemas = {
     runId: z.string(),
     title: z.string().trim().min(1).max(200).optional(),
     description: z.string().max(40_000).optional(),
+    type: TicketTypeSchema.optional(),
   }),
   'board.set_points': z.object({
     runId: z.string(),
     points: z.number().refine((n) => (STORY_POINTS as readonly number[]).includes(n)),
   }),
   'board.move_status': z.object({ runId: z.string(), column: z.string().min(1).max(40) }),
+  /** HIVE-31: this ticket waits for `blockedBy` (consultant); `remove` lifts it again */
+  'board.set_dependency': z.object({ runId: z.string(), blockedBy: z.string().max(40), remove: z.boolean().optional() }),
+  /** HIVE-31 (orchestrator): same for any ticket of the project */
+  'board.set_ticket_dependency': z.object({
+    runId: z.string(),
+    ticket: z.string().max(40),
+    blockedBy: z.string().max(40),
+    remove: z.boolean().optional(),
+  }),
   'board.attach_file': z.object({
     runId: z.string(),
     fileName: z.string().min(1).max(200),
@@ -588,6 +694,8 @@ export const BoardToolSchemas = {
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
+  /** HIVE-38: the app reports what it found in `agents.yaml` before every run */
+  'agents.file': AgentsFileStateSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)
@@ -600,6 +708,7 @@ export const BoardToolSchemas = {
           title: z.string().trim().min(1).max(200),
           description: z.string().max(20_000).optional(),
           column: z.string().max(40).optional(),
+          type: TicketTypeSchema.optional(),
           points: z
             .number()
             .refine((n) => (STORY_POINTS as readonly number[]).includes(n))
@@ -632,3 +741,66 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 export const SendChatInputSchema = z.object({ body: z.string().trim().min(1).max(20_000) });
 export const ChatStateSchema = z.object({ messages: z.array(ChatMessageSchema), busy: z.boolean() });
 export type ChatState = z.infer<typeof ChatStateSchema>;
+
+// ---------- HIVE-77: agent count between min and max ----------
+
+/** Daily budget data (HIVE-65); both values are fractions of the day's budget / of the elapsed day, 0..1. */
+export interface DayBudgetUsage {
+  used: number;
+  elapsed: number;
+}
+
+export interface TargetAgentInput {
+  min: number;
+  max: number;
+  /** Manual override of today (already checked against the day); wins over everything */
+  override?: number | null;
+  /** Count the scheduler used last time (for stepwise changes); defaults to max */
+  current?: number | null;
+  /** Without budget data the count is simply max */
+  usage?: DayBudgetUsage | null;
+  /** Queued runs waiting for a free slot */
+  waiting?: number;
+}
+
+export interface TargetAgents {
+  count: number;
+  overridden: boolean;
+  /** German reason when the count is below max, else null */
+  throttleReason: string | null;
+}
+
+/** Budget use above plan by this margin steps the count down; below it by the margin (and waiting runs) steps up. */
+export const AGENT_BUDGET_MARGIN = 0.1;
+
+/** HIVE-77: pure target count; one step per call (hysteresis), always within min..max. Never stops running agents. */
+export function targetAgentCount(i: TargetAgentInput): TargetAgents {
+  const min = Math.max(1, Math.min(i.min, i.max));
+  const max = Math.min(8, Math.max(i.min, i.max));
+  const clamp = (n: number): number => Math.min(max, Math.max(min, n));
+  if (i.override != null) return { count: clamp(i.override), overridden: true, throttleReason: null };
+  const current = clamp(i.current ?? max);
+  if (!i.usage || min === max) return { count: max, overridden: false, throttleReason: null };
+  const { used, elapsed } = i.usage;
+  let count = current;
+  if (used > elapsed + AGENT_BUDGET_MARGIN) count = current - 1;
+  else if (used < elapsed - AGENT_BUDGET_MARGIN && (i.waiting ?? 0) > 0) count = current + 1;
+  count = clamp(count);
+  const throttleReason =
+    count < max ? `gedrosselt: Tagesbudget zu ${Math.round(Math.min(1, Math.max(0, used)) * 100)} % verbraucht` : null;
+  return { count, overridden: false, throttleReason };
+}
+
+/** "3 von 1–8, gedrosselt: …" / "…, übersteuert" */
+export function agentCountLabel(p: {
+  effective: number;
+  min: number;
+  max: number;
+  overridden: boolean;
+  throttleReason: string | null;
+}): string {
+  const range = p.min === p.max ? `${p.max}` : `${p.min}–${p.max}`;
+  const base = `${p.effective} von ${range}`;
+  if (p.overridden) return `${base}, übersteuert`;
+  return p.throttleReason ? `${base}, ${p.throttleReason}` : base;
+}

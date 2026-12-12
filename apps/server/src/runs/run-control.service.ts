@@ -21,8 +21,22 @@ export class RunControlService {
     private readonly serverRunner: ServerRunnerService,
   ) {}
 
-  async start(ticketKey: string, role: RunnableRole): Promise<{ queued: boolean }> {
+  /**
+   * `force` (HIVE-31): a person overrides the dependency lock once. Only counts while predecessors are open; it is
+   * written to the ticket history with time and user and reset by the queue when the next run starts.
+   */
+  async start(ticketKey: string, role: RunnableRole, force?: { userId: string }): Promise<{ queued: boolean }> {
     const { ticket } = await this.board.ticketByKey(ticketKey);
+    if (force) {
+      const open = await this.board.openBlockerKeys(ticket.id);
+      if (open.length) {
+        await this.board.setForceStart(ticket.id, true);
+        const at = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
+        await this.board.addHumanComment(ticketKey, force.userId, {
+          body: `Sperre übersteuert (${at}): Start trotz offener Vorgänger ${open.join(', ')}`,
+        });
+      }
+    }
     const run = await this.runs.enqueue(ticket.id, role);
     await this.queue.tick();
     return { queued: !!run };

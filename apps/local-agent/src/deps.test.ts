@@ -25,7 +25,11 @@ describe('installDeps', () => {
     const io = memIo({ 'pnpm-lock.yaml': LOCK });
     const notes: string[] = [];
     expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), io)).toBeNull();
-    expect(notes).toEqual([expect.stringMatching(/^installiert Abhängigkeiten/), 'Abhängigkeiten installiert']);
+    expect(notes).toEqual([
+      expect.stringMatching(/^installiert Abhängigkeiten/),
+      'Import-Methode: hardlink',
+      'Abhängigkeiten installiert',
+    ]);
     expect(run).toHaveBeenCalledWith('pnpm', INSTALL_ARGS, expect.objectContaining({ cwd: '/w', shell: false }));
     const env = (run.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
     expect(env).toMatchObject({ CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' });
@@ -41,14 +45,59 @@ describe('installDeps', () => {
       INSTALL_ARGS,
       expect.objectContaining({ signal: c.signal, timeoutMs: INSTALL_TIMEOUT_MS }),
     );
-    expect(INSTALL_TIMEOUT_MS).toBe(10 * 60_000);
+    expect(INSTALL_TIMEOUT_MS).toBe(5 * 60_000);
   });
 
-  it('HIVE-55: a timeout gives a hint, no hash, and the run goes on', async () => {
+  it('HIVE-68: sets hardlink import, closes nothing else, and reports stalls', async () => {
+    const run = vi.fn(async (_c: string, _a: string[], o: { onStall?: (l: string) => void }) => o.onStall?.('Progress: 5'));
+    const notes: string[] = [];
+    await installDeps('/w', run as never, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), memIo({ 'pnpm-lock.yaml': LOCK }));
+    const env = (run.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
+    expect(env.npm_config_package_import_method).toBe('hardlink');
+    expect(notes).toContain('pnpm hängt bei: Progress: 5');
+  });
+
+  it('HIVE-68: falls back to copy when hardlink fails', async () => {
+    let n = 0;
+    const run = vi.fn(async () => {
+      if (n++ === 0) throw new Error('EPERM link');
+    });
+    const notes: string[] = [];
     const io = memIo({ 'pnpm-lock.yaml': LOCK });
-    const run = () => Promise.reject(new ExecTimeout('Zeitlimit erreicht'));
-    const r = await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', undefined, io, undefined, 600_000);
-    expect(r).toMatch(/10 Minuten.*ohne Install/);
+    expect(await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), io)).toBeNull();
+    expect(run).toHaveBeenCalledTimes(2);
+    const env = (run.mock.calls[1] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
+    expect(env.npm_config_package_import_method).toBe('copy');
+    expect(notes.some((t) => /zweiter Versuch mit copy/.test(t))).toBe(true);
+  });
+
+  it('HIVE-68: a second install waits for the first', async () => {
+    let finish: () => void = () => undefined;
+    const order: string[] = [];
+    const slow = async () => {
+      order.push('a-start');
+      await new Promise<void>((r) => (finish = r));
+      order.push('a-end');
+    };
+    const fast = async () => void order.push('b-start');
+    const notes: string[] = [];
+    const a = installDeps('/a', slow, has('pnpm-lock.yaml'), 'linux', undefined, memIo({ 'pnpm-lock.yaml': LOCK }));
+    const b = installDeps('/b', fast, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), memIo({ 'pnpm-lock.yaml': LOCK }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(order).toEqual(['a-start']);
+    expect(notes).toContain('wartet auf anderen Install');
+    finish();
+    await Promise.all([a, b]);
+    expect(order).toEqual(['a-start', 'a-end', 'b-start']);
+  });
+
+  it('HIVE-55: a timeout gives a hint, the last 5 lines, no hash, and the run goes on', async () => {
+    const io = memIo({ 'pnpm-lock.yaml': LOCK });
+    const run = () => Promise.reject(new ExecTimeout('Zeitlimit erreicht', ['l1', 'l2']));
+    const notes: string[] = [];
+    const r = await installDeps('/w', run, has('pnpm-lock.yaml'), 'linux', (t) => notes.push(t), io, undefined, 300_000);
+    expect(r).toMatch(/5 Minuten.*ohne Install/);
+    expect(notes).toEqual(expect.arrayContaining(['pnpm: l1', 'pnpm: l2']));
     expect(io.files['.hm-lock-hash']).toBeUndefined();
   });
 
@@ -104,7 +153,7 @@ describe('installDeps', () => {
     const io = memIo({ 'pnpm-lock.yaml': LOCK, '.hm-lock-hash': 'old' });
     const ex = has('pnpm-lock.yaml', 'node_modules');
     expect(await installDeps('/w', () => Promise.reject(new Error('offline')), ex, 'linux', undefined, io)).toMatch(
-      /fehlgeschlagen: offline/,
+      /fehlgeschlagen.*: offline/,
     );
     expect(await installDeps('/w', () => Promise.reject('kaputt'), ex, 'linux', undefined, io)).toMatch(/kaputt/);
     expect(io.files['.hm-lock-hash']).toBe('old');

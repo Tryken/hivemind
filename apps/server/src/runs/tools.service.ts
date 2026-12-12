@@ -18,6 +18,7 @@ import {
   ungrantableReason,
   ticketKey,
   budgetQuestion,
+  type AgentsFileState,
   type AskUserInput,
   type Comment,
   type PermissionRequest,
@@ -29,6 +30,9 @@ import {
   type RunFinished,
   type RunProgress,
   type RunnableRole,
+  LEGACY_WAIT_COLUMN_NAME,
+  WAIT_COLUMN_NAME,
+  RunsSyncSchema,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
@@ -52,6 +56,7 @@ const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.create_tickets',
   'board.start_agent',
   'board.stop_agent',
+  'board.set_ticket_dependency',
 ]);
 /** HIVE-39: only the consultant may split tickets */
 const CONSULTANT_TOOLS = new Set<string>(['board.split_ticket']);
@@ -102,6 +107,12 @@ export class AgentToolsService implements OnModuleInit {
   }
 
   async handle(machineId: string | null, method: string, params: unknown): Promise<unknown> {
+    if (method === 'runs.sync' && machineId) {
+      // HIVE-64: reconcile with the app's idea of its active runs
+      const parsed = RunsSyncSchema.safeParse(params);
+      if (!parsed.success) throw new BadRequestException('runIds fehlt');
+      return { stale: await this.runs.staleOn(machineId, parsed.data.runIds) };
+    }
     if (!isMethod(method)) throw new NotFoundException(`Unbekannte Methode ${method}`);
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
@@ -110,6 +121,11 @@ export class AgentToolsService implements OnModuleInit {
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
     if (method === 'run.progress') {
       await this.runs.progress(run, parsed.data as RunProgress);
+      return { ok: true };
+    }
+    if (method === 'agents.file') {
+      const { runId: _r, ...state } = parsed.data as AgentsFileState & { runId: string };
+      await this.board.saveAgentsFile(run.projectId, state);
       return { ok: true };
     }
     const orchestrator = run.role === 'orchestrator';
@@ -177,8 +193,12 @@ export class AgentToolsService implements OnModuleInit {
     if (DOC_READ_TOOLS.has(method)) return this.readDocs(method, input, run.projectId);
     const project = await this.board.projectById(run.projectId);
     const board = await this.board.board(project.key);
-    const colByName = (name: string | undefined) =>
-      board.columns.find((c) => c.name.toLowerCase() === (name ?? '').trim().toLowerCase());
+    const colByName = (name: string | undefined) => {
+      const wanted = (name ?? '').trim().toLowerCase();
+      // HIVE-22: the old name "Rückfrage" still finds the shared wait column
+      const alias = wanted === LEGACY_WAIT_COLUMN_NAME.toLowerCase() ? WAIT_COLUMN_NAME.toLowerCase() : wanted;
+      return board.columns.find((c) => c.name.toLowerCase() === wanted || c.name.toLowerCase() === alias);
+    };
     switch (method) {
       case 'board.list_tickets': {
         const { column } = input as { column?: string };
@@ -189,6 +209,7 @@ export class AgentToolsService implements OnModuleInit {
           .map((t) => ({
             key: t.key,
             title: t.title,
+            type: t.type,
             column: board.columns.find((c) => c.id === t.columnId)?.name,
             points: t.storyPoints,
           }));
@@ -230,7 +251,7 @@ export class AgentToolsService implements OnModuleInit {
       }
       case 'board.create_tickets': {
         const { tickets: list } = input as {
-          tickets: { title: string; description?: string; column?: string; points?: number }[];
+          tickets: { title: string; description?: string; column?: string; points?: number; type?: 'story' | 'bug' }[];
         };
         const created: string[] = [];
         for (const t of list) {
@@ -239,11 +260,23 @@ export class AgentToolsService implements OnModuleInit {
             title: t.title,
             description: t.description,
             columnId: col.id,
+            type: t.type ?? 'story',
             storyPoints: t.points as never,
           });
           created.push(`${ticket.key} (${col.name})`);
         }
         return { created };
+      }
+      case 'board.set_ticket_dependency': {
+        const { ticket, blockedBy, remove } = input as { ticket: string; blockedBy: string; remove?: boolean };
+        // the orchestrator only reaches tickets of its own project
+        for (const k of [ticket, blockedBy])
+          if ((await this.board.ticketByKey(k)).project.id !== run.projectId)
+            throw new NotFoundException('Ticket nicht gefunden');
+        const t = remove
+          ? await this.board.removeDependency(ticket, blockedBy)
+          : await this.board.addDependency(ticket, blockedBy);
+        return { ticket: t.key, blockedBy: (t.blockedBy ?? []).map((b) => b.key) };
       }
       case 'board.start_agent': {
         const { ticket, role } = input as { ticket: string; role: RunnableRole };
@@ -294,7 +327,7 @@ export class AgentToolsService implements OnModuleInit {
     permission?: PermissionRequest,
   ): Promise<void> {
     const { ticket } = await this.board.ticketByKey(key);
-    const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
+    const waitCol = await this.board.columnByName(ticket.projectId, WAIT_COLUMN_NAME);
     // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
     // not "In Arbeit", which starts nobody); boards without such a column keep the old place
     const back = (await this.board.columnForRole(ticket.projectId, role))?.id ?? ticket.columnId;
@@ -305,6 +338,8 @@ export class AgentToolsService implements OnModuleInit {
     });
     if (waitCol && waitCol.id !== ticket.columnId)
       await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
+    // HIVE-22: the board says why the ticket waits; the answer (or any move out of the column) clears it again
+    await this.board.setSystemTag(key, permission ? 'Freigabe' : 'Rückfrage', true);
     await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
   }
 
@@ -340,6 +375,7 @@ export class AgentToolsService implements OnModuleInit {
           key,
           title: d.ticket.title,
           description: d.ticket.description,
+          type: d.ticket.type,
           storyPoints: d.ticket.storyPoints,
           comments: this.compactComments(d.comments),
           attachments: d.attachments.map((a) => a.fileName),
@@ -358,8 +394,8 @@ export class AgentToolsService implements OnModuleInit {
         return { ok: true };
       }
       case 'board.update_ticket': {
-        const { title, description } = input as { title?: string; description?: string };
-        await this.board.updateTicket(key, { title, description });
+        const { title, description, type } = input as { title?: string; description?: string; type?: 'story' | 'bug' };
+        await this.board.updateTicket(key, { title, description, type });
         return { ok: true };
       }
       case 'board.set_points': {
@@ -380,6 +416,15 @@ export class AgentToolsService implements OnModuleInit {
         await this.board.moveTicket(key, { columnId: col.id, position: 0 });
         if (/test/i.test(col.name)) await this.notifications.create('ready', `${key} ist bereit zum Testen`, ticket.id);
         return { ok: true };
+      }
+      case 'board.set_dependency': {
+        const { blockedBy, remove } = input as { blockedBy: string; remove?: boolean };
+        if ((await this.board.ticketByKey(blockedBy)).project.id !== run.projectId)
+          throw new NotFoundException('Ticket nicht gefunden');
+        const t = remove
+          ? await this.board.removeDependency(key, blockedBy)
+          : await this.board.addDependency(key, blockedBy);
+        return { ticket: t.key, blockedBy: (t.blockedBy ?? []).map((b) => b.key) };
       }
       case 'board.attach_file': {
         const f = input as { fileName: string; mimeType: string; dataBase64: string };
