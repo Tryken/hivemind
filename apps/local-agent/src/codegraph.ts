@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, cp, rm } from 'node:fs/promises';
+import { access, cp, rm, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 
 import { CODEGRAPH_SERVER, codegraphToolNames, type CodegraphResult } from '@ab/shared/runner';
@@ -24,6 +24,8 @@ export interface CodegraphDeps {
   exists?: (path: string) => Promise<boolean>;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  /** ISO time of the last change of the index folder */
+  mtime?: (path: string) => Promise<string | undefined>;
 }
 
 const fileExists = (p: string) =>
@@ -49,8 +51,15 @@ export async function resolveCodegraph(cwd: string, deps: CodegraphDeps = {}): P
   if (!found) return { ok: false, warning: 'CodeGraph nicht gefunden – bitte `codegraph init` ausführen' };
   if (!(await exists(join(cwd, '.codegraph'))))
     return { ok: false, warning: 'CodeGraph ist hier nicht initialisiert – bitte `codegraph init` ausführen' };
-  return { ok: true, server: { type: 'stdio', command: cfg.command, args: cfg.args, cwd } };
+  const indexedAt = await (deps.mtime ?? fileMtime)(join(cwd, '.codegraph'));
+  return { ok: true, server: { type: 'stdio', command: cfg.command, args: cfg.args, cwd }, ...(indexedAt ? { indexedAt } : {}) };
 }
+
+const fileMtime = (p: string) =>
+  stat(p).then(
+    (s) => s.mtime.toISOString(),
+    () => undefined,
+  );
 
 export interface PrepareDeps extends CodegraphDeps {
   /** Runs the codegraph CLI with args in cwd; resolves stdout, rejects on failure. */
@@ -75,7 +84,11 @@ const defaultExec = (command: string) => (cwd: string, args: string[]) =>
  * swallowed, `resolveCodegraph` then warns as before. Without a worktree (cwd === repoPath) the main repo
  * is initialised or synced; with one, the main repo's index is initialised if missing and synced/copied over.
  */
-export async function prepareCodegraph(cwd: string, repoPath: string, deps: PrepareDeps = {}): Promise<void> {
+export async function prepareCodegraph(
+  cwd: string,
+  repoPath: string,
+  deps: PrepareDeps = {},
+): Promise<string | undefined> {
   const exists = deps.exists ?? fileExists;
   const exec = deps.exec ?? defaultExec(codegraphConfig(deps.env ?? process.env, deps.platform).command);
   const copy = deps.copy ?? ((from, to) => cp(from, to, { recursive: true }));
@@ -85,21 +98,28 @@ export async function prepareCodegraph(cwd: string, repoPath: string, deps: Prep
       (h) => /\bsync\b/.test(h),
       () => false,
     );
+  let phase = 'init fehlgeschlagen';
   try {
     const repoIndex = join(repoPath, '.codegraph');
     if (!(await exists(repoIndex))) await exec(repoPath, ['init']);
-    else if (cwd === repoPath && (await hasSync())) await exec(repoPath, ['sync']);
-    if (cwd === repoPath) return;
+    else if (cwd === repoPath && (await hasSync())) {
+      phase = 'sync fehlgeschlagen';
+      await exec(repoPath, ['sync']);
+    }
+    if (cwd === repoPath) return undefined;
     const wtIndex = join(cwd, '.codegraph');
+    phase = 'sync fehlgeschlagen';
     if ((await exists(wtIndex)) && (await hasSync())) {
       await exec(cwd, ['sync']);
-      return;
+      return undefined;
     }
-    if (!(await exists(repoIndex))) return;
+    if (!(await exists(repoIndex))) return undefined;
     await remove(wtIndex);
     await copy(repoIndex, wtIndex);
+    return undefined;
   } catch {
     /* binary missing or init failed: the run continues with the warning */
+    return phase;
   }
 }
 
@@ -109,6 +129,9 @@ export async function prepareAndResolve(
   repoPath: string,
   deps: PrepareDeps = {},
 ): Promise<CodegraphResult> {
-  await prepareCodegraph(cwd, repoPath, deps);
-  return resolveCodegraph(cwd, deps);
+  const problem = await prepareCodegraph(cwd, repoPath, deps);
+  const r = await resolveCodegraph(cwd, deps);
+  if (!problem) return r;
+  // HIVE-53: say why it is missing or stale (init/sync failed)
+  return r.ok ? { ...r, note: problem } : { ok: false, warning: `${r.warning} (${problem})` };
 }

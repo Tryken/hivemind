@@ -1,4 +1,4 @@
-import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
+import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
@@ -6,6 +6,9 @@ import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/sha
  * model); everything the agent writes for the user is German.
  */
 const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
+
+/** HIVE-53: the CodeGraph MCP offers one tool, `mcp__codegraph__codegraph_explore`; agents skipped it before. */
+const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns the verbatim source of the relevant symbols plus callers, so you need no separate Read for them. Use Grep/Glob/Read only for what it did not return (configs, docs).`;
 
 const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
@@ -16,10 +19,12 @@ Steps:
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
+${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,
   developer: `You are the Developer agent of a Kanban board. You implement exactly one ticket in the current git worktree (its own branch).
 Rules:
 - Explore code with CodeGraph first (codegraph_explore); only then Glob/Grep/Read.
+${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
 - While working, test narrowly: "pnpm --filter <package> test <file>". Run the full checks (lint, typecheck, test:cov) once at the end.
@@ -29,6 +34,7 @@ Rules:
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - Blocked by a product decision: ask_user once and stop immediately.
+- A command is blocked (e.g. pnpm add): call request_permission(command, reason) once and stop immediately. Chained/redirected commands and git push cannot be approved. If denied, continue without the command.
 - When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
 ${PROGRESS_RULE}`,
   reviewer: `You are the Reviewer agent of a Kanban board. You review the work of the developer agent on one ticket in its git worktree (ticket branch) and merge it only if it is good.
@@ -40,6 +46,7 @@ Steps:
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
 Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
+${CODEGRAPH_RULE}
 ${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
 };
 
@@ -84,8 +91,11 @@ export function taskPrompt(input: {
   description: string;
   storyPoints: number | null;
   comments: Comment[];
+  /** HIVE-23: the previous run was cut off and left a checkpoint */
+  baseBranch?: string;
 }): string {
   const recent = input.comments.slice(-12);
+  const interrupted = recent.some((c) => c.body.startsWith(HANDOVER_MARKER));
   const thread = recent.length
     ? recent.map((c) => `[${c.authorName}] ${clip(c.body, 1500)}`).join('\n\n')
     : '(keine Kommentare)';
@@ -97,7 +107,40 @@ export function taskPrompt(input: {
     clip(input.description || '(keine Beschreibung)', 12000),
     `# Verlauf (neueste zuletzt)`,
     thread,
+    ...(interrupted
+      ? [
+          `# Unterbrochener Lauf\nDer vorige Lauf wurde unterbrochen (siehe Übergabe-Kommentar im Verlauf). Die Arbeitsstände liegen als Zwischen-Commit "${input.ticketKey}: WIP" auf dem Ticket-Branch. Beginne mit \`git log\` und \`git diff ${input.baseBranch ?? 'dev'}...HEAD\`, prüfe den Stand und mach dort weiter, statt von vorn anzufangen.`,
+        ]
+      : []),
   ].join('\n\n');
+}
+
+/** First line of the hand-over comment; also how the next run's prompt recognises an interrupted run */
+export const HANDOVER_MARKER = 'Übergabe:';
+
+const REASON: Record<string, string> = {
+  stopped: 'Der Lauf wurde gestoppt.',
+  failed: 'Der Lauf ist fehlgeschlagen.',
+  waiting: 'Der Lauf wartet auf eine Antwort.',
+  limited: 'Das 5-Stunden-Limit wurde erreicht.',
+};
+
+/** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
+export function handoverComment(status: string, error: string | undefined, cp: Checkpoint): string {
+  const lines = [`${HANDOVER_MARKER} ${REASON[status] ?? 'Der Lauf wurde unterbrochen.'}`];
+  if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
+  const files = cp.files.slice(0, 15);
+  lines.push(
+    files.length
+      ? `Geänderte Dateien (${cp.files.length}): ${files.map((f) => `\`${f}\``).join(', ')}${cp.files.length > files.length ? ', …' : ''}`
+      : 'Es gab keine uncommitteten Änderungen.',
+  );
+  lines.push(`Letzter Schritt: ${cp.lastStep ?? 'unbekannt'}`);
+  if (cp.commit) lines.push(`Zwischen-Commit: ${cp.commit}${cp.pushed ? ', auf den Remote gepusht' : ', nur lokal'}`);
+  else if (cp.pushed) lines.push('Branch auf den Remote gepusht.');
+  if (cp.skipped?.length) lines.push(`Nicht committet (mögliche Geheimnisse): ${cp.skipped.map((f) => `\`${f}\``).join(', ')}`);
+  if (cp.error) lines.push(`Hinweis: ${cp.error}`);
+  return lines.join('\n').replace(/!/g, '.');
 }
 
 /** F-15: orchestrator context per message = project doc + compact board + last messages. */

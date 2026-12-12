@@ -63,6 +63,7 @@ export type UpdatePhase =
   | { phase: 'none' }
   | { phase: 'downloading'; version: string; percent: number }
   | { phase: 'ready'; version: string }
+  | { phase: 'pending' }
   | { phase: 'error'; message: string }
   | { phase: 'dev' };
 
@@ -78,11 +79,18 @@ export function updateLabel(s: UpdatePhase): string {
       return `Version ${s.version} wird geladen … ${Math.round(s.percent)} %`;
     case 'ready':
       return `Version ${s.version} ist bereit.`;
+    case 'pending':
+      return 'Update wird noch gebaut.';
     case 'error':
       return `Update fehlgeschlagen: ${s.message}`;
     case 'dev':
       return 'Updates gibt es nur in der installierten App.';
   }
+}
+
+/** The release exists but latest.yml or an installer file is not uploaded yet (HTTP 404). */
+export function isReleasePending(message: string): boolean {
+  return /\b404\b/.test(message) && /latest[\w-]*\.yml|\.exe|\.blockmap|releases\/download|Not Found/i.test(message);
 }
 
 /** Text for the update dialog: version plus a short, plain changelog. */

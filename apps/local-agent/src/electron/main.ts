@@ -8,13 +8,22 @@ import { parseStored, tunnelUrl, validateSettings, type Settings } from '../sett
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
-import { cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
+import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
 import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
-import { decideUpdate, forceUpdate, updateInterval, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
+import {
+  decideUpdate,
+  forceUpdate,
+  isReleasePending,
+  updateInterval,
+  updateMessage,
+  type UpdateInfo,
+  type UpdatePhase,
+} from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
@@ -73,22 +82,28 @@ function outputFilter(): string | undefined {
 }
 
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
+// HIVE-54: tracks each run's process tree and kills what is left when it ends
+const reaper = new ProcessReaper({ list: osProcessList(), kill: osKill() });
+
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
+  spawnProcess: (options, runId) => spawnTracked(reaper, options, runId),
+  cleanupProcesses: async (runId) => void (await reaper.reap(runId)),
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
+  checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
-  ensureWorktree: async (repo, branch, base, note) => {
-    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note);
-    const problem = await installDeps(dir, undefined, undefined, undefined, note);
+  ensureWorktree: async (repo, branch, base, note, signal) => {
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note, undefined, signal);
     if (problem) {
       console.warn(problem);
       note?.(problem);
     }
     return dir;
   },
-  baseWorktree: (repo, base, note) => ensureBaseWorktree(repo, base, undefined, undefined, note),
+  baseWorktree: (repo, base, note, signal) => ensureBaseWorktree(repo, base, undefined, undefined, note, signal),
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
@@ -218,7 +233,7 @@ function setupUpdater() {
   autoUpdater.on('download-progress', (p) =>
     setUpdatePhase({ phase: 'downloading', version: pendingVersion(), percent: p.percent }),
   );
-  autoUpdater.on('error', (err) => setUpdatePhase({ phase: 'error', message: err.message.split('\n')[0]! }));
+  autoUpdater.on('error', (err) => reportUpdateError(err));
   autoUpdater.on('update-downloaded', (info) => {
     setUpdatePhase({ phase: 'ready', version: info.version });
     const decision = decideUpdate(app.getVersion(), info, runningAgents, undefined, settings.autoUpdate);
@@ -230,6 +245,16 @@ function setupUpdater() {
     void autoUpdater.checkForUpdates();
     scheduleUpdateChecks();
   }
+}
+
+let retryTimer: NodeJS.Timeout | undefined;
+/** 404 on latest.yml/installer = release still uploading: not an error, retry in 10 minutes. */
+function reportUpdateError(err: Error) {
+  const message = err.message.split('\n')[0]!;
+  if (!isReleasePending(err.message)) return setUpdatePhase({ phase: 'error', message });
+  setUpdatePhase({ phase: 'pending' });
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void autoUpdater.checkForUpdates().catch(() => undefined), 10 * 60 * 1000);
 }
 
 let updateTimer: NodeJS.Timeout | undefined;
@@ -247,7 +272,7 @@ function pendingVersion(): string {
 ipcMain.handle('update:state', () => (app.isPackaged ? updatePhase : { phase: 'dev' }));
 ipcMain.handle('update:check', () => {
   if (!app.isPackaged) return setUpdatePhase({ phase: 'dev' });
-  void autoUpdater.checkForUpdates().catch((err: Error) => setUpdatePhase({ phase: 'error', message: err.message }));
+  void autoUpdater.checkForUpdates().catch((err: Error) => reportUpdateError(err));
 });
 ipcMain.handle('update:install', async () => {
   if (updatePhase.phase !== 'ready') return;
@@ -299,7 +324,15 @@ ipcMain.handle('settings:save', (_e, input: unknown) => {
 });
 
 app.on('second-instance', openSettings);
-app.on('before-quit', () => tunnel?.stop());
+let reaped = false;
+app.on('before-quit', (e) => {
+  tunnel?.stop();
+  // HIVE-54: never leave agent processes behind when the app closes (also before an update installs)
+  if (reaped || !reaper.tracked) return;
+  e.preventDefault();
+  reaped = true;
+  void reaper.reapAll().finally(() => app.quit());
+});
 app.on('window-all-closed', () => {
   /* stay in the tray */
 });

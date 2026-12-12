@@ -5,7 +5,7 @@ import { runState, useStartRun, useStopRun, useTicketRuns } from '../api/runs';
 import { AgentAvatar, AgentStatus, Button, ErrorState, RunProgress, Skeleton } from '../ui/components';
 import { ago } from '../ui/time';
 import { RunActivityLog } from './RunActivityLog';
-import { RunTimer, RunTokens } from './RunInfo';
+import { RunCodegraph, RunTimer, RunTokens } from './RunInfo';
 
 const ROLE: Record<AgentRun['role'], string> = {
   orchestrator: 'Orchestrator',
@@ -39,6 +39,7 @@ function RunRow({ r, open, onToggle }: { r: AgentRun; open: boolean; onToggle: (
           </span>
         )}
         <RunTokens run={r} compact />
+        <RunCodegraph run={r} />
         <RunTimer run={r} />
         <AgentStatus state={runState(r)!} />
         <span className="text-[12px] text-ink-muted">{ago(r.createdAt)}</span>

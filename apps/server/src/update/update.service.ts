@@ -125,7 +125,14 @@ export class UpdateService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException(UPDATE_REQUIRES_IDLE);
     }
     const result = await this.trigger.trigger();
-    if (result.result !== 'ok') await this.queue.resumeFromUpdate();
+    // HIVE-50: a timeout means the update is under way (the webhook answers only after the redeploy that
+    // restarts this process): the pause stays. Only a real error lifts it.
+    if (result.result === 'error') await this.queue.resumeFromUpdate();
     return result;
+  }
+
+  /** HIVE-50: the UI gave up waiting for the new version; lift the update pause so the queue runs again. */
+  async abort(): Promise<void> {
+    await this.queue.resumeFromUpdate();
   }
 }

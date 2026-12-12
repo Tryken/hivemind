@@ -25,6 +25,17 @@ export function RunTimer({ run }: { run: Pick<AgentRun, 'status' | 'startedAt' |
   );
 }
 
+/** HIVE-53: number of CodeGraph calls of the run, so one sees whether the agent uses it. */
+export function RunCodegraph({ run }: { run: Pick<AgentRun, 'live'> }) {
+  const n = run.live?.codegraphCalls;
+  if (n === undefined) return null;
+  return (
+    <span className="mono text-ink-muted" title="Aufrufe von CodeGraph in diesem Lauf">
+      CG {n}
+    </span>
+  );
+}
+
 /** "12k + 340k Cache": new tokens and cache reads apart, cache costs about a tenth. */
 export function RunTokens({ run, compact }: { run: AgentRun; compact?: boolean }) {
   const t = runTokens(run);

@@ -57,6 +57,8 @@ export const RunLiveSchema = z.object({
   cacheTokens: z.number().int(),
   turns: z.number().int(),
   step: z.string().nullable(),
+  /** HIVE-53: number of CodeGraph tool calls of this run */
+  codegraphCalls: z.number().int().nonnegative().optional(),
   /** last progress report */
   at: z.string(),
 });
@@ -77,6 +79,7 @@ export const RunProgressSchema = z.object({
   usage: RunUsageSchema,
   turns: z.number().int().nonnegative(),
   step: z.string().max(200).nullable(),
+  codegraphCalls: z.number().int().nonnegative().optional(),
   entries: z.array(RunActivitySchema).max(500),
 });
 export type RunProgress = z.infer<typeof RunProgressSchema>;
@@ -106,6 +109,9 @@ export function relativePath(path: unknown, root: string): string {
 
 export const isEnvFile = (p: string): boolean => /(^|\/)\.env(\.|$)/i.test(p) || /(^|\/)\.npmrc$/i.test(p);
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v));
+
+export const CODEGRAPH_PREFIX = 'mcp__codegraph__';
+export const isCodegraphTool = (name: string): boolean => name.startsWith(CODEGRAPH_PREFIX);
 
 /** Turns a tool call into a log line: kind, one-line summary, optional detail (diff, content, arguments). */
 export function describeToolUse(
@@ -147,6 +153,11 @@ export function describeToolUse(
     if (tool === 'attach_file') delete args.dataBase64;
     const brief = tool === 'comment' ? `: ${str(args.body)}` : tool === 'move_status' ? ` → ${str(args.column)}` : tool === 'ask_user' ? `: ${str(args.title)}` : '';
     return { kind: 'board', summary: oneLine(`Board: ${tool}${brief}`), detail: clip(JSON.stringify(args, null, 1)) };
+  }
+  if (isCodegraphTool(name)) {
+    const tool = name.slice(CODEGRAPH_PREFIX.length).replace(/^codegraph_/, '');
+    const arg = str(input.query ?? input.symbol ?? input.name ?? input.path ?? '');
+    return { kind: 'search', summary: oneLine(`CodeGraph: ${tool}${arg ? ` ${arg}` : ''}`), detail: clip(JSON.stringify(input, null, 1)) };
   }
   if (name.startsWith('mcp__')) {
     const [, server, tool] = name.split('__');
