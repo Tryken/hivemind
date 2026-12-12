@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rechner</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface)}
+.t th,.t td{padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.t thead th{background:var(--surface-sunken)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="machines" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-6);">
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3);">
+      <div style="flex-grow: 1;">
+        <h1 class="display" style="margin: 0;">Rechner</h1>
+        <p class="body" style="margin: var(--space-1) 0 0; color: var(--ink-muted);">Die Tray-App auf deinem Rechner baut einen verschlüsselten Tunnel zum Server auf. Jeder Rechner hat ein eigenes Token.</p>
+      </div>
+      <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="plus">Rechner hinzufügen</x-import>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-lg); border: 1px solid var(--accent); background: var(--accent-soft);">
+      <div style="display: flex; align-items: center; gap: var(--space-2);">
+        <x-import component-from-global-scope="AgentenBoard.Icon" name="check"></x-import>
+        <span class="body-strong" style="flex-grow: 1;">Rechner hinzufügen</span>
+        <x-import component-from-global-scope="AgentenBoard.IconButton" icon="x" label="Schließen"></x-import>
+      </div>
+      <p class="small" style="margin: 0; color: var(--ink);">Öffne die Hivemind-App im Tray des Rechners, kopiere dort das Rechner-Token und füge es hier ein. Der Server speichert nur einen Hash davon.</p>
+      <x-import component-from-global-scope="AgentenBoard.Input" label="Name" default-value="Laptop" style="width: 320px;"></x-import>
+      <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;">
+        <code class="mono" style="flex: 1 1 360px; min-width: 0; overflow-x: auto; white-space: nowrap; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--control-border);">hm_mt_4f9c2a8e71b3d05f6a9e2c4b7d1f8a3e0c6b9d2f5a8e1c4b7d0f3a6</code>
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="check">Rechner hinzufügen</x-import>
+      </div>
+    </div>
+
+    <div style="overflow-x: auto;">
+      <table class="t">
+        <thead>
+          <tr>
+            <th scope="col" class="caption" style="width: 26%; color: var(--ink-muted);">Rechner</th>
+            <th scope="col" class="caption" style="width: 16%; color: var(--ink-muted);">Status</th>
+            <th scope="col" class="caption" style="width: 22%; color: var(--ink-muted);">Projekte</th>
+            <th scope="col" class="caption" style="width: 14%; color: var(--ink-muted);">App-Version</th>
+            <th scope="col" class="caption" style="width: 14%; color: var(--ink-muted);">Zuletzt gesehen</th>
+            <th scope="col" class="caption" style="width: 8%; color: var(--ink-muted);"><br></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row" class="body-strong" style="font-weight: 500;"><div style="display: flex; align-items: center; gap: var(--space-2);"><x-import component-from-global-scope="AgentenBoard.Icon" name="monitor"></x-import>Werkstatt-PC</div></th>
+            <td><x-import component-from-global-scope="AgentenBoard.Badge" tone="done" icon="check" size="sm">Online</x-import></td>
+            <td class="small">Hivemind, Inselspiel</td>
+            <td class="mono">0.4.0</td>
+            <td class="small" style="color: var(--ink-muted);">gerade eben</td>
+            <td style="text-align: right;"><x-import component-from-global-scope="AgentenBoard.IconButton" icon="settings" label="Rechner verwalten"></x-import></td>
+          </tr>
+          <tr>
+            <th scope="row" class="body-strong" style="font-weight: 500;"><div style="display: flex; align-items: center; gap: var(--space-2);"><x-import component-from-global-scope="AgentenBoard.Icon" name="monitor"></x-import>Laptop</div></th>
+            <td><x-import component-from-global-scope="AgentenBoard.Badge" tone="neutral" icon="clock" size="sm">Wartet auf App</x-import></td>
+            <td class="small" style="color: var(--ink-muted);">keine</td>
+            <td class="mono" style="color: var(--ink-muted);">–</td>
+            <td class="small" style="color: var(--ink-muted);">nie</td>
+            <td style="text-align: right;"><x-import component-from-global-scope="AgentenBoard.IconButton" icon="settings" label="Rechner verwalten"></x-import></td>
+          </tr>
+          <tr>
+            <th scope="row" class="body-strong" style="font-weight: 500;"><div style="display: flex; align-items: center; gap: var(--space-2);"><x-import component-from-global-scope="AgentenBoard.Icon" name="monitor"></x-import>Büro-Rechner</div></th>
+            <td><x-import component-from-global-scope="AgentenBoard.Badge" tone="error" icon="alert" size="sm">Offline</x-import></td>
+            <td class="small">Inselspiel</td>
+            <td class="mono">0.3.2</td>
+            <td class="small" style="color: var(--ink-muted);">vor 3 Tagen</td>
+            <td style="text-align: right;"><x-import component-from-global-scope="AgentenBoard.IconButton" icon="settings" label="Rechner verwalten"></x-import></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small" style="margin: 0; color: var(--ink-muted);">Ein Rechner, der offline geht, pausiert seine laufenden Tickets. Sie laufen weiter, sobald die App sich wieder verbindet.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark' };
+  }
+}
+</script>
+</body>
+</html>

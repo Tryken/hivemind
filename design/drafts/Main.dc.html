@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Board mit Ticket</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="board" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column;">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line);">
+      <div class="small" style="color: var(--ink-muted);">Hivemind <span style="color: var(--ink-faint);">/</span> <span style="color: var(--ink);">Board</span></div>
+      <x-import component-from-global-scope="AgentenBoard.Badge" tone="neutral" icon="clock" size="sm">Limit 2 parallel</x-import>
+      <span style="flex-grow: 1;"></span>
+      <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost" size="sm" icon="pause">Projekt pausieren</x-import>
+      <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" size="sm" icon="plus">Ticket anlegen</x-import>
+    </header>
+
+    <div style="flex-grow: 1; display: flex; min-height: 0;">
+      <section aria-label="Board" style="flex: 1 1 0; min-width: 0; overflow-x: auto; padding: var(--space-4) var(--space-6);">
+        <div style="display: flex; gap: var(--space-3); align-items: flex-start;">
+          <x-import component-from-global-scope="AgentenBoard.BoardColumn" title="Neu" count="2">
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-21" title="Projektdoku als Startkontext laden" agent="consultant" state="idle" comments="{{zero}}" attachments="{{zero}}"></x-import>
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-22" title="Rechner-Status im Header zeigen" comments="{{one}}" attachments="{{zero}}"></x-import>
+          </x-import>
+          <x-import component-from-global-scope="AgentenBoard.BoardColumn" title="Rückfrage" count="1">
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-17" title="Token pro Story erfassen" points="{{five}}" agent="consultant" state="waiting" question="Pro Lauf oder pro Ticket summieren?" comments="{{three}}" attachments="{{zero}}"></x-import>
+          </x-import>
+          <x-import component-from-global-scope="AgentenBoard.BoardColumn" title="In Arbeit" count="2" over="{{yes}}">
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-14" title="Tunnel zum lokalen Rechner verschlüsseln" points="{{eight}}" agent="developer" state="working" comments="{{four}}" attachments="{{two}}" selected="{{yes}}"></x-import>
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-15" title="Warteschlange pausiert beim 5h-Limit" points="{{five}}" agent="developer" state="working" comments="{{one}}" attachments="{{zero}}"></x-import>
+          </x-import>
+          <x-import component-from-global-scope="AgentenBoard.BoardColumn" title="Bereit zum Testen" count="1">
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-11" title="Anhänge im Ticket hochladen" points="{{three}}" agent="developer" state="done" comments="{{two}}" attachments="{{three}}"></x-import>
+          </x-import>
+          <x-import component-from-global-scope="AgentenBoard.BoardColumn" title="Fertig" count="8">
+            <x-import component-from-global-scope="AgentenBoard.TicketCard" id="HM-09" title="Login mit 2FA" points="{{five}}" state="done" comments="{{one}}" attachments="{{zero}}"></x-import>
+          </x-import>
+        </div>
+      </section>
+
+      <div style="width: 520px; flex: none; display: flex;">
+        <x-import component-from-global-scope="AgentenBoard.SidePanel" id="HM-14" title="Tunnel zum lokalen Rechner verschlüsseln">
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3);">
+            <div style="display: flex; flex-direction: column; gap: var(--space-1);"><span class="caption" style="color: var(--ink-muted);">Status</span><x-import component-from-global-scope="AgentenBoard.AgentStatus" state="working"></x-import></div>
+            <div style="display: flex; flex-direction: column; gap: var(--space-1);"><span class="caption" style="color: var(--ink-muted);">Agent</span><span class="small" style="display: flex; align-items: center; gap: var(--space-2);"><x-import component-from-global-scope="AgentenBoard.AgentAvatar" role="developer" size="sm"></x-import>Entwickler · Sonnet</span></div>
+            <div style="display: flex; flex-direction: column; gap: var(--space-1);"><span class="caption" style="color: var(--ink-muted);">Branch</span><span class="mono" style="color: var(--ink);">feature/HM-14-tunnel</span></div>
+            <div style="display: flex; flex-direction: column; gap: var(--space-1);"><span class="caption" style="color: var(--ink-muted);">Rechner</span><span class="small">Werkstatt-PC · online</span></div>
+          </div>
+          <x-import component-from-global-scope="AgentenBoard.Tabs" items="{{tabs}}" value="run"></x-import>
+          <x-import component-from-global-scope="AgentenBoard.AgentRunLog" steps="{{steps}}"></x-import>
+          <x-import component-from-global-scope="AgentenBoard.TokenMeter" used="{{used}}" limit="{{budget}}" label="Tokens für dieses Ticket" note="Schätzung des Consultants: 60.000"></x-import>
+          <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+            <x-import component-from-global-scope="AgentenBoard.Attachment" name="tunnel-test.png" size="184 KB" kind="image"></x-import>
+            <x-import component-from-global-scope="AgentenBoard.Attachment" name="vitest-report.txt" size="6 KB" kind="file"></x-import>
+          </div>
+          <x-import component-from-global-scope="AgentenBoard.CommentItem" role="developer" initials="E" author="Entwickler" time="vor 4 Min.">Handshake läuft. Token liegt im Schlüsselbund, der Server speichert nur den Hash. Entscheidung im Doku-Graph als <code>ADR-7</code> abgelegt.</x-import>
+          <x-import component-from-global-scope="AgentenBoard.Textarea" placeholder="Kommentar schreiben, @Agent erwähnen …" rows="{{two}}"></x-import>
+        </x-import>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      yes: true, zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, eight: 8,
+      used: 41200, budget: 60000,
+      tabs: [{ value: 'history', label: 'Verlauf', count: 4 }, { value: 'run', label: 'Lauf' }, { value: 'files', label: 'Anhänge', count: 2 }],
+      steps: [
+        { text: 'Ticket und Projektdoku gelesen', state: 'done', time: '0:12' },
+        { text: 'Betroffene Dateien über CodeGraph gefunden', state: 'done', time: '0:41' },
+        { text: 'Tunnel-Client und Tests geschrieben', state: 'done', time: '6:05' },
+        { text: 'Tests laufen', state: 'active', time: '7:30' },
+        { text: 'Screenshot anhängen und Branch pushen', state: 'pending' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

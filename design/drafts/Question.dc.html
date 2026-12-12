@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rückfragen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+.hm-q:hover{background:var(--surface-hover)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="questions" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column;">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line);">
+      <div class="small" style="color: var(--ink-muted);">Hivemind <span style="color: var(--ink-faint);">/</span> <span style="color: var(--ink);">Rückfragen</span></div>
+      <x-import component-from-global-scope="AgentenBoard.Badge" tone="wait" icon="help" size="sm">2 offen</x-import>
+    </header>
+
+    <div style="flex-grow: 1; display: flex; flex-wrap: wrap; min-height: 0;">
+      <section aria-label="Offene Rückfragen" style="flex: 1 1 320px; max-width: 380px; border-right: 1px solid var(--line); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-1);">
+        <button type="button" class="hm-q" style="display: flex; flex-direction: column; gap: var(--space-1); text-align: left; padding: var(--space-3); border-radius: var(--radius-lg); border: 1px solid var(--wait); background: var(--wait-soft); color: var(--ink); font: inherit; cursor: pointer;">
+          <span style="display: flex; align-items: center; gap: var(--space-2);"><span class="mono" style="color: var(--ink-muted);">HM-17</span><span style="flex-grow: 1;"></span><x-import component-from-global-scope="AgentenBoard.AgentStatus" state="waiting"></x-import></span>
+          <span class="body-strong">Token pro Story erfassen</span>
+          <span class="small" style="color: var(--ink-muted);">Consultant · 3 Fragen · vor 12 Min.</span>
+        </button>
+        <button type="button" class="hm-q" style="display: flex; flex-direction: column; gap: var(--space-1); text-align: left; padding: var(--space-3); border-radius: var(--radius-lg); border: 1px solid transparent; background: transparent; color: var(--ink); font: inherit; cursor: pointer;">
+          <span style="display: flex; align-items: center; gap: var(--space-2);"><span class="mono" style="color: var(--ink-muted);">IS-42</span><span style="flex-grow: 1;"></span><x-import component-from-global-scope="AgentenBoard.AgentStatus" state="waiting"></x-import></span>
+          <span class="body-strong">Speicherstände in die Cloud</span>
+          <span class="small" style="color: var(--ink-muted);">Entwickler · 1 Frage · Projekt Inselspiel · vor 1 Std.</span>
+        </button>
+        <div class="caption" style="padding: var(--space-4) var(--space-3) var(--space-1); color: var(--ink-muted);">Beantwortet</div>
+        <button type="button" class="hm-q" style="display: flex; flex-direction: column; gap: var(--space-1); text-align: left; padding: var(--space-3); border-radius: var(--radius-lg); border: 1px solid transparent; background: transparent; color: var(--ink-muted); font: inherit; cursor: pointer;">
+          <span class="mono">HM-12</span>
+          <span class="body">Spalten frei definierbar machen</span>
+        </button>
+      </section>
+
+      <section aria-label="Rückfrage HM-17" style="flex: 999 1 480px; min-width: 0; overflow: auto; padding: var(--space-6) var(--space-8); display: flex; flex-direction: column; gap: var(--space-5);">
+        <div style="max-width: 680px; width: 100%; display: flex; flex-direction: column; gap: var(--space-5);">
+          <div style="display: flex; flex-direction: column; gap: var(--space-2);">
+            <div style="display: flex; align-items: center; gap: var(--space-2);">
+              <span class="mono" style="color: var(--ink-muted);">HM-17</span>
+              <x-import component-from-global-scope="AgentenBoard.StoryPoints" value="{{five}}"></x-import>
+              <span style="flex-grow: 1;"></span>
+              <a href="Main.dc.html" class="small" style="display: inline-flex; align-items: center; gap: var(--space-1);">Im Board öffnen</a>
+            </div>
+            <h1 class="title" style="margin: 0;">Token pro Story erfassen</h1>
+            <p class="body" style="margin: 0; color: var(--ink-muted);">Jeder Agentenlauf schreibt seinen Verbrauch ans Ticket. Daraus entsteht die Auswertung pro Story und pro Storypunkt.</p>
+          </div>
+
+          <x-import component-from-global-scope="AgentenBoard.QuestionForm" role="consultant" title="Rückfrage vom Consultant" subtitle="Bevor ich die Story schätze, brauche ich drei Entscheidungen." questions="{{questions}}"></x-import>
+
+          <div style="display: flex; flex-direction: column; gap: var(--space-3);">
+            <div class="heading">Verlauf</div>
+            <x-import component-from-global-scope="AgentenBoard.CommentItem" role="consultant" initials="C" author="Consultant · Haiku" time="vor 12 Min.">Betroffene Dateien: <code>apps/server/src/agents/runs.service.ts</code>, <code>packages/shared/src/tickets.ts</code>. Schätzung folgt nach deiner Antwort.</x-import>
+            <x-import component-from-global-scope="AgentenBoard.CommentItem" role="human" initials="SC" author="Du" time="vor 20 Min.">Bitte auch die Kosten pro Rolle sichtbar machen.</x-import>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      five: 5,
+      questions: [
+        { id: 'scope', type: 'single', label: 'Worauf sollen die Tokens summiert werden?', recommended: 'ticket', options: [
+          { value: 'ticket', label: 'Pro Ticket', description: 'Alle Läufe eines Tickets zusammen, auch nach Rückfragen' },
+          { value: 'run', label: 'Pro Lauf', description: 'Jeder Agentenstart einzeln' }
+        ] },
+        { id: 'roles', type: 'multi', label: 'Welche Rollen zählen mit?', options: [
+          { value: 'consultant', label: 'Consultant' }, { value: 'developer', label: 'Entwickler' }, { value: 'orchestrator', label: 'Orchestrator' }
+        ] },
+        { id: 'note', type: 'text', label: 'Gibt es ein Budget pro Story?', placeholder: 'z. B. 80.000 Tokens bei 5 Punkten' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
