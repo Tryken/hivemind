@@ -69,6 +69,8 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   storyPoints: t.storyPoints as Ticket['storyPoints'],
   assignedRole: t.assignedRole,
   commentCount,
+  tags: t.tags,
+  systemTags: t.systemTags,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
   doneAt: t.doneAt?.toISOString() ?? null,
@@ -501,7 +503,30 @@ export class BoardService {
   /** Column of a project by name, case-insensitive (agents move tickets by status name). */
   async columnByName(projectId: string, name: string): Promise<ColumnRow | null> {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
-    return cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
+    const wanted = name.trim().toLowerCase();
+    const exact = cols.find((c) => c.name.toLowerCase() === wanted);
+    if (exact) return exact;
+    // HIVE-22: old agent prompts say "Rückfrage" / "Freigabe"; both mean the shared column
+    if (wanted === LEGACY_WAIT_COLUMN_NAME.toLowerCase() || wanted === 'freigabe')
+      return cols.find((c) => c.name.toLowerCase() === WAIT_COLUMN_NAME.toLowerCase()) ?? null;
+    return null;
+  }
+
+  /** HIVE-22: sets or clears a system tag (idempotent, no duplicates) and emits the ticket. */
+  async setSystemTag(key: string, tag: SystemTag, on: boolean): Promise<void> {
+    const { ticket, project } = await this.ticketByKey(key);
+    const has = ticket.systemTags.includes(tag);
+    if (has === on) return;
+    const systemTags = on ? [...ticket.systemTags, tag] : ticket.systemTags.filter((t) => t !== tag);
+    const [row] = await this.db.update(tickets).set({ systemTags }).where(eq(tickets.id, ticket.id)).returning();
+    this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+  }
+
+  /** HIVE-22: distinct custom tags used in the project (suggestions for the tag input). */
+  async projectTags(key: string): Promise<string[]> {
+    const p = await this.projectByKey(key);
+    const rows = await this.db.select({ tags: tickets.tags }).from(tickets).where(eq(tickets.projectId, p.id));
+    return [...new Set(rows.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b, 'de'));
   }
 
   // ---------- helpers ----------

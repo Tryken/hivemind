@@ -122,6 +122,9 @@ export const tickets = pgTable(
     dependsOn: jsonb('depends_on').$type<string[]>().notNull().default([]),
     branch: text('branch'),
     tokensUsed: integer('tokens_used').notNull().default(0),
+    /** HIVE-22: custom tags and server-set system tags */
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    systemTags: jsonb('system_tags').$type<string[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     /** HIVE-3: set while the ticket sits in "Fertig"; archivedAt set by the archive job */

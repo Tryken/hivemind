@@ -73,10 +73,33 @@ export const UpdateColumnInputSchema = z
 export type CreateColumnInput = z.infer<typeof CreateColumnInputSchema>;
 export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 
+/** HIVE-22: shared column for tickets waiting on an answer or approval; the old name stays a lookup fallback. */
+export const WAIT_COLUMN_NAME = 'Rückfrage / Freigabe';
+export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
+/** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
+export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe'] as const;
+export type SystemTag = (typeof SYSTEM_TAGS)[number];
+export const MAX_TAGS_PER_TICKET = 10;
+export const isSystemTag = (t: string): boolean => SYSTEM_TAGS.some((s) => s.toLowerCase() === t.trim().toLowerCase());
+/** One custom tag: trimmed, lower-cased, letters/digits/space/_ . -, 1–24 chars, not a system tag. */
+export const TagSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, 'Gib einen Tag ein')
+  .max(24, 'Ein Tag darf höchstens 24 Zeichen haben')
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N} _.\-]*$/u, 'Erlaubt sind Buchstaben, Ziffern, Leerzeichen sowie _ . -')
+  .refine((t) => !isSystemTag(t), 'Dieser Tag ist für das System reserviert');
+/** Tag list without duplicates (order of first use kept). */
+export const TagsSchema = z
+  .array(TagSchema)
+  .max(MAX_TAGS_PER_TICKET, `Höchstens ${MAX_TAGS_PER_TICKET} Tags pro Ticket`)
+  .transform((l) => [...new Set(l)]);
+
 /** Default board for a new project; the first and third columns start agents. */
 export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentRoleSchema> | null }[] = [
   { name: 'Neu', triggerRole: 'consultant' },
-  { name: 'Rückfrage', triggerRole: null },
+  { name: WAIT_COLUMN_NAME, triggerRole: null },
   { name: 'Bereit', triggerRole: 'developer' },
   { name: 'In Arbeit', triggerRole: null },
   { name: 'Bereit zum Testen', triggerRole: null },
@@ -98,6 +121,10 @@ export const TicketSchema = z.object({
   storyPoints: StoryPointsSchema.nullable(),
   assignedRole: AgentRoleSchema.nullable(),
   commentCount: z.number().int(),
+  /** HIVE-22: custom tags (lower-case) */
+  tags: z.array(z.string()).default([]),
+  /** HIVE-22: server-managed tags while an agent waits */
+  systemTags: z.array(z.string()).default([]),
   createdAt: iso,
   updatedAt: iso,
   /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */
@@ -123,6 +150,7 @@ export const UpdateTicketInputSchema = z
     priority: PrioritySchema,
     storyPoints: StoryPointsSchema.nullable(),
     assignedRole: AgentRoleSchema.nullable(),
+    tags: TagsSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
