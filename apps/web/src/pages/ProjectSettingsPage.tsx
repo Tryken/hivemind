@@ -11,6 +11,7 @@ import {
 } from '@ab/shared';
 import { boardApi, keys, useGlobalSettings, useProjectSettings } from '../api/board';
 import { useMachines } from '../api/machines';
+import { useRebuildState, useStartRebuild } from '../api/docs';
 import { ApiError } from '../api/client';
 import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
@@ -257,6 +258,40 @@ function SettingsForm({ settings }: { settings: ProjectSettings }) {
   );
 }
 
+/** HIVE-58: one-off backfill of the ticket docs; shows progress while it runs. */
+function RebuildDocsCard({ project }: { project: string }) {
+  const state = useRebuildState(project);
+  const start = useStartRebuild(project);
+  const s = state.data;
+  const running = s?.status === 'running' || start.isPending;
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4" aria-labelledby="rebuild-docs-title">
+      <h2 id="rebuild-docs-title" className="m-0 text-[15px] font-semibold text-ink">
+        Doku
+      </h2>
+      <p className="m-0 text-[13px] text-ink-muted">
+        Baut die Doku aus allen Tickets in „Fertig“ und im Archiv neu auf. Die Repo-Doku kommt nach dem nächsten Merge dazu.
+      </p>
+      {running && (
+        <p role="status" className="m-0 text-[13px]">
+          {s && s.total > 0 ? `${s.done} von ${s.total} Tickets verarbeitet` : 'Lauf startet'}
+        </p>
+      )}
+      {s?.status === 'done' && <p className="m-0 text-[13px]">Fertig: {s.done} Tickets verarbeitet</p>}
+      {(s?.status === 'failed' || start.isError) && (
+        <p role="alert" className="m-0 text-[13px] text-danger">
+          Der Aufbau ist fehlgeschlagen. Prüfe die Neo4j-Verbindung.
+        </p>
+      )}
+      <div>
+        <Button type="button" disabled={running} onClick={() => start.mutate()}>
+          Doku neu aufbauen
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 /** P-09 (first part): project basics, pause switch, parallel limit, project doc. Agent config follows in M4. */
 export function ProjectSettingsPage() {
   const { projectKey = '' } = useParams();
@@ -282,6 +317,7 @@ export function ProjectSettingsPage() {
         <>
           <SettingsForm settings={settings.data} />
           <ServerTokenCard />
+          <RebuildDocsCard project={projectKey} />
         </>
       )}
     </div>

@@ -81,6 +81,15 @@ export const DecisionsResultSchema = z.object({
 });
 export type DecisionsResult = z.infer<typeof DecisionsResultSchema>;
 
+/** HIVE-58: doc entry built from a finished ticket (links to the ticket by key). */
+export const TicketDocItemSchema = z.object({ key: z.string(), title: z.string(), summary: z.string() });
+export type TicketDocItem = z.infer<typeof TicketDocItemSchema>;
+export const TicketDocsResultSchema = z.object({
+  state: z.enum(['ok', 'empty', 'unavailable']),
+  items: z.array(TicketDocItemSchema),
+});
+export type TicketDocsResult = z.infer<typeof TicketDocsResultSchema>;
+
 /**
  * Search response. `stub: true` marks the placeholder implementation (hits always empty).
  * TODO(F-21): drop the flag once search_docs runs on the Neo4j graph with local embeddings.

@@ -76,6 +76,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     updateTrigger: e.UPDATE_TRIGGER,
     dataDir: e.DATA_DIR,
     publicUrl: e.PUBLIC_URL || undefined,
-    neo4j: e.NEO4J_PASSWORD ? { url: e.NEO4J_URL, user: e.NEO4J_USER, password: e.NEO4J_PASSWORD } : undefined,
+    neo4j: neo4jConfig(e),
   };
+}
+
+export const NEO4J_BOLT_HINT = 'Hivemind spricht Neo4j über HTTP an, z. B. http://neo4j:7474';
+
+/** A bolt:// address cannot work (HTTP API only): report it, mark the graph as not ready, keep the server running. */
+function neo4jConfig(e: { NEO4J_URL: string; NEO4J_USER: string; NEO4J_PASSWORD?: string }): AppConfig['neo4j'] {
+  if (/^bolt/i.test(e.NEO4J_URL)) {
+    console.error(`NEO4J_URL=${e.NEO4J_URL.replace(/\/\/.*@/, '//')}: ${NEO4J_BOLT_HINT}`);
+    return undefined;
+  }
+  return e.NEO4J_PASSWORD ? { url: e.NEO4J_URL, user: e.NEO4J_USER, password: e.NEO4J_PASSWORD } : undefined;
 }
