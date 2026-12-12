@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   index,
   integer,
@@ -124,6 +125,8 @@ export const tickets = pgTable(
     assignedRole: agentRole('assigned_role'),
     affectedFiles: jsonb('affected_files').$type<string[]>().notNull().default([]),
     dependsOn: jsonb('depends_on').$type<string[]>().notNull().default([]),
+    /** HIVE-39: the umbrella ticket this one was split off from (null = normal ticket) */
+    parentId: uuid('parent_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
     branch: text('branch'),
     tokensUsed: integer('tokens_used').notNull().default(0),
     createdAt: createdAt(),

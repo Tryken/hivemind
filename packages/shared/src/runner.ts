@@ -255,6 +255,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'comment',
     'update_ticket',
     'set_points',
+    'split_ticket', // HIVE-39: consultant only, not part of BOARD_TOOLS
     'move_status',
     'ask_user',
     'report_progress',
@@ -735,6 +736,21 @@ export class RunManager {
       ),
       sdk.tool('set_points', 'Story points: 1, 2, 3, 5, 8 or 13.', { points: z.number() }, (a) =>
         call('board.set_points', a),
+      ),
+      sdk.tool(
+        'split_ticket',
+        'Consultant only: split this ticket (estimated 13 points or more) into 2-10 sub-tickets. Each has title, description, points (1, 2, 3, 5, 8, 13) and optional dependsOn (0-based indexes of sub-tickets in this list that must be done first). Not possible if the ticket already has sub-tickets or is a sub-ticket itself.',
+        {
+          tickets: z.array(
+            z.object({
+              title: s,
+              description: z.string().optional(),
+              points: z.number(),
+              dependsOn: z.array(z.number()).optional(),
+            }),
+          ),
+        },
+        (a) => call('board.split_ticket', a),
       ),
       sdk.tool('move_status', 'Move the ticket to a board column by name.', { column: s }, (a) =>
         call('board.move_status', a),

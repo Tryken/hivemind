@@ -106,6 +106,10 @@ describe('RunManager', () => {
     expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__attach_file');
     expect(boardToolNamesFor('consultant')).toContain('mcp__board__update_ticket');
     expect(boardToolNamesFor('developer')).toEqual(boardToolNames);
+    // HIVE-39: split_ticket is for the consultant only
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__split_ticket');
+    for (const role of ['developer', 'reviewer', 'orchestrator'])
+      expect(boardToolNamesFor(role)).not.toContain('mcp__board__split_ticket');
     expect(mimeOf('a.PNG')).toBe('image/png');
     expect(mimeOf('a.bin')).toBe('application/octet-stream');
     expect(toMs(undefined)).toBeUndefined();

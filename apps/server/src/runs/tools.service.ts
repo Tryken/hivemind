@@ -24,6 +24,7 @@ import {
   type RequestPermissionInput,
   type BoardToolMethod,
   type RecordDecisionInput,
+  type SplitTicketInput,
   type ReportProgressInput,
   type RunFinished,
   type RunProgress,
@@ -51,6 +52,8 @@ const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.start_agent',
   'board.stop_agent',
 ]);
+/** HIVE-39: only the consultant may split tickets */
+const CONSULTANT_TOOLS = new Set<string>(['board.split_ticket']);
 /** read-only doc tools: allowed for every role (the orchestrator gets no record_decision) */
 const DOC_READ_TOOLS = new Set<string>(['docs.search', 'docs.expand']);
 /** Checklist lines (`- [ ] …` / `- [x] …`) of a ticket description. */
@@ -111,7 +114,7 @@ export class AgentToolsService implements OnModuleInit {
     const orchestrator = run.role === 'orchestrator';
     const allowed = orchestrator
       ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
-      : !ORCHESTRATOR_TOOLS.has(method);
+      : !ORCHESTRATOR_TOOLS.has(method) && (!CONSULTANT_TOOLS.has(method) || run.role === 'consultant');
     if (!allowed) throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
     if (orchestrator) return this.orchestrate(method, parsed.data, run);
     const key = await this.runs.ticketKeyOf(run);
@@ -362,6 +365,11 @@ export class AgentToolsService implements OnModuleInit {
         const { points } = input as { points: number };
         await this.board.updateTicket(key, { storyPoints: points as never });
         return { ok: true };
+      }
+      case 'board.split_ticket': {
+        const { tickets: items } = input as SplitTicketInput;
+        const { created } = await this.board.splitTicket(key, items);
+        return { ok: true, created, note: 'Aufgeteilt. Das Ursprungsticket bleibt als Klammer; verschiebe es nicht.' };
       }
       case 'board.move_status': {
         const { column } = input as { column: string };

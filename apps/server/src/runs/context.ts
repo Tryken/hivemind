@@ -28,7 +28,8 @@ Steps:
 2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
-5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
+5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
+6. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,

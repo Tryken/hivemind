@@ -81,6 +81,14 @@ export class RunsService {
   async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
+    // HIVE-39: an umbrella ticket is never worked on itself; a sub-ticket waits for its dependencies
+    if (role === 'developer') {
+      if (await this.board.hasChildren(ticketId))
+        throw new ConflictException(
+          'Das Ticket ist in Unter-Tickets aufgeteilt und bekommt keinen Entwickler. Löse zuerst die Aufteilung',
+        );
+      if (await this.board.hasOpenDependencies(ticket)) return null;
+    }
     const [open] = await this.db
       .select({ id: agentRuns.id })
       .from(agentRuns)

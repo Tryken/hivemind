@@ -116,6 +116,13 @@ export class BoardController {
     return this.board.moveTicket(key, parseBody(MoveTicketInputSchema, body));
   }
 
+  /** HIVE-39: dissolves a split; sub-tickets stay and lose their link. */
+  @Post('tickets/:key/unsplit')
+  @HttpCode(200)
+  unsplitTicket(@Param('key') key: string) {
+    return this.board.unsplitTicket(key);
+  }
+
   @Delete('tickets/:key')
   @HttpCode(204)
   async deleteTicket(@Param('key') key: string) {

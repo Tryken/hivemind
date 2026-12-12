@@ -418,8 +418,50 @@ export function answersAsText(q: AskUserInput, answers: Answers): string {
     .join('\n');
 }
 
+/** HIVE-39: limits of one split; the umbrella ticket needs at least two sub-tickets */
+export const SPLIT_MIN = 2;
+export const SPLIT_MAX = 10;
+export const SplitTicketItemSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(20_000).optional(),
+  points: z.number().refine((n) => (STORY_POINTS as readonly number[]).includes(n), 'Ungültige Storypunkte'),
+  /** 0-based indexes of sub-tickets in the same list that must be finished first */
+  dependsOn: z.array(z.number().int().min(0)).max(SPLIT_MAX).optional(),
+});
+export type SplitTicketItem = z.infer<typeof SplitTicketItemSchema>;
+/** Error text for a bad dependency graph (index out of range, self reference, cycle), else null. */
+export function splitDependencyError(items: { dependsOn?: number[] }[]): string | null {
+  for (const [i, it] of items.entries())
+    for (const d of it.dependsOn ?? []) {
+      if (d >= items.length) return `Abhängigkeit ${d} gibt es nicht (Unter-Ticket ${i})`;
+      if (d === i) return `Unter-Ticket ${i} kann nicht von sich selbst abhängen`;
+    }
+  const state = items.map(() => 0); // 0 new, 1 visiting, 2 done
+  const visit = (n: number): boolean => {
+    if (state[n] === 1) return true;
+    if (state[n] === 2) return false;
+    state[n] = 1;
+    const cyclic = (items[n]!.dependsOn ?? []).some(visit);
+    state[n] = 2;
+    return cyclic;
+  };
+  return items.some((_, i) => visit(i)) ? 'Die Abhängigkeiten der Unter-Tickets bilden einen Zyklus' : null;
+}
+export const SplitTicketInputSchema = z.object({
+  tickets: z
+    .array(SplitTicketItemSchema)
+    .min(SPLIT_MIN, `Eine Aufteilung braucht mindestens ${SPLIT_MIN} Unter-Tickets`)
+    .max(SPLIT_MAX, `Eine Aufteilung erlaubt höchstens ${SPLIT_MAX} Unter-Tickets`)
+    .superRefine((items, ctx) => {
+      const err = splitDependencyError(items);
+      if (err) ctx.addIssue({ code: 'custom', message: err });
+    }),
+});
+export type SplitTicketInput = z.infer<typeof SplitTicketInputSchema>;
+
 // ---------- board tools (F-12), machine → server requests ----------
 export const BoardToolSchemas = {
+  'board.split_ticket': SplitTicketInputSchema.extend({ runId: z.string() }),
   'board.get_ticket': z.object({ runId: z.string() }),
   'board.comment': z.object({
     runId: z.string(),

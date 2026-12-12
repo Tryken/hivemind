@@ -20,6 +20,7 @@ F-13 Queue: per project parallel limit; global awareness of shared 5h limit (loc
 F-14 Token logging per run/ticket (input/output/cache); show vs story points; per-project overview.
 F-15 Orchestrator chat: per project; context per message = project doc + ticket summary + last N messages; details via tools. Sends images/links as references (`attachment:<ticket>/<id>`), UI renders, model never loads them.
 F-16 Run location: developer always local. Orchestrator/consultant local or server (server needs `claude setup-token` token, encrypted; absent → option disabled).
+F-18 Ticket split (HIVE-39): consultant tool `split_ticket` (consultant only) turns a ≥13-point ticket into 2–10 sub-tickets (`parentId`, `dependsOn` by index, no cycles/nesting). Umbrella ticket gets no developer, auto-"Fertig" when all sub-tickets are done, reopened when one returns; "Aufteilung lösen" keeps sub-tickets, drops the link.
 F-17 Auth to Claude: subscription via official Claude Code/Agent SDK only. Per-project switch to API key (fallback if subscription rules change).
 
 ## Knowledge
