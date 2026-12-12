@@ -360,7 +360,7 @@ export function TicketPanel({
             </section>
           )}
 
-          <AgentRuns ticketId={t.id} ticketKey={t.key} />
+          <AgentRuns ticketId={t.id} ticketKey={t.key} storyPoints={t.storyPoints} />
 
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">

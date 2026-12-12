@@ -5,6 +5,8 @@ import {
   boardToolNames,
   boardToolNamesFor,
   contextBreakdown,
+  contextUsageLine,
+  disallowedToolsFor,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -100,6 +102,30 @@ describe('contextBreakdown (HIVE-60)', () => {
   });
 });
 
+describe('HIVE-69 tool filtering', () => {
+  it('removes board tools a role does not use, none for the developer', () => {
+    const rev = disallowedToolsFor('reviewer', false);
+    expect(rev).toContain('mcp__board__update_ticket');
+    expect(rev).toContain('mcp__board__attach_file');
+    expect(rev).not.toContain('mcp__board__comment');
+    expect(rev.some((t) => t.startsWith('mcp__codegraph'))).toBe(false);
+    const dev = disallowedToolsFor('developer', true);
+    for (const t of boardToolNamesFor('developer')) expect(dev).not.toContain(t);
+    expect(dev).toContain('mcp__board__split_ticket');
+    expect(dev).toContain('mcp__codegraph__codegraph_callers');
+    expect(dev).not.toContain('mcp__codegraph__codegraph_explore');
+    expect(disallowedToolsFor('consultant', false)).not.toContain('mcp__board__split_ticket');
+    expect(disallowedToolsFor('orchestrator', true)).toEqual([]);
+  });
+
+  it('formats the SDK context usage and survives odd input', () => {
+    const l = contextUsageLine({ totalTokens: 100, categories: [{ name: 'System', tokens: 60 }, { name: 'X', tokens: 0 }], mcpTools: [{ serverName: 'board', name: 'a', tokens: 5 }] });
+    expect(l.summary).toBe('Kontext (SDK): 100 Token · System 60');
+    expect(l.detail).toContain('MCP board a: 5');
+    expect(contextUsageLine(null).summary).toContain('?');
+  });
+});
+
 describe('RunManager', () => {
   it('helpers', () => {
     expect(boardToolNames).toContain('mcp__board__ask_user');
@@ -155,7 +181,8 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 10,
-      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph'],
+      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph__codegraph_explore'],
+      disallowedTools: expect.arrayContaining(['mcp__codegraph__codegraph_search', 'mcp__board__request_permission']),
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
       },
