@@ -66,11 +66,13 @@ export function AgentRuns({
   ticketId,
   ticketKey,
   blocked = false,
+  storyPoints,
 }: {
   ticketId: string;
   ticketKey: string;
   /** HIVE-31: open predecessors hold the ticket back; "Trotzdem starten" overrides once */
   blocked?: boolean;
+  storyPoints?: number | null;
 }) {
   const runs = useTicketRuns(ticketId, ticketKey);
   const start = useStartRun(ticketKey);
@@ -141,6 +143,9 @@ export function AgentRuns({
               <RunRow key={r.id} r={r} open={isOpen(r, i)} onToggle={() => setToggled((t) => ({ ...t, [r.id]: !isOpen(r, i) }))} />
             ))}
           </ul>
+          <p className="small m-0 text-ink-muted" data-testid="run-points">
+            Storypunkte: <span className="mono text-ink">{storyPoints ?? 'keine (Standardmodell)'}</span>
+          </p>
           <p className="small m-0 text-ink-muted">
             Tokens für dieses Ticket: <span className="mono text-ink">{fmt(total)}</span>
           </p>

@@ -187,6 +187,17 @@ describe('agent runs, queue and board tools', () => {
     expect(machine.starts).toHaveLength(3);
   });
 
+  it('HIVE-64: runs.sync names the runs the server does not know as running on the machine', async () => {
+    const live = machine.starts[2]!.runId;
+    const gone = machine.starts[0]!.runId;
+    const r = await machine.call('runs.sync', { runIds: [live, gone, 'unbekannt'] });
+    expect(r.error?.message).toBeUndefined();
+    // all finished by now; nothing the server knows as running
+    expect(r.result).toEqual({ stale: [live, gone, 'unbekannt'] });
+    expect((await machine.call('runs.sync', { runIds: [] })).result).toEqual({ stale: [] });
+    expect((await machine.call('runs.sync', {})).ok).toBe(false);
+  });
+
   it('refuses tool calls that are malformed, unknown or for runs it does not own', async () => {
     expect((await machine.call('board.hack', {})).error!.message).toMatch(/Unbekannte Methode/);
     expect((await machine.call('board.comment', { runId: 'x' })).ok).toBe(false);
@@ -531,5 +542,39 @@ describe('agent runs, queue and board tools', () => {
     d = await detail(created.key);
     expect(d.ticket.columnId).toBe(col('Rückfrage').id);
     expect(d.comments.at(-1)!.body).toContain('Abgebrochen');
+  });
+
+  it('HIVE-29: enqueue stores the model of the story point tier and the run start uses it', async () => {
+    await req('PATCH', '/projects/HM', { maxParallelAgents: 8 });
+    const settings = {
+      consultant: { model: 'haiku', modelTiers: [] },
+      developer: { model: 'sonnet', modelTiers: [{ minPoints: 8, model: 'opus' }] },
+      reviewer: { model: 'sonnet', modelTiers: [] },
+      designer: { model: 'sonnet', modelTiers: [] },
+    };
+    expect((await req('PATCH', '/projects/HM/model-settings', settings)).statusCode).toBe(200);
+    expect((await req('GET', '/projects/HM/model-settings')).json()).toEqual(settings);
+    // duplicate or unknown thresholds are refused
+    const bad = { ...settings, developer: { model: 'sonnet', modelTiers: [{ minPoints: 4, model: 'opus' }] } };
+    expect((await req('PATCH', '/projects/HM/model-settings', bad)).statusCode).toBe(400);
+
+    const before = machine.starts.length;
+    const big = (
+      await req('POST', '/projects/HM/tickets', { title: 'Gross', columnId: col('Bereit').id, storyPoints: 8 })
+    ).json();
+    await until(() => machine.starts.length === before + 1, 'tiered developer start');
+    expect(machine.starts[before]).toMatchObject({ ticketKey: big.key, config: { model: 'opus' } });
+    expect((await runs(big.key))[0]!.model).toBe('opus');
+
+    const small = (
+      await req('POST', '/projects/HM/tickets', { title: 'Klein', columnId: col('Bereit').id, storyPoints: 5 })
+    ).json();
+    await until(() => machine.starts.length === before + 2, 'default developer start');
+    expect(machine.starts[before + 1]).toMatchObject({ ticketKey: small.key, config: { model: 'sonnet' } });
+    expect((await runs(small.key))[0]!.model).toBe('sonnet');
+
+    const none = (await req('POST', '/projects/HM/tickets', { title: 'Offen', columnId: col('Bereit').id })).json();
+    await until(async () => (await runs(none.key)).length === 1, 'run without points');
+    expect((await runs(none.key))[0]!.model).toBe('sonnet');
   });
 });

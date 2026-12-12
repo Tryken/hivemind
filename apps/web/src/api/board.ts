@@ -9,6 +9,7 @@ import type {
   GlobalSettings,
   Notification,
   Project,
+  ModelSettings,
   ProjectSettings,
   Ticket,
   TicketDetail,
@@ -60,6 +61,9 @@ export const boardApi = {
   restoreTicket: (ticketKey: string) => api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST' }),
   globalSettings: () => api<GlobalSettings>('/settings'),
   updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
+  modelSettings: (projectKey: string) => api<ModelSettings>(`/projects/${projectKey}/model-settings`),
+  updateModelSettings: (projectKey: string, input: ModelSettings) =>
+    api<ModelSettings>(`/projects/${projectKey}/model-settings`, { method: 'PATCH', body: input }),
   updateProject: (projectKey: string, input: UpdateProjectInput) =>
     api<Project>(`/projects/${projectKey}`, { method: 'PATCH', body: input }),
   async upload(ticketKey: string, file: File): Promise<Attachment> {
@@ -220,6 +224,9 @@ export function useDependencies(ticketKey: string) {
 export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: boardApi.notifications });
 export const useProjectSettings = (projectKey: string) =>
   useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });
+
+export const useModelSettings = (projectKey: string) =>
+  useQuery({ queryKey: ['model-settings', projectKey] as const, queryFn: () => boardApi.modelSettings(projectKey) });
 
 export const useGlobalSettings = () => useQuery({ queryKey: keys.globalSettings, queryFn: boardApi.globalSettings });
 /** HIVE-3: archived tickets of a project, or a search over all tickets (`scope` all). */

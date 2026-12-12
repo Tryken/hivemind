@@ -5,6 +5,8 @@ import {
   boardToolNames,
   boardToolNamesFor,
   contextBreakdown,
+  contextUsageLine,
+  disallowedToolsFor,
   mimeOf,
   orchestratorToolNames,
   RunManager,
@@ -100,6 +102,30 @@ describe('contextBreakdown (HIVE-60)', () => {
   });
 });
 
+describe('HIVE-69 tool filtering', () => {
+  it('removes board tools a role does not use, none for the developer', () => {
+    const rev = disallowedToolsFor('reviewer', false);
+    expect(rev).toContain('mcp__board__update_ticket');
+    expect(rev).toContain('mcp__board__attach_file');
+    expect(rev).not.toContain('mcp__board__comment');
+    expect(rev.some((t) => t.startsWith('mcp__codegraph'))).toBe(false);
+    const dev = disallowedToolsFor('developer', true);
+    for (const t of boardToolNamesFor('developer')) expect(dev).not.toContain(t);
+    expect(dev).toContain('mcp__board__split_ticket');
+    expect(dev).toContain('mcp__codegraph__codegraph_callers');
+    expect(dev).not.toContain('mcp__codegraph__codegraph_explore');
+    expect(disallowedToolsFor('consultant', false)).not.toContain('mcp__board__split_ticket');
+    expect(disallowedToolsFor('orchestrator', true)).toEqual([]);
+  });
+
+  it('formats the SDK context usage and survives odd input', () => {
+    const l = contextUsageLine({ totalTokens: 100, categories: [{ name: 'System', tokens: 60 }, { name: 'X', tokens: 0 }], mcpTools: [{ serverName: 'board', name: 'a', tokens: 5 }] });
+    expect(l.summary).toBe('Kontext (SDK): 100 Token · System 60');
+    expect(l.detail).toContain('MCP board a: 5');
+    expect(contextUsageLine(null).summary).toContain('?');
+  });
+});
+
 describe('RunManager', () => {
   it('helpers', () => {
     expect(boardToolNames).toContain('mcp__board__ask_user');
@@ -155,7 +181,8 @@ describe('RunManager', () => {
       model: 'haiku',
       systemPrompt: 'sys',
       maxTurns: 10,
-      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph'],
+      allowedTools: [...boardToolNamesFor('consultant'), 'mcp__codegraph__codegraph_explore'],
+      disallowedTools: expect.arrayContaining(['mcp__codegraph__codegraph_search', 'mcp__board__request_permission']),
       mcpServers: {
         codegraph: { type: 'stdio', command: 'codegraph', args: ['serve', '--mcp'], cwd: '/work/hm' },
       },
@@ -372,6 +399,43 @@ describe('RunManager', () => {
     });
     s.mgr.start(start());
     expect(((await s.finished).error as string).length).toBe(2000);
+  });
+
+  it('HIVE-64: stops retrying run.finished when the server closed the run', async () => {
+    const s = setup(async function* () {
+      yield { type: 'assistant', message: {} };
+    });
+    s.request.mockImplementation(async (m: string) => {
+      if (m === 'run.finished') throw new Error('Lauf ist nicht aktiv');
+      return { ok: true };
+    });
+    s.mgr.start(start());
+    await vi.waitFor(() => expect(s.mgr.running).toBe(0));
+    expect(s.request.mock.calls.filter((c) => c[0] === 'run.finished')).toHaveLength(1);
+  });
+
+  it('HIVE-64: reconcile ends runs the server does not know and cleans up their processes', async () => {
+    const s = setup(async function* ({ options }) {
+      yield { type: 'assistant', message: {} };
+      await new Promise((r) => abortable(options).addEventListener('abort', r));
+      throw new Error('aborted');
+    });
+    const cleanup = vi.fn(async () => undefined);
+    const mgr = new RunManager({ ...s.deps, cleanupProcesses: cleanup });
+    expect(await mgr.reconcile()).toEqual([]); // nothing active: no request
+    mgr.start(start());
+    mgr.start(start({ runId: 'r2', ticketKey: 'HM-2' }));
+    expect(mgr.activeTickets).toEqual(['HM-1', 'HM-2']);
+    s.request.mockImplementation((async (m: string, p: unknown) =>
+      m === 'runs.sync' ? { stale: ['r1', 'unknown'] } : { ok: true, p }) as never);
+    expect(await mgr.reconcile()).toEqual(['r1']);
+    expect(mgr.activeIds).toEqual(['r2']);
+    expect(cleanup).toHaveBeenCalledWith('r1');
+    await new Promise((r) => setTimeout(r, 20));
+    // the dropped run never reports a result
+    expect(s.request.mock.calls.filter((c) => c[0] === 'run.finished' && (c[1] as { runId: string }).runId === 'r1')).toHaveLength(0);
+    mgr.stop({ runId: 'r2' });
+    await vi.waitFor(() => expect(mgr.running).toBe(0));
   });
 
   it('stops on request and retries delivering the result', async () => {

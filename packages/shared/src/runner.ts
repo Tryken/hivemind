@@ -29,8 +29,41 @@ import {
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
 export const CODEGRAPH_SERVER = 'codegraph';
-/** `mcp__<server>` allows every tool of that server */
-export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}`];
+/** HIVE-69: the prompts only use codegraph_explore; the other CodeGraph tools are removed from the context */
+export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}__codegraph_explore`];
+export const codegraphDisallowedTools = [
+  'search',
+  'context',
+  'callers',
+  'callees',
+  'impact',
+  'node',
+  'status',
+  'files',
+  'trace',
+  'overview',
+].map((t) => `mcp__${CODEGRAPH_SERVER}__codegraph_${t}`);
+
+/** HIVE-69: tools to remove from the model's context (disallowed, not just not allowed) */
+export function disallowedToolsFor(role: string, codegraphOk: boolean): string[] {
+  if (role === 'orchestrator') return [];
+  const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
+    .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
+    .filter((t) => !boardToolsFor(role).includes(t))
+    .map((t) => `mcp__board__${t}`);
+  return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
+}
+
+/** HIVE-69: one log line from SDK getContextUsage (categories with tokens), e.g. "System-Prompt 3000 · MCP-Werkzeuge 9000" */
+export function contextUsageLine(u: unknown): { summary: string; detail?: string } {
+  const r = (u ?? {}) as { totalTokens?: number; categories?: { name?: string; tokens?: number }[]; mcpTools?: { name?: string; serverName?: string; tokens?: number }[]; memoryFiles?: { path?: string; tokens?: number }[] };
+  const cats = (r.categories ?? []).filter((c) => (c.tokens ?? 0) > 0).map((c) => `${c.name} ${c.tokens}`);
+  const detail = [
+    ...(r.mcpTools ?? []).map((t) => `MCP ${t.serverName ?? ''} ${t.name}: ${t.tokens}`),
+    ...(r.memoryFiles ?? []).map((m) => `Memory ${m.path}: ${m.tokens}`),
+  ].join('\n');
+  return { summary: `Kontext (SDK): ${r.totalTokens ?? '?'} Token · ${cats.join(' · ')}`, detail: detail || undefined };
+}
 export type CodegraphResult =
   | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string }; indexedAt?: string; note?: string }
   | { ok: false; warning: string };
@@ -134,6 +167,7 @@ export class ActivityRecorder {
   private readonly usageById = new Map<string, RawUsage>();
   private step: string | null = 'startet';
   private codegraphCalls = 0;
+  private readonly edits = new Map<string, number>();
   private lastSent = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -190,6 +224,7 @@ export class ActivityRecorder {
           const d = describeToolUse(b.name, input, this.root);
           const file = relativePath(input.file_path ?? input.path, this.root);
           if (isCodegraphTool(b.name)) this.codegraphCalls++;
+          if (b.name === 'Edit' || b.name === 'MultiEdit' || b.name === 'Write') this.edits.set(file, (this.edits.get(file) ?? 0) + 1);
           this.toolsById.set(String(b.id), { name: b.name, hidden: b.name === 'Read' && isEnvFile(file) });
           this.push({ kind: d.kind, tool: b.name, summary: d.summary, detail: d.detail });
           this.step = stepOf(d.kind, d.summary);
@@ -204,6 +239,16 @@ export class ActivityRecorder {
         this.push({ kind: 'result', tool: info?.name, ok: b.is_error !== true, ...r });
       }
     }
+  }
+
+  /** HIVE-69: turns, edits and edits per file as one log line */
+  editStats(): { summary: string; detail?: string } {
+    const total = [...this.edits.values()].reduce((s, n) => s + n, 0);
+    const perFile = [...this.edits.entries()].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${f}: ${n}`);
+    return {
+      summary: `Züge: ${this.usageById.size} · Edits: ${total} in ${this.edits.size} Dateien`,
+      detail: perFile.length ? perFile.join('\n') : undefined,
+    };
   }
 
   /** HIVE-25: tokens used so far (latest usage per API message, so repeated copies are not counted twice) */
@@ -271,10 +316,16 @@ export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role)
 /** HIVE-60: rough token estimate (about 4 characters per token) */
 const tokensOfChars = (n: number): number => Math.ceil(n / 4);
 
+/** HIVE-68: setup note text that says the run continues without `pnpm install` */
+export const DEPS_MISSING_MARKER = 'ohne Install weiter';
+export const DEPS_MISSING_HINT =
+  'Hinweis: Die Einrichtung konnte die Abhängigkeiten nicht installieren, sie könnten fehlen. Du darfst `pnpm install --frozen-lockfile` selbst ausführen.';
+
 /**
  * HIVE-60: what the base context of a run is made of, as one log line (estimate, chars / 4).
  * The prompt is split at its headings: project doc, ticket, thread of comments.
  */
+
 export function contextBreakdown(p: { systemPrompt: string; prompt: string }, toolChars: number): { summary: string; detail: string } {
   const at = (marker: string): number => {
     const i = p.prompt.indexOf(marker);
@@ -327,6 +378,8 @@ export const mimeOf = (file: string): string =>
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
 
+/** server error text when a run is not running on the calling machine (HIVE-64) */
+export const RUN_NOT_ACTIVE = 'Lauf ist nicht aktiv';
 type Stop = 'stopped' | 'waiting' | 'limited' | 'budget';
 
 /**
@@ -369,7 +422,15 @@ export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<
 
 /** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
 export class RunManager {
-  private readonly active = new Map<string, { abort: AbortController; reason: Stop | null }>();
+  private readonly active = new Map<
+    string,
+    { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string }
+  >();
+
+  /** HIVE-64: ticket keys (orchestrator: role) of the active runs, for the "busy" answer */
+  get activeTickets(): string[] {
+    return [...this.active.values()].map((e) => e.label);
+  }
 
   constructor(private readonly deps: RunnerDeps) {}
 
@@ -377,17 +438,55 @@ export class RunManager {
     return this.active.size;
   }
 
+  /** HIVE-64: ids of the runs this app considers active (sent to the server for the reconcile) */
+  get activeIds(): string[] {
+    return [...this.active.keys()];
+  }
+
+  /**
+   * HIVE-64: the server says these runs are not running on this machine (any more). End them here:
+   * abort, clean up the process tree, drop them from `active`, never deliver a result nobody waits for.
+   */
+  drop(runIds: string[]): string[] {
+    const dropped: string[] = [];
+    for (const runId of runIds) {
+      const entry = this.active.get(runId);
+      if (!entry) continue;
+      entry.dropped = true;
+      entry.reason ??= 'stopped';
+      entry.abort.abort();
+      this.active.delete(runId);
+      void this.deps.cleanupProcesses?.(runId).catch(() => undefined);
+      dropped.push(runId);
+    }
+    if (dropped.length) this.deps.onChange?.(this.active.size);
+    return dropped;
+  }
+
+  /** HIVE-64: asks the server which of our runs it no longer knows as running here, and ends those. */
+  async reconcile(): Promise<string[]> {
+    const runIds = this.activeIds;
+    if (runIds.length === 0) return [];
+    const r = (await this.deps.request('runs.sync', { runIds })) as { stale?: unknown };
+    const stale = Array.isArray(r?.stale) ? r.stale.filter((x): x is string => typeof x === 'string') : [];
+    return this.drop(stale);
+  }
+
   /** `run.start` handler: accepts at once, works in the background. */
   start(params: unknown): { accepted: true } {
     const p = RunStartSchema.parse(params);
     if (this.active.has(p.runId)) throw new Error('Lauf läuft bereits');
-    const entry = { abort: new AbortController(), reason: null as Stop | null };
+    const entry = { abort: new AbortController(), reason: null as Stop | null, label: p.ticketKey || p.role };
     this.active.set(p.runId, entry);
     this.deps.onChange?.(this.active.size);
-    void this.execute(p, entry).finally(() => {
-      this.active.delete(p.runId);
-      this.deps.onChange?.(this.active.size);
-    });
+    void this.execute(p, entry)
+      .catch((e: unknown) => console.warn(`[runner ${p.runId}]`, e))
+      .finally(() => {
+        // HIVE-64: a dropped run was removed already; a re-queued run with the same id must stay
+        if (this.active.get(p.runId) !== entry) return;
+        this.active.delete(p.runId);
+        this.deps.onChange?.(this.active.size);
+      });
     return { accepted: true };
   }
 
@@ -401,7 +500,10 @@ export class RunManager {
     return { stopped: true };
   }
 
-  private async execute(p: RunStart, entry: { abort: AbortController; reason: Stop | null }): Promise<void> {
+  private async execute(
+    p: RunStart,
+    entry: { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string },
+  ): Promise<void> {
     const usage: RunUsage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
     let status: RunFinished['status'] = 'done';
     let error: string | undefined;
@@ -425,6 +527,7 @@ export class RunManager {
       void log.flush(true);
       const sdk = await this.deps.sdk();
       let cwd = p.repoPath;
+      let depsMissing = false;
       if (p.role === 'developer' || p.role === 'reviewer' || p.role === 'designer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
@@ -434,6 +537,7 @@ export class RunManager {
             p.branch,
             p.baseBranch,
             (text) => {
+              if (text.includes(DEPS_MISSING_MARKER)) depsMissing = true;
               log.system(text);
               void log.flush(true);
             },
@@ -489,7 +593,7 @@ export class RunManager {
         baseBranch: p.baseBranch,
       };
       const messages = sdk.query({
-        prompt: p.prompt,
+        prompt: depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt,
         options: {
           cwd,
           model: p.config.model,
@@ -498,6 +602,7 @@ export class RunManager {
           allowedTools: orchestrator
             ? orchestratorToolNames
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
+          disallowedTools: disallowedToolsFor(p.role, codegraph.ok),
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
           canUseTool: async (name: string, input: Record<string, unknown>) => {
             const verdict = decide(ctx, name, input);
@@ -529,7 +634,20 @@ export class RunManager {
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
         },
       });
+      // HIVE-69: measure the real context once (not awaited: must never block or fail the run)
+      const usageProbe = (messages as { getContextUsage?: (o: { detail: string }) => Promise<unknown> }).getContextUsage;
+      let probed = false;
       for await (const m of messages) {
+        if (!probed && usageProbe) {
+          probed = true;
+          void Promise.resolve()
+            .then(() => usageProbe.call(messages, { detail: 'full' }))
+            .then((u) => {
+              const l = contextUsageLine(u);
+              recorder.system(l.summary, l.detail);
+            })
+            .catch(() => undefined);
+        }
         recorder.feed(m);
         void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
@@ -561,6 +679,10 @@ export class RunManager {
             error = errorOf(m);
           }
         }
+      }
+      if (p.role === 'developer' || p.role === 'designer') {
+        const s = recorder.editStats();
+        recorder.system(s.summary, s.detail);
       }
     } catch (e) {
       if (!entry.reason) {
@@ -595,16 +717,20 @@ export class RunManager {
       rec.system(`Lauf beendet: ${STATUS_TEXT[status]}${error ? ` · ${error.split('\n')[0]}` : ''}`);
       await rec.flush(true);
     }
-    await this.deliver({
-      checkpoint,
-      runId: p.runId,
-      status,
-      usage,
-      error: error?.slice(0, 2000),
-      resetsAt,
-      budget: status === 'budget' ? p.budget : undefined,
-      reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
-    });
+    if (entry.dropped) return;
+    await this.deliver(
+      {
+        checkpoint,
+        runId: p.runId,
+        status,
+        usage,
+        error: error?.slice(0, 2000),
+        resetsAt,
+        budget: status === 'budget' ? p.budget : undefined,
+        reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
+      },
+      entry,
+    );
   }
 
   /** CodeGraph hint: log + ticket comment, best effort, never fails the run. */
@@ -614,13 +740,16 @@ export class RunManager {
   }
 
   /** The result must reach the server; retry while the tunnel is down (up to ~30 min). */
-  private async deliver(result: RunFinished): Promise<void> {
+  private async deliver(result: RunFinished, entry: { dropped?: boolean }): Promise<void> {
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     for (let attempt = 0; attempt < 360; attempt++) {
       try {
         await this.deps.request('run.finished', result);
         return;
-      } catch {
+      } catch (e) {
+        // HIVE-64: the server already closed this run (stopped, re-queued): retrying can never succeed
+        if (e instanceof Error && e.message.includes(RUN_NOT_ACTIVE)) return;
+        if (entry.dropped) return;
         await sleep(5000);
       }
     }
