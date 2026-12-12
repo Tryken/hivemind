@@ -12,6 +12,7 @@ import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
+import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
 
@@ -444,6 +445,10 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3 });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
+    expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
+    expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });
+    await expect(call('pause_all', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    await expect(call('resume_all', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
 
     expect(await call('create_column', { project: 'COZY', name: 'Parkplatz' })).toMatchObject({ name: 'Parkplatz' });
     expect(await call<string[]>('update_column', { project: 'COZY', column: 'parkplatz', name: 'Später' })).toContain('Später');
@@ -479,6 +484,15 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('search_docs', { project: 'COZY', query: 'Login' })).toEqual([expect.objectContaining({ id: 'd1' })]);
     expect(await call('expand_doc', { project: 'COZY', id: 'd1' })).toMatchObject({ node: { id: 'd1' } });
     await expect(call('expand_doc', { project: 'COZY', id: 'nope' })).rejects.toThrow(/nicht gefunden/);
+
+    // HIVE-58: rebuild_docs is offered and starts the run only for allowed projects
+    expect((await client.listTools()).tools.map((x) => x.name)).toContain('rebuild_docs');
+    const rebuilder = app.get(DocsRebuildService) as unknown as { start: (id: string) => unknown };
+    const start = vi.fn(() => ({ status: 'running' }));
+    rebuilder.start = start;
+    expect(await call('rebuild_docs', { project: 'COZY' })).toEqual({ status: 'running' });
+    expect(start).toHaveBeenCalledTimes(1);
+    await expect(call('rebuild_docs', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
     await client.close();
   });
 

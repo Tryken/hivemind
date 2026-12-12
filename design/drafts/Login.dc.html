@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Anmeldung</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 900px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-8); padding: var(--space-8); box-sizing: border-box; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+
+  <form style="flex: 0 1 380px; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8); border-radius: var(--radius-xl); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop);">
+    <div style="display: flex; align-items: center; gap: var(--space-2);">
+      <span style="width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; font-weight: 600;">H</span>
+      <span class="heading">Hivemind</span>
+    </div>
+    <h1 class="display" style="margin: 0;">Anmelden</h1>
+    <x-import component-from-global-scope="AgentenBoard.Input" label="Benutzername" default-value="sven"></x-import>
+    <x-import component-from-global-scope="AgentenBoard.Input" label="Passwort" type="password" default-value="geheimes-passwort"></x-import>
+    <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" type="submit">Weiter</x-import>
+    <p class="small" style="margin: 0; color: var(--ink-muted);">Nach fünf falschen Versuchen ist die Anmeldung 15 Minuten gesperrt.</p>
+  </form>
+
+  <x-import component-from-global-scope="AgentenBoard.Icon" name="arrow" size="{{s24}}"></x-import>
+
+  <form style="flex: 0 1 380px; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8); border-radius: var(--radius-xl); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop);">
+    <div class="caption" style="color: var(--ink-muted);">Schritt 2 von 2</div>
+    <h1 class="display" style="margin: 0;">Code eingeben</h1>
+    <p class="body" style="margin: 0; color: var(--ink-muted);">Öffne deine Authenticator-App und gib den 6-stelligen Code für Hivemind ein.</p>
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-2);">
+      <sc-for list="{{digits}}" as="d" hint-placeholder-count="6">
+        <input aria-label="Ziffer {{d.n}}" value="{{d.v}}" maxlength="1" inputmode="numeric" style="height: 48px; min-width: 0; text-align: center; font-family: var(--font-mono); font-size: 20px; border-radius: var(--radius-md); border: 1px solid {{d.border}}; background: var(--surface-sunken); color: var(--ink);">
+      </sc-for>
+    </div>
+    <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" type="submit" loading="{{yes}}">Anmelden</x-import>
+    <a href="#" class="small">Abbrechen und zurück</a>
+  </form>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const v = ['4', '8', '2', '1', '9', ''];
+    return {
+      theme: this.props.theme ?? 'dark',
+      yes: true, s24: 24,
+      digits: v.map((x, i) => ({ n: i + 1, v: x, border: i === 5 ? 'var(--focus-ring)' : 'var(--control-border)' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

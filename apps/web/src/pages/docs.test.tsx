@@ -91,6 +91,7 @@ describe('DocsPage', () => {
     let failSearch = true;
     mockApi({
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/tickets': () => ({ state: 'empty', items: [] }),
       'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
       'GET /projects/CBS/docs/search.*': () =>
         failSearch

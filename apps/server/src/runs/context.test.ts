@@ -1,5 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { handoverComment, systemPrompt, taskPrompt } from './context';
+import { fullCommentIds, handoverComment, runBudget, summaryOf, systemPrompt, taskPrompt } from './context';
+
+describe('HIVE-25 runBudget', () => {
+  const q = (answers: Record<string, string> | null, authorRole = 'developer') =>
+    ({
+      authorRole,
+      question: { title: 't', returnColumnId: null, questions: [{ id: 'budget_decision', type: 'single', label: 'x' }] },
+      answers,
+    }) as never;
+  it('limit beats points, points beat nothing', () => {
+    expect(runBudget(300_000, 5, [], 'developer')).toBe(300_000);
+    expect(runBudget(0, 2, [], 'developer')).toBe(80_000);
+    expect(runBudget(0, null, [], 'developer')).toBeUndefined();
+  });
+  it('uses the newest answered raise of the same role; ignores abort, open and foreign ones', () => {
+    const a = (v: string) => ({ budget_decision: v });
+    expect(runBudget(0, 2, [q(a('budget:100000')), q(a('budget:200000'))], 'developer')).toBe(200_000);
+    expect(runBudget(0, 2, [q(a('budget:100000')), q(a('abort'))], 'developer')).toBe(100_000);
+    expect(runBudget(0, 2, [q(null)], 'developer')).toBe(80_000);
+    expect(runBudget(0, 2, [q(a('budget:100000'), 'reviewer')], 'developer')).toBe(80_000);
+    expect(runBudget(0, 2, [{ authorRole: 'developer', question: null, answers: null } as never], 'developer')).toBe(80_000);
+  });
+  it('hand-over names the budget reason', () => {
+    const body = handoverComment('budget', 'Token-Budget: 250 Token verbraucht', { files: [], pushed: true, lastStep: 'Edit a' });
+    expect(body).toContain('Token-Budgets gestoppt');
+    expect(body).toContain('250 Token verbraucht');
+  });
+});
 
 const task = (comments: { authorName: string; body: string }[]) =>
   taskPrompt({
@@ -12,6 +39,23 @@ const task = (comments: { authorName: string; body: string }[]) =>
     comments: comments as never,
     baseBranch: 'dev',
   });
+
+describe('HIVE-60 comment diet', () => {
+  const agent = (i: number) => ({ id: `a${i}`, authorRole: 'developer', authorName: 'Dev', body: `Text ${i}\nmehr`, summary: i === 1 ? 'Kurz 1' : null });
+  const human = { id: 'h', authorRole: 'human', authorName: 'Sven', body: 'x'.repeat(3000) };
+
+  it('keeps user comments whole and shortens older agent comments', () => {
+    const list = [agent(1), human, agent(2), agent(3), agent(4), agent(5), agent(6)];
+    const full = fullCommentIds(list);
+    expect([...full].sort()).toEqual(['a3', 'a4', 'a5', 'a6', 'h']);
+    expect(summaryOf(list[0]!)).toBe('Kurz 1');
+    expect(summaryOf(list[2]!)).toBe('Text 2');
+    const prompt = task(list as never);
+    expect(prompt).toContain('x'.repeat(3000));
+    expect(prompt).toContain('Kurzfassung, id a1] Kurz 1');
+    expect(prompt).not.toContain('Text 1\nmehr');
+  });
+});
 
 describe('HIVE-23 hand-over', () => {
   it('builds a German comment without exclamation marks', () => {
@@ -37,6 +81,14 @@ describe('HIVE-23 hand-over', () => {
     expect(handoverComment('waiting', undefined, { files: [], pushed: true })).toContain('Remote gepusht');
   });
 
+  it('names the pause by the user as reason, with files and last step', () => {
+    const body = handoverComment('stopped', undefined, { files: ['a.ts'], lastStep: 'Edit a.ts', pushed: true }, true);
+    expect(body).toContain('angehalten');
+    expect(body).toContain('`a.ts`');
+    expect(body).toContain('Letzter Schritt: Edit a.ts');
+    expect(handoverComment('stopped', undefined, { files: [], pushed: false })).toContain('gestoppt');
+  });
+
   it('adds the interruption hint to the next prompt only after a hand-over comment', () => {
     expect(task([{ authorName: 'x', body: 'hallo' }])).not.toContain('Unterbrochener Lauf');
     const p = task([{ authorName: 'Entwickler', body: 'Übergabe: Der Lauf wurde gestoppt.' }]);
@@ -50,7 +102,7 @@ describe('systemPrompt', () => {
     for (const role of ['consultant', 'developer'] as const) {
       const p = systemPrompt(role, '');
       expect(p).toContain('codegraph_explore');
-      expect(p.indexOf('codegraph_explore')).toBeLessThan(p.indexOf('Glob/Grep/Read'));
+      expect(p.indexOf('codegraph_explore')).toBeLessThan(p.indexOf('Grep/Read'));
     }
   });
 
@@ -86,7 +138,7 @@ describe('systemPrompt', () => {
 
   it('tells the reviewer to test, merge into the base branch and send defects back', () => {
     const p = systemPrompt('reviewer', '', { baseBranch: 'main' });
-    expect(p).toContain('pnpm test:cov');
+    expect(p).toContain('pnpm verify');
     expect(p).toContain('git push origin HEAD:main');
     expect(p).toContain('"Bereit zum Testen"');
     expect(p).not.toContain('{{');

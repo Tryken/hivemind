@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Seitenleiste</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.hm-nav a{text-decoration:none}
+.hm-nav a:hover{background:var(--surface-hover);color:var(--ink)}
+</style>
+</helmet>
+<nav class="hm-nav" aria-label="Hauptnavigation" style="width: 256px; height: 100%; min-height: 900px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3); background: var(--surface-sunken); border-right: 1px solid var(--line); color: var(--ink); font-family: var(--font-sans);">
+  <div style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2);">
+    <span style="width: 22px; height: 22px; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12px;">H</span>
+    <span class="heading" style="flex-grow: 1;">Hivemind</span>
+    <x-import component-from-global-scope="AgentenBoard.IconButton" icon="bell" label="Benachrichtigungen" badge="3"></x-import>
+  </div>
+
+  <button type="button" style="display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--surface); color: var(--ink-muted); font: inherit; font-size: 13px; cursor: pointer;">
+    <x-import component-from-global-scope="AgentenBoard.Icon" name="search"></x-import>
+    <span style="flex-grow: 1; text-align: left;">Suchen</span>
+    <x-import component-from-global-scope="AgentenBoard.Kbd">Strg K</x-import>
+  </button>
+
+  <div style="display: flex; flex-direction: column; gap: 2px;">
+    <div class="caption" style="padding: 0 var(--space-2) var(--space-1); color: var(--ink-muted);">Projekt</div>
+    <button type="button" style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-md); border: 0; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; text-align: left;">
+      <span class="mono" style="padding: 2px 6px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text);">HM</span>
+      <span class="body-strong" style="flex-grow: 1;">Hivemind</span>
+      <x-import component-from-global-scope="AgentenBoard.Icon" name="chevron"></x-import>
+    </button>
+    <div style="padding: var(--space-1) var(--space-2);">
+      <x-import component-from-global-scope="AgentenBoard.AgentStatus" state="working" label="2 Agenten arbeiten"></x-import>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 2px;">
+    <sc-for list="{{items}}" as="item" hint-placeholder-count="6">
+      <a href="{{item.href}}" style="display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-md); font-size: 14px; background: {{item.bg}}; color: {{item.fg}};">
+        <x-import component-from-global-scope="AgentenBoard.Icon" name="{{item.icon}}"></x-import>
+        <span style="flex-grow: 1;">{{item.label}}</span>
+        <sc-if value="{{item.count}}" hint-placeholder-val="{{false}}">
+          <x-import component-from-global-scope="AgentenBoard.Badge" tone="wait" size="sm">{{item.count}}</x-import>
+        </sc-if>
+      </a>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 2px;">
+    <div class="caption" style="padding: 0 var(--space-2) var(--space-1); color: var(--ink-muted);">Arbeitsplatz</div>
+    <sc-for list="{{global}}" as="item" hint-placeholder-count="2">
+      <a href="{{item.href}}" style="display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-md); font-size: 14px; background: {{item.bg}}; color: {{item.fg}};">
+        <x-import component-from-global-scope="AgentenBoard.Icon" name="{{item.icon}}"></x-import>
+        <span style="flex-grow: 1;">{{item.label}}</span>
+      </a>
+    </sc-for>
+  </div>
+
+  <div style="margin-top: auto; display: flex; flex-direction: column; padding-top: var(--space-3); border-top: 1px solid var(--line);">
+    <x-import component-from-global-scope="AgentenBoard.TokenMeter" used="{{used}}" limit="{{limit}}" label="5h-Fenster" note="Neues Fenster um 19:40"></x-import>
+  </div>
+  <div style="display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2);">
+    <x-import component-from-global-scope="AgentenBoard.AgentAvatar" role="human" initials="SC"></x-import>
+    <span class="small" style="flex-grow: 1;">Sven Ciesla</span>
+    <x-import component-from-global-scope="AgentenBoard.ThemeToggle" compact="{{yes}}" apply="{{no}}"></x-import>
+  </div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["board","chat","questions","docs","usage","settings","machines","projects"],"default":"board"},"$preview":{"width":256,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const active = this.props.active ?? 'board';
+    const mark = (x) => ({ ...x, bg: x.id === active ? 'var(--surface-hover)' : 'transparent', fg: x.id === active ? 'var(--ink)' : 'var(--ink-muted)' });
+    return {
+      yes: true, no: false, used: 312000, limit: 400000,
+      items: [
+        { id: 'board', label: 'Board', icon: 'board', href: '/Main.dc.html' },
+        { id: 'chat', label: 'Orchestrator', icon: 'message', href: '/Chat.dc.html' },
+        { id: 'questions', label: 'Rückfragen', icon: 'help', href: '/Question.dc.html', count: '2' },
+        { id: 'docs', label: 'Dokumentation', icon: 'file', href: '/Docs.dc.html' },
+        { id: 'usage', label: 'Tokens', icon: 'coins', href: '/Usage.dc.html' },
+        { id: 'settings', label: 'Einstellungen', icon: 'settings', href: '/Settings.dc.html' }
+      ].map(mark),
+      global: [
+        { id: 'projects', label: 'Projekte', icon: 'folder', href: '/Projects.dc.html' },
+        { id: 'machines', label: 'Rechner', icon: 'monitor', href: '/Machines.dc.html' }
+      ].map(mark)
+    };
+  }
+}
+</script>
+</body>
+</html>

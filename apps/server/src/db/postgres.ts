@@ -4,6 +4,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import * as schema from './schema';
 import { MIGRATIONS_FOLDER, type Db } from './db';
 import { applyReviewerColumn } from './reviewer-column';
+import { applyDesignColumns } from './design-columns';
 
 /** Production database: node-postgres pool, migrations applied on start (F-51). */
 export async function connectPostgres(url: string): Promise<Db> {
@@ -11,5 +12,6 @@ export async function connectPostgres(url: string): Promise<Db> {
   const db = drizzle(pool, { schema });
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   await applyReviewerColumn(db as unknown as Db);
+  await applyDesignColumns(db as unknown as Db);
   return db as unknown as Db;
 }

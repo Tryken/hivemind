@@ -63,6 +63,101 @@ describe('board.report_progress (HIVE-51)', () => {
   });
 });
 
+describe('orchestrator ticket tools (HIVE-32)', () => {
+  const row = (projectId: string) => ({
+    ticket: { id: 't1', projectId, number: 32 },
+    project: { key: 'HM' },
+  });
+  const detail = {
+    ticket: {
+      title: 'T',
+      columnId: 'c1',
+      priority: 2,
+      storyPoints: 3,
+      assignedRole: null,
+      commentCount: 2,
+      description: 'Text\n- [ ] eins\n- [x] zwei\nnoch Text',
+    },
+    comments: [
+      { authorName: 'A', body: 'alt' },
+      { authorName: 'B', body: 'neu' },
+    ],
+    attachments: [{ id: 'a1', fileName: 'bild.png' }],
+  };
+  const prep = (projectId = 'p1') => {
+    const s = setup('orchestrator');
+    s.board.projectById.mockResolvedValue({ key: 'HM' });
+    s.board.board.mockResolvedValue({ columns: [{ id: 'c1', name: 'Bereit' }], tickets: [] });
+    Object.assign(s.board, {
+      ticketByKey: vi.fn().mockResolvedValue(row(projectId)),
+      ticketDetail: vi.fn().mockResolvedValue(detail),
+      updateTicket: vi.fn().mockResolvedValue({ title: 'Neu' }),
+    });
+    return s as typeof s & { board: Record<string, ReturnType<typeof vi.fn>> };
+  };
+
+  it('returns a short summary with criteria, last comment and attachment references only', async () => {
+    const { svc } = prep();
+    const r = (await svc.handle('m', 'board.read_ticket', { runId: 'r1', ticket: 'HM-32' })) as Record<string, unknown>;
+    expect(r).toMatchObject({
+      key: 'HM-32',
+      column: 'Bereit',
+      acceptanceCriteria: ['- [ ] eins', '- [x] zwei'],
+      lastComment: { author: 'B', body: 'neu' },
+      attachments: { count: 1, items: [{ id: 'a1', name: 'bild.png' }] },
+    });
+    expect(r).not.toHaveProperty('comments');
+    expect(r).not.toHaveProperty('description');
+  });
+
+  it('returns the whole comment history with full=true', async () => {
+    const { svc } = prep();
+    const r = (await svc.handle('m', 'board.read_ticket', { runId: 'r1', ticket: 'HM-32', full: true })) as {
+      comments: unknown[];
+    };
+    expect(r.comments).toHaveLength(2);
+  });
+
+  it('hides tickets of other projects', async () => {
+    const { svc, board } = prep('other');
+    await expect(svc.handle('m', 'board.read_ticket', { runId: 'r1', ticket: 'HM-32' })).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(svc.handle('m', 'board.edit_ticket', { runId: 'r1', ticket: 'HM-32', title: 'x' })).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(board.updateTicket).not.toHaveBeenCalled();
+  });
+
+  it('updates validated fields', async () => {
+    const { svc, board } = prep();
+    const r = await svc.handle('m', 'board.edit_ticket', { runId: 'r1', ticket: 'hm-32', title: 'Neu', priority: 1 });
+    expect(board.updateTicket).toHaveBeenCalledWith('HM-32', { title: 'Neu', priority: 1 });
+    expect(r).toMatchObject({ ok: true, changed: ['title', 'priority'] });
+  });
+
+  it('rejects empty and invalid changes with a message', async () => {
+    const { svc, board } = prep();
+    await expect(svc.handle('m', 'board.edit_ticket', { runId: 'r1', ticket: 'HM-32' })).rejects.toThrow(
+      /Nichts zu ändern/,
+    );
+    await expect(
+      svc.handle('m', 'board.edit_ticket', { runId: 'r1', ticket: 'HM-32', storyPoints: 4 }),
+    ).rejects.toThrow(BadRequestException);
+    expect(board.updateTicket).not.toHaveBeenCalled();
+  });
+
+  it('keeps both tools away from developers', async () => {
+    const { svc } = setup('developer');
+    await expect(svc.handle('m', 'board.read_ticket', { runId: 'r1', ticket: 'HM-1' })).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(svc.handle('m', 'board.edit_ticket', { runId: 'r1', ticket: 'HM-1', title: 'x' })).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+});
+
 describe('orchestrator doc tools', () => {
   it('searches only the project of the run and never loads the board', async () => {
     const { svc, docs, board } = setup('orchestrator', 'p2');

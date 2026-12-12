@@ -25,12 +25,13 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, MessageSquare, MoreHorizontal, Plus, Settings, Trash2 } from 'lucide-react';
+import { Archive, BookOpen, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
 import type { AgentRun, Board, Column, Ticket } from '@ab/shared';
 import { boardApi, keys, useBoard, useCreateTicket, useLoadMore, useMoveTicket } from '../api/board';
 import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
 import { MoveItems, Popup } from '../components/MoveMenu';
+import { PauseAllButton } from '../components/PauseAllButton';
 import { dropTarget, hiddenIn, ticketsIn } from '../board/logic';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
@@ -486,9 +487,6 @@ export function BoardPage() {
         <div className="flex items-baseline gap-3 px-4 pt-4">
           <h1 className="title m-0">{data.project.name}</h1>
           <span className="mono text-ink-muted">{data.project.key}</span>
-          {data.project.paused && (
-            <span className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">Pausiert</span>
-          )}
           {queue.data?.pausedUntil && (
             <span role="status" className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">
               5h-Limit erreicht · Agenten warten bis{' '}
@@ -496,6 +494,7 @@ export function BoardPage() {
             </span>
           )}
           <span className="flex-1" />
+          <PauseAllButton projectKey={data.project.key} paused={data.project.paused} pausedAt={data.project.pausedAt} />
           <Link
             to={`/p/${data.project.key}/chat`}
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
@@ -513,6 +512,12 @@ export function BoardPage() {
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
           >
             <BookOpen size={14} /> Docs
+          </Link>
+          <Link
+            to={`/p/${data.project.key}/design`}
+            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
+          >
+            <Palette size={14} /> Design
           </Link>
           <Link
             to={`/p/${data.project.key}/settings`}
@@ -553,6 +558,7 @@ export function BoardPage() {
             ticketKey={ticketKey}
             board={data}
             onClose={() => navigate(`/p/${data.project.key}`)}
+            onOpen={(key) => navigate(`/p/${data.project.key}/t/${key}`)}
           />
         )}
       </AnimatePresence>

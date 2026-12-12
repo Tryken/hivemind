@@ -48,7 +48,24 @@ export const DocToolSchemas = {
   }),
 } as const;
 
-export const DocHitSchema = z.object({
+/** HIVE-58: files the machine read from the repo (answer of the server → machine command `docs.collect`). */
+export const DocsCollectResultSchema = z.object({
+  files: z.array(z.object({ path: z.string().min(1).max(300), content: z.string().max(400_000) })).max(2000),
+  skipped: z.number().int().min(0).default(0),
+});
+export type DocsCollectResult = z.infer<typeof DocsCollectResultSchema>;
+
+/** HIVE-58: progress of the one-off docs rebuild (tickets, then repo docs from the machine). */
+export interface DocsRebuildState {
+  status: 'idle' | 'running' | 'done' | 'failed';
+  done: number;
+  total: number;
+  error?: string;
+  /** repo docs: `waiting` = the project's machine is offline */
+  repo: { status: 'idle' | 'skipped' | 'waiting' | 'running' | 'done' | 'failed'; done: number; total: number };
+}
+
+export const DocHitSchema =z.object({
   id: z.string(),
   kind: z.enum(DOC_NODE_KINDS),
   title: z.string(),
@@ -80,6 +97,15 @@ export const DecisionsResultSchema = z.object({
   items: z.array(DecisionItemSchema),
 });
 export type DecisionsResult = z.infer<typeof DecisionsResultSchema>;
+
+/** HIVE-58: doc entry built from a finished ticket (links to the ticket by key). */
+export const TicketDocItemSchema = z.object({ key: z.string(), title: z.string(), summary: z.string() });
+export type TicketDocItem = z.infer<typeof TicketDocItemSchema>;
+export const TicketDocsResultSchema = z.object({
+  state: z.enum(['ok', 'empty', 'unavailable']),
+  items: z.array(TicketDocItemSchema),
+});
+export type TicketDocsResult = z.infer<typeof TicketDocsResultSchema>;
 
 /**
  * Search response. `stub: true` marks the placeholder implementation (hits always empty).

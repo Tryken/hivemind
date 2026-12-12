@@ -128,7 +128,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 
 const STATUS: Record<AgentState, [string, string]> = {
   working: ['Arbeitet', 'text-run'],
-  waiting: ['Rückfrage', 'text-wait'],
+  waiting: ['Wartet auf Entscheidung', 'text-wait'],
   idle: ['In Warteschlange', 'text-ink-muted'],
   paused: ['Pausiert', 'text-ink-muted'],
   done: ['Fertig', 'text-done'],
@@ -187,6 +187,7 @@ const ROLE: Record<AgentRole, [string, string, string]> = {
   consultant: ['C', 'Consultant', 'bg-wait-soft text-wait'],
   developer: ['E', 'Entwickler', 'bg-run-soft text-run'],
   reviewer: ['R', 'Reviewer', 'bg-accent-soft text-accent'],
+  designer: ['D', 'Designer', 'bg-accent-soft text-accent'],
   human: ['Du', 'Du', 'bg-ink text-bg'],
 };
 export function AgentAvatar({ role, initials, small }: { role: AgentRole; initials?: string; small?: boolean }) {

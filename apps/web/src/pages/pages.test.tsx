@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Board, TicketDetail } from '@ab/shared';
 import { mockApi, renderAt, status } from '../test-utils';
 import { ProjectsPage } from './ProjectsPage';
@@ -440,10 +440,62 @@ describe('App routing and auth', () => {
     fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Anmelden' }));
     expect(await screen.findByText('Server nicht erreichbar')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sicherheit' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Sicherheit' }));
     expect(await screen.findByText('Zwei-Faktor-Anmeldung')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sicherheit' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Projekte' }).getAttribute('aria-current')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }));
     expect(await screen.findByRole('button', { name: 'Anmelden' })).toBeTruthy();
+  });
+
+  describe('sidebar', () => {
+    const signedIn = () =>
+      mockApi({
+        'GET /auth/me': () => ({ username: 'sven', totpEnabled: false }),
+        'GET /projects': () => [],
+        'GET /notifications': () => [],
+        'GET /health': () => ({ status: 'ok', version: '1.0.0', uptimeSeconds: 1 }),
+        'GET /queue': () => ({ pausedUntil: null, running: 1, queued: 2 }),
+      });
+
+    it('disables project entries without a project and enables them inside one', async () => {
+      signedIn();
+      renderAt(<App />, '/');
+      const nav = await screen.findByRole('navigation', { name: 'Hauptnavigation' });
+      expect(nav).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Projekte' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.queryByRole('link', { name: 'Chat' })).toBeNull();
+      expect(screen.getByText('Chat').closest('[aria-disabled="true"]')).toBeTruthy();
+      expect(await screen.findByText('1 laufen, 2 wartend')).toBeTruthy();
+    });
+
+    it('marks the current project route and collapses with aria-expanded', async () => {
+      localStorage.removeItem('hivemind.sidebarCollapsed');
+      signedIn();
+      mockApi({
+        'GET /auth/me': () => ({ username: 'sven', totpEnabled: false }),
+        'GET /projects': () => [],
+        'GET /notifications': () => [],
+        'GET /health': () => ({ status: 'ok', version: '1.0.0', uptimeSeconds: 1 }),
+        'GET /queue': () => ({ pausedUntil: null, running: 0, queued: 0 }),
+        'GET /projects/HIVE/board': () => status(404),
+      });
+      renderAt(<App />, '/p/HIVE/chat');
+      const chat = await screen.findByRole('link', { name: 'Chat' });
+      expect(chat.getAttribute('aria-current')).toBe('page');
+      const nav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
+      expect(within(nav).getByRole('link', { name: 'Board' }).getAttribute('aria-current')).toBeNull();
+      const toggle = screen.getByRole('button', { name: 'Seitenleiste einklappen' });
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(toggle.getAttribute('aria-controls')).toBe('hauptnavigation');
+      fireEvent.click(toggle);
+      const open = screen.getByRole('button', { name: 'Seitenleiste ausklappen' });
+      expect(open.getAttribute('aria-expanded')).toBe('false');
+      expect(localStorage.getItem('hivemind.sidebarCollapsed')).toBe('true');
+      expect(screen.getByRole('link', { name: 'Chat' }).getAttribute('title')).toBe('Chat');
+      fireEvent.click(open);
+      expect(localStorage.getItem('hivemind.sidebarCollapsed')).toBe('false');
+    });
   });
 
   it('reports an unreachable server on login', async () => {

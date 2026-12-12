@@ -1,4 +1,14 @@
-import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
+import {
+  BUDGET_QUESTION_ID,
+  budgetDecision,
+  ticketTokenBudget,
+  type Board,
+  type Checkpoint,
+  type ChatMessage,
+  type Comment,
+  type RunnableRole,
+  type RunRole,
+} from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
@@ -8,16 +18,18 @@ import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } f
 const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
 
 /** HIVE-53: the CodeGraph MCP offers one tool, `mcp__codegraph__codegraph_explore`; agents skipped it before. */
-const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns the verbatim source of the relevant symbols plus callers, so you need no separate Read for them. Use Grep/Glob/Read only for what it did not return (configs, docs).`;
+const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns verbatim source of the relevant symbols, so you need no separate Read for them. Always pass maxFiles of 3 or less and name few symbols; call again for details. Use Grep/Read only for what it did not return (configs, docs).
+- Comments: always fill "summary" (one line, max 160 chars); older comments reach later runs only as that line (get_comment loads one in full).`;
 
 const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
-1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Glob/Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
-2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. Markdown, German.
+1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
+2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
-5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
+5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
+6. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,
@@ -27,12 +39,14 @@ Rules:
 ${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
-- While working, test narrowly: "pnpm --filter <package> test <file>". Run the full checks (lint, typecheck, test:cov) once at the end.
+- While working, test narrowly: "pnpm --filter <package> test <file>". Do not run the full checks (coverage, lint, typecheck): the reviewer does that once with "pnpm verify". Only lint/typecheck your package if you are unsure.
 - Test, lint, build and install output is condensed to a summary plus failures. Don't rerun a command to see more; narrow it instead.
 {{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
+- For every decision you add to docs/decisions.md, also call record_decision (title, short summary of what and why, symbols = code paths/symbols it touches, affects = feature names such as F-21, supersedes = id of an older decision if it replaces one). One call per decision, before you move the ticket to "Review".
+- You may not change design files (design/, packages/ui/src/); writes are rejected. Design questions or needed design changes go to the designer first: comment in German what you need, then move_status to "Design" and stop. Only real product decisions go to the human via ask_user.
 - Blocked by a product decision: ask_user once and stop immediately.
 - A command is blocked (e.g. pnpm add): call request_permission(command, reason) once and stop immediately. Chained/redirected commands and git push cannot be approved. If denied, continue without the command.
 - When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
@@ -41,13 +55,24 @@ ${PROGRESS_RULE}`,
 {{BASH}}
 Steps:
 1. Read the ticket (below) and run "git diff origin/{{BASE}}...HEAD" (git fetch origin first). Check the diff against every acceptance criterion and the project rules. Read only the code you need. You cannot edit files.
-2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run "pnpm test:cov", then lint, then typecheck, one after another (never in parallel). Anything red or below the coverage thresholds is a defect.
+2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run exactly once "pnpm verify" (tests with coverage, lint, typecheck in one command); never run them separately or twice. Anything red or below the coverage thresholds is a defect.
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
 Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
+  designer: `You are the Designer agent of a Kanban board. You design one ticket in the current git worktree (its own branch). You are the only agent that may change design files (design/ and packages/ui/src/); all other paths are rejected.
+Rules:
+- Explore with CodeGraph first (codegraph_explore); only then Glob/Grep/Read. Follow the design tokens, no raw hex/px.
+{{BASH}}
+- Commit with message "<TICKET>: <summary>". Never touch other branches.
+{{MERGE}}
+- Attach a before and an after image of the changed page with attach_file (name them "vorher" and "nachher") so the human can compare them side by side.
+- Questions from the developer about design: answer them in a German comment. Only real product decisions go to the human via ask_user (stop immediately after).
+- When done: comment in German (what changed, what to check), then move_status to "Freigabe". The human approves (ticket goes on to the developer) or asks for changes (ticket comes back to you with a comment).
+${CODEGRAPH_RULE}
+${PROGRESS_RULE}`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
@@ -64,7 +89,7 @@ const PUSH_RULE = (branch: string) =>
 - Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
 
 const BASH_RULE =
-  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write.';
+  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';
 
 export function systemPrompt(
   role: RunRole,
@@ -83,6 +108,21 @@ export function systemPrompt(
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[gekürzt]` : s);
 
+/** HIVE-60: how many of the newest agent comments stay in full */
+export const FULL_AGENT_COMMENTS = 4;
+type Thin = { id: string; authorRole: string; body: string; summary?: string | null };
+/** user comments are never shortened; only the newest agent comments stay in full */
+export function fullCommentIds(list: Thin[]): Set<string> {
+  const keep = new Set<string>();
+  let agents = 0;
+  for (const c of [...list].reverse()) {
+    if (c.authorRole === 'human' || agents++ < FULL_AGENT_COMMENTS) keep.add(c.id);
+  }
+  return keep;
+}
+export const summaryOf = (c: Thin): string =>
+  (c.summary || c.body.split('\n').find((l) => l.trim()) || '').slice(0, 160);
+
 export function taskPrompt(input: {
   projectName: string;
   projectDoc: string;
@@ -94,10 +134,17 @@ export function taskPrompt(input: {
   /** HIVE-23: the previous run was cut off and left a checkpoint */
   baseBranch?: string;
 }): string {
-  const recent = input.comments.slice(-12);
+  const recent = input.comments.slice(-30);
   const interrupted = recent.some((c) => c.body.startsWith(HANDOVER_MARKER));
+  const full = fullCommentIds(recent);
   const thread = recent.length
-    ? recent.map((c) => `[${c.authorName}] ${clip(c.body, 1500)}`).join('\n\n')
+    ? recent
+        .map((c) =>
+          full.has(c.id)
+            ? `[${c.authorName}] ${c.authorRole === 'human' ? c.body : clip(c.body, 1500)}`
+            : `[${c.authorName}, Kurzfassung, id ${c.id}] ${summaryOf(c)}`,
+        )
+        .join('\n\n')
     : '(keine Kommentare)';
   return [
     `# Projekt: ${input.projectName}`,
@@ -115,6 +162,25 @@ export function taskPrompt(input: {
   ].join('\n\n');
 }
 
+/**
+ * HIVE-25: budget of a run. The newest answered budget question ("weitermachen") raises it to the chosen value;
+ * otherwise explicit role limit, else story points, else none.
+ */
+export function runBudget(
+  maxTokensPerTicket: number,
+  storyPoints: number | null,
+  comments: Pick<Comment, 'question' | 'answers' | 'authorRole'>[],
+  role: RunnableRole,
+): number | undefined {
+  for (const c of [...comments].reverse()) {
+    // the raised budget belongs to the role that was stopped
+    if (c.authorRole !== role || c.question?.questions[0]?.id !== BUDGET_QUESTION_ID || !c.answers) continue;
+    const d = budgetDecision(c.answers);
+    if (d && 'budget' in d) return d.budget;
+  }
+  return ticketTokenBudget(maxTokensPerTicket, storyPoints) ?? undefined;
+}
+
 /** First line of the hand-over comment; also how the next run's prompt recognises an interrupted run */
 export const HANDOVER_MARKER = 'Übergabe:';
 
@@ -123,12 +189,15 @@ const REASON: Record<string, string> = {
   failed: 'Der Lauf ist fehlgeschlagen.',
   waiting: 'Der Lauf wartet auf eine Antwort.',
   limited: 'Das 5-Stunden-Limit wurde erreicht.',
+  budget: 'Der Lauf wurde wegen des Token-Budgets gestoppt.',
 };
 
 /** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
-export function handoverComment(status: string, error: string | undefined, cp: Checkpoint): string {
-  const lines = [`${HANDOVER_MARKER} ${REASON[status] ?? 'Der Lauf wurde unterbrochen.'}`];
+export function handoverComment(status: string, error: string | undefined, cp: Checkpoint, byUser = false): string {
+  const reason = byUser && status === 'stopped' ? 'Der Lauf wurde angehalten (Alle anhalten).' : REASON[status];
+  const lines = [`${HANDOVER_MARKER} ${reason ?? 'Der Lauf wurde unterbrochen.'}`];
   if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
+  if (status === 'budget' && error) lines.push(error.slice(0, 300));
   const files = cp.files.slice(0, 15);
   lines.push(
     files.length

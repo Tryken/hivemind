@@ -3,13 +3,15 @@ import { motion } from 'framer-motion';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
-import { attachmentUrl, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
+import { Link } from 'react-router-dom';
+import { attachmentUrl, linkDesignRefs, STORY_POINTS, type Attachment, type Board } from '@ab/shared';
 import {
   useAddComment,
   useDeleteTicket,
   useLoadOlderComments,
   useMoveTicket,
   useTicket,
+  useUnsplitTicket,
   useUpdateTicket,
   useUpload,
 } from '../api/board';
@@ -36,6 +38,34 @@ const size = (b: number) =>
       ? `${Math.round(b / 1024)} KB`
       : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
 const isImage = (a: Attachment) => /^image\/(png|jpeg|gif|webp)$/.test(a.mimeType);
+
+/** HIVE-34: the designer attaches images named "vorher" and "nachher"; the newest of each is shown side by side. */
+export function pickBeforeAfter(list: Attachment[]): { before: Attachment; after: Attachment } | null {
+  const last = (word: string) => [...list].reverse().find((a) => isImage(a) && a.fileName.toLowerCase().includes(word));
+  const before = last('vorher');
+  const after = last('nachher');
+  return before && after ? { before, after } : null;
+}
+
+function BeforeAfter({ list }: { list: Attachment[] }) {
+  const pair = pickBeforeAfter(list);
+  if (!pair) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Vorher und nachher">
+      <h2 className="heading m-0">Vorher / Nachher</h2>
+      <div className="grid grid-cols-2 gap-2">
+        {([['Vorher', pair.before], ['Nachher', pair.after]] as const).map(([label, a]) => (
+          <figure key={a.id} className="m-0 flex flex-col gap-1">
+            <figcaption className="small text-ink-muted">{label}</figcaption>
+            <a href={attachmentUrl(a)} target="_blank" rel="noreferrer">
+              <img src={attachmentUrl(a)} alt={`${label}: ${a.fileName}`} loading="lazy" className="w-full rounded-md border border-line" />
+            </a>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[] }) {
   const upload = useUpload(ticketKey);
@@ -104,17 +134,44 @@ function Attachments({ ticketKey, list }: { ticketKey: string; list: Attachment[
 
 const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 
-export function MarkdownView({ source }: { source: string }) {
+/** HIVE-33: with `ticketKey`, "Design: P-02" becomes a link to the project's design page. */
+export function MarkdownView({ source, ticketKey }: { source: string; ticketKey?: string }) {
+  const text = ticketKey ? linkDesignRefs(source, ticketKey.split('-')[0]!) : source;
   return (
     <div className="ab-md">
-      <Markdown remarkPlugins={[remarkGfm]}>{source}</Markdown>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) =>
+            href?.startsWith('/p/') ? (
+              <Link to={href}>{children}</Link>
+            ) : (
+              <a href={href} target="_blank" rel="noreferrer noopener">
+                {children}
+              </a>
+            ),
+        }}
+      >
+        {text}
+      </Markdown>
     </div>
   );
 }
 
 /** P-02: ticket detail beside the board. Opens instantly from cache when prefetched on hover. */
-export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; board: Board; onClose: () => void }) {
+export function TicketPanel({
+  ticketKey,
+  board,
+  onClose,
+  onOpen,
+}: {
+  ticketKey: string;
+  board: Board;
+  onClose: () => void;
+  onOpen?: (key: string) => void;
+}) {
   const detail = useTicket(ticketKey);
+  const unsplit = useUnsplitTicket(ticketKey);
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
   const answer = useAnswer(ticketKey);
@@ -274,6 +331,58 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
               ),
             )}
 
+          {detail.data.parentKey && (
+            <p className="small m-0 text-ink-muted">
+              Unter-Ticket von{' '}
+              <button
+                type="button"
+                className="mono cursor-pointer border-0 bg-transparent p-0 text-ink underline"
+                onClick={() => onOpen?.(detail.data.parentKey!)}
+              >
+                {detail.data.parentKey}
+              </button>
+            </p>
+          )}
+
+          {(detail.data.children?.length ?? 0) > 0 && (
+            <section className="flex flex-col gap-2" aria-label="Unter-Tickets">
+              <div className="flex items-center justify-between">
+                <h2 className="heading m-0">Unter-Tickets</h2>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={unsplit.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Aufteilung von ${t.key} lösen? Die Unter-Tickets bleiben als normale Tickets bestehen.`,
+                      )
+                    )
+                      unsplit.mutate();
+                  }}
+                >
+                  Aufteilung lösen
+                </Button>
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {detail.data.children!.map((c) => (
+                  <li key={c.key}>
+                    <button
+                      type="button"
+                      onClick={() => onOpen?.(c.key)}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-line bg-surface px-2 py-1 text-left text-[13px] text-ink hover:border-control-border"
+                    >
+                      <span className="mono text-ink-muted">{c.key}</span>
+                      <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                      <span className="text-ink-muted">{c.columnName}</span>
+                      <span className="text-ink-muted">{c.storyPoints ?? '–'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <AgentRuns ticketId={t.id} ticketKey={t.key} />
 
           <section className="flex flex-col gap-2">
@@ -319,12 +428,13 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
                 </div>
               </div>
             ) : t.description ? (
-              <MarkdownView source={t.description} />
+              <MarkdownView source={t.description} ticketKey={t.key} />
             ) : (
               <p className="small m-0 text-ink-muted">Noch keine Beschreibung. Markdown wird unterstützt.</p>
             )}
           </section>
 
+          <BeforeAfter list={detail.data.attachments} />
           <Attachments ticketKey={t.key} list={detail.data.attachments} />
 
           <section className="flex flex-col gap-3">
@@ -371,7 +481,7 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
                   ) : c.question ? (
                     <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
                   ) : (
-                    <MarkdownView source={c.body} />
+                    <MarkdownView source={c.body} ticketKey={t.key} />
                   )}
                 </div>
               </motion.div>
