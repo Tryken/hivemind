@@ -65,17 +65,21 @@ describe('MachinesGateway (timing)', () => {
         ? new Promise((r) => (finish = r))
         : method === 'bad'
           ? Promise.reject('nein')
-          : Promise.resolve(42),
+          : method === 'boom'
+            ? Promise.reject(new Error('kaputt'))
+            : Promise.resolve(42),
     );
     release({ id: 'm1', name: 'PC' });
     await done;
     client.emit('message', JSON.stringify({ id: 'a', type: 'request', payload: { method: 'ok' } }));
     client.emit('message', JSON.stringify({ id: 'b', type: 'request', payload: { method: 'bad' } }));
+    client.emit('message', JSON.stringify({ id: 'e', type: 'request', payload: { method: 'boom' } }));
     await new Promise((r) => setTimeout(r, 0));
     const replies = client.sent.map((d) => JSON.parse(d)).filter((m) => m.type === 'response');
     expect(replies.map((r) => r.payload)).toEqual([
       { ok: true, result: 42 },
       { ok: false, error: { code: 'request_failed', message: 'nein' } },
+      { ok: false, error: { code: 'request_failed', message: 'kaputt' } },
     ]);
     client.emit('message', JSON.stringify({ id: 'c', type: 'request', payload: { method: 'slow' } }));
     client.readyState = 3;

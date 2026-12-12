@@ -100,10 +100,6 @@ export class MachinesService {
     return this.publish(row);
   }
 
-  async rename(id: string, name: string): Promise<Machine> {
-    return this.update(id, { name });
-  }
-
   /** Rename and/or switch token distribution; a changed switch is pushed to the app right away. */
   async update(id: string, input: UpdateMachineInput): Promise<Machine> {
     const set: Partial<Pick<Row, 'name' | 'claudeTokenEnabled'>> = {};

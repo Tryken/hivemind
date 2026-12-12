@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { MACHINE_TOKEN_PREFIX, TUNNEL_CLOSE, type Machine } from '@ab/shared';
@@ -232,6 +232,11 @@ describe('machines', () => {
     expect(await svc.tokenFor({ revokedAt: null, claudeTokenEnabled: false })).toBeNull();
     expect(await svc.tokenFor({ revokedAt: null, claudeTokenEnabled: true })).toBe(secret);
     await expect(svc.pushToken('00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined();
+    // online link without a machine row (deleted meanwhile): nothing is sent
+    const ghost = { send: vi.fn(), close: vi.fn() };
+    svc.hub.attach('00000000-0000-4000-8000-000000000001', ghost);
+    await svc.pushToken('00000000-0000-4000-8000-000000000001');
+    expect(ghost.send).not.toHaveBeenCalled();
     expect(await (await connect(token('i'))).closed).toBe(TUNNEL_CLOSE.unauthorized);
     expect(await (await connect(token('k'))).closed).toBe(TUNNEL_CLOSE.unauthorized);
     expect(JSON.stringify(gotOff)).not.toContain(secret);
