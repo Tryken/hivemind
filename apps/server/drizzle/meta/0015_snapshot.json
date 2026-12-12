@@ -1,9 +1,5 @@
 {
-<<<<<<< HEAD
-  "id": "76c104e1-106c-4aef-bc9d-1e6f28dda8ac",
-=======
   "id": "7b1e93db-a4c8-455b-aaf8-1aa0bdbdc0a3",
->>>>>>> origin/dev
   "prevId": "44eaa3ba-1228-4ed5-ac91-c7c7ab80afd0",
   "version": "7",
   "dialect": "postgresql",
@@ -610,16 +606,6 @@
           "primaryKey": false,
           "notNull": false
         },
-<<<<<<< HEAD
-        "claude_token_enabled": {
-          "name": "claude_token_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-=======
->>>>>>> origin/dev
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1637,12 +1623,8 @@
         "consultant",
         "developer",
         "human",
-<<<<<<< HEAD
-        "reviewer"
-=======
         "reviewer",
         "designer"
->>>>>>> origin/dev
       ]
     },
     "public.run_status": {

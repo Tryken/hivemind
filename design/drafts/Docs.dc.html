@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Dokumentation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+.hm-tree a{color:var(--ink-muted);text-decoration:none}
+.hm-tree a:hover{color:var(--ink);background:var(--surface-hover)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="docs" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-wrap: wrap; align-content: stretch;">
+    <nav class="hm-tree" aria-label="Doku-Graph" style="flex: 1 1 220px; max-width: 260px; border-right: 1px solid var(--line); padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-4);">
+      <x-import component-from-global-scope="AgentenBoard.Input" icon="search" placeholder="Doku durchsuchen"></x-import>
+      <div style="display: flex; flex-direction: column; gap: 2px;">
+        <div class="caption" style="padding: 0 var(--space-2) var(--space-1); color: var(--ink-muted);">Projektdoku</div>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);">Überblick</a>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);">Architektur</a>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px;">
+        <div class="caption" style="padding: 0 var(--space-2) var(--space-1); color: var(--ink-muted);">Entscheidungen</div>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md); background: var(--surface-hover); color: var(--ink);"><span class="mono">ADR-7</span> Token nur als Hash</a>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);"><span class="mono">ADR-6</span> Fastify statt Express</a>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);"><span class="mono">ADR-5</span> PGlite in Tests</a>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px;">
+        <div class="caption" style="padding: 0 var(--space-2) var(--space-1); color: var(--ink-muted);">Module</div>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);">machines</a>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);">auth</a>
+        <a href="#" class="small" style="padding: 6px var(--space-2); border-radius: var(--radius-md);">board</a>
+      </div>
+    </nav>
+
+    <article style="flex: 999 1 480px; min-width: 0; padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-4); max-width: 760px;">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);">
+        <x-import component-from-global-scope="AgentenBoard.Badge" tone="done" icon="check" size="sm">Angenommen</x-import>
+        <span class="small" style="color: var(--ink-muted);">vom Entwickler in HM-14 · heute 17:12</span>
+      </div>
+      <h1 class="title" style="margin: 0;"><span class="mono" style="font-size: 16px; color: var(--ink-muted);">ADR-7</span> Rechner-Token nur als Hash speichern</h1>
+      <div class="ab-md body" style="display: flex; flex-direction: column; gap: var(--space-3); color: var(--ink);">
+        <div class="heading">Kontext</div>
+        <p style="margin: 0;">Die Tray-App verbindet sich mit einem langen Token. Wer die Datenbank liest, darf damit keinen Rechner übernehmen können.</p>
+        <div class="heading">Entscheidung</div>
+        <p style="margin: 0;">Der Server speichert nur SHA-256 des Tokens und vergleicht in konstanter Zeit. Das Token wird beim Anlegen einmal angezeigt. In der App liegt es im Schlüsselbund des Betriebssystems.</p>
+        <div class="heading">Folgen</div>
+        <p style="margin: 0;">Ein verlorenes Token lässt sich nicht wiederherstellen, nur neu erzeugen. Der alte Rechner wird dabei getrennt.</p>
+      </div>
+    </article>
+
+    <aside aria-label="Verknüpfungen" style="flex: 1 1 260px; max-width: 300px; padding: var(--space-6) var(--space-4); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3);">
+      <div class="heading">Im Graph verknüpft</div>
+      <sc-for list="{{links}}" as="l" hint-placeholder-count="5">
+        <div style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line);">
+          <x-import component-from-global-scope="AgentenBoard.Icon" name="{{l.icon}}"></x-import>
+          <div style="flex-grow: 1; min-width: 0;">
+            <div class="mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{l.name}}</div>
+            <div class="caption" style="color: var(--ink-muted);">{{l.rel}}</div>
+          </div>
+        </div>
+      </sc-for>
+      <p class="small" style="margin: 0; color: var(--ink-muted);">Agenten lesen nur die Knoten, die ihr Ticket betreffen. So bleibt ihr Kontext klein.</p>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      links: [
+        { icon: 'board', name: 'HM-14', rel: 'entstanden in' },
+        { icon: 'folder', name: 'machines', rel: 'gilt für Modul' },
+        { icon: 'file', name: 'machine-tokens.ts', rel: 'umgesetzt in' },
+        { icon: 'file', name: 'tunnel.gateway.ts', rel: 'umgesetzt in' },
+        { icon: 'clip', name: 'ADR-3 Verschlüsselung', rel: 'baut auf' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

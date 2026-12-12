@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Projekteinstellungen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="settings" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-5);">
+    <div>
+      <div class="small" style="color: var(--ink-muted);">Hivemind</div>
+      <h1 class="display" style="margin: 0;">Einstellungen</h1>
+    </div>
+    <x-import component-from-global-scope="AgentenBoard.Tabs" items="{{tabs}}" value="agents"></x-import>
+
+    <div style="display: flex; flex-wrap: wrap; gap: var(--space-6); align-items: flex-start;">
+      <section aria-label="Agenten" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3);">
+        <sc-for list="{{agents}}" as="a" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--surface);">
+            <div style="display: flex; align-items: center; gap: var(--space-3);">
+              <x-import component-from-global-scope="AgentenBoard.AgentAvatar" role="{{a.role}}"></x-import>
+              <div style="flex-grow: 1;">
+                <div class="heading">{{a.name}}</div>
+                <div class="small" style="color: var(--ink-muted);">{{a.desc}}</div>
+              </div>
+              <x-import component-from-global-scope="AgentenBoard.Switch" label="Aktiv" default-checked="{{yes}}"></x-import>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3);">
+              <x-import component-from-global-scope="AgentenBoard.Select" label="Modell" options="{{a.models}}"></x-import>
+              <x-import component-from-global-scope="AgentenBoard.Select" label="Läuft auf" options="{{a.where}}"></x-import>
+              <x-import component-from-global-scope="AgentenBoard.Select" label="Startet in Spalte" options="{{a.cols}}"></x-import>
+            </div>
+          </div>
+        </sc-for>
+        <p class="small" style="margin: 0; color: var(--ink-muted);">Alles hier steht auch in <span class="mono">.hivemind/agents.yaml</span> im Repository. Änderungen auf beiden Seiten werden abgeglichen.</p>
+      </section>
+
+      <aside aria-label="Limits" style="flex: 1 1 300px; max-width: 360px; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-lg); background: var(--surface-sunken);">
+        <div class="heading">Warteschlange und Limits</div>
+        <x-import component-from-global-scope="AgentenBoard.Select" label="Parallele Agenten" hint="Mehr Agenten verbrauchen das 5h-Fenster schneller." options="{{parallel}}"></x-import>
+        <x-import component-from-global-scope="AgentenBoard.Switch" label="Beim 5h-Limit pausieren und danach fortsetzen" default-checked="{{yes}}"></x-import>
+        <x-import component-from-global-scope="AgentenBoard.Switch" label="Projekt pausieren"></x-import>
+        <x-import component-from-global-scope="AgentenBoard.Input" label="Token-Budget pro Storypunkt" default-value="12000"></x-import>
+        <div style="display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line);">
+          <div class="body-strong">Abrechnung</div>
+          <x-import component-from-global-scope="AgentenBoard.RadioGroup" name="billing" value="sub" options="{{billing}}"></x-import>
+        </div>
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="check">Speichern</x-import>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cols = ['Neu', 'Rückfrage', 'Bereit', 'In Arbeit'];
+    return {
+      theme: this.props.theme ?? 'dark',
+      yes: true,
+      tabs: [{ value: 'general', label: 'Allgemein' }, { value: 'agents', label: 'Agenten', count: 3 }, { value: 'columns', label: 'Spalten', count: 6 }, { value: 'doc', label: 'Projektdoku' }],
+      agents: [
+        { role: 'orchestrator', name: 'Orchestrator', desc: 'Chat, plant und verteilt Tickets', models: ['Opus', 'Sonnet'], where: ['Server (Setup-Token)', 'Werkstatt-PC'], cols: ['Keine'] },
+        { role: 'consultant', name: 'Consultant', desc: 'Verfeinert Stories, schätzt Punkte, stellt Rückfragen', models: ['Haiku', 'Sonnet'], where: ['Server (Setup-Token)', 'Werkstatt-PC'], cols: cols },
+        { role: 'developer', name: 'Entwickler', desc: 'Setzt um im Feature-Branch, testet, hängt Screenshots an', models: ['Sonnet', 'Opus'], where: ['Werkstatt-PC'], cols: cols.slice(2).concat(cols.slice(0, 2)) }
+      ],
+      parallel: ['2 gleichzeitig', '1 gleichzeitig', '3 gleichzeitig', '4 gleichzeitig'],
+      billing: [
+        { value: 'sub', label: 'Claude-Abo', description: 'Nutzt dein Abo über Claude Code auf dem Rechner' },
+        { value: 'api', label: 'API-Schlüssel', description: 'Abrechnung pro Token, eigener Schlüssel pro Projekt' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

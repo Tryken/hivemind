@@ -1,6 +1,7 @@
 import {
   BUDGET_QUESTION_ID,
   budgetDecision,
+  renderSystemPrompt,
   ticketTokenBudget,
   type Board,
   type Checkpoint,
@@ -39,6 +40,7 @@ Rules:
 ${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
+- Every turn re-reads the whole context: plan all changes to one file first and make them in ONE Edit (Write for bigger rewrites). Independent edits to different files go in parallel in the same turn. Do not grep to verify after an Edit; the Edit result is enough.
 - While working, test narrowly: "pnpm --filter <package> test <file>". Do not run the full checks (coverage, lint, typecheck): the reviewer does that once with "pnpm verify". Only lint/typecheck your package if you are unsure.
 - Test, lint, build and install output is condensed to a summary plus failures. Don't rerun a command to see more; narrow it instead.
 {{BASH}}
@@ -89,21 +91,23 @@ const PUSH_RULE = (branch: string) =>
 - Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
 
 const BASH_RULE =
-  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write.';
+  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';
+
+/** Role prompt without project rules; `{{BASE}}` stays, the app fills it after merging agents.yaml (HIVE-38). */
+export function systemPromptTemplate(role: RunRole, ticketBranch?: string): string {
+  return role === 'orchestrator'
+    ? ORCHESTRATOR_PROMPT
+    : ROLE_PROMPTS[role]
+        .replace('{{MERGE}}', ticketBranch ? PUSH_RULE(ticketBranch) : '- Never push.')
+        .replace('{{BASH}}', BASH_RULE);
+}
 
 export function systemPrompt(
   role: RunRole,
   extra: string,
   merge: { baseBranch: string; ticketBranch?: string } = { baseBranch: 'dev' },
 ): string {
-  const base =
-    role === 'orchestrator'
-      ? ORCHESTRATOR_PROMPT
-      : ROLE_PROMPTS[role]
-          .replace('{{MERGE}}', merge.ticketBranch ? PUSH_RULE(merge.ticketBranch) : '- Never push.')
-          .replace('{{BASH}}', BASH_RULE)
-          .replaceAll('{{BASE}}', merge.baseBranch);
-  return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
+  return renderSystemPrompt(systemPromptTemplate(role, merge.ticketBranch), merge.baseBranch, extra);
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[gekürzt]` : s);

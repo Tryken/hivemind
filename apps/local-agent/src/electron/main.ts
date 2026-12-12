@@ -111,7 +111,10 @@ function setState(next: ConnectionState) {
   const wasOnline = state === 'online';
   state = next;
   if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
-  if (next === 'online' && !wasOnline) setTimeout(syncAllDesigns, 500);
+  if (next === 'online' && !wasOnline) {
+    setTimeout(syncAllDesigns, 500);
+    reconcileRuns();
+  }
   refreshTray();
   win?.webContents.send('tunnel:state', state);
 }
@@ -188,6 +191,13 @@ const runner = new RunManager({
   },
 });
 
+/** HIVE-64: ends runs the server no longer knows as running here (on connect and every 60 s). */
+function reconcileRuns() {
+  if (state !== 'online') return;
+  runner.reconcile().catch(() => undefined);
+}
+setInterval(reconcileRuns, 60_000).unref();
+
 function startTunnel() {
   tunnel?.stop();
   tunnel = null;
@@ -221,6 +231,7 @@ function startTunnel() {
           autoUpdate: settings.autoUpdate,
           requireAutoUpdate: (params as { requireAutoUpdate?: boolean } | undefined)?.requireAutoUpdate !== false,
           runningAgents,
+          activeTickets: runner.activeTickets,
           current: app.getVersion(),
           check: async () => {
             const r = await autoUpdater.checkForUpdates();

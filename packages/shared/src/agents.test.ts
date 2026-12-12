@@ -11,8 +11,14 @@ import {
   ticketTokenBudget,
   BoardToolSchemas,
   commandPrefix,
+  isPersistentGrantable,
+  narrowLegacyCommands,
+  onceCommands,
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
+  configSources,
+  renderSystemPrompt,
+  resolveAgentConfig,
   permissionQuestion,
   ungrantableReason,
   ticketBranch,
@@ -67,7 +73,15 @@ describe('question answers', () => {
   it('derives the command start (program + subcommand)', () => {
     expect(commandPrefix('pnpm add zod -D')).toBe('pnpm add');
     expect(commandPrefix('  pnpm   exec playwright test ')).toBe('pnpm exec');
-    expect(commandPrefix('ls -la')).toBe('ls');
+    expect(commandPrefix('pnpm --filter @ab/local-agent add yaml')).toBe('pnpm --filter @ab/local-agent add');
+    expect(commandPrefix('pnpm --filter')).toBe('pnpm --filter');
+    expect(commandPrefix('pnpm run build --watch')).toBe('pnpm run build');
+    expect(commandPrefix('pnpm run')).toBe('pnpm run');
+    expect(commandPrefix('pnpm run -r')).toBe('pnpm run');
+    expect(commandPrefix('pnpm -r test')).toBe('pnpm -r test');
+    expect(commandPrefix('git checkout main')).toBe('git checkout');
+    expect(commandPrefix('node -e process.exit(1)')).toBe('node -e');
+    expect(commandPrefix('ls -la')).toBe('ls -la');
     expect(commandPrefix('make')).toBe('make');
     expect(commandPrefix('  ')).toBe('');
   });
@@ -81,8 +95,43 @@ describe('question answers', () => {
   it('builds the permission question with allow and deny', () => {
     const pq = permissionQuestion({ command: 'pnpm add zod', reason: 'Validierung' });
     expect(pq.title).toContain('pnpm add');
-    expect(pq.questions[0]!.options!.map((o) => o.value)).toEqual(['allow', 'deny']);
+    expect(pq.questions[0]!.options!.map((o) => o.value)).toEqual(['once', 'always', 'deny']);
+    const exec = permissionQuestion({ command: 'pnpm exec tsc', reason: 'x' });
+    expect(exec.questions[0]!.options!.map((o) => o.value)).toEqual(['once', 'deny']);
     expect(DEFAULT_AGENT_CONFIG.developer.commands).toEqual(expect.arrayContaining(['pnpm add', 'pnpm exec playwright']));
+  });
+});
+
+describe('HIVE-63 narrow approvals', () => {
+  it('never persists one-word, exec, dlx, npx, node -e and sh -c', () => {
+    for (const c of ['pnpm', 'git', 'pnpm exec tsc', 'pnpm dlx cowsay', 'pnpm -r exec ls', 'npx foo', 'node -e 1', 'sh -c ls', 'bash -c x', 'yarn dlx x', 'python -c 1'])
+      expect(isPersistentGrantable(c)).toBe(false);
+    for (const c of ['pnpm --filter @ab/local-agent add yaml', 'git checkout main', 'pnpm add zod', 'node script.js'])
+      expect(isPersistentGrantable(c)).toBe(true);
+  });
+
+  it('collects once-approvals of a ticket', () => {
+    const perm = { question: { permission: { command: 'git restore a' } } };
+    expect(
+      onceCommands([
+        { ...perm, answers: { decision: 'once' } },
+        { ...perm, answers: { decision: 'always' } },
+        { ...perm, answers: { decision: 'deny' } },
+        { ...perm, answers: null },
+        { question: null, answers: null },
+        { question: { permission: { command: 'x y' } }, answers: { decision: 'allow' } },
+      ]),
+    ).toEqual(['git restore a', 'x y']);
+  });
+
+  it('narrows legacy one-word entries or removes them', () => {
+    const r = narrowLegacyCommands(
+      ['pnpm test', 'pnpm', 'git', 'make', 'pnpm test'],
+      ['pnpm --filter @ab/local-agent add yaml', 'pnpm exec tsc', 'git checkout main', 'git checkout x', 'other thing'],
+    );
+    expect(r.commands).toEqual(['pnpm test', 'pnpm --filter @ab/local-agent add', 'git checkout']);
+    expect(r.narrowed).toEqual({ pnpm: ['pnpm --filter @ab/local-agent add'], git: ['git checkout'] });
+    expect(r.removed).toEqual(['make']);
   });
 });
 
@@ -114,5 +163,53 @@ describe('HIVE-25 token budget', () => {
     expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'budget:x' })).toBeNull();
     expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'foo' })).toBeNull();
     expect(budgetDecision({})).toBeNull();
+  });
+});
+
+describe('agents.yaml sources (HIVE-38)', () => {
+  const file = {
+    baseBranch: 'main',
+    developer: { model: 'opus', prompt: 'Datei', tools: ['Read'], commands: ['pnpm test'], maxTurns: 5 },
+    reviewer: { model: 'haiku' },
+  };
+  const project = { developer: { model: 'sonnet', commands: ['pnpm lint'] }, baseBranch: 'release' };
+
+  it('orders default < file < project for models, prompts, tools, commands and baseBranch', () => {
+    const c = resolveAgentConfig(file, project);
+    expect(c.developer).toMatchObject({ model: 'sonnet', prompt: 'Datei', tools: ['Read'], commands: ['pnpm lint'], maxTurns: 5 });
+    expect(c.reviewer.model).toBe('haiku');
+    expect(c.consultant).toEqual(DEFAULT_AGENT_CONFIG.consultant);
+    expect(c.baseBranch).toBe('release');
+    expect(resolveAgentConfig(file).baseBranch).toBe('main');
+    expect(resolveAgentConfig().baseBranch).toBe('dev');
+  });
+
+  it('never lets the file switch on autoMerge', () => {
+    const c = resolveAgentConfig({ developer: { autoMerge: true } }, { reviewer: { autoMerge: true } });
+    expect(c.developer.autoMerge).toBe(false);
+    expect(c.reviewer.autoMerge).toBe(false);
+  });
+
+  it('names the source of every value', () => {
+    const s = configSources(file, project);
+    expect(s['developer.model']).toBe('project');
+    expect(s['developer.prompt']).toBe('file');
+    expect(s['developer.maxTurns']).toBe('file');
+    expect(s['reviewer.model']).toBe('file');
+    expect(s['consultant.model']).toBe('default');
+    expect(s.baseBranch).toBe('project');
+    expect(configSources(file).baseBranch).toBe('file');
+    expect(configSources(undefined, undefined).baseBranch).toBe('default');
+    expect(configSources('kaputt', 42)['developer.model']).toBe('default');
+  });
+
+  it('renders the system prompt', () => {
+    expect(renderSystemPrompt('diff origin/{{BASE}} und {{BASE}}', 'main', '')).toBe('diff origin/main und main');
+    expect(renderSystemPrompt('x', 'main', '  Regel  ')).toBe('x\n\nProject rules:\nRegel');
+  });
+
+  it('accepts the agents.file tool call', () => {
+    expect(BoardToolSchemas['agents.file'].safeParse({ runId: 'r', status: 'missing' }).success).toBe(true);
+    expect(BoardToolSchemas['agents.file'].safeParse({ runId: 'r', status: 'weird' }).success).toBe(false);
   });
 });

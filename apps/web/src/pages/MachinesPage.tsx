@@ -109,7 +109,11 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
       const r = await machinesApi.updateApp(m.id);
       if (r.result === 'installing') toast.success(`${m.name} aktualisiert auf v${r.version}`, 'Die App startet gleich neu.');
       else if (r.result === 'current') toast.success(`${m.name} ist aktuell`, r.version ? `v${r.version}` : undefined);
-      else if (r.result === 'busy') toast.error(`${m.name} arbeitet gerade`, 'Es laufen Agenten. Versuche es später erneut.');
+      else if (r.result === 'busy') toast.error(`${m.name} arbeitet gerade`, 
+          r.activeTickets?.length
+            ? `Aktiv laut App: ${r.activeTickets.join(', ')}. Versuche es später erneut.`
+            : 'Es laufen Agenten. Versuche es später erneut.',
+        );
       else toast.error(`${m.name} kann sich nicht aktualisieren`, 'Updates gibt es nur in der installierten App.');
     } catch (e) {
       toast.error(`${m.name} antwortet nicht`, message(e));
