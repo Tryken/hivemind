@@ -8,7 +8,10 @@ import { ServerRunnerService } from './server-runner.service';
 
 const TOKEN = 'sk-ant-oat01-' + 'Z'.repeat(40);
 
-type Tool = { name: string; handler: (a: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }> };
+type Tool = {
+  name: string;
+  handler: (a: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>;
+};
 
 function setup(script: (tools: Record<string, Tool>) => AsyncGenerator<Record<string, unknown>>) {
   let tools: Record<string, Tool> = {};
@@ -71,6 +74,18 @@ describe('ServerRunnerService', () => {
       yield { type: 'result', subtype: 'success', usage: {} };
     });
     await runner.start(start());
+    await done;
+  });
+
+  it('rejects file reads from the runner deps', async () => {
+    const { runner, done } = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    await runner.start(start());
+    const managers = (runner as unknown as { managers: Map<string, { deps: { readFile: (p: string) => Promise<Buffer> } }> })
+      .managers;
+    const manager = [...managers.values()][0];
+    if (manager) await expect(manager.deps.readFile('x')).rejects.toThrow('keinen Dateizugriff');
     await done;
   });
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { MachineEvent } from './machines';
 import { AnswersSchema, StoredQuestionSchema, type AgentRun, type ChatMessage, type QueueState } from './agents';
+import type { RunActivityEvent } from './activity';
 import { AgentRoleSchema, StoryPointsSchema } from './tickets';
 import { RunLocationSchema } from './server-settings';
 
@@ -79,6 +80,7 @@ export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentR
   { name: 'Rückfrage', triggerRole: null },
   { name: 'Bereit', triggerRole: 'developer' },
   { name: 'In Arbeit', triggerRole: null },
+  { name: 'Review', triggerRole: 'reviewer' },
   { name: 'Bereit zum Testen', triggerRole: null },
   { name: 'Fertig', triggerRole: null },
 ];
@@ -137,6 +139,8 @@ export const CommentSchema = z.object({
   authorRole: AgentRoleSchema,
   authorName: z.string(),
   body: z.string(),
+  /** HIVE-60: one-line summary by the agent */
+  summary: z.string().nullable().optional(),
   /** F-08: present when an agent asked via the question form */
   question: StoredQuestionSchema.nullable().optional(),
   answers: AnswersSchema.nullable().optional(),
@@ -180,7 +184,7 @@ export const parseAttachmentRef = (text: string): AttachmentRef | null => {
   return m ? { ticketKey: m[1]!.toUpperCase(), id: m[2]!.toLowerCase() } : null;
 };
 export const formatAttachmentRef = (ticketKey: string, id: string): string => `attachment:${ticketKey}/${id}`;
-export const MAX_ATTACHMENT_BYTES =20 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 export const TicketDetailSchema = z.object({
   ticket: TicketSchema,
@@ -207,6 +211,7 @@ export type BoardEvent =
   | { name: 'notifications.read'; data: { ids: string[] | 'all' } }
   | MachineEvent
   | { name: 'run.upserted'; data: AgentRun }
+  | { name: 'run.activity'; data: RunActivityEvent }
   | { name: 'queue.changed'; data: QueueState }
   | { name: 'chat.message'; data: ChatMessage }
   /** internal: agents of a deleted ticket must stop on their machines; browsers ignore it */

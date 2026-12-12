@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { RunRole } from './agents';
+import { GIT_PUSH, SHELL_META, type RunRole } from './agents';
 
 /**
  * Agent permissions (critical, 100% tests). Every tool call of a run goes through `decide`.
@@ -15,8 +15,10 @@ export interface PermissionContext {
   tools: string[];
   /** allowed Bash command prefixes, e.g. "pnpm test" */
   commands: string[];
-  /** base branch the developer may push to (only `git push origin HEAD:<pushTarget>`); unset = no push */
+  /** the one branch this run may push to (only `git push origin HEAD:<pushTarget>`); unset = no push */
   pushTarget?: string;
+  /** base branch; pushing to it is reserved for the reviewer */
+  baseBranch?: string;
   /** path module to use; tests pass posix or win32 */
   path?: { isAbsolute: typeof isAbsolute; relative: typeof relative; resolve: typeof resolve; sep: string };
 }
@@ -27,8 +29,13 @@ const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** Folders agents never touch: dependencies, git internals, Unity caches. */
 const BLOCKED_DIRS = ['node_modules', '.git', 'Library', 'Temp', 'Logs', 'obj'];
-/** Shell features that could chain or redirect around the allowlist. */
-const SHELL_META = /[;&|`<>\n\r]|\$\(/;
+
+/** Developer pushes only the ticket branch, the reviewer only the base branch; everyone else never pushes. */
+export function pushTargetFor(role: RunRole, ticketBranch: string, baseBranch: string): string | undefined {
+  if (role === 'developer') return ticketBranch && ticketBranch !== baseBranch ? ticketBranch : undefined;
+  if (role === 'reviewer') return baseBranch;
+  return undefined;
+}
 
 const deny = (message: string): Decision => ({ behavior: 'deny', message });
 const allow: Decision = { behavior: 'allow' };
@@ -53,12 +60,42 @@ export function checkPath(ctx: PermissionContext, p: string, write: boolean): De
 export function checkCommand(ctx: PermissionContext, command: string): Decision {
   const c = command.trim();
   if (SHELL_META.test(c)) return deny('Verkettung, Umleitung und Unterbefehle sind nicht erlaubt');
-  if (/\bgit\s+push\b/.test(c)) {
-    if (ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
+  if (GIT_PUSH.test(c)) {
+    const mayPush = ctx.role === 'reviewer' || (ctx.role === 'developer' && ctx.pushTarget !== ctx.baseBranch);
+    if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
+  if (builtinCommands(ctx).includes(c)) return allow;
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
-  return ok ? allow : deny(`Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}`);
+  return ok
+    ? allow
+    : deny(
+        `Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}. Bitte den Menschen über request_permission um Freigabe.`,
+      );
+}
+
+/**
+ * Exact commands developer and reviewer always need to bring a ticket branch up to date, whatever the
+ * project config lists: fetch, merge the base in (or abort it) and reinstall from the lockfile.
+ * Exact matches only, so `pnpm install <pkg>` (adds a dependency) stays behind the allowlist.
+ */
+export function builtinCommands(ctx: Pick<PermissionContext, 'role' | 'baseBranch'>): string[] {
+  if (ctx.role !== 'developer' && ctx.role !== 'reviewer') return [];
+  const base = ctx.baseBranch ? [`git merge origin/${ctx.baseBranch}`, `git merge --no-edit origin/${ctx.baseBranch}`] : [];
+  return [
+    'git fetch',
+    'git fetch origin',
+    ...(ctx.baseBranch ? [`git fetch origin ${ctx.baseBranch}`] : []),
+    ...base,
+    'git merge --abort',
+    'git status',
+    'git log',
+    'pnpm install',
+    'pnpm i',
+    'pnpm install --frozen-lockfile',
+    'pnpm i --frozen-lockfile',
+    'pnpm install --frozen-lockfile --prefer-offline',
+  ];
 }
 
 export function decide(ctx: PermissionContext, tool: string, input: Record<string, unknown>): Decision {
@@ -74,7 +111,7 @@ export function decide(ctx: PermissionContext, tool: string, input: Record<strin
     return p ? checkPath(ctx, p, true) : deny('Pfad fehlt');
   }
   if (tool === 'Bash') {
-    if (ctx.role !== 'developer') return deny('Nur der Entwickler darf Befehle ausführen');
+    if (ctx.role !== 'developer' && ctx.role !== 'reviewer') return deny('Nur Entwickler und Reviewer dürfen Befehle ausführen');
     return typeof input.command === 'string' ? checkCommand(ctx, input.command) : deny('Befehl fehlt');
   }
   return deny(`Werkzeug ${tool} wird nicht unterstützt`);

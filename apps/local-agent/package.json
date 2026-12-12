@@ -19,7 +19,7 @@
     "@anthropic-ai/sdk": "1.20.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "electron-updater": "6.3.9",
-    "zod": "3.24.1"
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@ab/shared": "workspace:*",
@@ -49,16 +49,15 @@
       "artifactName": "Hivemind-Setup-${version}.${ext}"
     },
     "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true
+      "oneClick": true,
+      "perMachine": false
     },
     "publish": [
       {
         "provider": "github",
         "owner": "Tryken",
         "repo": "hivemind",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "asarUnpack": [

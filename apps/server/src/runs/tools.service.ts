@@ -2,17 +2,29 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   type OnModuleInit,
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
+import { fullCommentIds, handoverComment, summaryOf } from './context';
 import { MachinesService } from '../machines/machines.service';
 import {
   BoardToolSchemas,
+  commandPrefix,
+  permissionQuestion,
+  ungrantableReason,
+  budgetQuestion,
+  type AskUserInput,
+  type Comment,
+  type PermissionRequest,
+  type RequestPermissionInput,
   type BoardToolMethod,
   type RecordDecisionInput,
+  type ReportProgressInput,
   type RunFinished,
+  type RunProgress,
   type RunnableRole,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
@@ -23,7 +35,11 @@ import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
 import { DocsService } from '../docs/docs.service';
 
-const ROLE_NAME: Record<RunnableRole, string> = { consultant: 'Consultant', developer: 'Entwickler' };
+const ROLE_NAME: Record<RunnableRole, string> = {
+  consultant: 'Consultant',
+  developer: 'Entwickler',
+  reviewer: 'Reviewer',
+};
 const ORCHESTRATOR_TOOLS = new Set<string>([
   'board.list_tickets',
   'board.list_attachments',
@@ -41,6 +57,8 @@ const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSch
  */
 @Injectable()
 export class AgentToolsService implements OnModuleInit {
+  private readonly log = new Logger('AgentTools');
+
   constructor(
     private readonly machines: MachinesService,
     private readonly runs: RunsService,
@@ -59,6 +77,16 @@ export class AgentToolsService implements OnModuleInit {
     this.serverRunner.onRequest((_runId, method, params) => this.handle(null, method, params));
   }
 
+  /** HIVE-60: user comments always in full; only the last agent comments in full, older ones as a one-line summary. */
+  private compactComments(list: (Comment & { summary?: string | null })[]) {
+    const keep = fullCommentIds(list);
+    return list.map((c) =>
+      keep.has(c.id)
+        ? { author: c.authorName, body: c.body }
+        : { id: c.id, author: c.authorName, summary: summaryOf(c) },
+    );
+  }
+
   async handle(machineId: string | null, method: string, params: unknown): Promise<unknown> {
     if (!isMethod(method)) throw new NotFoundException(`Unbekannte Methode ${method}`);
     const parsed = BoardToolSchemas[method].safeParse(params);
@@ -66,12 +94,15 @@ export class AgentToolsService implements OnModuleInit {
     const input = parsed.data as { runId: string };
     const run = await this.runs.runningOn(machineId, input.runId);
     if (method === 'run.finished') return this.finish(machineId, run, parsed.data as RunFinished);
+    if (method === 'run.progress') {
+      await this.runs.progress(run, parsed.data as RunProgress);
+      return { ok: true };
+    }
     const orchestrator = run.role === 'orchestrator';
     const allowed = orchestrator
       ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
       : !ORCHESTRATOR_TOOLS.has(method);
-    if (!allowed)
-      throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
+    if (!allowed) throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
     if (orchestrator) return this.orchestrate(method, parsed.data, run);
     const key = await this.runs.ticketKeyOf(run);
     return this.dispatch(method, parsed.data, run, key);
@@ -79,6 +110,36 @@ export class AgentToolsService implements OnModuleInit {
 
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
+    // HIVE-23: hand-over comment; server runs have no worktree and send no checkpoint. Never blocks delivery.
+    if (result.checkpoint && run.ticketId && run.role !== 'orchestrator' && result.status !== 'done') {
+      try {
+        const key = await this.runs.ticketKeyOf(run);
+        const role = run.role as RunnableRole;
+        await this.board.addComment(
+          key,
+          { role, name: ROLE_NAME[role] },
+          handoverComment(result.status, result.error, result.checkpoint),
+        );
+      } catch {
+        // the comment is a courtesy; the run result matters more
+      }
+    }
+    // HIVE-25: budget stop → question "continue with more budget or abort"; without an answer the run stays waiting
+    if (result.status === 'budget' && result.budget && run.ticketId && run.role !== 'orchestrator') {
+      try {
+        const role = run.role as RunnableRole;
+        const used = (finished.inputTokens ?? 0) + (finished.outputTokens ?? 0);
+        await this.askHuman(
+          await this.runs.ticketKeyOf(run),
+          { role, name: ROLE_NAME[role] },
+          budgetQuestion(result.budget, used),
+          run.role,
+        );
+      } catch (e) {
+        this.log.warn(`budget question for run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    await this.runs.purgeActivity();
     if (run.role === 'orchestrator') {
       const text =
         result.status === 'done'
@@ -91,7 +152,7 @@ export class AgentToolsService implements OnModuleInit {
       await this.chat.add(run.projectId, 'orchestrator', text, run.id);
     }
     if (result.status === 'done') await this.queue.handOver(finished);
-    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000);
+    if (result.status === 'limited') await this.queue.pause(result.resetsAt ?? Date.now() + 60 * 60_000, 'limit');
     await this.queue.tick();
     return { ok: true };
   }
@@ -171,6 +232,29 @@ export class AgentToolsService implements OnModuleInit {
     }
   }
 
+  /** Posts a question (or permission request) and moves the ticket to "Rückfrage"; the answer sends it back. */
+  private async askHuman(
+    key: string,
+    author: { role: RunnableRole; name: string },
+    question: AskUserInput,
+    role: string,
+    permission?: PermissionRequest,
+  ): Promise<void> {
+    const { ticket } = await this.board.ticketByKey(key);
+    const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
+    // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
+    // not "In Arbeit", which starts nobody); boards without such a column keep the old place
+    const back = (await this.board.columnForRole(ticket.projectId, role))?.id ?? ticket.columnId;
+    await this.board.addComment(key, author, question.title, {
+      ...question,
+      returnColumnId: back,
+      ...(permission ? { permission } : {}),
+    });
+    if (waitCol && waitCol.id !== ticket.columnId)
+      await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
+    await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
+  }
+
   private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {
     const author = { role: run.role as RunnableRole, name: ROLE_NAME[run.role as RunnableRole] };
     // doc graph (F-21/F-22): always scoped to the project of the run, never to anything the agent passes in
@@ -204,13 +288,20 @@ export class AgentToolsService implements OnModuleInit {
           title: d.ticket.title,
           description: d.ticket.description,
           storyPoints: d.ticket.storyPoints,
-          comments: d.comments.map((c) => ({ author: c.authorName, body: c.body })),
+          comments: this.compactComments(d.comments),
           attachments: d.attachments.map((a) => a.fileName),
         };
       }
+      case 'board.get_comment': {
+        const { id } = input as { id: string };
+        const d = await this.board.ticketDetail(key);
+        const c = d.comments.find((x) => x.id === id);
+        if (!c) throw new NotFoundException('Kommentar nicht gefunden');
+        return { id: c.id, author: c.authorName, body: c.body };
+      }
       case 'board.comment': {
-        const { body } = input as { body: string };
-        await this.board.addComment(key, author, body);
+        const { body, summary } = input as { body: string; summary?: string };
+        await this.board.addComment(key, author, body, undefined, summary);
         return { ok: true };
       }
       case 'board.update_ticket': {
@@ -241,15 +332,24 @@ export class AgentToolsService implements OnModuleInit {
         });
         return { id: a.id, fileName: a.fileName };
       }
+      case 'board.report_progress': {
+        const { runId: _r, ...progress } = input as ReportProgressInput & { runId: string };
+        await this.runs.reportProgress(run, progress);
+        return { ok: true };
+      }
       case 'board.ask_user': {
         const { runId: _r, ...question } = input as { runId: string; title: string; questions: never[] };
-        const { ticket } = await this.board.ticketByKey(key);
-        const waitCol = await this.board.columnByName(ticket.projectId, 'Rückfrage');
-        await this.board.addComment(key, author, question.title, { ...question, returnColumnId: ticket.columnId });
-        if (waitCol && waitCol.id !== ticket.columnId)
-          await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
-        await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
+        await this.askHuman(key, author, question, run.role);
         return { ok: true, note: 'Frage gestellt. Beende den Lauf jetzt.' };
+      }
+      case 'board.request_permission': {
+        if (run.role !== 'developer') throw new ForbiddenException('Freigaben fragt der Entwickler an');
+        const { command, reason } = input as RequestPermissionInput;
+        const blocked = ungrantableReason(command);
+        if (blocked) throw new BadRequestException(`${blocked}. Dafür gibt es keine Freigabe.`);
+        const question = permissionQuestion({ command, reason });
+        await this.askHuman(key, author, question, run.role, { command, reason, prefix: commandPrefix(command) });
+        return { ok: true, note: 'Freigabe angefragt. Beende den Lauf jetzt.' };
       }
     }
   }

@@ -1,6 +1,97 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { codegraphConfig, resolveCodegraph } from './codegraph';
+import { codegraphConfig, prepareAndResolve, prepareCodegraph, resolveCodegraph } from './codegraph';
+
+describe('prepareCodegraph', () => {
+  const repo = '/repo';
+  const wt = '/wt';
+  const idx = (d: string) => join(d, '.codegraph');
+  const setup = (present: string[], help = 'usage: init sync serve') => {
+    const calls: string[] = [];
+    const copied: string[] = [];
+    const removed: string[] = [];
+    return {
+      calls,
+      copied,
+      removed,
+      deps: {
+        exists: async (p: string) => present.includes(p),
+        exec: async (cwd: string, args: string[]) => {
+          calls.push(`${cwd}:${args.join(' ')}`);
+          return args[0] === '--help' ? help : '';
+        },
+        copy: async (f: string, t: string) => void copied.push(`${f}>${t}`),
+        remove: async (p: string) => void removed.push(p),
+      },
+    };
+  };
+
+  it('copies the main index into a fresh worktree', async () => {
+    const s = setup([idx(repo)]);
+    await prepareCodegraph(wt, repo, s.deps);
+    expect(s.copied).toEqual([`${idx(repo)}>${idx(wt)}`]);
+    expect(s.calls).not.toContain(`${repo}:init`);
+  });
+
+  it('runs init in the main repo first when it has no index', async () => {
+    const s = setup([]);
+    await prepareCodegraph(wt, repo, s.deps);
+    expect(s.calls).toContain(`${repo}:init`);
+  });
+
+  it('syncs an existing worktree index when the CLI supports it', async () => {
+    const s = setup([idx(repo), idx(wt)]);
+    await prepareCodegraph(wt, repo, s.deps);
+    expect(s.calls).toContain(`${wt}:sync`);
+    expect(s.copied).toEqual([]);
+  });
+
+  it('replaces the old copy when sync is unavailable', async () => {
+    const s = setup([idx(repo), idx(wt)], 'usage: init serve');
+    await prepareCodegraph(wt, repo, s.deps);
+    expect(s.removed).toEqual([idx(wt)]);
+    expect(s.copied).toHaveLength(1);
+  });
+
+  it('syncs the main repo for the consultant (cwd = repo)', async () => {
+    const s = setup([idx(repo)]);
+    await prepareCodegraph(repo, repo, s.deps);
+    expect(s.calls).toContain(`${repo}:sync`);
+    expect(s.copied).toEqual([]);
+  });
+
+  it('never throws when the binary or init fails; warning stays via resolve', async () => {
+    const deps = {
+      exists: async () => false,
+      exec: async () => {
+        throw new Error('ENOENT');
+      },
+      env: { PATH: '' },
+    };
+    await expect(prepareCodegraph(wt, repo, deps)).resolves.toBe('init fehlgeschlagen');
+    await expect(prepareAndResolve(wt, repo, deps)).resolves.toMatchObject({
+      ok: false,
+      warning: expect.stringContaining('init fehlgeschlagen'),
+    });
+  });
+
+  it('reports a failed sync as note and the index date (HIVE-53)', async () => {
+    const deps = {
+      exists: async () => true,
+      exec: async (_cwd: string, args: string[]) => {
+        if (args[0] === 'sync') throw new Error('x');
+        return 'sync';
+      },
+      env: { PATH: '' , CODEGRAPH_COMMAND: '/bin/cg' },
+      mtime: async () => '2026-12-11T10:00:00.000Z',
+    };
+    await expect(prepareAndResolve(repo, repo, deps)).resolves.toMatchObject({
+      ok: true,
+      indexedAt: '2026-12-11T10:00:00.000Z',
+      note: 'sync fehlgeschlagen',
+    });
+  });
+});
 
 describe('codegraphConfig', () => {
   it('defaults to the codegraph binary (.cmd on Windows)', () => {

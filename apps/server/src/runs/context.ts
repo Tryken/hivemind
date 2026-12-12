@@ -1,27 +1,65 @@
-import type { Board, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
+import {
+  BUDGET_QUESTION_ID,
+  budgetDecision,
+  ticketTokenBudget,
+  type Board,
+  type Checkpoint,
+  type ChatMessage,
+  type Comment,
+  type RunnableRole,
+  type RunRole,
+} from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
  * the ticket (description, comments, answers) is the memory. Prompts are English (cheaper, clearer for the
  * model); everything the agent writes for the user is German.
  */
+const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
+
+/** HIVE-53: the CodeGraph MCP offers one tool, `mcp__codegraph__codegraph_explore`; agents skipped it before. */
+const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns verbatim source of the relevant symbols, so you need no separate Read for them. Always pass maxFiles of 3 or less and name few symbols; call again for details. Use Grep/Read only for what it did not return (configs, docs).
+- Comments: always fill "summary" (one line, max 160 chars); older comments reach later runs only as that line (get_comment loads one in full).`;
+
 const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
-1. Read the ticket (already below) and only the code you need (Glob/Grep/Read, stay brief).
-2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. Markdown, German.
+1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
+2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13).
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
-Never edit files. Never run commands.`,
+Never edit files. Never run commands.
+${CODEGRAPH_RULE}
+${PROGRESS_RULE}`,
   developer: `You are the Developer agent of a Kanban board. You implement exactly one ticket in the current git worktree (its own branch).
 Rules:
+- Explore code with CodeGraph first (codegraph_explore); only then Glob/Grep/Read.
+${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
+- Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
+- While working, test narrowly: "pnpm --filter <package> test <file>". Do not run the full checks (coverage, lint, typecheck): the reviewer does that once with "pnpm verify". Only lint/typecheck your package if you are unsure.
+- Test, lint, build and install output is condensed to a summary plus failures. Don't rerun a command to see more; narrow it instead.
+{{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
+- For every decision you add to docs/decisions.md, also call record_decision (title, short summary of what and why, symbols = code paths/symbols it touches, affects = feature names such as F-21, supersedes = id of an older decision if it replaces one). One call per decision, before you move the ticket to "Review".
 - Blocked by a product decision: ask_user once and stop immediately.
-- When done: comment in German (what changed, how to test, open points), then move_status to "Bereit zum Testen".`,
+- A command is blocked (e.g. pnpm add): call request_permission(command, reason) once and stop immediately. Chained/redirected commands and git push cannot be approved. If denied, continue without the command.
+- When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
+${PROGRESS_RULE}`,
+  reviewer: `You are the Reviewer agent of a Kanban board. You review the work of the developer agent on one ticket in its git worktree (ticket branch) and merge it only if it is good.
+{{BASH}}
+Steps:
+1. Read the ticket (below) and run "git diff origin/{{BASE}}...HEAD" (git fetch origin first). Check the diff against every acceptance criterion and the project rules. Read only the code you need. You cannot edit files.
+2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run exactly once "pnpm verify" (tests with coverage, lint, typecheck in one command); never run them separately or twice. Anything red or below the coverage thresholds is a defect.
+3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
+4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
+5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
+Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
+${CODEGRAPH_RULE}
+${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
@@ -33,23 +71,44 @@ const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI
 - Refer to tickets by key (e.g. HM-12). Never paste long content back.
 - Your final message is shown in the chat: say what you did in a few lines.`;
 
-const MERGE_RULE = (base: string) =>
-  `- After tests pass and you committed: run "git fetch origin", then "git merge origin/${base}". On conflicts fix them, rerun the tests, commit. Then run exactly "git push origin HEAD:${base}". If the push is rejected, fetch and merge again (max 3 tries), else report it in your comment. Mention the merge in your comment.`;
-const NO_MERGE_RULE = '- Never push. A human merges your branch.';
+const PUSH_RULE = (branch: string) =>
+  `- Before pushing: "git fetch origin", then "git merge origin/{{BASE}}" into your ticket branch. Resolve conflicts keeping both sides, run "pnpm install --frozen-lockfile" if pnpm-lock.yaml changed, rerun the affected tests, commit.
+- Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
+
+const BASH_RULE =
+  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write.';
 
 export function systemPrompt(
   role: RunRole,
   extra: string,
-  merge: { baseBranch: string; autoMerge: boolean } = { baseBranch: 'dev', autoMerge: false },
+  merge: { baseBranch: string; ticketBranch?: string } = { baseBranch: 'dev' },
 ): string {
   const base =
     role === 'orchestrator'
       ? ORCHESTRATOR_PROMPT
-      : ROLE_PROMPTS[role].replace('{{MERGE}}', merge.autoMerge ? MERGE_RULE(merge.baseBranch) : NO_MERGE_RULE);
+      : ROLE_PROMPTS[role]
+          .replace('{{MERGE}}', merge.ticketBranch ? PUSH_RULE(merge.ticketBranch) : '- Never push.')
+          .replace('{{BASH}}', BASH_RULE)
+          .replaceAll('{{BASE}}', merge.baseBranch);
   return extra.trim() ? `${base}\n\nProject rules:\n${extra.trim()}` : base;
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[gekürzt]` : s);
+
+/** HIVE-60: how many of the newest agent comments stay in full */
+export const FULL_AGENT_COMMENTS = 4;
+type Thin = { id: string; authorRole: string; body: string; summary?: string | null };
+/** user comments are never shortened; only the newest agent comments stay in full */
+export function fullCommentIds(list: Thin[]): Set<string> {
+  const keep = new Set<string>();
+  let agents = 0;
+  for (const c of [...list].reverse()) {
+    if (c.authorRole === 'human' || agents++ < FULL_AGENT_COMMENTS) keep.add(c.id);
+  }
+  return keep;
+}
+export const summaryOf = (c: Thin): string =>
+  (c.summary || c.body.split('\n').find((l) => l.trim()) || '').slice(0, 160);
 
 export function taskPrompt(input: {
   projectName: string;
@@ -59,10 +118,20 @@ export function taskPrompt(input: {
   description: string;
   storyPoints: number | null;
   comments: Comment[];
+  /** HIVE-23: the previous run was cut off and left a checkpoint */
+  baseBranch?: string;
 }): string {
-  const recent = input.comments.slice(-12);
+  const recent = input.comments.slice(-30);
+  const interrupted = recent.some((c) => c.body.startsWith(HANDOVER_MARKER));
+  const full = fullCommentIds(recent);
   const thread = recent.length
-    ? recent.map((c) => `[${c.authorName}] ${clip(c.body, 1500)}`).join('\n\n')
+    ? recent
+        .map((c) =>
+          full.has(c.id)
+            ? `[${c.authorName}] ${c.authorRole === 'human' ? c.body : clip(c.body, 1500)}`
+            : `[${c.authorName}, Kurzfassung, id ${c.id}] ${summaryOf(c)}`,
+        )
+        .join('\n\n')
     : '(keine Kommentare)';
   return [
     `# Projekt: ${input.projectName}`,
@@ -72,7 +141,61 @@ export function taskPrompt(input: {
     clip(input.description || '(keine Beschreibung)', 12000),
     `# Verlauf (neueste zuletzt)`,
     thread,
+    ...(interrupted
+      ? [
+          `# Unterbrochener Lauf\nDer vorige Lauf wurde unterbrochen (siehe Übergabe-Kommentar im Verlauf). Die Arbeitsstände liegen als Zwischen-Commit "${input.ticketKey}: WIP" auf dem Ticket-Branch. Beginne mit \`git log\` und \`git diff ${input.baseBranch ?? 'dev'}...HEAD\`, prüfe den Stand und mach dort weiter, statt von vorn anzufangen.`,
+        ]
+      : []),
   ].join('\n\n');
+}
+
+/**
+ * HIVE-25: budget of a run. The newest answered budget question ("weitermachen") raises it to the chosen value;
+ * otherwise explicit role limit, else story points, else none.
+ */
+export function runBudget(
+  maxTokensPerTicket: number,
+  storyPoints: number | null,
+  comments: Pick<Comment, 'question' | 'answers' | 'authorRole'>[],
+  role: RunnableRole,
+): number | undefined {
+  for (const c of [...comments].reverse()) {
+    // the raised budget belongs to the role that was stopped
+    if (c.authorRole !== role || c.question?.questions[0]?.id !== BUDGET_QUESTION_ID || !c.answers) continue;
+    const d = budgetDecision(c.answers);
+    if (d && 'budget' in d) return d.budget;
+  }
+  return ticketTokenBudget(maxTokensPerTicket, storyPoints) ?? undefined;
+}
+
+/** First line of the hand-over comment; also how the next run's prompt recognises an interrupted run */
+export const HANDOVER_MARKER = 'Übergabe:';
+
+const REASON: Record<string, string> = {
+  stopped: 'Der Lauf wurde gestoppt.',
+  failed: 'Der Lauf ist fehlgeschlagen.',
+  waiting: 'Der Lauf wartet auf eine Antwort.',
+  limited: 'Das 5-Stunden-Limit wurde erreicht.',
+  budget: 'Der Lauf wurde wegen des Token-Budgets gestoppt.',
+};
+
+/** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
+export function handoverComment(status: string, error: string | undefined, cp: Checkpoint): string {
+  const lines = [`${HANDOVER_MARKER} ${REASON[status] ?? 'Der Lauf wurde unterbrochen.'}`];
+  if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
+  if (status === 'budget' && error) lines.push(error.slice(0, 300));
+  const files = cp.files.slice(0, 15);
+  lines.push(
+    files.length
+      ? `Geänderte Dateien (${cp.files.length}): ${files.map((f) => `\`${f}\``).join(', ')}${cp.files.length > files.length ? ', …' : ''}`
+      : 'Es gab keine uncommitteten Änderungen.',
+  );
+  lines.push(`Letzter Schritt: ${cp.lastStep ?? 'unbekannt'}`);
+  if (cp.commit) lines.push(`Zwischen-Commit: ${cp.commit}${cp.pushed ? ', auf den Remote gepusht' : ', nur lokal'}`);
+  else if (cp.pushed) lines.push('Branch auf den Remote gepusht.');
+  if (cp.skipped?.length) lines.push(`Nicht committet (mögliche Geheimnisse): ${cp.skipped.map((f) => `\`${f}\``).join(', ')}`);
+  if (cp.error) lines.push(`Hinweis: ${cp.error}`);
+  return lines.join('\n').replace(/!/g, '.');
 }
 
 /** F-15: orchestrator context per message = project doc + compact board + last messages. */

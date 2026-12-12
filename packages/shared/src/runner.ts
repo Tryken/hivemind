@@ -1,15 +1,46 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
-import { decide } from './permissions';
+import {
+  AskUserInputSchema,
+  RequestPermissionInputSchema,
+  RunStartSchema,
+  budgetStopLimit,
+  budgetUsage,
+  type Checkpoint,
+  type RunFinished,
+  type RunStart,
+  type RunUsage,
+} from './agents';
+import { decide, pushTargetFor } from './permissions';
+import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
+import {
+  describeToolResult,
+  describeToolUse,
+  isEnvFile,
+  isCodegraphTool,
+  relativePath,
+  stepOf,
+  clip,
+  SUMMARY_MAX,
+  ReportProgressInputSchema,
+  type RunActivity,
+  type RunProgress,
+} from './activity';
 
 /** F-11/F-20: CodeGraph MCP as extra stdio tool source next to the board MCP (local agent only). */
 export const CODEGRAPH_SERVER = 'codegraph';
 /** `mcp__<server>` allows every tool of that server */
 export const codegraphToolNames = [`mcp__${CODEGRAPH_SERVER}`];
 export type CodegraphResult =
-  | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string } }
+  | { ok: true; server: { type: 'stdio'; command: string; args: string[]; cwd: string }; indexedAt?: string; note?: string }
   | { ok: false; warning: string };
+
+/** HIVE-53: one log line about CodeGraph at run start. */
+export function codegraphStatusLine(r: CodegraphResult): string {
+  if (!r.ok) return `CodeGraph nicht verfügbar: ${r.warning}`;
+  const at = r.indexedAt ? new Date(r.indexedAt).toLocaleString('de-DE') : null;
+  return `CodeGraph bereit${at ? ` (Index vom ${at})` : ''}${r.note ? ` · ${r.note}` : ''}`;
+}
 
 /**
  * The Agent SDK run loop. Used by the local agent (all roles) and by the server for orchestrator and
@@ -31,34 +62,238 @@ export interface SdkLike {
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
 
+/** What the SDK hands a custom spawner (subset of its SpawnOptions). */
+export interface SpawnOptionsLike {
+  command: string;
+  args: string[];
+  cwd?: string;
+  env: Record<string, string | undefined>;
+  signal: AbortSignal;
+}
+
 export interface RunnerDeps {
   sdk: () => Promise<SdkLike>;
+  /** HIVE-54: spawn the Claude process (local app), so its process tree can be tracked per run */
+  spawnProcess?: (options: SpawnOptionsLike, runId: string) => unknown;
+  /** HIVE-54: kill every process the run left behind */
+  cleanupProcesses?: (runId: string) => Promise<void>;
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
-  ensureWorktree: (repoPath: string, branch: string, base: string) => Promise<string>;
+  /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
+  ensureWorktree: (
+    repoPath: string,
+    branch: string,
+    base: string,
+    note?: (text: string) => void,
+    /** HIVE-55: aborted when the run is stopped; setup steps must end their child processes */
+    signal?: AbortSignal,
+  ) => Promise<string>;
+  /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
+  baseWorktree?: (
+    repoPath: string,
+    base: string,
+    note?: (text: string) => void,
+    signal?: AbortSignal,
+  ) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
+  /** HIVE-23: saves unfinished work of an interrupted developer run (WIP commit + push); must not throw */
+  checkpoint?: (
+    worktree: string,
+    ticketKey: string,
+    branch: string,
+    baseBranch: string,
+    lastStep?: string,
+  ) => Promise<Checkpoint>;
+  /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
+  cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
+  /** HIVE-58: after a finished reviewer run: send changed repo docs to the doc graph; must not throw */
+  syncDocs?: (p: { repoPath: string; baseBranch: string; runId: string }) => Promise<unknown>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
   /** native Claude Code binary to use (packaged app: app.asar.unpacked) */
   claudePath?: () => string | undefined;
   /** CodeGraph availability check; without it no CodeGraph server is offered (server runs have no repo) */
-  codegraph?: (cwd: string) => Promise<CodegraphResult>;
+  codegraph?: (cwd: string, repoPath: string) => Promise<CodegraphResult>;
+  /** clock for the progress throttle (tests) */
+  now?: () => number;
+  /** HIVE-40: path of the output filter script (written by the local app); noisy commands run through it */
+  filterScript?: () => string | undefined;
+}
+
+export const PROGRESS_INTERVAL_MS = 1500;
+
+/**
+ * HIVE-24: turns the SDK message stream into a readable log plus live numbers and sends them to the server
+ * as `run.progress`, throttled and in order, without ever blocking the agent. Observation only.
+ */
+export class ActivityRecorder {
+  private buffer: RunActivity[] = [];
+  private readonly toolsById = new Map<string, { name: string; hidden: boolean }>();
+  /** per API message the latest usage: the SDK repeats a message once per content block, early copies undercount */
+  private readonly usageById = new Map<string, RawUsage>();
+  private step: string | null = 'startet';
+  private codegraphCalls = 0;
+  private lastSent = Number.NEGATIVE_INFINITY;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly runId: string,
+    private root: string,
+    private readonly send: (p: RunProgress) => Promise<unknown>,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** the work folder is known only after the worktree exists; paths are shown relative to it */
+  setRoot(root: string): void {
+    this.root = root;
+  }
+
+  private push(e: Omit<RunActivity, 'at'>): void {
+    this.buffer.push({ at: new Date(this.now()).toISOString(), ...e });
+  }
+
+  system(summary: string, detail?: string): void {
+    this.push({ kind: 'system', summary: summary.slice(0, SUMMARY_MAX), detail });
+    this.step = summary.slice(0, 200);
+  }
+
+  denied(name: string, input: Record<string, unknown>, reason: string): void {
+    const d = describeToolUse(name, input, this.root);
+    this.push({
+      kind: 'denied',
+      tool: name,
+      summary: `abgelehnt: ${d.summary}`.slice(0, SUMMARY_MAX),
+      detail: clip(reason),
+      ok: false,
+    });
+  }
+
+  feed(m: Record<string, unknown>): void {
+    const message = m.message as { id?: string; content?: unknown; usage?: RawUsage } | undefined;
+    const blocks = Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : [];
+    if (m.type === 'assistant') {
+      const id = message?.id;
+      if (id && message?.usage) this.usageById.set(id, message.usage);
+      for (const b of blocks) {
+        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+          const text = b.text.trim();
+          this.push({
+            kind: 'text',
+            summary: clip(text.split('\n')[0]!, SUMMARY_MAX),
+            detail: text.includes('\n') || text.length > SUMMARY_MAX ? clip(text) : undefined,
+          });
+          this.step = stepOf('text', '');
+        }
+        if (b.type === 'tool_use' && typeof b.name === 'string') {
+          const input = (b.input ?? {}) as Record<string, unknown>;
+          const d = describeToolUse(b.name, input, this.root);
+          const file = relativePath(input.file_path ?? input.path, this.root);
+          if (isCodegraphTool(b.name)) this.codegraphCalls++;
+          this.toolsById.set(String(b.id), { name: b.name, hidden: b.name === 'Read' && isEnvFile(file) });
+          this.push({ kind: d.kind, tool: b.name, summary: d.summary, detail: d.detail });
+          this.step = stepOf(d.kind, d.summary);
+        }
+      }
+    }
+    if (m.type === 'user') {
+      for (const b of blocks) {
+        if (b.type !== 'tool_result') continue;
+        const info = this.toolsById.get(String(b.tool_use_id));
+        const r = describeToolResult(b.content, b.is_error === true, info?.hidden ?? false);
+        this.push({ kind: 'result', tool: info?.name, ok: b.is_error !== true, ...r });
+      }
+    }
+  }
+
+  /** HIVE-25: tokens used so far (latest usage per API message, so repeated copies are not counted twice) */
+  totals(): RunUsage {
+    const usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+    for (const u of this.usageById.values()) addUsage(usage, u);
+    return usage;
+  }
+
+  /** Sends what piled up, at most every PROGRESS_INTERVAL_MS unless forced; ordered, errors ignored. */
+  flush(force = false): Promise<unknown> {
+    const t = this.now();
+    if (!force && t - this.lastSent < PROGRESS_INTERVAL_MS) return this.queue;
+    this.lastSent = t;
+    const progress: RunProgress = {
+      runId: this.runId,
+      usage: this.totals(),
+      turns: this.usageById.size,
+      step: this.step,
+      codegraphCalls: this.codegraphCalls,
+      entries: this.buffer.splice(0, 500),
+    };
+    this.queue = this.queue.then(() => this.send(progress)).catch(() => undefined);
+    return this.queue;
+  }
 }
 
 const BOARD_TOOLS = [
   'get_ticket',
+  'get_comment',
   'comment',
   'update_ticket',
   'set_points',
   'move_status',
   'attach_file',
   'ask_user',
+  'request_permission',
+  'report_progress',
   'search_docs',
   'expand_doc',
   'record_decision',
 ];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
+/** HIVE-60: each role only gets the board tools it needs; the developer gets all */
+const ROLE_BOARD_TOOLS: Record<string, string[]> = {
+  consultant: [
+    'get_ticket',
+    'get_comment',
+    'comment',
+    'update_ticket',
+    'set_points',
+    'move_status',
+    'ask_user',
+    'report_progress',
+    'search_docs',
+    'expand_doc',
+  ],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress'],
+};
+export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
+export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
+
+/** HIVE-60: rough token estimate (about 4 characters per token) */
+const tokensOfChars = (n: number): number => Math.ceil(n / 4);
+
+/**
+ * HIVE-60: what the base context of a run is made of, as one log line (estimate, chars / 4).
+ * The prompt is split at its headings: project doc, ticket, thread of comments.
+ */
+export function contextBreakdown(p: { systemPrompt: string; prompt: string }, toolChars: number): { summary: string; detail: string } {
+  const at = (marker: string): number => {
+    const i = p.prompt.indexOf(marker);
+    return i < 0 ? p.prompt.length : i;
+  };
+  const ticketAt = at('\n\n# Ticket ');
+  const threadAt = Math.max(ticketAt, at('\n\n# Verlauf'));
+  const parts: [string, number][] = [
+    ['System-Prompt', p.systemPrompt.length],
+    ['Werkzeuge (Board)', toolChars],
+    ['Projektdoku', ticketAt],
+    ['Ticket', threadAt - ticketAt],
+    ['Kommentare', p.prompt.length - threadAt],
+  ];
+  const tokens = parts.map(([name, n]) => [name, tokensOfChars(n)] as const);
+  const total = tokens.reduce((s, [, n]) => s + n, 0);
+  return {
+    summary: `Grundkontext: ca. ${total} Token`,
+    detail: tokens.map(([name, n]) => `${name}: ca. ${n} Token`).join('\n') + '\n(ohne eingebaute Werkzeuge und CodeGraph)',
+  };
+}
 const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
@@ -87,7 +322,45 @@ export const mimeOf = (file: string): string =>
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
 
-type Stop = 'stopped' | 'waiting' | 'limited';
+type Stop = 'stopped' | 'waiting' | 'limited' | 'budget';
+
+/**
+ * HIVE-25: true once the run used the stop limit of its budget. Without budget never.
+ * Checked only at step boundaries (after a tool result, or after a message without tool call).
+ */
+export function overBudget(budget: number | undefined, usage: RunUsage): boolean {
+  return budget !== undefined && budgetUsage(usage) >= budgetStopLimit(budget);
+}
+
+/** A step is complete: a tool result came back, or the assistant answered without calling a tool. */
+export function atStepBoundary(m: Record<string, unknown>): boolean {
+  if (m.type === 'user') return true;
+  if (m.type !== 'assistant') return false;
+  const content = (m.message as { content?: unknown } | undefined)?.content;
+  return !Array.isArray(content) || !content.some((b) => (b as { type?: string }).type === 'tool_use');
+}
+
+const STATUS_TEXT: Record<RunFinished['status'], string> = {
+  done: 'fertig',
+  failed: 'fehlgeschlagen',
+  waiting: 'wartet auf Antwort',
+  stopped: 'gestoppt',
+  limited: '5h-Limit erreicht',
+  budget: 'Token-Budget erreicht',
+};
+
+/** HIVE-55: a setup step that ignores the signal must not keep a stopped run alive. */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    return Promise.reject(new Error('Lauf abgebrochen'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('Lauf abgebrochen'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
 
 /** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
 export class RunManager {
@@ -130,26 +403,85 @@ export class RunManager {
     let resetsAt: number | undefined;
     let resultSeen = false;
     let reply: string | undefined;
+    let worktree: string | undefined;
+    let lastStep: string | undefined;
+    let budgetNote: string | undefined;
+    let rec: ActivityRecorder | undefined;
     try {
+      // the log starts right away, before the (possibly slow) worktree setup
+      rec = new ActivityRecorder(
+        p.runId,
+        p.repoPath,
+        (progress) => this.deps.request('run.progress', progress, 10_000),
+        this.deps.now,
+      );
+      const log = rec;
+      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
+      void log.flush(true);
       const sdk = await this.deps.sdk();
-      const cwd =
-        p.role === 'developer' ? await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch) : p.repoPath;
+      let cwd = p.repoPath;
+      if (p.role === 'developer' || p.role === 'reviewer') {
+        log.system('richtet den Arbeitsordner ein');
+        void log.flush(true);
+        cwd = await untilAborted(
+          this.deps.ensureWorktree(
+            p.repoPath,
+            p.branch,
+            p.baseBranch,
+            (text) => {
+              log.system(text);
+              void log.flush(true);
+            },
+            entry.abort.signal,
+          ),
+          entry.abort.signal,
+        );
+        log.setRoot(cwd);
+        if (p.role === 'developer') worktree = cwd;
+      } else if (p.role === 'consultant' && this.deps.baseWorktree) {
+        log.system('holt den aktuellen Stand');
+        void log.flush(true);
+        cwd = await untilAborted(
+          this.deps.baseWorktree(
+            p.repoPath,
+            p.baseBranch,
+            (text) => {
+              log.system(text);
+              void log.flush(true);
+            },
+            entry.abort.signal,
+          ),
+          entry.abort.signal,
+        );
+        log.setRoot(cwd);
+      }
       const orchestrator = p.role === 'orchestrator';
-      const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry);
+      const toolSize = { chars: 0 };
+      const tools = orchestrator ? this.orchestratorTools(sdk, p) : this.tools(sdk, p, cwd, entry, toolSize);
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
-        codegraph = await this.deps.codegraph(cwd).catch(
-          (): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }),
+        codegraph = await untilAborted(
+          this.deps
+            .codegraph(cwd, p.repoPath)
+            .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' })),
+          entry.abort.signal,
         );
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
+        log.system(codegraphStatusLine(codegraph));
       }
+      const base = contextBreakdown(p, toolSize.chars);
+      log.system(base.summary, base.detail);
+      log.system('Agent startet');
+      void log.flush(true);
+      const recorder = log;
       const ctx = {
         root: cwd,
         role: p.role,
         tools: p.config.tools,
         commands: p.config.commands,
-        pushTarget: p.role === 'developer' && p.config.autoMerge ? p.baseBranch : undefined,
+        pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
+        baseBranch: p.baseBranch,
       };
       const messages = sdk.query({
         prompt: p.prompt,
@@ -160,18 +492,46 @@ export class RunManager {
           tools: p.config.tools,
           allowedTools: orchestrator
             ? orchestratorToolNames
-            : [...boardToolNames, ...(codegraph.ok ? codegraphToolNames : [])],
+            : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
-          canUseTool: async (name: string, input: Record<string, unknown>) => decide(ctx, name, input),
+          canUseTool: async (name: string, input: Record<string, unknown>) => {
+            const verdict = decide(ctx, name, input);
+            if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
+            // HIVE-40: tests, lint, build and install answer with summary + failures only
+            if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+            // HIVE-54: turbo one package at a time
+            const command = serializeTurbo(input.command);
+            // HIVE-40: tests, lint, build and install answer with summary + failures only
+            const script = this.deps.filterScript?.();
+            if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+            return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
+          },
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
           abortController: entry.abort,
           settingSources: ['project'],
+          // HIVE-54: few test workers per command
+          env: { ...process.env, ...AGENT_TEST_ENV },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
+          // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
+          ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
         },
       });
       for await (const m of messages) {
+        recorder.feed(m);
+        void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
+        if (m.type === 'assistant') lastStep = lastToolOf(m.message) ?? lastStep;
+        if (!entry.reason && !resultSeen && atStepBoundary(m)) {
+          const used = recorder.totals();
+          if (overBudget(p.budget, used)) {
+            entry.reason = 'budget';
+            budgetNote = `Token-Budget: ${budgetUsage(used)} Token verbraucht, Budget ${p.budget}, Stopp ab ${budgetStopLimit(p.budget!)}`;
+            recorder.system('Token-Budget erreicht, Lauf wird gestoppt');
+            entry.abort.abort();
+            break; // no further messages: the next step must not start
+          }
+        }
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
           if (info.status === 'rejected') {
@@ -197,12 +557,40 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    if (status === 'budget') error = budgetNote;
+    // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
+    let checkpoint: Checkpoint | undefined;
+    if (worktree && status !== 'done' && this.deps.checkpoint)
+      checkpoint = await this.deps
+        .checkpoint(worktree, p.ticketKey, p.branch, p.baseBranch, lastStep)
+        .catch(
+          (e): Checkpoint => ({
+            files: [],
+            pushed: false,
+            error: `Sicherung fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500),
+          }),
+        );
+    // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
+    await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
+    if (p.role === 'reviewer' && status === 'done') {
+      // HIVE-58: repo docs of the merged state go to the graph while the run is still open on the server
+      await this.deps
+        .syncDocs?.({ repoPath: p.repoPath, baseBranch: p.baseBranch, runId: p.runId })
+        .catch((e: unknown) => console.warn(`[runner ${p.runId}] Repo-Doku nicht übertragen:`, e));
+      await this.deps.cleanupWorktree?.(p.repoPath, p.branch, p.baseBranch).catch(() => undefined);
+    }
+    if (rec) {
+      rec.system(`Lauf beendet: ${STATUS_TEXT[status]}${error ? ` · ${error.split('\n')[0]}` : ''}`);
+      await rec.flush(true);
+    }
     await this.deliver({
+      checkpoint,
       runId: p.runId,
       status,
       usage,
       error: error?.slice(0, 2000),
       resetsAt,
+      budget: status === 'budget' ? p.budget : undefined,
       reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
     });
   }
@@ -287,12 +675,37 @@ export class RunManager {
     };
   }
 
-  private tools(sdk: SdkLike, p: RunStart, cwd: string, entry: { abort: AbortController; reason: Stop | null }) {
+  private tools(
+    realSdk: SdkLike,
+    p: RunStart,
+    cwd: string,
+    entry: { abort: AbortController; reason: Stop | null },
+    size: { chars: number } = { chars: 0 },
+  ) {
     const call = this.caller(p);
     const s = z.string();
+    // HIVE-60: register only the tools the role needs (every description costs tokens in every turn)
+    const allow = new Set(boardToolsFor(p.role));
+    const sdk = {
+      tool: (...args: Parameters<SdkLike['tool']>): unknown => {
+        if (!allow.has(args[0])) return null;
+        size.chars += String(args[0]).length + String(args[1]).length;
+        return realSdk.tool(...args);
+      },
+    };
     return [
-      sdk.tool('get_ticket', 'Read the current ticket with comments.', {}, () => call('board.get_ticket')),
-      sdk.tool('comment', 'Add a short German comment for the user.', { body: s }, (a) => call('board.comment', a)),
+      sdk.tool('get_ticket', 'Read the ticket. Older agent comments come as one-line summaries with id.', {}, () =>
+        call('board.get_ticket'),
+      ),
+      sdk.tool('get_comment', 'Load one older agent comment in full by id.', { id: s }, (a) =>
+        call('board.get_comment', a),
+      ),
+      sdk.tool(
+        'comment',
+        'Add a short German comment. summary: one line (max 160 chars) that stands in for it in later contexts.',
+        { body: s, summary: s.max(200).optional() },
+        (a) => call('board.comment', a),
+      ),
       sdk.tool(
         'update_ticket',
         'Replace title and/or description (Markdown).',
@@ -328,6 +741,12 @@ export class RunManager {
             dataBase64: data.toString('base64'),
           });
         },
+      ),
+      sdk.tool(
+        'report_progress',
+        'Report progress: percent (0-100, estimated), doing (one sentence), next (one sentence, what is still missing).',
+        ReportProgressInputSchema.shape,
+        (a) => call('board.report_progress', a),
       ),
       sdk.tool(
         'search_docs',
@@ -367,7 +786,20 @@ export class RunManager {
           return r;
         },
       ),
-    ];
+      sdk.tool(
+        'request_permission',
+        'Developer: ask the human to allow a blocked command (e.g. "pnpm add zod"). Not possible for chained or redirected commands or git push. The run ends after this call; you continue in a new run with the answer.',
+        RequestPermissionInputSchema.shape,
+        async (a) => {
+          const r = await call('board.request_permission', a);
+          if (!r.isError) {
+            entry.reason = 'waiting';
+            setTimeout(() => entry.abort.abort(), 0);
+          }
+          return r;
+        },
+      ),
+    ].filter((t) => t !== null);
   }
 }
 
@@ -390,7 +822,20 @@ function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
   u.cacheTokens = 0;
   addUsage(u, raw);
 }
+/** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
+function lastToolOf(message: unknown): string | undefined {
+  const content = (message as { content?: unknown })?.content;
+  if (!Array.isArray(content)) return undefined;
+  for (const b of [...content].reverse()) {
+    if (b?.type !== 'tool_use') continue;
+    const i = (b.input ?? {}) as Record<string, unknown>;
+    const arg = i.file_path ?? i.command ?? i.pattern ?? i.path;
+    return `${String(b.name)}${typeof arg === 'string' ? ` ${arg}` : ''}`.slice(0, 300);
+  }
+  return undefined;
+}
 function errorOf(m: Record<string, unknown>): string {
   const errs = m.errors as string[] | undefined;
   return errs?.length ? errs.join('; ') : String(m.result ?? m.subtype);
 }
+export { FILTER_SCRIPT } from './output-filter';

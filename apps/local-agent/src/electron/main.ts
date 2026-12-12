@@ -1,20 +1,32 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname, platform } from 'node:os';
 import WebSocket from 'ws';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseStored, tunnelUrl, validateSettings, type Settings } from '../settings';
 import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
-import { ensureWorktree } from '../git';
+import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git } from '../git';
+import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
+import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
+import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
 import { checkPrerequisites, trayTooltip, unmetCount } from '../prerequisites';
 import type { PrerequisiteResult } from '@ab/shared';
-import { decideUpdate, updateMessage, type UpdateInfo, type UpdatePhase } from '../update';
+import {
+  decideUpdate,
+  forceUpdate,
+  isReleasePending,
+  updateInterval,
+  updateMessage,
+  type UpdateInfo,
+  type UpdatePhase,
+} from '../update';
 
 // Tray app: settings window, autostart, update prompt, tunnel (M3). Runner follows in M4.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
@@ -58,13 +70,69 @@ function setState(next: ConnectionState) {
   win?.webContents.send('tunnel:state', state);
 }
 
+/** HIVE-40: output filter for noisy commands, written next to the settings (a real file outside app.asar). */
+let filterPath: string | undefined;
+function outputFilter(): string | undefined {
+  if (filterPath) return filterPath;
+  try {
+    const p = join(app.getPath('userData'), 'hm-output-filter.cjs');
+    writeFileSync(p, FILTER_SCRIPT);
+    filterPath = p;
+  } catch (e) {
+    console.warn('Ausgabe-Filter nicht geschrieben:', e);
+  }
+  return filterPath;
+}
+
+/** HIVE-58: SHA-256 of the repo docs already sent, per repo folder (one JSON file next to the settings). */
+const docHashFile = () => join(app.getPath('userData'), 'doc-hashes.json');
+const readAllHashes = (): Record<string, Record<string, string>> => {
+  try {
+    return existsSync(docHashFile()) ? (JSON.parse(readFileSync(docHashFile(), 'utf8')) as never) : {};
+  } catch {
+    return {};
+  }
+};
+const docHashStore: HashStore = {
+  load: async (repo) => readAllHashes()[repo] ?? {},
+  save: async (repo, hashes) => writeFileSync(docHashFile(), JSON.stringify({ ...readAllHashes(), [repo]: hashes })),
+};
+
 /** F-11 runner: Agent SDK loaded on first use (ESM, shipped unbundled). */
+// HIVE-54: tracks each run's process tree and kills what is left when it ends
+const reaper = new ProcessReaper({ list: osProcessList(), kill: osKill() });
+
 const runner = new RunManager({
   sdk: () => import('@anthropic-ai/claude-agent-sdk') as unknown as Promise<SdkLike>,
+  spawnProcess: (options, runId) => spawnTracked(reaper, options, runId),
+  cleanupProcesses: async (runId) => void (await reaper.reap(runId)),
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
-  ensureWorktree: (repo, branch, base) => ensureWorktree(repo, branch, base),
+  checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
+  cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
+  syncDocs: (p) =>
+    syncRepoDocs({
+      repoPath: p.repoPath,
+      base: p.baseBranch,
+      runId: p.runId,
+      run: git,
+      store: docHashStore,
+      request: (method, params) =>
+        tunnel ? tunnel.request(method, params) : Promise.reject(new Error('Keine Verbindung')),
+    }),
+  // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
+  ensureWorktree: async (repo, branch, base, note, signal) => {
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note, undefined, signal);
+    if (problem) {
+      console.warn(problem);
+      note?.(problem);
+    }
+    return dir;
+  },
+  baseWorktree: (repo, base, note, signal) => ensureBaseWorktree(repo, base, undefined, undefined, note, signal),
   readFile: (p) => readFile(p),
+  filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;
@@ -85,7 +153,42 @@ function startTunnel() {
     connect: (url, headers) => new WebSocket(url, { headers }) as unknown as TunnelSocket,
     handlers: {
       ping: () => ({ pong: true }),
-      'machine.info': () => ({ appVersion: app.getVersion(), platform: platform(), hostname: settings.machineName }),
+      'machine.info': () => ({
+        appVersion: app.getVersion(),
+        platform: platform(),
+        hostname: settings.machineName,
+        settings: {
+          serverUrl: settings.serverUrl,
+          machineName: settings.machineName,
+          autostart: settings.autostart,
+          autoUpdate: settings.autoUpdate,
+        },
+        machineTokenSet: token.length > 0,
+      }),
+      'app.update': (params) =>
+        forceUpdate({
+          packaged: app.isPackaged,
+          autoUpdate: settings.autoUpdate,
+          requireAutoUpdate: (params as { requireAutoUpdate?: boolean } | undefined)?.requireAutoUpdate !== false,
+          runningAgents,
+          current: app.getVersion(),
+          check: async () => {
+            const r = await autoUpdater.checkForUpdates();
+            return r ? { version: r.updateInfo.version, download: r.downloadPromise ?? undefined } : null;
+          },
+          // give the answer a moment to reach the server before the app quits
+          install: () => setTimeout(() => installSilently(), 1500),
+        }),
+      'docs.collect': (params) => {
+        const p = params as { repoPath: string; baseBranch: string; force?: boolean };
+        return collectRepoDocs({
+          repoPath: p.repoPath,
+          base: p.baseBranch,
+          run: git,
+          store: docHashStore,
+          force: p.force === true,
+        });
+      },
       'run.start': (params) => {
         rememberRepo(params);
         return runner.start(params);
@@ -169,6 +272,11 @@ function openSettings() {
   win.on('closed', () => (win = null));
 }
 
+/** silent NSIS install (no installer window), app restarts afterwards */
+function installSilently() {
+  autoUpdater.quitAndInstall(true, true);
+}
+
 async function promptUpdate(info: UpdateInfo) {
   const { title, detail } = updateMessage(info);
   const { response } = await dialog.showMessageBox({
@@ -180,7 +288,7 @@ async function promptUpdate(info: UpdateInfo) {
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) autoUpdater.quitAndInstall();
+  if (response === 0) installSilently();
 }
 
 let updatePhase: UpdatePhase = { phase: 'idle' };
@@ -201,17 +309,35 @@ function setupUpdater() {
   autoUpdater.on('download-progress', (p) =>
     setUpdatePhase({ phase: 'downloading', version: pendingVersion(), percent: p.percent }),
   );
-  autoUpdater.on('error', (err) => setUpdatePhase({ phase: 'error', message: err.message.split('\n')[0]! }));
+  autoUpdater.on('error', (err) => reportUpdateError(err));
   autoUpdater.on('update-downloaded', (info) => {
     setUpdatePhase({ phase: 'ready', version: info.version });
-    const decision = decideUpdate(app.getVersion(), info, runningAgents);
+    const decision = decideUpdate(app.getVersion(), info, runningAgents, undefined, settings.autoUpdate);
     if (decision === 'prompt') void promptUpdate(info);
+    if (decision === 'install') installSilently();
     if (decision === 'wait-for-agents') pendingUpdate = info;
   });
   if (app.isPackaged) {
     void autoUpdater.checkForUpdates();
-    setInterval(() => void autoUpdater.checkForUpdates(), 6 * 60 * 60 * 1000);
+    scheduleUpdateChecks();
   }
+}
+
+let retryTimer: NodeJS.Timeout | undefined;
+/** 404 on latest.yml/installer = release still uploading: not an error, retry in 10 minutes. */
+function reportUpdateError(err: Error) {
+  const message = err.message.split('\n')[0]!;
+  if (!isReleasePending(err.message)) return setUpdatePhase({ phase: 'error', message });
+  setUpdatePhase({ phase: 'pending' });
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void autoUpdater.checkForUpdates().catch(() => undefined), 10 * 60 * 1000);
+}
+
+let updateTimer: NodeJS.Timeout | undefined;
+/** re-armed when the auto-update setting changes */
+function scheduleUpdateChecks() {
+  if (updateTimer) clearInterval(updateTimer);
+  updateTimer = setInterval(() => void autoUpdater.checkForUpdates(), updateInterval(settings.autoUpdate));
 }
 
 function pendingVersion(): string {
@@ -222,7 +348,7 @@ function pendingVersion(): string {
 ipcMain.handle('update:state', () => (app.isPackaged ? updatePhase : { phase: 'dev' }));
 ipcMain.handle('update:check', () => {
   if (!app.isPackaged) return setUpdatePhase({ phase: 'dev' });
-  void autoUpdater.checkForUpdates().catch((err: Error) => setUpdatePhase({ phase: 'error', message: err.message }));
+  void autoUpdater.checkForUpdates().catch((err: Error) => reportUpdateError(err));
 });
 ipcMain.handle('update:install', async () => {
   if (updatePhase.phase !== 'ready') return;
@@ -238,13 +364,16 @@ ipcMain.handle('update:install', async () => {
     });
     if (response !== 0) return;
   }
-  autoUpdater.quitAndInstall();
+  installSilently();
 });
 
 /** Called by the runner (M4) when the last agent finished. */
 export function onAgentsIdle() {
-  if (pendingUpdate) void promptUpdate(pendingUpdate);
+  const next = pendingUpdate;
   pendingUpdate = null;
+  if (!next) return;
+  if (settings.autoUpdate) installSilently();
+  else void promptUpdate(next);
 }
 
 ipcMain.handle('text:copy', (_e, text: unknown) => {
@@ -268,14 +397,49 @@ ipcMain.handle('settings:save', (_e, input: unknown) => {
   writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
   applyAutostart();
   startTunnel();
+  if (app.isPackaged) scheduleUpdateChecks();
+  // switched auto-update on while a downloaded version waits: install now if nothing runs
+  if (settings.autoUpdate && updatePhase.phase === 'ready' && runningAgents === 0) installSilently();
   return result;
 });
 
 app.on('second-instance', openSettings);
-app.on('before-quit', () => tunnel?.stop());
+let reaped = false;
+app.on('before-quit', (e) => {
+  tunnel?.stop();
+  // HIVE-54: never leave agent processes behind when the app closes (also before an update installs)
+  if (reaped || !reaper.tracked) return;
+  e.preventDefault();
+  reaped = true;
+  void reaper.reapAll().finally(() => app.quit());
+});
 app.on('window-all-closed', () => {
   /* stay in the tray */
 });
+
+/** HIVE-56: an install in an admin folder (e.g. Program Files) cannot update silently; tell the user once to reinstall */
+async function warnOldInstall() {
+  if (!app.isPackaged) return;
+  const probe = join(dirname(app.getPath('exe')), `.hm-write-test-${process.pid}`);
+  try {
+    writeFileSync(probe, '');
+    unlinkSync(probe);
+    return;
+  } catch {
+    /* not writable: fall through to the notice */
+  }
+  const marker = join(app.getPath('userData'), 'reinstall-hint.shown');
+  if (existsSync(marker)) return;
+  writeFileSync(marker, new Date().toISOString());
+  await dialog.showMessageBox({
+    type: 'info',
+    title: 'Bitte einmal neu installieren',
+    message: 'Bitte installiere Hivemind einmal neu.',
+    detail:
+      'Diese Installation liegt in einem geschützten Ordner. Stille Updates brauchen dort Administratorrechte. Lade den aktuellen Installer herunter und führe ihn aus; danach laufen Updates ohne Abfrage.',
+    buttons: ['OK'],
+  });
+}
 
 void app.whenReady().then(() => {
   settings = loadSettings();
@@ -287,5 +451,6 @@ void app.whenReady().then(() => {
   startTunnel();
   applyAutostart();
   setupUpdater();
+  void warnOldInstall();
   if (state === 'unconfigured' && !process.argv.includes('--hidden')) openSettings();
 });

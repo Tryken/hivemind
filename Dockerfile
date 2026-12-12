@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Hivemind server image: NestJS API + built web app in one container (F-30, F-51).
 
-FROM node:22-alpine AS build
+FROM public.ecr.aws/docker/library/node:22-alpine AS build
 WORKDIR /repo
 RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
@@ -18,7 +18,7 @@ COPY apps/web apps/web
 RUN pnpm --filter @ab/web build && pnpm --filter @ab/server build
 RUN pnpm --filter @ab/server deploy --prod --legacy /out
 
-FROM node:22-alpine
+FROM public.ecr.aws/docker/library/node:22-alpine
 ENV NODE_ENV=production \
     PORT=3000 \
     WEB_DIST=/app/web \

@@ -155,7 +155,7 @@ export class DocGraphRepository {
         `OPTIONAL MATCH (d)-[:BELONGS_TO {projectId: $projectId}]->(t:Ticket {projectId: $projectId}) ` +
         `OPTIONAL MATCH (d)-[c:REFERS_TO_CODE {projectId: $projectId}]->(s:CodeSymbol {projectId: $projectId}) ` +
         `RETURN d.id AS id, d.title AS title, d.summary AS summary, t.title AS ticket, ` +
-        `collect(DISTINCT c.path + '#' + coalesce(c.symbol, '')) AS symbols ORDER BY d.title LIMIT $limit`,
+        `collect(DISTINCT c.path + '#' + coalesce(c.symbol, '')) AS symbols ORDER BY title LIMIT $limit`,
       { limit: 200 },
     );
     return rows.map((r) => ({
@@ -171,6 +171,17 @@ export class DocGraphRepository {
           return { path: x.slice(0, i), ...(symbol ? { symbol } : {}) };
         }),
     }));
+  }
+
+  /** HIVE-58: ticket doc entries (only those with a text, i.e. built from a finished ticket). */
+  async ticketDocs(projectId: string): Promise<{ key: string; title: string; summary: string }[]> {
+    const rows = await this.exec(
+      projectId,
+      `MATCH (t:Ticket {projectId: $projectId}) WHERE t.text <> '' ` +
+        `RETURN t.id AS id, t.title AS title, t.summary AS summary ORDER BY t.id DESC LIMIT $limit`,
+      { limit: 500 },
+    );
+    return rows.map((r) => ({ key: str(r.id).replace(/^ticket:/, ''), title: str(r.title), summary: str(r.summary) }));
   }
 
   /** All searchable nodes of the project with their vectors; ranking happens in the service. */

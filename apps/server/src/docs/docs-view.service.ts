@@ -1,5 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
-import type { DecisionItem, DocSearchResult } from '@ab/shared';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { DecisionsResult, DocSearchResult, TicketDocsResult } from '@ab/shared';
 import { DocsService } from './docs.service';
 
 /** Search port of the docs view. The controller only knows this interface. */
@@ -21,6 +21,8 @@ export class StubDocSearch implements DocSearch {
 
 @Injectable()
 export class DocsViewService {
+  private readonly log = new Logger(DocsViewService.name);
+
   constructor(
     private readonly docs: DocsService,
     @Inject(DOC_SEARCH) private readonly searcher: DocSearch,
@@ -30,8 +32,29 @@ export class DocsViewService {
     return this.searcher.search(projectId, query);
   }
 
-  decisions(projectId: string): Promise<DecisionItem[]> {
-    return this.docs.repo.decisions(projectId);
+  /** Never throws on graph problems: the cause goes to the server log, the caller gets `unavailable`. */
+  async decisions(projectId: string): Promise<DecisionsResult> {
+    try {
+      await this.docs.ensureReady();
+      const items = await this.docs.repo.decisions(projectId);
+      return { state: items.length ? 'ok' : 'empty', items };
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : String(e);
+      this.log.error(`Entscheidungen nicht ladbar (Projekt ${projectId}): ${detail}`);
+      return { state: 'unavailable', items: [] };
+    }
+  }
+
+  /** Ticket doc entries; like `decisions` it never throws on graph problems. */
+  async ticketDocs(projectId: string): Promise<TicketDocsResult> {
+    try {
+      await this.docs.ensureReady();
+      const items = await this.docs.repo.ticketDocs(projectId);
+      return { state: items.length ? 'ok' : 'empty', items };
+    } catch (e) {
+      this.log.error(`Ticket-Doku nicht ladbar (Projekt ${projectId}): ${e instanceof Error ? e.message : String(e)}`);
+      return { state: 'unavailable', items: [] };
+    }
   }
 
   expand(projectId: string, id: string) {

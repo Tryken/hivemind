@@ -32,11 +32,34 @@ server {
 }
 ```
 
+## Neo4j (Wissensgraph)
+
+`NEO4J_URL` muss eine HTTP-Adresse sein, z. B. `http://neo4j:7474` (nicht `bolt://neo4j:7687`). Hivemind spricht Neo4j über HTTP an. Bei `bolt://` meldet der Start das im Log, der Graph gilt als nicht bereit und die Docs-Seite zeigt den Fehlerzustand. Der Server startet trotzdem. Dazu `NEO4J_PASSWORD` setzen.
+
 ## Erster Start
 
 Hivemind immer über die https-Adresse aufrufen. `COOKIE_SECURE=auto` (Standard) setzt das Sitzungs-Cookie über https als sicher und lässt reine http-Tests im Heimnetz trotzdem zu. Ruft man mit `COOKIE_SECURE=true` die http-Adresse auf, verwirft der Browser das Cookie und die Anmeldung scheint nichts zu tun; die Oberfläche sagt das jetzt ausdrücklich.
 
 Beim ersten Aufruf im Browser legst du dein Konto an. Danach führt Hivemind dich direkt zur Zwei-Faktor-Einrichtung. Ein zweites Konto lässt sich nicht anlegen.
+
+## Claude-Connector (MCP)
+
+Damit Claude (Chat, Desktop, App und Claude Code) dein Board bedienen kann, hat Hivemind einen MCP-Server unter `https://<deine-adresse>/api/mcp`.
+
+Voraussetzungen:
+
+- Hivemind ist per **https aus dem Internet** erreichbar. Claude ruft den Server aus Anthropics Cloud auf (Absender-Adressen `160.79.104.0/21`), nicht von deinem Rechner. Eine Firewall oder ein Zugriffsschutz vor Nginx muss diese Adressen durchlassen, für `/api/mcp`, `/api/oauth/*` und `/.well-known/*`.
+- Optional `PUBLIC_URL=https://hivemind.example.de` im Stack setzen. Ohne nimmt Hivemind die Adresse aus der Anfrage (über die `X-Forwarded-*`-Header von Nginx), das reicht mit der Nginx-Vorlage oben.
+
+Einrichten in Claude:
+
+1. In Claude unter Einstellungen › Connectors auf „Connector hinzufügen“ › Custom › Web.
+2. Als URL `https://<deine-adresse>/api/mcp` eintragen. Erweiterte Einstellungen leer lassen, Claude registriert sich selbst.
+3. „Verbinden“ klicken. Es öffnet sich Hivemind: anmelden (mit Zwei-Faktor-Code), Projekte wählen, **Zugriff erlauben**.
+
+Das machst du einmal, danach steht der Connector in jedem Chat zur Verfügung. Unter Sicherheit › Verbundene Apps siehst du jede Verbindung und kannst sie trennen.
+
+Claude Code: `claude mcp add --transport http hivemind https://<deine-adresse>/api/mcp`, dann in Claude Code `/mcp` aufrufen und anmelden.
 
 ## Lokale App (Windows)
 
@@ -53,6 +76,8 @@ Rechner verbinden:
 Damit Agenten auf dem Rechner laufen, muss dort einmal Claude Code angemeldet sein: im Terminal `claude` starten und mit `/login` dein Claude-Abo verbinden. Die App nutzt diese Anmeldung, der Zugang verlässt den Rechner nicht.
 
 Optional, aber empfohlen: CodeGraph für die Code-Suche der Agenten. Einmal `npm i -g @colbymchenry/codegraph` ausführen und im Projektordner `codegraph init`. Developer und Consultant nutzen CodeGraph dann automatisch. Fehlt CodeGraph oder ist der Ordner nicht initialisiert, läuft der Agent trotzdem weiter und schreibt einen Hinweis als Kommentar ins Ticket.
+
+Vor jedem Lauf bereitet die App den Index automatisch vor: Fehlt `.codegraph` im Projektordner, führt sie dort einmal `codegraph init` aus (das ändert nur den ignorierten Ordner `.codegraph`). Für Developer-Läufe wird der Index in den Ticket-Worktree kopiert beziehungsweise per `codegraph sync` aktualisiert. Der Consultant nutzt den Index im Projektordner.
 
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
 
@@ -73,6 +98,12 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 GitHub Actions baut dann das Server-Image (`latest` und `0.1.0`) und hängt den Windows-Installer an das Release.
+
+## Windows-App: Installationsort
+
+Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivemind`, ohne Administrator-Abfrage und ohne Verzeichniswahl (Ein-Klick-Installer). Updates laufen dadurch still durch.
+
+Hast du eine ältere Version in einem geschützten Ordner (z. B. `C:\Program Files`) installiert, bleibt sie unverändert. Beim Start erscheint einmalig der Hinweis "Bitte einmal neu installieren". Führe dann den aktuellen Installer einmal aus und entferne die alte Installation unter "Apps".
 
 ## Backup
 

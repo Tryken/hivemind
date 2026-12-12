@@ -1,0 +1,590 @@
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  AnswersSchema,
+  CONNECTOR_AUTHOR,
+  PrioritySchema,
+  RunnableRoleSchema,
+  StoryPointsSchema,
+  type StoredQuestion,
+  type Ticket,
+} from '@ab/shared';
+import { DB, type Db } from '../db/db';
+import { boardColumns, comments, projects, tickets } from '../db/schema';
+import { BoardService } from '../board/board.service';
+import { RunsService } from '../runs/runs.service';
+import { RunControlService } from '../runs/run-control.service';
+import { QueueService } from '../runs/queue.service';
+import { ChatService } from '../runs/chat.service';
+import type { McpPrincipal } from '../oauth/oauth.service';
+import { ArchiveService } from '../board/archive.service';
+import { MachinesService } from '../machines/machines.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { DocsService } from '../docs/docs.service';
+import { DocsRebuildService } from '../docs/docs-rebuild.service';
+import { UpdateService } from '../update/update.service';
+import { TokenService } from '../runner/token.service';
+import { CONFIG, type AppConfig } from '../config';
+
+const ACTIVE = new Set(['queued', 'running', 'waiting']);
+const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
+const projectArg = z.string().min(1).max(20).describe('Projekt-Key, z. B. HIVE');
+const ticketArg = z.string().min(3).max(30).describe('Ticket-Key, z. B. HIVE-12');
+
+/** M9-A: the Hivemind board as MCP tools, restricted to the projects the user allowed in the consent. */
+@Injectable()
+export class McpToolsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly board: BoardService,
+    private readonly runs: RunsService,
+    private readonly control: RunControlService,
+    private readonly queue: QueueService,
+    private readonly chat: ChatService,
+    private readonly archive: ArchiveService,
+    private readonly machines: MachinesService,
+    private readonly notifications: NotificationsService,
+    private readonly docs: DocsService,
+    private readonly rebuilder: DocsRebuildService,
+    private readonly updates: UpdateService,
+    private readonly claudeToken: TokenService,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** A fresh server per request (stateless transport); every tool checks the principal's project list. */
+  server(who: McpPrincipal): McpServer {
+    const s = new McpServer({ name: 'hivemind', version: '1.0.0' });
+    const tool = <T extends z.ZodRawShape>(
+      name: string,
+      description: string,
+      shape: T,
+      run: (a: z.objectOutputType<T, z.ZodTypeAny>) => Promise<unknown>,
+      readOnly = false,
+    ) =>
+      s.registerTool(
+        name,
+        { description, inputSchema: shape, annotations: { readOnlyHint: readOnly, destructiveHint: false } },
+        (async (a: z.objectOutputType<T, z.ZodTypeAny>) => text(await run(a))) as never,
+      );
+
+    tool('list_projects', 'Alle Projekte mit Anzahl offener Tickets und offener Rückfragen.', {}, () => this.listProjects(who), true);
+    tool(
+      'get_board',
+      'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Agentenstatus).',
+      { project: projectArg },
+      (a) => this.getBoard(who, a.project),
+      true,
+    );
+    tool(
+      'get_ticket',
+      'Ein Ticket. Standard: Kurzfassung mit letztem Kommentar und offener Rückfrage. full=true: alle letzten Kommentare.',
+      { ticket: ticketArg, full: z.boolean().optional() },
+      (a) => this.getTicket(who, a.ticket, a.full ?? false),
+      true,
+    );
+    tool(
+      'create_ticket',
+      'Legt ein Ticket an. Ohne Spalte landet es in der ersten Spalte (dort startet der Consultant).',
+      {
+        project: projectArg,
+        title: z.string().trim().min(1).max(200),
+        description: z.string().max(50_000).optional(),
+        column: z.string().max(40).optional().describe('Spaltenname, z. B. Bereit'),
+        priority: PrioritySchema.optional().describe('1 dringend … 4 niedrig'),
+        storyPoints: StoryPointsSchema.optional(),
+      },
+      (a) => this.createTicket(who, a),
+    );
+    tool(
+      'update_ticket',
+      'Ändert Titel, Beschreibung, Priorität oder Storypunkte.',
+      {
+        ticket: ticketArg,
+        title: z.string().trim().min(1).max(200).optional(),
+        description: z.string().max(50_000).optional(),
+        priority: PrioritySchema.optional(),
+        storyPoints: StoryPointsSchema.nullable().optional(),
+      },
+      async ({ ticket, ...fields }) => {
+        await this.ticket(who, ticket);
+        const input = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+        if (Object.keys(input).length === 0) throw new Error('Nichts zu ändern');
+        return brief(await this.board.updateTicket(ticket, input));
+      },
+    );
+    tool(
+      'move_ticket',
+      'Verschiebt ein Ticket in eine Spalte (per Name). Spalten mit Agent starten ihn dabei.',
+      { ticket: ticketArg, column: z.string().min(1).max(40), position: z.number().int().min(0).optional() },
+      async (a) => {
+        const { project } = await this.ticket(who, a.ticket);
+        const col = await this.column(project.id, a.column);
+        return brief(await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 }));
+      },
+    );
+    tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
+      await this.ticket(who, a.ticket);
+      const c = await this.board.addComment(a.ticket, { role: 'human', name: CONNECTOR_AUTHOR }, a.text);
+      return { id: c.id };
+    });
+    tool(
+      'list_open_questions',
+      'Offene Rückfragen der Agenten (über alle erlaubten Projekte oder ein Projekt), mit Fragen und Antwortmöglichkeiten.',
+      { project: projectArg.optional() },
+      (a) => this.openQuestions(who, a.project),
+      true,
+    );
+    tool(
+      'answer_question',
+      'Beantwortet die offene Rückfrage eines Tickets. answers: Frage-id → Wert (single/select/text) oder Liste (multi). Der Agent macht danach weiter.',
+      { ticket: ticketArg, answers: AnswersSchema },
+      (a) => this.answer(who, a.ticket, a.answers),
+    );
+    tool(
+      'start_agent',
+      'Startet einen Agenten für ein Ticket (consultant verfeinert, developer setzt um).',
+      { ticket: ticketArg, role: RunnableRoleSchema },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        return this.control.start(a.ticket, a.role);
+      },
+    );
+    tool('stop_agent', 'Stoppt den laufenden oder wartenden Agenten eines Tickets.', { ticket: ticketArg }, async (a) => {
+      await this.ticket(who, a.ticket);
+      const active = (await this.runs.forTicket(a.ticket)).filter((r) => ACTIVE.has(r.status));
+      for (const r of active) await this.control.stop(r.id);
+      return { stopped: active.length };
+    });
+    tool(
+      'list_runs',
+      'Woran die Agenten gerade arbeiten: laufende und wartende Läufe mit Ticket, Rolle, Laufzeit, Tokens, aktuellem Schritt und Wartegrund.',
+      { project: projectArg.optional() },
+      async (a) => {
+        if (a.project) await this.project(who, a.project);
+        const list = (await this.control.overview(a.project)).filter((r) => this.allowed(who, r.projectId));
+        return list.map((r) => ({
+          ticket: r.ticketKey,
+          title: r.ticketTitle,
+          role: r.role,
+          status: r.status,
+          machine: r.machineName,
+          startedAt: r.startedAt,
+          step: r.live?.step ?? null,
+          turns: r.live?.turns ?? 0,
+          tokens: r.live ? { neu: r.live.inputTokens + r.live.outputTokens, cache: r.live.cacheTokens } : null,
+          waitReason: r.waitReason,
+          live: r.live ?? null, // HIVE-51: incl. live.progress (percent, doing, next)
+        }));
+      },
+      true,
+    );
+    tool(
+      'get_run_activity',
+      'Protokoll des letzten Laufs eines Tickets: was der Agent gesagt, gelesen, geändert und ausgeführt hat. detail=true liefert auch Diffs und Ausgaben (gekürzt).',
+      { ticket: ticketArg, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        const run = (await this.runs.forTicket(a.ticket))[0];
+        if (!run) return { run: null, entries: [] };
+        const entries = (await this.runs.activity(run.id, 0, 2000)).slice(-(a.last ?? 40));
+        return {
+          run: { role: run.role, status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt, step: run.live?.step ?? null },
+          entries: entries.map((e) => ({
+            at: e.at,
+            kind: e.kind,
+            text: e.summary,
+            ...(a.detail && e.detail ? { detail: e.detail } : {}),
+            ...(e.ok === false ? { ok: false } : {}),
+          })),
+        };
+      },
+      true,
+    );
+    tool('queue_state', 'Warteschlange: laufende und wartende Agenten, Pause wegen 5h-Limit oder Update.', {}, () => this.queue.state(), true);
+    tool(
+      'ask_orchestrator',
+      'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',
+      { project: projectArg, message: z.string().trim().min(1).max(20_000) },
+      async (a) => {
+        await this.project(who, a.project);
+        const msg = await this.chat.send(a.project, a.message);
+        await this.queue.tick();
+        return { id: msg.id };
+      },
+    );
+    tool(
+      'read_orchestrator_chat',
+      'Die letzten Nachrichten im Orchestrator-Chat und ob er gerade arbeitet.',
+      { project: projectArg, limit: z.number().int().min(1).max(100).optional() },
+      async (a) => {
+        await this.project(who, a.project);
+        const state = await this.chat.state(a.project);
+        return {
+          busy: state.busy,
+          messages: state.messages.slice(-(a.limit ?? 20)).map((m) => ({ role: m.role, text: m.body, at: m.createdAt })),
+        };
+      },
+      true,
+    );
+    // ---------- board operation (allowed: run the board; not allowed: tokens and configuration) ----------
+    tool(
+      'get_project',
+      'Stand eines Projekts: pausiert, Limit paralleler Agenten, Ausführungsort, Rechner, Projektdokument. Keine Tokens.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const machine = p.machineId ? (await this.machines.list()).find((m) => m.id === p.machineId) : undefined;
+        return {
+          key: p.key,
+          name: p.name,
+          paused: p.paused,
+          maxParallelAgents: p.maxParallelAgents,
+          runLocation: p.runLocation,
+          machine: machine ? { name: machine.name, online: machine.online, appVersion: machine.appVersion } : null,
+          projectDoc: p.projectDoc,
+        };
+      },
+      true,
+    );
+    tool('pause_project', 'Hält ein Projekt an (keine neuen Agenten) oder setzt es fort. Laufende Agenten laufen weiter.', { project: projectArg, paused: z.boolean() }, async (a) => {
+      const p = await this.project(who, a.project);
+      await this.board.updateProject(p.key, { paused: a.paused });
+      if (!a.paused) await this.queue.tick();
+      return { project: p.key, paused: a.paused };
+    });
+    tool(
+      'set_parallel_agents',
+      'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
+      { project: projectArg, count: z.number().int().min(1).max(8) },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        await this.board.updateProject(p.key, { maxParallelAgents: a.count });
+        await this.queue.tick();
+        return { project: p.key, maxParallelAgents: a.count };
+      },
+    );
+    tool('create_column', 'Neue Spalte am Ende des Boards (ohne Agent).', { project: projectArg, name: z.string().trim().min(1).max(40) }, async (a) => {
+      const p = await this.project(who, a.project);
+      const c = await this.board.createColumn(p.key, { name: a.name });
+      return { name: c.name, position: c.position };
+    });
+    tool(
+      'update_column',
+      'Spalte umbenennen und/oder verschieben (Position ab 0).',
+      { project: projectArg, column: z.string().min(1).max(40), name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const col = await this.column(p.id, a.column);
+        if (a.name === undefined && a.position === undefined) throw new Error('Nichts zu ändern');
+        const cols = await this.board.updateColumn(col.id, { ...(a.name ? { name: a.name } : {}), ...(a.position !== undefined ? { position: a.position } : {}) });
+        return cols.map((c) => c.name);
+      },
+    );
+    tool('delete_column', 'Löscht eine leere Spalte.', { project: projectArg, column: z.string().min(1).max(40) }, async (a) => {
+      const p = await this.project(who, a.project);
+      await this.board.deleteColumn((await this.column(p.id, a.column)).id);
+      return { deleted: a.column };
+    });
+    s.registerTool(
+      'delete_ticket',
+      {
+        description: 'Löscht ein Ticket endgültig (mit Kommentaren und Anhängen). Ein laufender Agent wird gestoppt. Nur auf ausdrücklichen Wunsch.',
+        inputSchema: { ticket: ticketArg },
+        annotations: { destructiveHint: true },
+      },
+      (async (a: { ticket: string }) => {
+        await this.ticket(who, a.ticket);
+        await this.board.deleteTicket(a.ticket);
+        return text({ deleted: a.ticket });
+      }) as never,
+    );
+    tool('restore_ticket', 'Holt ein archiviertes Ticket zurück aufs Board.', { ticket: ticketArg }, async (a) => {
+      await this.ticket(who, a.ticket);
+      return brief(await this.archive.restore(a.ticket));
+    });
+    tool(
+      'search_tickets',
+      'Sucht Tickets eines Projekts nach Text (Titel, Beschreibung), auch im Archiv.',
+      { project: projectArg, query: z.string().trim().min(1).max(200), scope: z.enum(['all', 'active', 'archived']).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return (await this.archive.search(p.key, a.query, a.scope ?? 'all', 30)).map((t) => ({ ...brief(t), archived: !!t.archivedAt }));
+      },
+      true,
+    );
+    tool(
+      'list_machines',
+      'Verbundene Rechner: Name, online, App-Version, zuletzt gesehen. Keine Tokens.',
+      {},
+      async () =>
+        (await this.machines.list())
+          .filter((m) => !m.revokedAt)
+          .map((m) => ({ name: m.name, online: m.online, appVersion: m.appVersion, lastSeenAt: m.lastSeenAt })),
+      true,
+    );
+    tool(
+      'versions',
+      'Laufende Versionen: Server (installiert, neuestes Release, Update verfügbar) und App-Version jedes Rechners. Prüft das neueste Release frisch.',
+      {},
+      async () => {
+        const s = await this.updates.check();
+        const machines = (await this.machines.list()).filter((m) => !m.revokedAt);
+        return {
+          server: { current: s.current, latest: s.latest, updateAvailable: s.updateAvailable, checkError: s.error },
+          machines: machines.map((m) => ({
+            name: m.name,
+            online: m.online,
+            appVersion: m.appVersion,
+            upToDate: m.appVersion !== null && s.latest !== null ? m.appVersion === s.latest : null,
+            lastSeenAt: m.lastSeenAt,
+          })),
+        };
+      },
+      true,
+    );
+    tool(
+      'server_settings',
+      'Einstellungen des Servers (nur lesen): Version, Adressen, Update, Neo4j, Agenten-Konfiguration je Projekt. Von Tokens und Passwörtern nur, ob sie gesetzt sind.',
+      {},
+      async () => {
+        const c = this.config;
+        const update = await this.updates.status();
+        const projects = (await this.board.listProjects()).filter((p) => this.allowed(who, p.id));
+        return {
+          version: c.version,
+          env: c.env,
+          publicUrl: c.publicUrl ?? null,
+          cookieSecure: c.cookieSecure,
+          dataDir: c.dataDir,
+          update: { repo: c.updateRepo, trigger: c.updateTrigger, webhookConfigured: update.webhookConfigured },
+          neo4j: c.neo4j ? { url: c.neo4j.url, user: c.neo4j.user, passwordSet: true } : { passwordSet: false },
+          databaseConfigured: Boolean(c.databaseUrl),
+          appSecretSet: Boolean(c.appSecret),
+          claudeTokenSet: (await this.claudeToken.status()).present,
+          projects: await Promise.all(
+            projects.map(async (p) => ({ key: p.key, agentConfig: await this.runs.configFor(p.id) })),
+          ),
+        };
+      },
+      true,
+    );
+    tool(
+      'machine_info',
+      'Fragt einen Rechner direkt (per Name): App-Version, System, Einstellungen der App. Vom Maschinen-Token nur, ob er gesetzt ist.',
+      { machine: z.string().min(1).max(80) },
+      async (a) => {
+        const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+        if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+        return { name: m.name, ...(await this.machines.info(m.id)) };
+      },
+      true,
+    );
+    tool(
+      'update_app',
+      'Startet das Update der Windows-App auf einem Rechner (per Name). Nur wenn dort Auto-Update an ist und kein Agent läuft; installiert still und startet die App neu.',
+      { machine: z.string().min(1).max(80) },
+      async (a) => {
+        const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+        if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+        return { machine: m.name, ...(await this.machines.updateApp(m.id)) };
+      },
+    );
+    tool(
+      'update_server',
+      'Aktualisiert den Server jetzt, wenn Auto-Update an ist: sucht das neueste Release, pausiert neue Starts und löst den Update-Webhook aus, sobald kein Agent mehr läuft. Ergebnis: off, current, waiting, triggered oder failed.',
+      {},
+      async () => ({ outcome: await this.updates.autoTick() }),
+    );
+    tool('ping_machine', 'Prüft die Verbindung zu einem Rechner (per Name).', { machine: z.string().min(1).max(80) }, async (a) => {
+      const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+      if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+      return this.machines.ping(m.id);
+    });
+    tool(
+      'list_notifications',
+      'Benachrichtigungen (Rückfragen, fertige Tickets, Fehler, Limit), neueste zuerst.',
+      { unreadOnly: z.boolean().optional() },
+      async (a) => {
+        const keys = new Set((await this.board.listProjects()).filter((p) => this.allowed(who, p.id)).map((p) => p.key));
+        return (await this.notifications.list(50))
+          .filter((n) => (!a.unreadOnly || !n.read) && (n.projectKey === null || keys.has(n.projectKey)))
+          .map((n) => ({ id: n.id, kind: n.kind, title: n.title, ticket: n.ticketKey, at: n.createdAt, read: n.read }));
+      },
+      true,
+    );
+    tool('mark_notifications_read', 'Markiert Benachrichtigungen als gelesen (ohne ids: alle).', { ids: z.array(z.string().uuid()).max(100).optional() }, async (a) => {
+      await this.notifications.markRead(a.ids ?? 'all');
+      return { ok: true };
+    });
+    tool('search_docs', 'Sucht in der Projektdoku und den festgehaltenen Entscheidungen.', { project: projectArg, query: z.string().trim().min(1).max(300) }, async (a) => {
+      const p = await this.project(who, a.project);
+      return this.docs.search(p.id, a.query);
+    }, true);
+    tool('expand_doc', 'Details zu einem Treffer aus search_docs.', { project: projectArg, id: z.string().min(1).max(200) }, async (a) => {
+      const p = await this.project(who, a.project);
+      const node = await this.docs.expand(p.id, a.id);
+      if (!node) throw new NotFoundException('Eintrag nicht gefunden');
+      return node;
+    }, true);
+    tool(
+      'rebuild_docs',
+      'Baut die Projekt-Doku im Wissensgraph neu auf: alle Tickets in „Fertig“ und im Archiv plus Repo-Doku (liest der Rechner des Projekts; ist er offline, bleibt der Lauf wartend). Läuft schon ein Aufbau, liefert der Aufruf dessen Fortschritt.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return this.rebuilder.start(p.id);
+      },
+    );
+    return s;
+  }
+
+  // ---------- access ----------
+  private allowed(who: McpPrincipal, projectId: string): boolean {
+    return who.projectIds === null || who.projectIds.includes(projectId);
+  }
+
+  private async project(who: McpPrincipal, key: string) {
+    const p = await this.board.projectByKey(key.toUpperCase());
+    if (!this.allowed(who, p.id)) throw new ForbiddenException(`Kein Zugriff auf ${p.key}`);
+    return p;
+  }
+
+  private async ticket(who: McpPrincipal, key: string) {
+    const found = await this.board.ticketByKey(key);
+    if (!this.allowed(who, found.project.id)) throw new ForbiddenException(`Kein Zugriff auf ${found.project.key}`);
+    return found;
+  }
+
+  private async column(projectId: string, name: string) {
+    const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, projectId));
+    const col = cols.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    if (!col) throw new NotFoundException(`Spalte „${name}“ gibt es nicht. Vorhanden: ${cols.map((c) => c.name).join(', ')}`);
+    return col;
+  }
+
+  // ---------- tools ----------
+  private async listProjects(who: McpPrincipal) {
+    const list = (await this.board.listProjects()).filter((p) => this.allowed(who, p.id));
+    const questions = await this.openQuestions(who);
+    const result = [];
+    for (const p of list) {
+      const b = await this.board.board(p.key);
+      result.push({
+        key: p.key,
+        name: p.name,
+        tickets: b.tickets.length + Object.values(b.hidden!).reduce((n, x) => n + x, 0),
+        openQuestions: questions.filter((q) => q.project === p.key).length,
+      });
+    }
+    return result;
+  }
+
+  private async getBoard(who: McpPrincipal, key: string) {
+    const p = await this.project(who, key);
+    const b = await this.board.board(p.key);
+    const state = new Map((await this.runs.activeForProject(p.id)).map((r) => [r.ticketId, `${r.role}: ${r.status}`]));
+    return {
+      project: p.key,
+      columns: b.columns.map((c) => ({
+        name: c.name,
+        agent: c.triggerRole,
+        more: b.hidden?.[c.id] ?? 0,
+        tickets: b.tickets
+          .filter((t) => t.columnId === c.id)
+          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null })),
+      })),
+    };
+  }
+
+  private async getTicket(who: McpPrincipal, key: string, full: boolean) {
+    await this.ticket(who, key);
+    const d = await this.board.ticketDetail(key);
+    const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, d.ticket.columnId));
+    const open = await this.openQuestionOf(d.ticket.id);
+    const shown = full ? d.comments : d.comments.slice(-1);
+    return {
+      ...brief(d.ticket),
+      column: col?.name,
+      priority: d.ticket.priority,
+      description: d.ticket.description,
+      commentCount: d.ticket.commentCount,
+      comments: shown.map((c) => ({ by: c.authorName, role: c.authorRole, text: c.body, at: c.createdAt })),
+      openQuestion: open ? { title: open.question.title, questions: open.question.questions } : null,
+      attachments: d.attachments.map((a) => a.fileName),
+      runs: (await this.runs.forTicket(key))
+        .slice(0, 5)
+        .map((r) => ({ role: r.role, status: r.status, tokens: r.inputTokens + r.outputTokens })),
+    };
+  }
+
+  private async createTicket(
+    who: McpPrincipal,
+    a: { project: string; title: string; description?: string; column?: string; priority?: number; storyPoints?: number },
+  ) {
+    const p = await this.project(who, a.project);
+    const columnId = a.column ? (await this.column(p.id, a.column)).id : undefined;
+    const t = await this.board.createTicket(p.key, {
+      title: a.title,
+      description: a.description ?? '',
+      columnId,
+      priority: a.priority ?? 2,
+      storyPoints: (a.storyPoints ?? null) as Ticket['storyPoints'],
+    });
+    return brief(t);
+  }
+
+  private async openQuestions(who: McpPrincipal, projectKey?: string) {
+    const scope = projectKey ? [(await this.project(who, projectKey)).id] : who.projectIds;
+    if (scope && scope.length === 0) return [];
+    const rows = await this.db
+      .select({ c: comments, number: tickets.number, title: tickets.title, key: projects.key })
+      .from(comments)
+      .innerJoin(tickets, eq(tickets.id, comments.ticketId))
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(
+        and(
+          isNotNull(comments.question),
+          isNull(comments.answers),
+          isNull(tickets.archivedAt),
+          scope ? inArray(projects.id, scope) : undefined,
+        ),
+      )
+      .orderBy(asc(comments.createdAt));
+    return rows.map((r) => {
+      const q = r.c.question as StoredQuestion;
+      return {
+        project: r.key,
+        ticket: `${r.key}-${r.number}`,
+        ticketTitle: r.title,
+        askedBy: r.c.authorName,
+        askedAt: r.c.createdAt.toISOString(),
+        title: q.title,
+        questions: q.questions,
+      };
+    });
+  }
+
+  private async answer(who: McpPrincipal, key: string, answers: z.infer<typeof AnswersSchema>) {
+    const { ticket } = await this.ticket(who, key);
+    const open = await this.openQuestionOf(ticket.id);
+    if (!open) throw new NotFoundException(`${key} hat keine offene Rückfrage`);
+    await this.board.answerQuestion(key, open.id, who.userId, answers);
+    return { answered: true };
+  }
+
+  private async openQuestionOf(ticketId: string) {
+    const [row] = await this.db
+      .select({ id: comments.id, question: comments.question })
+      .from(comments)
+      .where(and(eq(comments.ticketId, ticketId), isNotNull(comments.question), isNull(comments.answers)))
+      .orderBy(desc(comments.createdAt))
+      .limit(1);
+    return row ? { id: row.id, question: row.question as StoredQuestion } : null;
+  }
+}
+
+function brief(t: Ticket) {
+  return { key: t.key, title: t.title, points: t.storyPoints };
+}

@@ -23,7 +23,8 @@ Jedes neue Projekt bekommt die Spalten:
 | Rückfrage         | Ein Agent wartet auf deine Antwort                          |
 | Bereit            | Hier startet später der Entwickler                          |
 | In Arbeit         | Ein Agent arbeitet daran                                    |
-| Bereit zum Testen | Fertig umgesetzt, Tests grün, du prüfst                     |
+| Review            | Hier startet der Reviewer, prüft und merged nach `dev`      |
+| Bereit zum Testen | Geprüft und gemerged, Tests grün, du prüfst                 |
 | Fertig            | Abgenommen                                                  |
 
 ## Board
@@ -69,6 +70,8 @@ Auf dem Board oben rechts „Einstellungen“:
 - **Projekt pausieren:** Agenten starten keine neuen Tickets.
 - **Archivieren nach (Tage):** eigener Wert für dieses Projekt (ganze Zahl ab 1). Leer heißt: der globale Wert gilt.
 - **Globaler Standard:** gilt für alle Projekte ohne eigenen Wert, voreingestellt sind 14 Tage. Er wird beim Verlassen des Feldes gespeichert.
+- **Doku neu aufbauen:** verarbeitet einmalig alle Tickets in „Fertig“ und im Archiv sowie die Repo-Doku (`docs/` und `documentation/`) und zeigt den Fortschritt („x von y Tickets“, „x von y Dateien“). Die Repo-Doku liest der Rechner des Projekts aus dem Stand der Basis-Branch. Ist der Rechner offline, bleibt der Lauf wartend („Wartet auf den Rechner“) und läuft weiter, sobald er online ist. Dasselbe startet das Connector-Werkzeug `rebuild_docs`.
+- **Repo-Doku nach dem Merge:** Nach jedem erfolgreichen Reviewer-Lauf schickt die Windows-App geänderte Markdown-Dateien aus `docs/` und `documentation/` an den Server. Unveränderte Dateien werden übersprungen (SHA-256 je Datei, der Stand liegt pro Projektordner auf dem Rechner).
 - **Projektdokument:** Ziel, Architektur und wichtige Entscheidungen in Markdown. Jeder Agent bekommt es mit, also kurz halten (ein paar tausend Tokens).
 
 ## Server-Läufe
@@ -94,7 +97,8 @@ Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Proj
 
 - **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
 - **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
-- **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole.
+- **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole. Ist der Wissensgraph (Neo4j) nicht erreichbar, steht dort „Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung.“ mit der Schaltfläche „Erneut versuchen“. Die genaue Ursache (HTTP-Status oder Cypher-Meldung, nie das Passwort) steht im Server-Log. Der Server startet auch ohne Neo4j und richtet das Schema beim nächsten Zugriff ein.
+- **Tickets:** ein Eintrag je erledigtem Ticket mit Link zum Ticket. Sobald ein Ticket nach „Fertig“ wechselt, setzt der Server den Eintrag ohne KI aus Titel, Ziel, abgehakten Kriterien, dem letzten Entwickler- und Reviewer-Kommentar, betroffenen Dateien und F-IDs zusammen. Wechselt das Ticket erneut, wird derselbe Eintrag aktualisiert.
 
 Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
 
@@ -120,15 +124,71 @@ Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage w
 
 ## Agenten
 
-Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
+Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**, „Review“ den **Reviewer**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
 
 - **Consultant** (Standard: Haiku) liest das Ticket und den nötigen Code, schreibt Ziel und Akzeptanzkriterien in die Beschreibung, schätzt Storypunkte und schiebt das Ticket nach „Bereit“. Ist etwas unklar, stellt er eine Rückfrage.
-- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet und committet. Danach holt er den aktuellen Stand von `dev`, merged ihn in seinen Branch, löst Konflikte, testet erneut und pusht das Ergebnis mit `git push origin HEAD:dev` direkt nach `dev`. Andere Pushes sind gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Bereit zum Testen“. Abschalten kannst du das in der Agenten-Konfiguration mit `developer.autoMerge: false`; dann pusht er nie und du merged selbst.
+- **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet, committet und pusht nur seinen Ticket-Branch (`git push origin HEAD:<branch>`). Nach `dev` merged er nie, Pushes auf `dev` sind für ihn gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Review“.
+- **Reviewer** (Standard: Sonnet, eigenes Token-Limit von 500.000 pro Ticket) prüft den Diff gegen die Akzeptanzkriterien und führt `pnpm test:cov` aus. Ist alles grün, merged er nach `dev` (`git push origin HEAD:dev`, nur er darf das), Arbeitsordner und Branch werden danach gelöscht und das Ticket wandert nach „Bereit zum Testen“. Findet er Mängel oder einen Merge-Konflikt, schreibt er einen Kommentar und schiebt das Ticket zurück nach „Bereit“. Der Arbeitsordner bleibt dabei erhalten, der Entwickler macht dort weiter. Der Reviewer ändert keine Dateien.
+- **Umstellung:** `autoMerge` wirkt nicht mehr. Steht in einer bestehenden `agents.yaml` `developer.autoMerge: true`, wird es ignoriert. Den Reviewer konfigurierst du dort unter `reviewer` (Modell, Tools, Limits, Prompt-Zusatz). Bestehende Boards bekommen die Spalte „Review“ beim Serverstart automatisch vor „Bereit zum Testen“.
+- **Rechnerlast:** In Agenten-Läufen laufen Tests Paket für Paket (`--concurrency=1`) und mit höchstens 2 Test-Workern. Alles, was ein Agent gestartet hat (Shells, pnpm, Test-Prozesse), beendet die App, wenn der Lauf endet oder gestoppt wird, und auch beim Beenden der App.
+- **Immer der aktuelle Stand:** Vor jedem Lauf holt der Rechner `git fetch origin <Basis>`. Neue Ticket-Branches zweigen von `origin/<Basis>` ab, nicht von deinem lokalen `dev`. Bestehende Ticket-Branches bleiben unverändert, der Entwickler merged `origin/<Basis>` vor dem Push selbst ein. Der Consultant arbeitet in einem eigenen Lese-Ordner (`.hivemind-worktrees/<repo>/_base`), der vor jedem Lauf auf `origin/<Basis>` gesetzt wird. Dein eigener Checkout wird nie angefasst oder gepullt. Schlägt der Fetch fehl (z. B. offline), steht ein Hinweis im Lauf-Protokoll und der Lauf nutzt den lokalen Stand.
 - **Rückfragen** erscheinen oben im Ticket als Formular, die Karte bekommt einen gelben Rand, die Glocke meldet sich. Nach „Antworten“ geht das Ticket automatisch zurück an den Agenten.
+- **Freigaben:** Braucht der Entwickler einen gesperrten Befehl (z. B. `pnpm add zod`), gibt er nicht auf, sondern bittet per `request_permission` um Freigabe. Das Ticket wandert nach „Rückfrage“, im Ticket erscheint eine Freigabe-Karte mit vollem Befehl und Begründung. **Erlauben** nimmt den Befehlsanfang (Programm + Unterbefehl, hier `pnpm add`) dauerhaft in die Befehlsliste des Projekts auf und der Entwickler macht weiter. Beachte: Danach ist `pnpm add` mit jedem Paket erlaubt. **Ablehnen** schickt die Absage an den Entwickler, er arbeitet ohne den Befehl weiter. Du kannst die Freigabe auch über den Connector beantworten (`list_open_questions`, `answer_question` mit `decision: allow` oder `deny`). Befehle mit Verkettung oder Umleitung (`; & | \` < > $(`) und `git push` sind nicht freigebbar, dafür erscheint keine Karte. Neue Standardbefehle des Entwicklers: `pnpm install`, `pnpm i`, `pnpm add`, `pnpm build`, `pnpm test:cov`, `pnpm db:generate`, `pnpm exec playwright`.
 - Im Ticket unter **Agenten** siehst du jeden Lauf mit Modell, Status und Tokens, dazu die Summe fürs Ticket. Dort kannst du Agenten auch von Hand starten oder stoppen.
+- **Fortschritt live:** Läuft ein Agent, meldet er zwischendurch, wie weit er ist. Die Ticket-Karte und der Lauf unter **Agenten** zeigen „ca. 40 %“, einen Satz zu seiner aktuellen Arbeit und, was noch offen ist. Der Wert ist eine Schätzung des Agenten. Hat er noch nichts gemeldet, erscheint nichts. Jeder neue Lauf beginnt ohne Stand; ein wartender oder nach einer Limit-Pause fortgesetzter Lauf behält den letzten.
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
-- Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`).
+- **Abbruch und Übergabe:** Wird ein Entwickler-Lauf gestoppt, schlägt fehl oder läuft ins 5-Stunden-Limit, sichert die App den Stand selbst: Gibt es uncommittete Änderungen, entsteht ein Commit `<KEY>: WIP` auf dem Ticket-Branch, und der Branch wird auf den Remote gepusht (der Basis-Branch nie). Dateien wie `.env` oder `*.pem` werden dabei nicht committet. Im Ticket steht danach ein Kommentar „Übergabe:“ mit Grund, geänderten Dateien und letztem Schritt. Der nächste Lauf, auch auf einem anderen Rechner, beginnt mit `git log` und `git diff` und macht dort weiter. Klappt Commit oder Push nicht (kein Remote, offline, keine Git-Identität), endet der Lauf trotzdem sauber und der Kommentar nennt den Fehler. Server-Läufe haben keinen Arbeitsordner und erzeugen keinen Checkpoint. Tipp: Beim Mergen die WIP-Commits per Squash zusammenfassen.
+- **Abhängigkeiten:** Vor dem Start installiert die App die Abhängigkeiten automatisch nach (`pnpm install`), wenn sich `pnpm-lock.yaml` seit der letzten Installation geändert hat oder noch nie installiert wurde. Schlägt der Install fehl, erscheint nur eine Warnung im Protokoll, der Lauf startet trotzdem.
+- Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`). Entwickler und Reviewer dürfen außerdem immer `git fetch`, `git merge origin/<Basis-Branch>`, `git merge --abort` und `pnpm install` (ohne Paketnamen) ausführen, damit sie ihren Ticket-Branch auf den neuesten Stand bringen können. Pro Aufruf läuft genau ein Befehl, Verkettungen wie `&&` oder `;` werden abgelehnt.
 
+## Agenten live verfolgen
+
+Oben rechts das Roboter-Symbol öffnet **Agenten**: eine Zeile pro laufendem oder wartendem Agenten aus allen Projekten, live.
+
+- Ticket, Rolle, Modell und Rechner, dazu der aktuelle Schritt, z. B. „liest apps/server/src/runs/queue.service.ts“ oder „$ pnpm --filter @ab/server test“.
+- Laufzeit als mitlaufender Timer und Tokens getrennt nach neu und Cache („12k + 340k Cache“). Cache-Tokens kosten etwa ein Zehntel.
+- Bei wartenden Agenten der Grund, z. B. „Limit 2/2 erreicht“, „Rechner offline“ oder „Projekt pausiert“.
+- Der Pfeil vor einer Zeile öffnet den **Verlauf**: was der Agent schreibt, jede Datei, die er liest oder ändert (mit Diff), jeder Befehl mit Ergebnis, abgelehnte Aufrufe und Board-Aktionen. Filter oben, lange Einträge aufklappen. Der Verlauf folgt automatisch; scrollst du hoch, bleibt er stehen, „Zum Neuesten“ springt zurück.
+
+Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Board zeigt den aktuellen Schritt und die Laufzeit. Passwörter, Tokens und Inhalte von `.env`-Dateien werden vor dem Senden unkenntlich gemacht. Verläufe werden 30 Tage nach Ende des Laufs gelöscht, pro Lauf bleiben die letzten 2000 Einträge.
+
+**CodeGraph:** Entwickler, Consultant und Reviewer sollen vor dem ersten Grep oder Glob einmal CodeGraph befragen (`codegraph_explore`). Ob das klappt, siehst du so: Das Protokoll beginnt mit einer Zeile „CodeGraph bereit (Index vom …)“ oder nennt den Grund, warum er fehlt (nicht gefunden, nicht initialisiert, Init oder Sync fehlgeschlagen). Aufrufe erscheinen lesbar als „CodeGraph: explore …“. In der Agenten-Ansicht steht „CG n“ für die Zahl der CodeGraph-Aufrufe des Laufs, auch nach dem Ende. „CG 0“ heißt: der Agent hat ihn nicht benutzt.
+
+**Token sparen:** Test-, Lint-, Typecheck-, Build- und Installationsbefehle der Agenten laufen über einen Filter der App. Der Agent sieht nur die Zusammenfassung und die Fehler (fehlgeschlagene Tests mit Meldung und Stelle, Lint- und Typfehler), nie das komplette Log. Die Prompts verlangen gezieltes Testen (`pnpm --filter <paket> test <datei>`) während der Arbeit, die volle Prüfung einmal am Ende, und Dateien nur ausschnittweise zu lesen. Der Consultant hat höchstens 10 Schritte.
+
+**Grundkontext (HIVE-60):** Jeder Lauf schreibt zu Beginn eine Zeile „Grundkontext: ca. N Token“ in den Verlauf. Aufgeklappt zeigt sie die Schätzung je Bereich: System-Prompt, Board-Werkzeuge, Projektdoku, Ticket und Kommentare. Eingebaute Werkzeuge und CodeGraph sind nicht enthalten. Jede Rolle bekommt nur ihre Board-Werkzeuge (der Reviewer z. B. nur Lesen, Kommentieren, Verschieben, Fragen und Fortschritt). Von den Agenten-Kommentaren stehen die letzten 4 vollständig im Kontext, ältere als einzeilige Kurzfassung, die der Agent beim Kommentieren selbst mitschreibt. Mit `get_comment` lädt er einen älteren voll nach. Kommentare von dir werden nie gekürzt. Die Consultant-Beschreibung ist auf etwa 2.500 Zeichen in Stichpunkten begrenzt. Der Reviewer prüft einmal mit `pnpm verify` (Tests mit Coverage, Lint, Typecheck nacheinander), der Entwickler testet nur gezielt. `codegraph_explore` begrenzt die Prompts auf höchstens 3 Dateien pro Aufruf; die Grenze ist nur eine Regel im Prompt, weil CodeGraph ein externer MCP-Server ohne Größenparameter für die Ausgabe ist und die Aufrufe nicht verändert werden sollen.
+
+Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
+
+## Token-Budget pro Ticket
+
+Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budget. Erreicht der Verbrauch des Laufs das **Doppelte des Budgets**, stoppt er sauber und fragt dich.
+
+- **Budget:** Ist bei der Rolle `maxTokensPerTicket` größer als 0 (Standard Reviewer: 500.000), gilt dieser Wert. Bei 0 leitet sich das Budget aus den Storypunkten ab: Storypunkte × 40.000 Token. Ohne Storypunkte und ohne Limit gibt es kein Budget, der Lauf wird nie gestoppt.
+- **Verbrauch:** Gezählt werden Eingabe- und Ausgabe-Tokens des Laufs (Cache-Tokens nicht), live aus dem Lauf-Verlauf.
+- **Stopp:** Nur an Schritt-Grenzen, nie mitten in einem Werkzeugaufruf. Der Entwickler sichert seinen Stand als WIP-Commit auf dem Ticket-Branch (nie auf `dev`) und schreibt einen Übergabe-Kommentar mit Grund, Verbrauch, Budget und letztem Schritt.
+- **Rückfrage:** Das Ticket wandert nach „Rückfrage“, die Karte zeigt „Wartet auf Entscheidung“. Du wählst „Mit mehr Budget weitermachen“ (1,5-, 2- oder 3-faches Budget oder eine eigene Zahl) oder „Abbrechen“.
+- **Weitermachen:** Der nächste Lauf startet vom Branch-Stand mit dem gewählten Budget. **Abbrechen:** Der Lauf endet, es gibt keinen neuen Lauf, keinen Commit und keinen Push.
+- **Keine Antwort:** Der Lauf bleibt pausiert, es geht nie automatisch weiter.
+
+## Claude-Connector
+
+Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).
+
+Claude kann damit in allen freigegebenen Projekten:
+
+- Projekte und Boards lesen, also welche Tickets in welcher Spalte liegen und welcher Agent gerade daran arbeitet
+- Tickets lesen, anlegen, ändern, kommentieren und verschieben
+- offene Rückfragen aller Projekte auflisten und beantworten
+- Agenten starten und stoppen, die Warteschlange ansehen
+- mit dem Orchestrator schreiben und seine Antworten lesen
+- das Board betreiben: Projekt pausieren und fortsetzen, Zahl paralleler Agenten ändern, Spalten anlegen, umbenennen, verschieben und leere löschen, Tickets löschen, suchen und aus dem Archiv holen
+- Rechner-Status sehen und anpingen, Benachrichtigungen lesen und abhaken, Doku und Entscheidungen durchsuchen
+- Versionen prüfen (Server, neuestes Release, App-Version jedes Rechners), Updates von Server und App anstoßen (nur mit eingeschaltetem Auto-Update) und Einstellungen lesen: die des Servers samt Agenten-Konfiguration je Projekt und die der App auf einem Rechner
+
+Bewusst nicht: Tokens und Passwörter sehen oder ändern (Rechner, Claude, Connector, Neo4j). Claude sieht nur, ob einer gesetzt ist und die Konfiguration ändern (Agenten-Einstellungen, Repo-Pfad, Rechner-Zuordnung, Webhook, Nutzer).
+
+Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. Beim Verbinden legst du fest, ob Claude alle Projekte sieht oder nur ausgewählte. Unter Sicherheit › Verbundene Apps trennst du eine Verbindung, danach funktioniert ihr Zugang sofort nicht mehr.
 ## Rechner
 
 Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit Status (Online, Offline, Gesperrt), App-Version und wann er zuletzt da war. Der Status wechselt live.

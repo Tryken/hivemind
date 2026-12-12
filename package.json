@@ -12,6 +12,7 @@
     "test:cov": "turbo run test:cov",
     "lint": "eslint .",
     "typecheck": "turbo run typecheck",
+    "verify": "pnpm test:cov && pnpm lint && pnpm typecheck",
     "perf:seed": "pnpm --filter @ab/server perf:seed",
     "perf:test": "pnpm --filter @ab/web perf:test",
     "format": "prettier --write ."

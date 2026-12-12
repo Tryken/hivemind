@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { DocGraphRepository, GRAPH, type GraphPort, type Neighbour, type NodeRow } from './doc-graph.repository';
 import { cosine, EMBEDDER, type Embedder } from './embedder';
 import { splitMarkdown } from './markdown';
+import { buildTicketDoc, type TicketDocInput } from './ticket-doc';
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const slug = (s: string) =>
@@ -30,11 +31,28 @@ export class DocsService implements OnModuleInit {
     this.repo = new DocGraphRepository(graph);
   }
 
+  private schemaReady = false;
+  private schemaPending: Promise<void> | null = null;
+
   async onModuleInit(): Promise<void> {
-    // Neo4j may start later than the server; the graph tools then report the error per call.
-    await this.repo.ensureSchema().catch((e: unknown) => {
+    // Neo4j may start later than the server: never fail the start, `ensureReady` retries on the next access.
+    await this.ensureReady().catch((e: unknown) => {
       console.warn(`Doc-Graph nicht bereit: ${e instanceof Error ? e.message : String(e)}`);
     });
+  }
+
+  /** Sets the schema once; a failed attempt is retried by the next caller. Concurrent callers share one attempt. */
+  ensureReady(): Promise<void> {
+    if (this.schemaReady) return Promise.resolve();
+    this.schemaPending ??= this.repo
+      .ensureSchema()
+      .then(() => {
+        this.schemaReady = true;
+      })
+      .finally(() => {
+        this.schemaPending = null;
+      });
+    return this.schemaPending;
   }
 
   /** Entry points: top-k by vector similarity, summaries only. */
@@ -91,6 +109,31 @@ export class DocsService implements OnModuleInit {
     return { sections: count };
   }
 
+  /** HIVE-58: doc entry of a finished ticket. Node id = ticket key, so repeated calls update the same node. */
+  async upsertTicketDoc(projectId: string, input: TicketDocInput): Promise<{ id: string }> {
+    const doc = buildTicketDoc(input);
+    const id = `ticket:${input.key}`;
+    await this.repo.upsertNode(projectId, {
+      kind: 'Ticket',
+      id,
+      title: doc.title,
+      summary: doc.summary,
+      text: doc.text,
+      embedding: this.embedder.embed(`${doc.title}\n${doc.text}`),
+    });
+    for (const name of doc.featureIds) {
+      const fid = `feat:${slug(name)}`;
+      await this.repo.upsertNode(projectId, { kind: 'Feature', id: fid, title: name, summary: name, embedding: this.embedder.embed(name) });
+      await this.repo.link(projectId, id, 'AFFECTS', fid);
+    }
+    for (const path of input.affectedFiles.slice(0, 50)) {
+      const sid = `code:${path}#`;
+      await this.repo.upsertNode(projectId, { kind: 'CodeSymbol', id: sid, title: path, path });
+      await this.repo.link(projectId, id, 'REFERS_TO_CODE', sid, { path, symbol: '' });
+    }
+    return { id };
+  }
+
   /** F-22: Decision node linked to its ticket, symbols, affected features and an earlier decision it replaces. */
   async recordDecision(projectId: string, ticketKey: string, input: RecordDecisionInput): Promise<{ id: string }> {
     const id = `dec:${ticketKey}-${randomBytes(3).toString('hex')}`;
@@ -104,7 +147,9 @@ export class DocsService implements OnModuleInit {
       embedding: this.embedder.embed(text),
     });
     const ticketId = `ticket:${ticketKey}`;
-    await this.repo.upsertNode(projectId, { kind: 'Ticket', id: ticketId, title: ticketKey });
+    // never overwrite a ticket doc entry (HIVE-58) with an empty placeholder
+    if (!(await this.repo.node(projectId, ticketId)))
+      await this.repo.upsertNode(projectId, { kind: 'Ticket', id: ticketId, title: ticketKey });
     await this.repo.link(projectId, id, 'BELONGS_TO', ticketId);
     for (const name of input.affects) {
       const fid = `feat:${slug(name)}`;
