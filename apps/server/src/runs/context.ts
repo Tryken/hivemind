@@ -39,6 +39,7 @@ Rules:
 ${CODEGRAPH_RULE}
 - Follow CLAUDE.md and existing patterns. Small diffs. Run the relevant tests and make them pass.
 - Save tokens: find code with CodeGraph tools if available, else Grep/Glob; Read files in parts (offset/limit), never whole large files. Don't re-read what you already saw.
+- Every turn re-reads the whole context: plan all changes to one file first and make them in ONE Edit (Write for bigger rewrites). Independent edits to different files go in parallel in the same turn. Do not grep to verify after an Edit; the Edit result is enough.
 - While working, test narrowly: "pnpm --filter <package> test <file>". Do not run the full checks (coverage, lint, typecheck): the reviewer does that once with "pnpm verify". Only lint/typecheck your package if you are unsure.
 - Test, lint, build and install output is condensed to a summary plus failures. Don't rerun a command to see more; narrow it instead.
 {{BASH}}

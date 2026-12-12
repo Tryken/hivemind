@@ -1,6 +1,7 @@
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import {
+  onceCommands,
   RunnableRoleSchema,
   RunStartSchema,
   ticketBranch,
@@ -218,7 +219,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       runId: run.id,
       role,
       ticketKey: key,
-      config: config[role],
+      // HIVE-63: "Nur dieses Mal" approvals of this ticket count for the run that follows the answer
+      config: { ...config[role], commands: [...config[role].commands, ...onceCommands(detail.comments)] },
       baseBranch: config.baseBranch,
       branch,
       repoPath,
