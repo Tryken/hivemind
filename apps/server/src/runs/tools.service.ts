@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   type OnModuleInit,
@@ -14,6 +15,7 @@ import {
   commandPrefix,
   permissionQuestion,
   ungrantableReason,
+  budgetQuestion,
   type AskUserInput,
   type Comment,
   type PermissionRequest,
@@ -55,6 +57,8 @@ const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSch
  */
 @Injectable()
 export class AgentToolsService implements OnModuleInit {
+  private readonly log = new Logger('AgentTools');
+
   constructor(
     private readonly machines: MachinesService,
     private readonly runs: RunsService,
@@ -118,6 +122,21 @@ export class AgentToolsService implements OnModuleInit {
         );
       } catch {
         // the comment is a courtesy; the run result matters more
+      }
+    }
+    // HIVE-25: budget stop → question "continue with more budget or abort"; without an answer the run stays waiting
+    if (result.status === 'budget' && result.budget && run.ticketId && run.role !== 'orchestrator') {
+      try {
+        const role = run.role as RunnableRole;
+        const used = (finished.inputTokens ?? 0) + (finished.outputTokens ?? 0);
+        await this.askHuman(
+          await this.runs.ticketKeyOf(run),
+          { role, name: ROLE_NAME[role] },
+          budgetQuestion(result.budget, used),
+          run.role,
+        );
+      } catch (e) {
+        this.log.warn(`budget question for run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     await this.runs.purgeActivity();

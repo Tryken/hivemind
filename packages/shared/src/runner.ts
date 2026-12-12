@@ -4,6 +4,8 @@ import {
   AskUserInputSchema,
   RequestPermissionInputSchema,
   RunStartSchema,
+  budgetStopLimit,
+  budgetUsage,
   type Checkpoint,
   type RunFinished,
   type RunStart,
@@ -204,16 +206,21 @@ export class ActivityRecorder {
     }
   }
 
+  /** HIVE-25: tokens used so far (latest usage per API message, so repeated copies are not counted twice) */
+  totals(): RunUsage {
+    const usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+    for (const u of this.usageById.values()) addUsage(usage, u);
+    return usage;
+  }
+
   /** Sends what piled up, at most every PROGRESS_INTERVAL_MS unless forced; ordered, errors ignored. */
   flush(force = false): Promise<unknown> {
     const t = this.now();
     if (!force && t - this.lastSent < PROGRESS_INTERVAL_MS) return this.queue;
     this.lastSent = t;
-    const usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
-    for (const u of this.usageById.values()) addUsage(usage, u);
     const progress: RunProgress = {
       runId: this.runId,
-      usage,
+      usage: this.totals(),
       turns: this.usageById.size,
       step: this.step,
       codegraphCalls: this.codegraphCalls,
@@ -315,7 +322,23 @@ export const mimeOf = (file: string): string =>
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
 
-type Stop = 'stopped' | 'waiting' | 'limited';
+type Stop = 'stopped' | 'waiting' | 'limited' | 'budget';
+
+/**
+ * HIVE-25: true once the run used the stop limit of its budget. Without budget never.
+ * Checked only at step boundaries (after a tool result, or after a message without tool call).
+ */
+export function overBudget(budget: number | undefined, usage: RunUsage): boolean {
+  return budget !== undefined && budgetUsage(usage) >= budgetStopLimit(budget);
+}
+
+/** A step is complete: a tool result came back, or the assistant answered without calling a tool. */
+export function atStepBoundary(m: Record<string, unknown>): boolean {
+  if (m.type === 'user') return true;
+  if (m.type !== 'assistant') return false;
+  const content = (m.message as { content?: unknown } | undefined)?.content;
+  return !Array.isArray(content) || !content.some((b) => (b as { type?: string }).type === 'tool_use');
+}
 
 const STATUS_TEXT: Record<RunFinished['status'], string> = {
   done: 'fertig',
@@ -323,6 +346,7 @@ const STATUS_TEXT: Record<RunFinished['status'], string> = {
   waiting: 'wartet auf Antwort',
   stopped: 'gestoppt',
   limited: '5h-Limit erreicht',
+  budget: 'Token-Budget erreicht',
 };
 
 /** HIVE-55: a setup step that ignores the signal must not keep a stopped run alive. */
@@ -381,6 +405,7 @@ export class RunManager {
     let reply: string | undefined;
     let worktree: string | undefined;
     let lastStep: string | undefined;
+    let budgetNote: string | undefined;
     let rec: ActivityRecorder | undefined;
     try {
       // the log starts right away, before the (possibly slow) worktree setup
@@ -497,6 +522,16 @@ export class RunManager {
         void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
         if (m.type === 'assistant') lastStep = lastToolOf(m.message) ?? lastStep;
+        if (!entry.reason && !resultSeen && atStepBoundary(m)) {
+          const used = recorder.totals();
+          if (overBudget(p.budget, used)) {
+            entry.reason = 'budget';
+            budgetNote = `Token-Budget: ${budgetUsage(used)} Token verbraucht, Budget ${p.budget}, Stopp ab ${budgetStopLimit(p.budget!)}`;
+            recorder.system('Token-Budget erreicht, Lauf wird gestoppt');
+            entry.abort.abort();
+            break; // no further messages: the next step must not start
+          }
+        }
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
           if (info.status === 'rejected') {
@@ -522,6 +557,7 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    if (status === 'budget') error = budgetNote;
     // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
     let checkpoint: Checkpoint | undefined;
     if (worktree && status !== 'done' && this.deps.checkpoint)
@@ -554,6 +590,7 @@ export class RunManager {
       usage,
       error: error?.slice(0, 2000),
       resetsAt,
+      budget: status === 'budget' ? p.budget : undefined,
       reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
     });
   }

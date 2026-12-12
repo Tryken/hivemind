@@ -16,7 +16,7 @@ import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
-import { chatPrompt, systemPrompt, taskPrompt } from './context';
+import { chatPrompt, runBudget, systemPrompt, taskPrompt } from './context';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
@@ -222,6 +222,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       baseBranch: config.baseBranch,
       branch,
       repoPath,
+      budget: runBudget(config[role].maxTokensPerTicket, detail.ticket.storyPoints, detail.comments, role),
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
         ticketBranch: role === 'developer' ? branch : undefined,

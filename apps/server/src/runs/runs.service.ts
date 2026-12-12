@@ -257,7 +257,9 @@ export class RunsService {
   /** F-13/F-14: store usage, set final status, tell the user what needs attention. Returns the run. */
   async finish(machineId: string | null, result: RunFinished): Promise<RunRow> {
     const run = await this.runningOn(machineId, result.runId);
-    const status: RunStatus = result.status === 'limited' ? 'queued' : result.status;
+    // HIVE-25: a budget stop waits for the user's decision (no automatic continuation)
+    const status: RunStatus =
+      result.status === 'limited' ? 'queued' : result.status === 'budget' ? 'waiting' : result.status;
     const [row] = await this.db
       .update(agentRuns)
       .set({

@@ -4,6 +4,8 @@ import {
   BOARD_PAGE_SIZE,
   COMMENT_PAGE_SIZE,
   answersAsText,
+  BUDGET_QUESTION_ID,
+  budgetDecision,
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   type AgentRole,
@@ -501,8 +503,18 @@ export class BoardService {
         text = `Freigabe abgelehnt: „${permission.command}“ ist nicht erlaubt. Mach ohne diesen Befehl weiter.`;
       }
     }
+    // HIVE-25: "Abbrechen" ends the waiting run for good: no new run, no commit, no push
+    const decision = question.questions[0]?.id === BUDGET_QUESTION_ID ? budgetDecision(answers) : null;
+    const aborted = !!decision && 'abort' in decision;
+    if (aborted) {
+      text = 'Abgebrochen: Der Lauf wird nicht fortgesetzt, es wird nichts weiter verbraucht.';
+      await this.db
+        .update(agentRuns)
+        .set({ status: 'stopped', finishedAt: new Date() })
+        .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'waiting')));
+    }
     await this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, text);
-    if (question.returnColumnId) {
+    if (question.returnColumnId && !aborted) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));
       if (col) await this.moveTicket(key, { columnId: col.id, position: 0 });
     }
