@@ -9,6 +9,7 @@ import {
   useDeleteTicket,
   useLoadOlderComments,
   useTicket,
+  useUnsplitTicket,
   useUpdateTicket,
   useUpload,
 } from '../api/board';
@@ -111,8 +112,19 @@ export function MarkdownView({ source }: { source: string }) {
 }
 
 /** P-02: ticket detail beside the board. Opens instantly from cache when prefetched on hover. */
-export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; board: Board; onClose: () => void }) {
+export function TicketPanel({
+  ticketKey,
+  board,
+  onClose,
+  onOpen,
+}: {
+  ticketKey: string;
+  board: Board;
+  onClose: () => void;
+  onOpen?: (key: string) => void;
+}) {
   const detail = useTicket(ticketKey);
+  const unsplit = useUnsplitTicket(ticketKey);
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
   const answer = useAnswer(ticketKey);
@@ -250,6 +262,58 @@ export function TicketPanel({ ticketKey, board, onClose }: { ticketKey: string; 
                 />
               ),
             )}
+
+          {detail.data.parentKey && (
+            <p className="small m-0 text-ink-muted">
+              Unter-Ticket von{' '}
+              <button
+                type="button"
+                className="mono cursor-pointer border-0 bg-transparent p-0 text-ink underline"
+                onClick={() => onOpen?.(detail.data.parentKey!)}
+              >
+                {detail.data.parentKey}
+              </button>
+            </p>
+          )}
+
+          {(detail.data.children?.length ?? 0) > 0 && (
+            <section className="flex flex-col gap-2" aria-label="Unter-Tickets">
+              <div className="flex items-center justify-between">
+                <h2 className="heading m-0">Unter-Tickets</h2>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={unsplit.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Aufteilung von ${t.key} lösen? Die Unter-Tickets bleiben als normale Tickets bestehen.`,
+                      )
+                    )
+                      unsplit.mutate();
+                  }}
+                >
+                  Aufteilung lösen
+                </Button>
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {detail.data.children!.map((c) => (
+                  <li key={c.key}>
+                    <button
+                      type="button"
+                      onClick={() => onOpen?.(c.key)}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-line bg-surface px-2 py-1 text-left text-[13px] text-ink hover:border-control-border"
+                    >
+                      <span className="mono text-ink-muted">{c.key}</span>
+                      <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                      <span className="text-ink-muted">{c.columnName}</span>
+                      <span className="text-ink-muted">{c.storyPoints ?? '–'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <AgentRuns ticketId={t.id} ticketKey={t.key} />
 

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import {
   RunnableRoleSchema,
@@ -249,7 +249,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, run.ticketId));
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket!.columnId));
     const role = RunnableRoleSchema.safeParse(col?.triggerRole);
-    if (role.success && role.data !== run.role) await this.runs.enqueue(run.ticketId, role.data);
+    if (role.success && role.data !== run.role)
+      await this.runs.enqueue(run.ticketId, role.data).catch((err: unknown) => {
+        if (!(err instanceof ConflictException)) throw err;
+      });
   }
 
   private async onEvent(e: BoardEvent): Promise<void> {
@@ -260,7 +263,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
       const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
       if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;
-      if (await this.runs.enqueue(e.data.ticketId, role.data)) await this.tick();
+      // HIVE-39: an umbrella ticket in a developer column simply starts nobody
+      const queued = await this.runs.enqueue(e.data.ticketId, role.data).catch((err: unknown) => {
+        if (err instanceof ConflictException) return null;
+        throw err;
+      });
+      if (queued) await this.tick();
     } else if (e.name === 'machine.upserted') {
       if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
       await this.tick();

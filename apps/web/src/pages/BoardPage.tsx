@@ -480,6 +480,7 @@ export function BoardPage() {
             ticketKey={ticketKey}
             board={data}
             onClose={() => navigate(`/p/${data.project.key}`)}
+            onOpen={(key) => navigate(`/p/${data.project.key}/t/${key}`)}
           />
         )}
       </AnimatePresence>
