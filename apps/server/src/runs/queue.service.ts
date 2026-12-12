@@ -20,8 +20,10 @@ import { chatPrompt, systemPrompt, taskPrompt } from './context';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
+export const IN_PROGRESS_COLUMN = 'In Arbeit';
 export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
+export type PauseReason = 'limit' | 'update';
 
 /**
  * F-13 queue. One pass ("tick") hands queued runs to their project's machine while the project is not
@@ -32,6 +34,8 @@ export type Clock = () => number;
 export class QueueService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Queue');
   private pausedUntil: number | null = null;
+  /** HIVE-16: pause for a server update has no end; it lasts until the restart (state is in memory) or resume. */
+  private pausedForUpdate = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
   private ticking: Promise<void> | null = null;
@@ -62,19 +66,51 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   async state(): Promise<QueueState> {
     const queued = await this.runs.queued();
-    let running = 0;
-    for (const id of new Set(queued.map((r) => r.projectId))) running += await this.runs.countRunning(id);
-    return { pausedUntil: this.pausedIso(), running, queued: queued.length };
+    const running = await this.runs.countAllRunning();
+    return { pausedUntil: this.pausedIso(), pausedReason: this.pausedReason(), running, queued: queued.length };
   }
 
-  /** 5h window used up: stop handing out work until `resetsAt` (epoch ms). */
-  async pause(resetsAt: number): Promise<void> {
-    const until = Math.max(resetsAt, this.now() + 60_000);
-    if (this.pausedUntil && this.pausedUntil >= until) return;
-    this.pausedUntil = until;
-    const at = new Date(until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  /**
+   * Stops handing out work; running agents are never stopped. `limit`: 5h window used up, until `until`
+   * (epoch ms). `update`: server update, `until: null` = no end.
+   */
+  async pause(until: number | null, reason: PauseReason): Promise<void> {
+    if (reason === 'update') {
+      if (this.pausedForUpdate) return;
+      this.pausedForUpdate = true;
+      await this.notifications.create('limit', 'Warteschlange pausiert für das Server-Update', null);
+      await this.publishState();
+      return;
+    }
+    const end = Math.max(until ?? 0, this.now() + 60_000);
+    if (this.pausedUntil && this.pausedUntil >= end) return;
+    this.pausedUntil = end;
+    const at = new Date(end).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     await this.notifications.create('limit', `5-Stunden-Limit erreicht, Warteschlange pausiert bis ${at}`, null);
     await this.publishState();
+  }
+
+  /** HIVE-24: why a queued run does not start yet (same checks as a scheduling pass); null if not queued. */
+  waitReason(run: RunRow, project: typeof projects.$inferSelect, running: number): string | null {
+    if (run.status !== 'queued') return null;
+    if (this.pausedForUpdate) return 'Warteschlange pausiert für das Server-Update';
+    if (this.pausedUntil !== null && this.now() < this.pausedUntil)
+      return `5h-Limit, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
+    const onServer = project.runLocation === 'server' && run.role !== 'developer';
+    if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
+    if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
+    if (run.role === 'orchestrator') return 'startet gleich';
+    if (project.paused) return 'Projekt pausiert';
+    if (running >= project.maxParallelAgents) return `Limit ${running}/${project.maxParallelAgents} erreicht`;
+    return 'startet gleich';
+  }
+
+  /** Lifts the update pause again (the trigger failed, the server keeps running). */
+  async resumeFromUpdate(): Promise<void> {
+    if (!this.pausedForUpdate) return;
+    this.pausedForUpdate = false;
+    await this.publishState();
+    await this.tick();
   }
 
   /** Runs one scheduling pass; concurrent calls are folded into one follow-up pass. */
@@ -93,6 +129,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pass(): Promise<void> {
+    if (this.pausedForUpdate) return;
     if (this.pausedUntil !== null) {
       if (this.now() < this.pausedUntil) return;
       this.pausedUntil = null;
@@ -103,7 +140,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
-      const onServer = project.runLocation === 'server' && run.role !== 'developer';
+      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer';
       if (!onServer) {
         if (!project.machineId || !project.repoPath) continue;
         if (!this.machines.hub.isOnline(project.machineId)) continue;
@@ -127,6 +164,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     try {
       if (onServer) await this.serverRunner.start(payload);
       else await this.machines.hub.call(project.machineId!, 'run.start', payload, 15_000);
+      if (run.role === 'developer') await this.markInProgress(run);
       return true;
     } catch (e) {
       const rpc = e instanceof MachineRpcError ? e : null;
@@ -140,6 +178,15 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       await this.notifications.create('failed', `Agent konnte nicht starten: ${message}`, run.ticketId);
       return false;
     }
+  }
+
+  /** A started developer run puts its ticket into "In Arbeit" (if the board has that column and it is not there yet). */
+  private async markInProgress(run: RunRow): Promise<void> {
+    const col = await this.board.columnByName(run.projectId, IN_PROGRESS_COLUMN);
+    if (!col) return;
+    const key = await this.runs.ticketKeyOf(run);
+    const { ticket } = await this.board.ticketByKey(key);
+    if (ticket.columnId !== col.id) await this.board.moveTicket(key, { columnId: col.id, position: 0 });
   }
 
   private async payload(run: RunRow, project: typeof projects.$inferSelect, repoPath: string | null): Promise<RunStart> {
@@ -166,17 +213,18 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const key = await this.runs.ticketKeyOf(run);
     const detail = await this.board.ticketDetail(key);
     const config = await this.runs.configFor(project.id);
+    const branch = ticketBranch(key, detail.ticket.title);
     return RunStartSchema.parse({
       runId: run.id,
       role,
       ticketKey: key,
       config: config[role],
       baseBranch: config.baseBranch,
-      branch: ticketBranch(key, detail.ticket.title),
+      branch,
       repoPath,
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
-        autoMerge: role === 'developer' && config[role].autoMerge,
+        ticketBranch: role === 'developer' ? branch : undefined,
       }),
       prompt: taskPrompt({
         projectName: project.name,
@@ -186,6 +234,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         description: detail.ticket.description,
         storyPoints: detail.ticket.storyPoints,
         comments: detail.comments,
+        baseBranch: config.baseBranch,
       }),
     });
   }
@@ -207,6 +256,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
       const role = RunnableRoleSchema.safeParse(col?.triggerRole);
       if (!role.success) return;
+      // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
+      const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
+      if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;
       if (await this.runs.enqueue(e.data.ticketId, role.data)) await this.tick();
     } else if (e.name === 'machine.upserted') {
       if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
@@ -219,6 +271,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     } else if (e.name === 'project.upserted') {
       await this.tick();
     }
+  }
+
+  private pausedReason(): PauseReason | null {
+    return this.pausedForUpdate ? 'update' : this.pausedUntil !== null ? 'limit' : null;
   }
 
   private pausedIso(): string | null {

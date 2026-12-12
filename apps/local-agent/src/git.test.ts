@@ -1,8 +1,33 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { ensureWorktree, git, worktreePath } from './git';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  checkpoint,
+  cleanupMergedWorktree,
+  ensureBaseWorktree,
+  ensureWorktree,
+  fetchBase,
+  git,
+  worktreePath,
+} from './git';
+
+describe('cleanupMergedWorktree', () => {
+  it('removes worktree and branch only when merged into origin/base', async () => {
+    const calls: string[][] = [];
+    const ok = async (_cwd: string, args: string[]) => (calls.push(args), '');
+    expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', ok)).toBe(true);
+    expect(calls.map((c) => c[0])).toEqual(['fetch', 'merge-base', 'worktree', 'branch']);
+    const notMerged = async (_cwd: string, args: string[]) => {
+      if (args[0] === 'merge-base') throw new Error('nope');
+      calls.push(['x', ...args]);
+      return '';
+    };
+    calls.length = 0;
+    expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', notMerged)).toBe(false);
+    expect(calls.some((c) => c[1] === 'worktree' || c[1] === 'branch')).toBe(false);
+  });
+});
 
 describe('git worktrees', () => {
   it('creates a branch worktree from base, then reuses it; reuses existing branches', async () => {
@@ -22,6 +47,147 @@ describe('git worktrees', () => {
 
     mkdirSync(worktreePath(repo, 'HM-3-blocked'), { recursive: true });
     await expect(ensureWorktree(repo, 'HM-3-blocked', 'dev')).rejects.toThrow(/kein Arbeitsordner/);
+  });
+
+  it('checkpoint commits WIP and pushes only the ticket branch', async () => {
+    const calls: string[][] = [];
+    const run = async (_cwd: string, args: string[]) => {
+      calls.push(args);
+      if (args[0] === 'status') return ' M a.ts\n?? .env\n?? new.ts\n';
+      if (args[0] === 'rev-parse') return 'abc123\n';
+      return '';
+    };
+    const cp = await checkpoint('/wt', 'HM-1', 'HM-1-x', 'dev', 'Edit a.ts', run);
+    expect(cp).toMatchObject({ commit: 'abc123', files: ['a.ts', 'new.ts'], skipped: ['.env'], pushed: true });
+    expect(calls).toContainEqual(['commit', '--no-verify', '-m', 'HM-1: WIP']);
+    expect(calls).toContainEqual(['push', '--no-verify', 'origin', 'HM-1-x']);
+    expect(calls.find((c) => c[0] === 'add')).toContain(':(exclude).env');
+  });
+
+  it('checkpoint makes no commit without changes but still pushes', async () => {
+    const calls: string[][] = [];
+    const cp = await checkpoint('/wt', 'HM-1', 'HM-1-x', 'dev', undefined, async (_c, a) => (calls.push(a), ''));
+    expect(cp.commit).toBeUndefined();
+    expect(calls.some((c) => c[0] === 'commit')).toBe(false);
+    expect(cp.pushed).toBe(true);
+  });
+
+  it('checkpoint never pushes the base branch or foreign names', async () => {
+    const run = vi.fn(async () => '');
+    for (const b of ['dev', 'main', 'HM-1-x; rm']) {
+      const cp = await checkpoint('/wt', 'HM-1', b, b === 'dev' ? 'dev' : 'x', undefined, run);
+      expect(cp.error).toContain('kein Ticket-Branch');
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('checkpoint survives failing commit and push', async () => {
+    const run = async (_c: string, a: string[]) => {
+      if (a[0] === 'status') return ' M a.ts\n';
+      if (a[0] === 'commit') throw new Error('Author identity unknown');
+      if (a[0] === 'push') throw new Error('no remote');
+      return '';
+    };
+    const cp = await checkpoint('/wt', 'HM-1', 'HM-1-x', 'dev', undefined, run);
+    expect(cp.pushed).toBe(false);
+    expect(cp.error).toMatch(/Commit fehlgeschlagen.*Push fehlgeschlagen/);
+  });
+
+  it('ensureWorktree takes over a branch from the remote when it is missing locally', async () => {
+    const calls: string[][] = [];
+    const run = async (_c: string, a: string[]) => {
+      calls.push(a);
+      return a[0] === 'rev-parse' ? 'sha\n' : '';
+    };
+    await ensureWorktree('/r/hm', 'HM-1-x', 'dev', run, () => false);
+    expect(calls).toContainEqual(['fetch', 'origin', 'HM-1-x']);
+    expect(calls.some((c) => c[0] === 'worktree' && c.includes('origin/HM-1-x'))).toBe(true);
+  });
+
+  async function setup() {
+    const root = mkdtempSync(join(tmpdir(), 'hm-git-'));
+    const origin = join(root, 'origin');
+    const repo = join(root, 'hm');
+    const c = ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m'];
+    await git(root, ['init', '-q', '-b', 'dev', origin]);
+    await git(origin, [...c, 'one']);
+    await git(root, ['clone', '-q', origin, repo]);
+    await git(origin, [...c, 'two']);
+    return { origin, repo, c };
+  }
+
+  it('fetches and branches new worktrees from origin/base, not the stale local base', async () => {
+    const { origin, repo } = await setup();
+    const dir = await ensureWorktree(repo, 'HM-5-new', 'dev');
+    expect((await git(dir, ['rev-parse', 'HEAD'])).trim()).toBe((await git(origin, ['rev-parse', 'dev'])).trim());
+    expect((await git(repo, ['rev-parse', 'dev'])).trim()).not.toBe((await git(dir, ['rev-parse', 'HEAD'])).trim());
+  });
+
+  it('leaves existing ticket branches untouched', async () => {
+    const { repo } = await setup();
+    await git(repo, ['branch', 'HM-6-old']);
+    const before = (await git(repo, ['rev-parse', 'HM-6-old'])).trim();
+    const calls: string[][] = [];
+    const run = (cwd: string, args: string[]) => {
+      calls.push(args);
+      return git(cwd, args);
+    };
+    await ensureWorktree(repo, 'HM-6-old', 'dev', run);
+    expect((await git(repo, ['rev-parse', 'HM-6-old'])).trim()).toBe(before);
+    expect(calls.some((a) => a[0] === 'fetch')).toBe(false);
+  });
+
+  it('warns on fetch failure and continues with the local base', async () => {
+    const { origin, repo } = await setup();
+    await git(repo, ['remote', 'set-url', 'origin', join(origin, 'missing')]);
+    const warnings: string[] = [];
+    const dir = await ensureWorktree(repo, 'HM-7-off', 'dev', git, undefined, (m) => void warnings.push(m));
+    expect(warnings[0]).toMatch(/fetch origin dev fehlgeschlagen/);
+    expect((await git(dir, ['rev-parse', 'HEAD'])).trim()).toBe((await git(repo, ['rev-parse', 'dev'])).trim());
+  });
+
+  it('gives the consultant a read-only checkout of the newest origin/base, never touching the user checkout', async () => {
+    const { origin, repo, c } = await setup();
+    const userHead = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+    const dir = await ensureBaseWorktree(repo, 'dev');
+    expect((await git(dir, ['rev-parse', 'HEAD'])).trim()).toBe((await git(origin, ['rev-parse', 'dev'])).trim());
+    // next run: origin moved on, the same folder follows
+    await git(origin, [...c, 'three']);
+    expect(await ensureBaseWorktree(repo, 'dev')).toBe(dir);
+    expect((await git(dir, ['rev-parse', 'HEAD'])).trim()).toBe((await git(origin, ['rev-parse', 'dev'])).trim());
+    expect((await git(repo, ['rev-parse', 'HEAD'])).trim()).toBe(userHead);
+    // offline: note, keep the last state
+    await git(repo, ['remote', 'set-url', 'origin', join(origin, 'missing')]);
+    const notes: string[] = [];
+    await ensureBaseWorktree(repo, 'dev', git, undefined, (m) => void notes.push(m));
+    expect(notes[0]).toMatch(/fehlgeschlagen/);
+  });
+
+  it('falls back to the local base without an origin ref', async () => {
+    const calls: string[][] = [];
+    const run = async (_cwd: string, args: string[]) => {
+      calls.push(args);
+      if (args[0] === 'rev-parse') throw new Error('no ref');
+      return '';
+    };
+    await ensureBaseWorktree('/r/hm', 'dev', run, () => false);
+    expect(calls.at(-1)).toEqual(['worktree', 'add', '--detach', expect.stringContaining('_base'), 'dev']);
+    expect(await fetchBase('/r/hm', 'dev', run)).toBeNull();
+  });
+
+  it('HIVE-55: passes the abort signal to every git call of the setup, and stops on an aborted signal', async () => {
+    const c = new AbortController();
+    const signals: unknown[] = [];
+    const run = async (_cwd: string, args: string[], signal?: AbortSignal) => {
+      signals.push(signal);
+      if (args[0] === 'rev-parse') throw new Error('no ref');
+      return '';
+    };
+    await ensureBaseWorktree('/r/hm', 'dev', run, () => false, undefined, c.signal);
+    expect(signals.length).toBeGreaterThan(1);
+    expect(signals.every((s) => s === c.signal)).toBe(true);
+    c.abort();
+    await expect(git(tmpdir(), ['--version'], c.signal)).rejects.toThrow(/abgebrochen/);
   });
 
   it('reports git errors readably', async () => {
