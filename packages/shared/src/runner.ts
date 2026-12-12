@@ -1,6 +1,14 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { AskUserInputSchema, RunStartSchema, type RunFinished, type RunStart, type RunUsage } from './agents';
+import {
+  AskUserInputSchema,
+  RequestPermissionInputSchema,
+  RunStartSchema,
+  type Checkpoint,
+  type RunFinished,
+  type RunStart,
+  type RunUsage,
+} from './agents';
 import { decide, pushTargetFor } from './permissions';
 import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
@@ -62,10 +70,30 @@ export interface RunnerDeps {
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
-  ensureWorktree: (repoPath: string, branch: string, base: string, note?: (text: string) => void) => Promise<string>;
+  ensureWorktree: (
+    repoPath: string,
+    branch: string,
+    base: string,
+    note?: (text: string) => void,
+    /** HIVE-55: aborted when the run is stopped; setup steps must end their child processes */
+    signal?: AbortSignal,
+  ) => Promise<string>;
   /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
-  baseWorktree?: (repoPath: string, base: string, note?: (text: string) => void) => Promise<string>;
+  baseWorktree?: (
+    repoPath: string,
+    base: string,
+    note?: (text: string) => void,
+    signal?: AbortSignal,
+  ) => Promise<string>;
   readFile: (path: string) => Promise<Buffer>;
+  /** HIVE-23: saves unfinished work of an interrupted developer run (WIP commit + push); must not throw */
+  checkpoint?: (
+    worktree: string,
+    ticketKey: string,
+    branch: string,
+    baseBranch: string,
+    lastStep?: string,
+  ) => Promise<Checkpoint>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
   /** waits between delivery attempts of the final result */
@@ -191,6 +219,7 @@ const BOARD_TOOLS = [
   'move_status',
   'attach_file',
   'ask_user',
+  'request_permission',
   'report_progress',
   'search_docs',
   'expand_doc',
@@ -235,6 +264,19 @@ const STATUS_TEXT: Record<RunFinished['status'], string> = {
   limited: '5h-Limit erreicht',
 };
 
+/** HIVE-55: a setup step that ignores the signal must not keep a stopped run alive. */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    return Promise.reject(new Error('Lauf abgebrochen'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('Lauf abgebrochen'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 /** F-11: one fresh Agent SDK session per run. Results always go back to the server, also after errors. */
 export class RunManager {
   private readonly active = new Map<string, { abort: AbortController; reason: Stop | null }>();
@@ -276,6 +318,8 @@ export class RunManager {
     let resetsAt: number | undefined;
     let resultSeen = false;
     let reply: string | undefined;
+    let worktree: string | undefined;
+    let lastStep: string | undefined;
     let rec: ActivityRecorder | undefined;
     try {
       // the log starts right away, before the (possibly slow) worktree setup
@@ -293,18 +337,36 @@ export class RunManager {
       if (p.role === 'developer' || p.role === 'reviewer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
-        cwd = await this.deps.ensureWorktree(p.repoPath, p.branch, p.baseBranch, (text) => {
-          log.system(text);
-          void log.flush(true);
-        });
+        cwd = await untilAborted(
+          this.deps.ensureWorktree(
+            p.repoPath,
+            p.branch,
+            p.baseBranch,
+            (text) => {
+              log.system(text);
+              void log.flush(true);
+            },
+            entry.abort.signal,
+          ),
+          entry.abort.signal,
+        );
         log.setRoot(cwd);
+        if (p.role === 'developer') worktree = cwd;
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
-        cwd = await this.deps.baseWorktree(p.repoPath, p.baseBranch, (text) => {
-          log.system(text);
-          void log.flush(true);
-        });
+        cwd = await untilAborted(
+          this.deps.baseWorktree(
+            p.repoPath,
+            p.baseBranch,
+            (text) => {
+              log.system(text);
+              void log.flush(true);
+            },
+            entry.abort.signal,
+          ),
+          entry.abort.signal,
+        );
         log.setRoot(cwd);
       }
       const orchestrator = p.role === 'orchestrator';
@@ -312,9 +374,12 @@ export class RunManager {
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
-        codegraph = await this.deps
-          .codegraph(cwd, p.repoPath)
-          .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' }));
+        codegraph = await untilAborted(
+          this.deps
+            .codegraph(cwd, p.repoPath)
+            .catch((): CodegraphResult => ({ ok: false, warning: 'CodeGraph konnte nicht gestartet werden' })),
+          entry.abort.signal,
+        );
         if (!codegraph.ok) await this.warn(p, codegraph.warning);
       }
       log.system('Agent startet');
@@ -366,6 +431,7 @@ export class RunManager {
         recorder.feed(m);
         void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
+        if (m.type === 'assistant') lastStep = lastToolOf(m.message) ?? lastStep;
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
           if (info.status === 'rejected') {
@@ -391,6 +457,18 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
+    let checkpoint: Checkpoint | undefined;
+    if (worktree && status !== 'done' && this.deps.checkpoint)
+      checkpoint = await this.deps
+        .checkpoint(worktree, p.ticketKey, p.branch, p.baseBranch, lastStep)
+        .catch(
+          (e): Checkpoint => ({
+            files: [],
+            pushed: false,
+            error: `Sicherung fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500),
+          }),
+        );
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
     if (p.role === 'reviewer' && status === 'done') {
@@ -401,6 +479,7 @@ export class RunManager {
       await rec.flush(true);
     }
     await this.deliver({
+      checkpoint,
       runId: p.runId,
       status,
       usage,
@@ -576,6 +655,19 @@ export class RunManager {
           return r;
         },
       ),
+      sdk.tool(
+        'request_permission',
+        'Developer: ask the human to allow a blocked command (e.g. "pnpm add zod"). Not possible for chained or redirected commands or git push. The run ends after this call; you continue in a new run with the answer.',
+        RequestPermissionInputSchema.shape,
+        async (a) => {
+          const r = await call('board.request_permission', a);
+          if (!r.isError) {
+            entry.reason = 'waiting';
+            setTimeout(() => entry.abort.abort(), 0);
+          }
+          return r;
+        },
+      ),
     ];
   }
 }
@@ -598,6 +690,18 @@ function setUsage(u: RunUsage, raw: RawUsage | undefined): void {
   u.outputTokens = 0;
   u.cacheTokens = 0;
   addUsage(u, raw);
+}
+/** last tool call of an assistant message as short text, e.g. "Edit src/a.ts" */
+function lastToolOf(message: unknown): string | undefined {
+  const content = (message as { content?: unknown })?.content;
+  if (!Array.isArray(content)) return undefined;
+  for (const b of [...content].reverse()) {
+    if (b?.type !== 'tool_use') continue;
+    const i = (b.input ?? {}) as Record<string, unknown>;
+    const arg = i.file_path ?? i.command ?? i.pattern ?? i.path;
+    return `${String(b.name)}${typeof arg === 'string' ? ` ${arg}` : ''}`.slice(0, 300);
+  }
+  return undefined;
 }
 function errorOf(m: Record<string, unknown>): string {
   const errs = m.errors as string[] | undefined;

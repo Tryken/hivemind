@@ -9,7 +9,7 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
-import { cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree } from '../git';
 import { installDeps } from '../deps';
 import { claudeExecutable } from '../claude-path';
 import { readFile } from 'node:fs/promises';
@@ -91,18 +91,19 @@ const runner = new RunManager({
   cleanupProcesses: async (runId) => void (await reaper.reap(runId)),
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
+  checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
-  ensureWorktree: async (repo, branch, base, note) => {
-    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note);
-    const problem = await installDeps(dir, undefined, undefined, undefined, note);
+  ensureWorktree: async (repo, branch, base, note, signal) => {
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
+    const problem = await installDeps(dir, undefined, undefined, undefined, note, undefined, signal);
     if (problem) {
       console.warn(problem);
       note?.(problem);
     }
     return dir;
   },
-  baseWorktree: (repo, base, note) => ensureBaseWorktree(repo, base, undefined, undefined, note),
+  baseWorktree: (repo, base, note, signal) => ensureBaseWorktree(repo, base, undefined, undefined, note, signal),
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),

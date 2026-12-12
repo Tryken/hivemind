@@ -20,7 +20,7 @@ export const RoleConfigSchema = z.object({
   maxTurns: z.number().int().min(1).max(500).default(40),
   /** Soft budget: the run is stopped when a ticket used more (0 = no limit). */
   maxTokensPerTicket: z.number().int().min(0).default(0),
-  /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. */
+  /** Bash command prefixes the developer may run, e.g. "pnpm test". Empty = no Bash. Grows via request_permission (human approves). */
   commands: z.array(z.string()).default([]),
   /** Deprecated: developers never merge or push to the base branch (only the reviewer does). Forced to false. */
   autoMerge: z.boolean().default(false),
@@ -75,6 +75,13 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'git fetch',
       'git merge',
       'git log',
+      'pnpm install',
+      'pnpm i',
+      'pnpm add',
+      'pnpm build',
+      'pnpm test:cov',
+      'pnpm db:generate',
+      'pnpm exec playwright',
     ],
     autoMerge: false,
   },
@@ -199,8 +206,24 @@ export type RunStart = z.infer<typeof RunStartSchema>;
 // RunUsage lives in activity.ts (no import cycle); re-exported for existing imports
 export { RunUsageSchema, type RunUsage } from './activity';
 
+/** HIVE-23: state saved by the app when a run ends early (WIP commit + push of the ticket branch) */
+export const CheckpointSchema = z.object({
+  /** WIP commit; absent when there was nothing to commit or committing failed */
+  commit: z.string().max(64).optional(),
+  files: z.array(z.string().max(300)).max(50),
+  /** last tool the agent used, e.g. "Edit src/a.ts" */
+  lastStep: z.string().max(300).optional(),
+  pushed: z.boolean(),
+  /** why commit or push did not work (German, for the hand-over comment) */
+  error: z.string().max(500).optional(),
+  /** files left out of the commit because they look like secrets */
+  skipped: z.array(z.string().max(300)).max(20).optional(),
+});
+export type Checkpoint = z.infer<typeof CheckpointSchema>;
+
 /** machine → server `run.finished` */
 export const RunFinishedSchema = z.object({
+  checkpoint: CheckpointSchema.optional(),
   runId: z.string(),
   status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited']),
   usage: RunUsageSchema,
@@ -248,8 +271,61 @@ export const AskUserInputSchema = z.object({
 });
 export type AskUserInput = z.infer<typeof AskUserInputSchema>;
 
+/** Developer asks for a blocked command (request_permission). The human answers allow or deny. */
+export const RequestPermissionInputSchema = z.object({
+  command: z.string().trim().min(1).max(500),
+  reason: z.string().trim().min(1).max(2000),
+});
+export type RequestPermissionInput = z.infer<typeof RequestPermissionInputSchema>;
+
+/** Chaining, redirection and sub-shells can never be approved (the permission check enforces it, too). */
+export const SHELL_META = /[;&|`<>\n\r]|\$\(/;
+export const GIT_PUSH = /\bgit\s+push\b/;
+
+/** Why a command can never be approved, or null when it may be requested. */
+export function ungrantableReason(command: string): string | null {
+  const c = command.trim();
+  if (SHELL_META.test(c)) return 'Verkettung, Umleitung und Unterbefehle sind nicht erlaubt';
+  if (GIT_PUSH.test(c)) return 'git push ist nicht freigebbar';
+  return null;
+}
+
+/** Command start = program + subcommand ("pnpm add"), without package names or flags. */
+export function commandPrefix(command: string): string {
+  const [program, sub] = command.trim().split(/\s+/);
+  if (!program) return '';
+  return sub && !sub.startsWith('-') ? `${program} ${sub}` : program;
+}
+
+/** Marks a stored question as a permission request. */
+export const PermissionRequestSchema = RequestPermissionInputSchema.extend({ prefix: z.string() });
+export type PermissionRequest = z.infer<typeof PermissionRequestSchema>;
+
+/** Question form of a permission request: one single choice, allow or deny. */
+export function permissionQuestion(input: RequestPermissionInput): AskUserInput {
+  const prefix = commandPrefix(input.command);
+  return {
+    title: `Freigabe für ${prefix}`,
+    questions: [
+      {
+        id: 'decision',
+        type: 'single',
+        label: `Darf der Entwickler „${input.command}“ ausführen? ${input.reason}`,
+        options: [
+          { value: 'allow', label: 'Erlauben', description: `Gibt „${prefix}“ für dieses Projekt frei` },
+          { value: 'deny', label: 'Ablehnen' },
+        ],
+        allowOther: false,
+      },
+    ],
+  };
+}
+
 /** Stored on the comment; `returnColumnId` is where the ticket goes after the answer. */
-export const StoredQuestionSchema = AskUserInputSchema.extend({ returnColumnId: z.string().nullable() });
+export const StoredQuestionSchema = AskUserInputSchema.extend({
+  returnColumnId: z.string().nullable(),
+  permission: PermissionRequestSchema.optional(),
+});
 export type StoredQuestion = z.infer<typeof StoredQuestionSchema>;
 
 export const AnswersSchema = z.record(
@@ -293,6 +369,7 @@ export const BoardToolSchemas = {
     dataBase64: z.string().max(28_000_000),
   }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
+  'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
