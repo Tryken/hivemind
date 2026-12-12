@@ -130,6 +130,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   designer: {
     model: 'sonnet',
+    modelTiers: [],
     prompt: '',
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 40,
@@ -169,6 +170,16 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
   }
   return out;
 }
+
+/** HIVE-29: model settings per ticket role as shown and edited in the project settings. */
+const RoleModelSchema = RoleConfigSchema.pick({ model: true, modelTiers: true });
+export const ModelSettingsSchema = z.object({
+  consultant: RoleModelSchema,
+  developer: RoleModelSchema,
+  reviewer: RoleModelSchema,
+  designer: RoleModelSchema,
+});
+export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
 
 /** HIVE-29: highest tier with `minPoints <= points` wins, else the role default; no points = default. */
 export function pickModel(config: AgentConfig, role: RunRole, points: number | null | undefined): string {

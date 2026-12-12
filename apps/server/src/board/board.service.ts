@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
   SPLIT_MAX,
@@ -39,6 +40,8 @@ import {
   type ProjectSettings,
   type UpdateTicketInput,
   type Attachment,
+  type ModelSettings,
+  type ModelSettingsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, attachments, boardColumns, comments, machines, projects, serverSettings, tickets, users } from '../db/schema';
@@ -211,6 +214,33 @@ export class BoardService implements OnModuleInit {
   async projectSettings(key: string): Promise<ProjectSettings> {
     const p = await this.projectByKey(key);
     return { ...toProject(p), projectDoc: p.projectDoc };
+  }
+
+  /** HIVE-29: effective default model and story point tiers per role (project settings over defaults). */
+  async modelSettings(key: string): Promise<ModelSettings> {
+    const p = await this.projectByKey(key);
+    const c = mergeAgentConfig(DEFAULT_AGENT_CONFIG, p.agentConfig);
+    const pick = (r: 'consultant' | 'developer' | 'reviewer' | 'designer') => ({
+      model: c[r].model,
+      modelTiers: c[r].modelTiers,
+    });
+    return {
+      consultant: pick('consultant'),
+      developer: pick('developer'),
+      reviewer: pick('reviewer'),
+      designer: pick('designer'),
+    };
+  }
+
+  /** Writes model + tiers per role into the stored project config; other keys stay as they are. */
+  async updateModelSettings(key: string, input: z.input<typeof ModelSettingsSchema>): Promise<ModelSettings> {
+    const p = await this.projectByKey(key);
+    const stored = (p.agentConfig ?? {}) as Record<string, Record<string, unknown>>;
+    const next: Record<string, Record<string, unknown>> = { ...stored };
+    for (const role of ['consultant', 'developer', 'reviewer', 'designer'] as const)
+      next[role] = { ...stored[role], model: input[role].model, modelTiers: input[role].modelTiers ?? [] };
+    await this.db.update(projects).set({ agentConfig: next }).where(eq(projects.id, p.id));
+    return this.modelSettings(key);
   }
 
   async updateProject(key: string, input: UpdateProjectInput): Promise<Project> {
