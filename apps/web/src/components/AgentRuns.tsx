@@ -12,6 +12,7 @@ const ROLE: Record<AgentRun['role'], string> = {
   consultant: 'Consultant',
   developer: 'Entwickler',
   reviewer: 'Reviewer',
+  designer: 'Designer',
 };
 const fmt = (n: number) => n.toLocaleString('de-DE');
 export const tokensOf = (r: AgentRun) => r.inputTokens + r.outputTokens + r.cacheTokens;
@@ -118,6 +119,9 @@ export function AgentRuns({
             </Button>
             <Button size="sm" variant="ghost" icon={<Play size={13} />} onClick={() => start.mutate('reviewer')}>
               Reviewer starten
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Play size={13} />} onClick={() => start.mutate('designer')}>
+              Designer starten
             </Button>
           </>
         )}

@@ -34,6 +34,8 @@ export const runsApi = {
       body: force ? { role, force: true } : { role },
     }),
   stop: (runId: string) => api<AgentRun>(`/runs/${runId}/stop`, { method: 'POST' }),
+  pauseAll: (projectKey: string) => api<{ paused: true; stopped: number }>(`/projects/${projectKey}/pause-all`, { method: 'POST' }),
+  resumeAll: (projectKey: string) => api<{ paused: false; resumed: number }>(`/projects/${projectKey}/resume-all`, { method: 'POST' }),
   queue: () => api<QueueState>('/queue'),
   active: () => api<ActiveRun[]>('/runs/active'),
   activity: (runId: string, q: { after?: number; before?: number; limit?: number } = {}) => {
@@ -228,6 +230,30 @@ export function useStopRun() {
     mutationFn: runsApi.stop,
     onError: (e) => toast.error('Agent nicht gestoppt', e instanceof Error ? e.message : undefined),
   });
+}
+
+/** HIVE-59: "Alle anhalten" / "Fortsetzen" of one project; the project event updates the board. */
+export function usePauseAll(projectKey: string) {
+  const qc = useQueryClient();
+  const done = () => void qc.invalidateQueries({ queryKey: ['runs'] });
+  return {
+    pause: useMutation({
+      mutationFn: () => runsApi.pauseAll(projectKey),
+      onSuccess: (r) => {
+        toast.success('Agenten angehalten', `${r.stopped} Lauf/Läufe gestoppt, Zwischenstand gesichert.`);
+        done();
+      },
+      onError: (e) => toast.error('Agenten nicht angehalten', e instanceof Error ? e.message : undefined),
+    }),
+    resume: useMutation({
+      mutationFn: () => runsApi.resumeAll(projectKey),
+      onSuccess: (r) => {
+        toast.success('Agenten setzen fort', `${r.resumed} Lauf/Läufe wieder eingereiht.`);
+        done();
+      },
+      onError: (e) => toast.error('Nicht fortgesetzt', e instanceof Error ? e.message : undefined),
+    }),
+  };
 }
 
 export function useAnswer(ticketKey: string) {

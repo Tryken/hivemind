@@ -74,6 +74,17 @@ export class RunsController {
     return this.control.stop(id);
   }
 
+  /** HIVE-59: "Alle anhalten" / "Fortsetzen" for one project */
+  @Post('projects/:key/pause-all')
+  pauseAll(@Param('key') key: string): Promise<{ paused: true; stopped: number }> {
+    return this.control.pauseProject(key);
+  }
+
+  @Post('projects/:key/resume-all')
+  resumeAll(@Param('key') key: string): Promise<{ paused: false; resumed: number }> {
+    return this.control.resumeProject(key);
+  }
+
   @Post('tickets/:key/comments/:id/answers')
   answer(
     @Param('key') key: string,

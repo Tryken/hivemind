@@ -460,6 +460,10 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3 });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
+    expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
+    expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });
+    await expect(call('pause_all', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    await expect(call('resume_all', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
 
     expect(await call('create_column', { project: 'COZY', name: 'Parkplatz' })).toMatchObject({ name: 'Parkplatz' });
     expect(await call<string[]>('update_column', { project: 'COZY', column: 'parkplatz', name: 'Später' })).toContain('Später');

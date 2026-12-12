@@ -1,4 +1,14 @@
-import type { Board, Checkpoint, ChatMessage, Comment, RunnableRole, RunRole } from '@ab/shared';
+import {
+  BUDGET_QUESTION_ID,
+  budgetDecision,
+  ticketTokenBudget,
+  type Board,
+  type Checkpoint,
+  type ChatMessage,
+  type Comment,
+  type RunnableRole,
+  type RunRole,
+} from '@ab/shared';
 
 /**
  * F-11: every run starts fresh. Context = short role prompt + project doc + the ticket. No chat history;
@@ -18,7 +28,8 @@ Steps:
 2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
-5. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
+5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
+6. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never edit files. Never run commands.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,
@@ -35,6 +46,7 @@ ${CODEGRAPH_RULE}
 {{MERGE}}
 - Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
 - For every decision you add to docs/decisions.md, also call record_decision (title, short summary of what and why, symbols = code paths/symbols it touches, affects = feature names such as F-21, supersedes = id of an older decision if it replaces one). One call per decision, before you move the ticket to "Review".
+- You may not change design files (design/, packages/ui/src/); writes are rejected. Design questions or needed design changes go to the designer first: comment in German what you need, then move_status to "Design" and stop. Only real product decisions go to the human via ask_user.
 - Blocked by a product decision: ask_user once and stop immediately.
 - A command is blocked (e.g. pnpm add): call request_permission(command, reason) once and stop immediately. Chained/redirected commands and git push cannot be approved. If denied, continue without the command.
 - When done: comment in German (what changed, how to test, open points), then move_status to "Review". A reviewer agent checks and merges into the base branch; you never push to it.
@@ -50,6 +62,17 @@ Steps:
 Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
+  designer: `You are the Designer agent of a Kanban board. You design one ticket in the current git worktree (its own branch). You are the only agent that may change design files (design/ and packages/ui/src/); all other paths are rejected.
+Rules:
+- Explore with CodeGraph first (codegraph_explore); only then Glob/Grep/Read. Follow the design tokens, no raw hex/px.
+{{BASH}}
+- Commit with message "<TICKET>: <summary>". Never touch other branches.
+{{MERGE}}
+- Attach a before and an after image of the changed page with attach_file (name them "vorher" and "nachher") so the human can compare them side by side.
+- Questions from the developer about design: answer them in a German comment. Only real product decisions go to the human via ask_user (stop immediately after).
+- When done: comment in German (what changed, what to check), then move_status to "Freigabe". The human approves (ticket goes on to the developer) or asks for changes (ticket comes back to you with a comment).
+${CODEGRAPH_RULE}
+${PROGRESS_RULE}`,
 };
 
 const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI agents work tickets. You talk with the user (German, "du", short, no exclamation marks) and manage tickets. You do not write code.
@@ -67,7 +90,7 @@ const PUSH_RULE = (branch: string) =>
 - Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
 
 const BASH_RULE =
-  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write.';
+  '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';
 
 export function systemPrompt(
   role: RunRole,
@@ -140,6 +163,25 @@ export function taskPrompt(input: {
   ].join('\n\n');
 }
 
+/**
+ * HIVE-25: budget of a run. The newest answered budget question ("weitermachen") raises it to the chosen value;
+ * otherwise explicit role limit, else story points, else none.
+ */
+export function runBudget(
+  maxTokensPerTicket: number,
+  storyPoints: number | null,
+  comments: Pick<Comment, 'question' | 'answers' | 'authorRole'>[],
+  role: RunnableRole,
+): number | undefined {
+  for (const c of [...comments].reverse()) {
+    // the raised budget belongs to the role that was stopped
+    if (c.authorRole !== role || c.question?.questions[0]?.id !== BUDGET_QUESTION_ID || !c.answers) continue;
+    const d = budgetDecision(c.answers);
+    if (d && 'budget' in d) return d.budget;
+  }
+  return ticketTokenBudget(maxTokensPerTicket, storyPoints) ?? undefined;
+}
+
 /** First line of the hand-over comment; also how the next run's prompt recognises an interrupted run */
 export const HANDOVER_MARKER = 'Übergabe:';
 
@@ -148,12 +190,15 @@ const REASON: Record<string, string> = {
   failed: 'Der Lauf ist fehlgeschlagen.',
   waiting: 'Der Lauf wartet auf eine Antwort.',
   limited: 'Das 5-Stunden-Limit wurde erreicht.',
+  budget: 'Der Lauf wurde wegen des Token-Budgets gestoppt.',
 };
 
 /** HIVE-23: German hand-over comment for an interrupted run, no exclamation marks */
-export function handoverComment(status: string, error: string | undefined, cp: Checkpoint): string {
-  const lines = [`${HANDOVER_MARKER} ${REASON[status] ?? 'Der Lauf wurde unterbrochen.'}`];
+export function handoverComment(status: string, error: string | undefined, cp: Checkpoint, byUser = false): string {
+  const reason = byUser && status === 'stopped' ? 'Der Lauf wurde angehalten (Alle anhalten).' : REASON[status];
+  const lines = [`${HANDOVER_MARKER} ${reason ?? 'Der Lauf wurde unterbrochen.'}`];
   if (status === 'failed' && error) lines.push(`Fehler: ${error.slice(0, 300)}`);
+  if (status === 'budget' && error) lines.push(error.slice(0, 300));
   const files = cp.files.slice(0, 15);
   lines.push(
     files.length

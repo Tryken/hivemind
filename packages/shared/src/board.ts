@@ -32,6 +32,8 @@ export const ProjectSchema = z.object({
   key: z.string(),
   name: z.string(),
   paused: z.boolean(),
+  /** HIVE-59: ISO time the pause started; null when not paused */
+  pausedAt: z.string().nullable().optional(),
   machineId: z.string().nullable(),
   repoPath: z.string().nullable(),
   maxParallelAgents: z.number().int(),
@@ -78,6 +80,8 @@ export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentRoleSchema> | null }[] = [
   { name: 'Neu', triggerRole: 'consultant' },
   { name: 'Rückfrage', triggerRole: null },
+  { name: 'Design', triggerRole: 'designer' },
+  { name: 'Freigabe', triggerRole: null }, // HIVE-34: you approve design changes here
   { name: 'Bereit', triggerRole: 'developer' },
   { name: 'In Arbeit', triggerRole: null },
   { name: 'Review', triggerRole: 'reviewer' },
@@ -119,10 +123,25 @@ export const TicketSchema = z.object({
   doneAt: iso.nullable().optional(),
   /** HIVE-3: set by the archive job; archived tickets are hidden from the board */
   archivedAt: iso.nullable().optional(),
+<<<<<<< HEAD
   /** HIVE-31: tickets this one waits for (all, with status); omitted where not loaded */
   blockedBy: z.array(TicketBlockerSchema).optional(),
+=======
+  /** HIVE-39: id of the umbrella ticket this one was split off from */
+  parentId: z.string().nullable().optional(),
+>>>>>>> origin/dev
 });
 export type Ticket = z.infer<typeof TicketSchema>;
+
+/** HIVE-39: sub-ticket as listed in the detail of its umbrella ticket */
+export const TicketChildSchema = z.object({
+  key: z.string(),
+  title: z.string(),
+  columnId: z.string(),
+  columnName: z.string(),
+  storyPoints: StoryPointsSchema.nullable(),
+});
+export type TicketChild = z.infer<typeof TicketChildSchema>;
 
 export const CreateTicketInputSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -205,6 +224,10 @@ export const TicketDetailSchema = z.object({
   ticket: TicketSchema,
   comments: z.array(CommentSchema),
   attachments: z.array(AttachmentSchema),
+  /** HIVE-39: sub-tickets (empty for normal tickets) */
+  children: z.array(TicketChildSchema).optional(),
+  /** HIVE-39: key of the umbrella ticket, if this is a sub-ticket */
+  parentKey: z.string().nullable().optional(),
 });
 export type TicketDetail = z.infer<typeof TicketDetailSchema>;
 

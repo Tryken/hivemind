@@ -6,6 +6,14 @@ Beim allerersten Aufruf legst du dein Konto an (Benutzername, Passwort mit minde
 
 Nach fünf falschen Passwörtern oder Codes ist die Anmeldung für 15 Minuten gesperrt.
 
+## Navigation
+
+Links liegt die Seitenleiste (Hauptnavigation) mit Projekte, Board, Chat, Docs, Einstellungen, Agenten, Rechner, Server (nur Admin), Sicherheit und Abmelden. Board, Chat, Docs und Einstellungen gehören zu einem Projekt und sind ausgegraut, solange du kein Projekt geöffnet hast. Die aktuelle Seite ist hervorgehoben.
+
+Unten zeigt die Seitenleiste das 5h-Fenster (laufende und wartende Läufe, Limit- oder Update-Pause) und den Serverstatus. Mit dem Pfeil-Button oben klappst du die Leiste ein; dann bleiben nur die Symbole, der Name erscheint als Tooltip. Die Wahl bleibt im Browser gespeichert. Auf schmalen Fenstern (unter 768 Pixel) startet die Leiste eingeklappt und legt sich beim Ausklappen über den Inhalt. Mit Escape oder einem Klick daneben schließt du sie wieder.
+
+Die Kopfzeile enthält nur noch die Suche (Strg K), die Benachrichtigungen und den Theme-Wechsel.
+
 ## Projekte
 
 Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schritte, mit **Zurück** kommst du ohne Datenverlust zu früheren Schritten:
@@ -110,6 +118,8 @@ Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestra
 
 - **Tickets anlegen**, auch viele auf einmal. Eine Markdown-Liste mit `- [ ]` und `- [x]` reicht: Offenes landet in „Neu“ (der Consultant übernimmt), Kleines und Klares in „Bereit“, Erledigtes in „Fertig“.
 - **Stand abfragen**, z. B. „Was liegt in Bereit?“.
+- **Tickets lesen** (`get_ticket`): Standardmäßig Titel, Spalte, Akzeptanzkriterien (die Checkliste aus der Beschreibung) und der letzte Kommentar. Mit `full=true` kommt der ganze Kommentarverlauf dazu. Anhänge erscheinen nur als Verweis (Name und ID), nie mit Inhalt.
+- **Tickets bearbeiten** (`update_ticket`): Titel, Beschreibung, Priorität, Storypunkte und zugewiesene Rolle. Mindestens ein Feld ist nötig, es gelten dieselben Regeln wie in der Oberfläche, und Fehler meldet er auf Deutsch. Die Änderung erscheint sofort im Board. Beide Werkzeuge gelten nur für Tickets des eigenen Projekts.
 - **Agenten starten oder stoppen**, wenn du ihn darum bittest.
 
 Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort, oder auf dem Server, wenn du das in den Projekteinstellungen gewählt hast. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
@@ -127,8 +137,11 @@ Im geöffneten Ticket oben rechts das Papierkorb-Symbol. Nach einer Rückfrage w
 Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „Neu“ startet den **Consultant**, „Bereit“ den **Entwickler**, „Review“ den **Reviewer**. Voraussetzung: Das Projekt hat einen Rechner und einen Projektordner (Projekteinstellungen), und der Rechner ist online.
 
 - **Consultant** (Standard: Haiku) liest das Ticket und den nötigen Code, schreibt Ziel und Akzeptanzkriterien in die Beschreibung, schätzt Storypunkte und schiebt das Ticket nach „Bereit“. Ist etwas unklar, stellt er eine Rückfrage.
+- **Große Tickets aufteilen (F-18):** Schätzt der Consultant ein Ticket auf 13 Punkte oder mehr, teilt er es mit `split_ticket` in 2 bis 10 Unter-Tickets auf (Titel, Beschreibung, Punkte, optional Abhängigkeiten per Index). Die Unter-Tickets landen in „Bereit“. Das Ursprungsticket bleibt als Klammer bestehen: Es bekommt keinen Entwickler (`start_agent` und Spalten-Trigger lehnen es ab) und lässt sich nicht von Hand nach „Fertig“ schieben. Es wechselt automatisch nach „Fertig“, sobald alle Unter-Tickets fertig sind. Geht ein Unter-Ticket aus „Fertig“ zurück, ist die Klammer wieder offen (Spalte „In Arbeit“). Ein Unter-Ticket mit Abhängigkeit startet erst, wenn die Tickets, von denen es abhängt, in „Fertig“ sind. Unter-Tickets lassen sich nicht weiter aufteilen. Im Ticket-Detail der Klammer steht die Liste der Unter-Tickets (Key, Titel, Spalte, Punkte; Klick öffnet das Unter-Ticket). **Aufteilung lösen** entfernt den Verweis und die Abhängigkeiten, die Unter-Tickets bleiben als normale Tickets erhalten (nichts wird gelöscht), und die Klammer ist wieder ein normales Ticket.
 - **Entwickler** (Standard: Sonnet) arbeitet in einem eigenen Git-Branch `<KEY>-<n>-<titel>` in einem eigenen Arbeitsordner neben deinem Repo (`.hivemind-worktrees`). Er testet, committet und pusht nur seinen Ticket-Branch (`git push origin HEAD:<branch>`). Nach `dev` merged er nie, Pushes auf `dev` sind für ihn gesperrt. Dann hängt er Screenshots ans Ticket und schiebt es nach „Review“.
 - **Reviewer** (Standard: Sonnet, eigenes Token-Limit von 500.000 pro Ticket) prüft den Diff gegen die Akzeptanzkriterien und führt `pnpm test:cov` aus. Ist alles grün, merged er nach `dev` (`git push origin HEAD:dev`, nur er darf das), Arbeitsordner und Branch werden danach gelöscht und das Ticket wandert nach „Bereit zum Testen“. Findet er Mängel oder einen Merge-Konflikt, schreibt er einen Kommentar und schiebt das Ticket zurück nach „Bereit“. Der Arbeitsordner bleibt dabei erhalten, der Entwickler macht dort weiter. Der Reviewer ändert keine Dateien.
+- **Designer (Standard: Sonnet):** Startet in der Spalte „Design“ und arbeitet wie der Entwickler in einem eigenen Branch. Nur er (und du) darf Design-Dateien ändern: `design/` und `packages/ui/src/`. Versucht der Entwickler dort zu schreiben, lehnt das Berechtigungs-Gate ab und der Versuch steht im Lauf-Protokoll. Der Designer hängt Bilder mit „vorher“ und „nachher“ im Namen ans Ticket (im Ticket nebeneinander unter „Vorher / Nachher“) und schiebt es nach „Freigabe“.
+- **Freigabe:** In der Spalte „Freigabe“ startet kein Agent. Du prüfst die Änderung. Ziehst du das Ticket nach „Bereit“, übernimmt der Entwickler. Für Änderungswünsche schreibst du einen Kommentar und ziehst es zurück nach „Design“, dann arbeitet der Designer weiter. Fragen des Entwicklers zur Gestaltung gehen zuerst über „Design“ an den Designer; nur echte Entscheidungen landen als Rückfrage bei dir. Bestehende Boards bekommen „Design“ und „Freigabe“ beim Serverstart automatisch vor „Bereit“.
 - **Umstellung:** `autoMerge` wirkt nicht mehr. Steht in einer bestehenden `agents.yaml` `developer.autoMerge: true`, wird es ignoriert. Den Reviewer konfigurierst du dort unter `reviewer` (Modell, Tools, Limits, Prompt-Zusatz). Bestehende Boards bekommen die Spalte „Review“ beim Serverstart automatisch vor „Bereit zum Testen“.
 - **Rechnerlast:** In Agenten-Läufen laufen Tests Paket für Paket (`--concurrency=1`) und mit höchstens 2 Test-Workern. Alles, was ein Agent gestartet hat (Shells, pnpm, Test-Prozesse), beendet die App, wenn der Lauf endet oder gestoppt wird, und auch beim Beenden der App.
 - **Immer der aktuelle Stand:** Vor jedem Lauf holt der Rechner `git fetch origin <Basis>`. Neue Ticket-Branches zweigen von `origin/<Basis>` ab, nicht von deinem lokalen `dev`. Bestehende Ticket-Branches bleiben unverändert, der Entwickler merged `origin/<Basis>` vor dem Push selbst ein. Der Consultant arbeitet in einem eigenen Lese-Ordner (`.hivemind-worktrees/<repo>/_base`), der vor jedem Lauf auf `origin/<Basis>` gesetzt wird. Dein eigener Checkout wird nie angefasst oder gepullt. Schlägt der Fetch fehl (z. B. offline), steht ein Hinweis im Lauf-Protokoll und der Lauf nutzt den lokalen Stand.
@@ -139,6 +152,7 @@ Agenten starten von selbst, wenn ein Ticket in eine Spalte mit Agent kommt: „N
 - **Warteschlange:** Pro Projekt laufen höchstens so viele Agenten wie unter „Agenten gleichzeitig“ eingestellt. Ist das 5-Stunden-Limit deines Claude-Abos erreicht, pausiert die Warteschlange, das Board zeigt bis wann, und danach geht es von selbst weiter.
 - **Abhängigkeiten zwischen Tickets („blockiert durch“):** Ein Ticket kann auf ein oder mehrere Tickets desselben Projekts warten. Die Warteschlange startet es erst, wenn alle Vorgänger in „Fertig“ liegen (das Ticket ist dann vom Reviewer gemergt und abgenommen). Solange ein Vorgänger offen ist, zeigt die Karte ein Schloss mit „wartet auf HIVE-12“ (bei mehreren der erste offene Vorgänger, der Rest im Tooltip). Wird ein Vorgänger gelöscht, sperrt er nicht mehr. Im Ticket-Panel unter **Blockiert durch** siehst du die Vorgänger mit Status, kannst sie hinzufügen (Ticket-Key eingeben) und entfernen. Ein Zyklus (A wartet auf B, B auf A, auch über mehrere Tickets) und ein Verweis auf sich selbst werden abgelehnt. Setzen können das auch der Orchestrator (`set_ticket_dependency`), der Consultant (`set_dependency`) und der Claude-Connector (`set_dependency`). **Trotzdem starten** im Panel übersteuert die Sperre genau einmal für den nächsten Start; im Ticket steht dazu ein Kommentar mit Zeitpunkt und Benutzer. Danach gilt die Sperre wieder.
 - **Abbruch und Übergabe:** Wird ein Entwickler-Lauf gestoppt, schlägt fehl oder läuft ins 5-Stunden-Limit, sichert die App den Stand selbst: Gibt es uncommittete Änderungen, entsteht ein Commit `<KEY>: WIP` auf dem Ticket-Branch, und der Branch wird auf den Remote gepusht (der Basis-Branch nie). Dateien wie `.env` oder `*.pem` werden dabei nicht committet. Im Ticket steht danach ein Kommentar „Übergabe:“ mit Grund, geänderten Dateien und letztem Schritt. Der nächste Lauf, auch auf einem anderen Rechner, beginnt mit `git log` und `git diff` und macht dort weiter. Klappt Commit oder Push nicht (kein Remote, offline, keine Git-Identität), endet der Lauf trotzdem sauber und der Kommentar nennt den Fehler. Server-Läufe haben keinen Arbeitsordner und erzeugen keinen Checkpoint. Tipp: Beim Mergen die WIP-Commits per Squash zusammenfassen.
+- **Alle anhalten:** Der Knopf im Board (und pro Projekt in der Agenten-Ansicht) hält alle Agenten eines Projekts an, zum Beispiel vor einem Server-Deploy. Nach einer kurzen Bestätigung wird das Projekt pausiert, die Warteschlange startet nichts Neues, und jeder laufende Agent sichert seinen Zwischenstand (WIP-Commit und Push auf den Ticket-Branch, nie auf den Basis-Branch). Am Ticket steht der Kommentar „Übergabe:“. Läufe in der Einrichtung (z. B. `pnpm install`) werden sofort samt Prozessen beendet. Die Läufe haben den Status „gestoppt“ (nicht „fehlgeschlagen“), und das Board zeigt „Angehalten seit HH:MM“. Meldet ein Lauf nach etwa einer Minute nicht zurück, wird er trotzdem geschlossen; sein Commit bleibt dann lokal. **Fortsetzen** hebt nur diese Pause auf (das 5-Stunden-Limit und die Update-Pause bleiben) und reiht die angehaltenen Läufe wieder ein. Der Entwickler arbeitet im selben Worktree und liest den Übergabe-Kommentar. Im Claude-Connector gibt es dafür `pause_all` und `resume_all`. Server-Läufe haben keinen Arbeitsordner, daher keinen Zwischenstand und starten beim Fortsetzen neu.
 - **Abhängigkeiten:** Vor dem Start installiert die App die Abhängigkeiten automatisch nach (`pnpm install`), wenn sich `pnpm-lock.yaml` seit der letzten Installation geändert hat oder noch nie installiert wurde. Schlägt der Install fehl, erscheint nur eine Warnung im Protokoll, der Lauf startet trotzdem.
 - Agenten dürfen nur in ihrem Arbeitsordner lesen und schreiben, nie in `node_modules`, `.git`, `Library` oder `Temp`, keine `.meta`-Dateien ändern und nur freigegebene Befehle ausführen (z. B. `pnpm test`). Entwickler und Reviewer dürfen außerdem immer `git fetch`, `git merge origin/<Basis-Branch>`, `git merge --abort` und `pnpm install` (ohne Paketnamen) ausführen, damit sie ihren Ticket-Branch auf den neuesten Stand bringen können. Pro Aufruf läuft genau ein Befehl, Verkettungen wie `&&` oder `;` werden abgelehnt.
 
@@ -160,6 +174,17 @@ Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Boar
 **Grundkontext (HIVE-60):** Jeder Lauf schreibt zu Beginn eine Zeile „Grundkontext: ca. N Token“ in den Verlauf. Aufgeklappt zeigt sie die Schätzung je Bereich: System-Prompt, Board-Werkzeuge, Projektdoku, Ticket und Kommentare. Eingebaute Werkzeuge und CodeGraph sind nicht enthalten. Jede Rolle bekommt nur ihre Board-Werkzeuge (der Reviewer z. B. nur Lesen, Kommentieren, Verschieben, Fragen und Fortschritt). Von den Agenten-Kommentaren stehen die letzten 4 vollständig im Kontext, ältere als einzeilige Kurzfassung, die der Agent beim Kommentieren selbst mitschreibt. Mit `get_comment` lädt er einen älteren voll nach. Kommentare von dir werden nie gekürzt. Die Consultant-Beschreibung ist auf etwa 2.500 Zeichen in Stichpunkten begrenzt. Der Reviewer prüft einmal mit `pnpm verify` (Tests mit Coverage, Lint, Typecheck nacheinander), der Entwickler testet nur gezielt. `codegraph_explore` begrenzt die Prompts auf höchstens 3 Dateien pro Aufruf; die Grenze ist nur eine Regel im Prompt, weil CodeGraph ein externer MCP-Server ohne Größenparameter für die Ausgabe ist und die Aufrufe nicht verändert werden sollen.
 
 Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
+
+## Token-Budget pro Ticket
+
+Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budget. Erreicht der Verbrauch des Laufs das **Doppelte des Budgets**, stoppt er sauber und fragt dich.
+
+- **Budget:** Ist bei der Rolle `maxTokensPerTicket` größer als 0 (Standard Reviewer: 500.000), gilt dieser Wert. Bei 0 leitet sich das Budget aus den Storypunkten ab: Storypunkte × 40.000 Token. Ohne Storypunkte und ohne Limit gibt es kein Budget, der Lauf wird nie gestoppt.
+- **Verbrauch:** Gezählt werden Eingabe- und Ausgabe-Tokens des Laufs (Cache-Tokens nicht), live aus dem Lauf-Verlauf.
+- **Stopp:** Nur an Schritt-Grenzen, nie mitten in einem Werkzeugaufruf. Der Entwickler sichert seinen Stand als WIP-Commit auf dem Ticket-Branch (nie auf `dev`) und schreibt einen Übergabe-Kommentar mit Grund, Verbrauch, Budget und letztem Schritt.
+- **Rückfrage:** Das Ticket wandert nach „Rückfrage“, die Karte zeigt „Wartet auf Entscheidung“. Du wählst „Mit mehr Budget weitermachen“ (1,5-, 2- oder 3-faches Budget oder eine eigene Zahl) oder „Abbrechen“.
+- **Weitermachen:** Der nächste Lauf startet vom Branch-Stand mit dem gewählten Budget. **Abbrechen:** Der Lauf endet, es gibt keinen neuen Lauf, keinen Commit und keinen Push.
+- **Keine Antwort:** Der Lauf bleibt pausiert, es geht nie automatisch weiter.
 
 ## Claude-Connector
 
@@ -189,6 +214,19 @@ Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit
 
 Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 
-## Design
+## Design-Entwürfe
+
+Im Projekt (Board-Kopfzeile, Link **Design**) zeigt Hivemind die Entwürfe aus dem Ordner `design/` deines Repos.
+
+- **Synchronisierung:** Die Windows-App liest `design/` und schickt Änderungen über den Tunnel zum Server (nur geänderte Dateien, Löschungen inklusive). Das passiert beim Verbinden und kurz nach jeder Änderung. Voraussetzung: Das Projekt hat einen Rechner und einen Repo-Ordner, und die App hat dort schon einen Lauf gestartet.
+- **Entwürfe:** Jede `.html`-Datei ist ein Entwurf. Beginnt der Dateiname mit einer Kennung wie `P-02-board.html`, ist `P-02` die Kennung. Liegt ein Bild mit gleichem Namen daneben (`P-02-board.png`), dient es als Vorschau, sonst zeigt Hivemind den Entwurf verkleinert.
+- **Ansicht:** Der Entwurf läuft in einem abgeschotteten iframe (`sandbox="allow-scripts"`, kein Zugriff auf Cookies oder die Hivemind-API). Lokale Stylesheets werden eingebettet, andere Dateien (z. B. Bilder) nicht.
+- **Design-Tokens:** `tokens.json` und `tokens.css` sind aufklappbar und nur lesbar.
+- **Umsetzung:** Mit **Screenshot anhängen** (PNG, JPEG, WebP, höchstens 10 MB) legst du einen Screenshot der Umsetzung neben den Entwurf.
+- **Tickets:** Schreibst du `Design: P-02` in Beschreibung oder Kommentar, wird daraus ein Link zur Designseite.
+- **Schreibschutz:** Agenten dürfen nichts in `design/` ändern. Der Ordner ändert sich nur durch dich.
+- **Grenzen:** erlaubt sind html, css, json, md, svg, png, jpg, webp; höchstens 200 Dateien, 2 MB je Datei, 8 MB je Sync-Paket. Andere Dateien werden nicht übertragen.
+
+## Darstellung
 
 Oben rechts zwischen Dunkel, Hell und System umschalten. Die Wahl gilt pro Browser.

@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { QueueService } from './queue.service';
 
@@ -182,6 +183,49 @@ describe('QueueService edge cases', () => {
       const { fire, enqueue } = enter(trigger, undefined);
       await fire();
       expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('starts nobody for an umbrella ticket in a developer column', async () => {
+      const { fire, enqueue, tick } = enter(trigger, { columnId: 'c1', archivedAt: null });
+      enqueue.mockRejectedValueOnce(new ConflictException('Klammerticket'));
+      await expect(fire()).resolves.toBeUndefined();
+      expect(tick).not.toHaveBeenCalled();
+    });
+
+    it('rethrows other enqueue errors', async () => {
+      const { fire, enqueue } = enter(trigger, { columnId: 'c1', archivedAt: null });
+      enqueue.mockRejectedValueOnce(new Error('kaputt'));
+      await expect(fire()).rejects.toThrow('kaputt');
+    });
+  });
+
+  describe('handOver follow-up', () => {
+    function hand(role: string) {
+      const { q, runs } = make(async () => ({}));
+      const enqueue = vi.fn(async () => true);
+      (runs as unknown as { enqueue: unknown }).enqueue = enqueue;
+      const rows = [[{ columnId: 'c1' }], [{ triggerRole: role }]];
+      let n = 0;
+      (q as unknown as { db: object }).db = { select: () => ({ from: () => ({ where: async () => rows[n++] ?? [] }) }) };
+      return { q, enqueue };
+    }
+
+    it('queues the next role', async () => {
+      const { q, enqueue } = hand('developer');
+      await q.handOver({ ticketId: 't', role: 'consultant' } as never);
+      expect(enqueue).toHaveBeenCalledWith('t', 'developer');
+    });
+
+    it('ignores a umbrella ticket without error', async () => {
+      const { q, enqueue } = hand('developer');
+      enqueue.mockRejectedValueOnce(new ConflictException('Klammerticket'));
+      await expect(q.handOver({ ticketId: 't', role: 'consultant' } as never)).resolves.toBeUndefined();
+    });
+
+    it('rethrows other errors', async () => {
+      const { q, enqueue } = hand('developer');
+      enqueue.mockRejectedValueOnce(new Error('kaputt'));
+      await expect(q.handOver({ ticketId: 't', role: 'consultant' } as never)).rejects.toThrow('kaputt');
     });
   });
 

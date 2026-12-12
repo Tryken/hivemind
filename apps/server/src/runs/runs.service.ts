@@ -22,6 +22,9 @@ import { BoardService } from '../board/board.service';
 
 export type RunRow = typeof agentRuns.$inferSelect;
 
+/** HIVE-59: `error` of a run that "Alle anhalten" stopped (not a failure). */
+export const PAUSED_BY_USER = 'Angehalten';
+
 /** HIVE-51: a queued/waiting run drops its counters but keeps the last progress report. */
 /** HIVE-53: a finished run keeps only its CodeGraph call count (zero tokens, so totals stay right) */
 const keepCalls = sql`CASE WHEN COALESCE((${agentRuns.live}->>'codegraphCalls')::int, 0) > 0 THEN jsonb_build_object('inputTokens', 0, 'outputTokens', 0, 'cacheTokens', 0, 'turns', 0, 'step', NULL, 'at', ${agentRuns.live}->'at', 'codegraphCalls', ${agentRuns.live}->'codegraphCalls') ELSE NULL END`;
@@ -78,6 +81,14 @@ export class RunsService {
   async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
+    // HIVE-39: an umbrella ticket is never worked on itself; a sub-ticket waits for its dependencies
+    if (role === 'developer') {
+      if (await this.board.hasChildren(ticketId))
+        throw new ConflictException(
+          'Das Ticket ist in Unter-Tickets aufgeteilt und bekommt keinen Entwickler. Löse zuerst die Aufteilung',
+        );
+      if (await this.board.hasOpenDependencies(ticket)) return null;
+    }
     const [open] = await this.db
       .select({ id: agentRuns.id })
       .from(agentRuns)
@@ -198,12 +209,23 @@ export class RunsService {
 
   async setStatus(id: string, status: RunStatus, error: string | null = null): Promise<RunRow> {
     const done = status === 'queued' || status === 'running' ? null : new Date();
+    // HIVE-61: ending without a final SDK result (stop, cancel) keeps the last live usage
+    const ending = status === 'stopped' || status === 'failed' || status === 'done';
+    const [cur] = ending ? await this.db.select().from(agentRuns).where(eq(agentRuns.id, id)) : [];
+    const live = cur?.live;
     const [row] = await this.db
       .update(agentRuns)
       .set({
         status,
         error,
         finishedAt: done,
+        ...(live
+          ? {
+              inputTokens: cur!.inputTokens + live.inputTokens,
+              outputTokens: cur!.outputTokens + live.outputTokens,
+              cacheTokens: cur!.cacheTokens + live.cacheTokens,
+            }
+          : {}),
         ...(status === 'running' ? {} : { live: status === 'queued' || status === 'waiting' ? keepProgress : null }),
         ...(status === 'queued' ? { startedAt: null, machineId: null } : {}),
       })
@@ -223,6 +245,33 @@ export class RunsService {
       this.events.emit({ name: 'runs.cancel', data: { runs: [{ id: run.id, machineId: run.machineId }] } });
     await this.setStatus(run.id, 'stopped');
     return true;
+  }
+
+  /** HIVE-59: every run of the project that is running right now (orchestrator chat included). */
+  async runningForProject(projectId: string): Promise<RunRow[]> {
+    return this.db
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'running')));
+  }
+
+  /** HIVE-59: marks a run as stopped by "Alle anhalten"; only these are picked up again on resume. */
+  async markPaused(id: string): Promise<RunRow> {
+    return this.setStatus(id, 'stopped', PAUSED_BY_USER);
+  }
+
+  /** HIVE-59: runs of the project that "Alle anhalten" stopped and that were not resumed yet. */
+  async pausedByUser(projectId: string): Promise<RunRow[]> {
+    return this.db
+      .select()
+      .from(agentRuns)
+      .where(
+        and(eq(agentRuns.projectId, projectId), eq(agentRuns.status, 'stopped'), eq(agentRuns.error, PAUSED_BY_USER)),
+      );
+  }
+
+  async clearPauseMark(id: string): Promise<void> {
+    await this.db.update(agentRuns).set({ error: null }).where(eq(agentRuns.id, id));
   }
 
   /** Machine went away: its running runs go back to the queue (F-33). */
@@ -257,15 +306,18 @@ export class RunsService {
   /** F-13/F-14: store usage, set final status, tell the user what needs attention. Returns the run. */
   async finish(machineId: string | null, result: RunFinished): Promise<RunRow> {
     const run = await this.runningOn(machineId, result.runId);
-    const status: RunStatus = result.status === 'limited' ? 'queued' : result.status;
+    // HIVE-25: a budget stop waits for the user's decision (no automatic continuation)
+    const status: RunStatus =
+      result.status === 'limited' ? 'queued' : result.status === 'budget' ? 'waiting' : result.status;
     const [row] = await this.db
       .update(agentRuns)
       .set({
         status,
         error: result.error ?? null,
-        inputTokens: run.inputTokens + result.usage.inputTokens,
-        outputTokens: run.outputTokens + result.usage.outputTokens,
-        cacheTokens: run.cacheTokens + result.usage.cacheTokens,
+        // HIVE-61: a missing/zero final number never drops the last live usage
+        inputTokens: run.inputTokens + Math.max(result.usage.inputTokens, run.live?.inputTokens ?? 0),
+        outputTokens: run.outputTokens + Math.max(result.usage.outputTokens, run.live?.outputTokens ?? 0),
+        cacheTokens: run.cacheTokens + Math.max(result.usage.cacheTokens, run.live?.cacheTokens ?? 0),
         finishedAt: status === 'queued' ? null : new Date(),
         live: status === 'queued' ? keepProgress : keepCalls,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),

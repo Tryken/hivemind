@@ -4,6 +4,8 @@ import {
   AskUserInputSchema,
   RequestPermissionInputSchema,
   RunStartSchema,
+  budgetStopLimit,
+  budgetUsage,
   type Checkpoint,
   type RunFinished,
   type RunStart,
@@ -204,16 +206,21 @@ export class ActivityRecorder {
     }
   }
 
+  /** HIVE-25: tokens used so far (latest usage per API message, so repeated copies are not counted twice) */
+  totals(): RunUsage {
+    const usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
+    for (const u of this.usageById.values()) addUsage(usage, u);
+    return usage;
+  }
+
   /** Sends what piled up, at most every PROGRESS_INTERVAL_MS unless forced; ordered, errors ignored. */
   flush(force = false): Promise<unknown> {
     const t = this.now();
     if (!force && t - this.lastSent < PROGRESS_INTERVAL_MS) return this.queue;
     this.lastSent = t;
-    const usage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
-    for (const u of this.usageById.values()) addUsage(usage, u);
     const progress: RunProgress = {
       runId: this.runId,
-      usage,
+      usage: this.totals(),
       turns: this.usageById.size,
       step: this.step,
       codegraphCalls: this.codegraphCalls,
@@ -249,6 +256,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'comment',
     'update_ticket',
     'set_points',
+    'split_ticket', // HIVE-39: consultant only, not part of BOARD_TOOLS
     'move_status',
     'ask_user',
     'report_progress',
@@ -291,6 +299,8 @@ export function contextBreakdown(p: { systemPrompt: string; prompt: string }, to
 const ORCHESTRATOR_TOOLS = [
   'list_tickets',
   'list_attachments',
+  'get_ticket',
+  'update_ticket',
   'create_tickets',
   'set_ticket_dependency',
   'start_agent',
@@ -317,7 +327,23 @@ export const mimeOf = (file: string): string =>
 export const toMs = (t: number | undefined): number | undefined =>
   t === undefined ? undefined : t < 1e12 ? t * 1000 : t;
 
-type Stop = 'stopped' | 'waiting' | 'limited';
+type Stop = 'stopped' | 'waiting' | 'limited' | 'budget';
+
+/**
+ * HIVE-25: true once the run used the stop limit of its budget. Without budget never.
+ * Checked only at step boundaries (after a tool result, or after a message without tool call).
+ */
+export function overBudget(budget: number | undefined, usage: RunUsage): boolean {
+  return budget !== undefined && budgetUsage(usage) >= budgetStopLimit(budget);
+}
+
+/** A step is complete: a tool result came back, or the assistant answered without calling a tool. */
+export function atStepBoundary(m: Record<string, unknown>): boolean {
+  if (m.type === 'user') return true;
+  if (m.type !== 'assistant') return false;
+  const content = (m.message as { content?: unknown } | undefined)?.content;
+  return !Array.isArray(content) || !content.some((b) => (b as { type?: string }).type === 'tool_use');
+}
 
 const STATUS_TEXT: Record<RunFinished['status'], string> = {
   done: 'fertig',
@@ -325,6 +351,7 @@ const STATUS_TEXT: Record<RunFinished['status'], string> = {
   waiting: 'wartet auf Antwort',
   stopped: 'gestoppt',
   limited: '5h-Limit erreicht',
+  budget: 'Token-Budget erreicht',
 };
 
 /** HIVE-55: a setup step that ignores the signal must not keep a stopped run alive. */
@@ -383,6 +410,7 @@ export class RunManager {
     let reply: string | undefined;
     let worktree: string | undefined;
     let lastStep: string | undefined;
+    let budgetNote: string | undefined;
     let rec: ActivityRecorder | undefined;
     try {
       // the log starts right away, before the (possibly slow) worktree setup
@@ -393,11 +421,11 @@ export class RunManager {
         this.deps.now,
       );
       const log = rec;
-      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' ? ` · ${p.branch}` : ''}`);
+      log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' || p.role === 'designer' ? ` · ${p.branch}` : ''}`);
       void log.flush(true);
       const sdk = await this.deps.sdk();
       let cwd = p.repoPath;
-      if (p.role === 'developer' || p.role === 'reviewer') {
+      if (p.role === 'developer' || p.role === 'reviewer' || p.role === 'designer') {
         log.system('richtet den Arbeitsordner ein');
         void log.flush(true);
         cwd = await untilAborted(
@@ -414,7 +442,7 @@ export class RunManager {
           entry.abort.signal,
         );
         log.setRoot(cwd);
-        if (p.role === 'developer') worktree = cwd;
+        if (p.role === 'developer' || p.role === 'designer') worktree = cwd;
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
@@ -476,6 +504,13 @@ export class RunManager {
             if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
             if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+            // A background command wakes the agent after its turn ended; by then the SDK has closed the
+            // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
+            if (input.run_in_background) {
+              const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
+              recorder.denied(name, input, message);
+              return { behavior: 'deny', message };
+            }
             // HIVE-54: turbo one package at a time
             const command = serializeTurbo(input.command);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
@@ -499,6 +534,16 @@ export class RunManager {
         void recorder.flush();
         if (m.type === 'assistant' && !resultSeen) addUsage(usage, (m.message as { usage?: RawUsage })?.usage);
         if (m.type === 'assistant') lastStep = lastToolOf(m.message) ?? lastStep;
+        if (!entry.reason && !resultSeen && atStepBoundary(m)) {
+          const used = recorder.totals();
+          if (overBudget(p.budget, used)) {
+            entry.reason = 'budget';
+            budgetNote = `Token-Budget: ${budgetUsage(used)} Token verbraucht, Budget ${p.budget}, Stopp ab ${budgetStopLimit(p.budget!)}`;
+            recorder.system('Token-Budget erreicht, Lauf wird gestoppt');
+            entry.abort.abort();
+            break; // no further messages: the next step must not start
+          }
+        }
         if (m.type === 'rate_limit_event') {
           const info = m.rate_limit_info as { status: string; resetsAt?: number };
           if (info.status === 'rejected') {
@@ -524,6 +569,7 @@ export class RunManager {
       }
     }
     if (entry.reason) status = entry.reason;
+    if (status === 'budget') error = budgetNote;
     // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
     let checkpoint: Checkpoint | undefined;
     if (worktree && status !== 'done' && this.deps.checkpoint)
@@ -556,6 +602,7 @@ export class RunManager {
       usage,
       error: error?.slice(0, 2000),
       resetsAt,
+      budget: status === 'budget' ? p.budget : undefined,
       reply: p.role === 'orchestrator' && status === 'done' ? reply?.slice(0, 40_000) : undefined,
     });
   }
@@ -598,6 +645,25 @@ export class RunManager {
         'List attachment metadata (id, file name, type, ref) of a ticket. Never returns bytes.',
         { ticket: s },
         (a) => call('board.list_attachments', a),
+      ),
+      sdk.tool(
+        'get_ticket',
+        'Read a ticket of this project: title, column, acceptance criteria (checklist), last comment, attachment references (no content). full=true adds the full comment history.',
+        { ticket: s.describe('Ticket key, e.g. HIVE-32'), full: z.boolean().optional() },
+        (a) => call('board.read_ticket', a),
+      ),
+      sdk.tool(
+        'update_ticket',
+        'Change a ticket of this project. At least one field besides ticket is required: title, description, priority (1 urgent … 4 low), storyPoints (1,2,3,5,8,13 or null), assignedRole (consultant, developer, reviewer or null).',
+        {
+          ticket: s.describe('Ticket key, e.g. HIVE-32'),
+          title: s.optional(),
+          description: s.optional(),
+          priority: z.number().optional(),
+          storyPoints: z.number().nullable().optional(),
+          assignedRole: s.nullable().optional(),
+        },
+        (a) => call('board.edit_ticket', a),
       ),
       sdk.tool('create_tickets', 'Create one or more tickets.', { tickets: z.array(ticket) }, (a) =>
         call('board.create_tickets', a),
@@ -687,10 +753,26 @@ export class RunManager {
         call('board.set_points', a),
       ),
       sdk.tool(
+<<<<<<< HEAD
         'set_dependency',
         'This ticket waits for `blockedBy` (ticket key, same project, no cycles); remove=true lifts it. It starts only after the blocker is done and merged.',
         { blockedBy: s, remove: z.boolean().optional() },
         (a) => call('board.set_dependency', a),
+=======
+        'split_ticket',
+        'Consultant only: split this ticket (estimated 13 points or more) into 2-10 sub-tickets. Each has title, description, points (1, 2, 3, 5, 8, 13) and optional dependsOn (0-based indexes of sub-tickets in this list that must be done first). Not possible if the ticket already has sub-tickets or is a sub-ticket itself.',
+        {
+          tickets: z.array(
+            z.object({
+              title: s,
+              description: z.string().optional(),
+              points: z.number(),
+              dependsOn: z.array(z.number()).optional(),
+            }),
+          ),
+        },
+        (a) => call('board.split_ticket', a),
+>>>>>>> origin/dev
       ),
       sdk.tool('move_status', 'Move the ticket to a board column by name.', { column: s }, (a) =>
         call('board.move_status', a),

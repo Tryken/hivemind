@@ -81,6 +81,16 @@ Vor jedem Lauf bereitet die App den Index automatisch vor: Fehlt `.codegraph` im
 
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
 
+## Voraussetzungen prüfen
+
+Im Einstellungsfenster der App zeigt der Bereich „Voraussetzungen“, ob der Rechner bereit für Developer- und Consultant-Läufe ist: Git, Node, pnpm, CodeGraph, Claude-Login und der Repo-Pfad je Projekt. Gefundene Komponenten zeigen ihre Version. Fehlt etwas, steht dort ein kurzer Hinweis und der Installationsbefehl, den du mit „Kopieren“ in die Zwischenablage legst und im Terminal ausführst. Die App installiert selbst nichts.
+
+- „Erneut prüfen“ startet alle Prüfungen neu, zum Beispiel nach einer Installation.
+- Jeder Befehl hat 5 Sekunden Zeit. Antwortet er nicht, steht der Eintrag als „Prüfung fehlgeschlagen“ da.
+- Claude-Login: Die App prüft nur, ob `claude` vorhanden ist und der Ordner `.claude` in deinem Benutzerprofil existiert. Das Token liest sie nie.
+- Repo-Pfade kennt die App erst, wenn auf dem Rechner ein Lauf für ein Projekt gestartet wurde. Vorher steht dort ein Hinweis.
+- Fehlt mindestens eine Voraussetzung, zeigt das Tray-Symbol im Tooltip und im Menü die Anzahl.
+
 ## Neue Version veröffentlichen
 
 ```

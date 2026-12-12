@@ -49,6 +49,7 @@ export const boardApi = {
   updateColumn: (id: string, input: { name?: string; position?: number }) =>
     api<Column[]>(`/columns/${id}`, { method: 'PATCH', body: input }),
   deleteColumn: (id: string) => api<void>(`/columns/${id}`, { method: 'DELETE' }),
+  unsplitTicket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}/unsplit`, { method: 'POST' }),
   deleteTicket: (ticketKey: string) => api<void>(`/tickets/${ticketKey}`, { method: 'DELETE' }),
   columnTickets: (id: string, offset: number) => api<Ticket[]>(`/columns/${id}/tickets?offset=${offset}`),
   notifications: () => api<Notification[]>('/notifications'),
@@ -160,6 +161,16 @@ export function useUpdateTicket(ticketKey: string) {
       if (ctx?.previous) qc.setQueryData(keys.ticket(ticketKey), ctx.previous);
       toast.error('Speichern fehlgeschlagen', (err as Error).message);
     },
+  });
+}
+
+/** HIVE-39: dissolve the split; sub-tickets stay on the board without their link. */
+export function useUnsplitTicket(ticketKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => boardApi.unsplitTicket(ticketKey),
+    onSuccess: (d) => qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), d),
+    onError: (err) => toast.error('Aufteilung konnte nicht gelöst werden', (err as Error).message),
   });
 }
 

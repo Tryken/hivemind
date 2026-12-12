@@ -9,7 +9,7 @@ describe('ticket schemas', () => {
   });
 
   it('knows the agent roles', () => {
-    expect(AgentRoleSchema.options).toEqual(['orchestrator', 'consultant', 'developer', 'reviewer', 'human']);
+    expect(AgentRoleSchema.options).toEqual(['orchestrator', 'consultant', 'developer', 'reviewer', 'designer', 'human']);
   });
 
   it('validates health payloads', () => {
