@@ -183,6 +183,7 @@ const runner = new RunManager({
   readFile: (p) => readFile(p),
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
+  log: (m) => console.warn(m),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;
     runningAgents = n;
@@ -191,7 +192,8 @@ const runner = new RunManager({
   },
 });
 
-// HIVE-65: every 15 minutes while idle, ask the SDK for the rate windows (experimental, errors are swallowed)
+// HIVE-65/79: at start and every 15 minutes ask the SDK for the rate windows (experimental; failures are logged)
+setTimeout(() => void runner.pollUsage(), 10_000).unref();
 setInterval(() => void runner.pollUsage(), 15 * 60_000).unref();
 
 /** HIVE-64: ends runs the server no longer knows as running here (on connect and every 60 s). */

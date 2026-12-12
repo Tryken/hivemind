@@ -90,22 +90,22 @@ const dayTime = (ms: number, weekday: boolean) =>
 /** HIVE-65: "5h-Fenster 42 %, neu ab 14:30"; reached windows keep the old limit text. */
 function windowLine(label: string, w: RateWindow, reached: boolean, until: string | null, weekday: boolean): string {
   if (reached && until) return `${label}: Limit erreicht, weiter ab ${dayTime(new Date(until).getTime(), weekday)}`;
-  const pct = `${Math.round(w.utilization)} %`;
+  const pct = w.utilization === null ? '–' : `${Math.round(w.utilization)} %`;
   return w.resetsAt ? `${label} ${pct}, neu ab ${dayTime(w.resetsAt, weekday)}` : `${label} ${pct}`;
 }
 
-const barTone = (w: RateWindow, reached: boolean) => (reached ? 'bg-error' : w.utilization >= WARN_AT ? 'bg-wait' : 'bg-accent');
+const barTone = (w: RateWindow, reached: boolean) => (reached ? 'bg-error' : (w.utilization ?? 0) >= WARN_AT ? 'bg-wait' : 'bg-accent');
 
 function MiniBar({ w }: { w: RateWindow }) {
   return (
     <span aria-hidden className="h-1 w-5 overflow-hidden rounded-full bg-line">
-      <span className={`block h-full ${barTone(w, false)}`} style={{ width: `${Math.min(100, w.utilization)}%` }} />
+      <span className={`block h-full ${barTone(w, false)}`} style={{ width: `${Math.min(100, w.utilization ?? 0)}%` }} />
     </span>
   );
 }
 
 function WindowRow({ label, w, reached, line }: { label: string; w: RateWindow; reached: boolean; line: string }) {
-  const warn = reached || w.utilization >= WARN_AT;
+  const warn = reached || (w.utilization ?? 0) >= WARN_AT;
   return (
     <div className="flex flex-col gap-1" data-testid={`window-${label}`}>
       <span className={`truncate ${warn ? 'text-wait' : ''}`}>{line}</span>
@@ -114,10 +114,10 @@ function WindowRow({ label, w, reached, line }: { label: string; w: RateWindow; 
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.min(100, Math.round(w.utilization))}
+        aria-valuenow={w.utilization === null ? undefined : Math.min(100, Math.round(w.utilization))}
         className="h-1 overflow-hidden rounded-full bg-line"
       >
-        <span className={`block h-full ${barTone(w, reached)}`} style={{ width: `${Math.min(100, w.utilization)}%` }} />
+        <span className={`block h-full ${barTone(w, reached)}`} style={{ width: `${Math.min(100, w.utilization ?? 0)}%` }} />
       </span>
     </div>
   );

@@ -171,6 +171,8 @@ export interface RunnerDeps {
   codegraph?: (cwd: string, repoPath: string) => Promise<CodegraphResult>;
   /** clock for the progress throttle (tests) */
   now?: () => number;
+  /** HIVE-79: log line sink (e.g. usage poll failures) */
+  log?: (message: string) => void;
   /** HIVE-40: path of the output filter script (written by the local app); noisy commands run through it */
   filterScript?: () => string | undefined;
 }
@@ -414,7 +416,8 @@ export function noteRateLimit(windows: RateWindows, info: Record<string, unknown
   const prev = windows[key];
   if (typeof util !== 'number' && resets === undefined) return key;
   windows[key] = {
-    utilization: typeof util === 'number' ? Math.round(util) : (prev?.utilization ?? 0),
+    // HIVE-79: unknown stays null, never 0
+    utilization: typeof util === 'number' ? Math.round(util) : (prev?.utilization ?? null),
     resetsAt: resets ?? prev?.resetsAt ?? null,
   };
   return key;
@@ -426,9 +429,9 @@ export function windowsFromUsage(usage: unknown): RateWindows {
   const limits = (usage as { rate_limits?: Record<string, { utilization?: unknown; resets_at?: unknown } | null> } | null)?.rate_limits;
   for (const key of RATE_WINDOW_KEYS) {
     const w = limits?.[key];
-    if (!w || typeof w.utilization !== 'number') continue;
+    if (!w) continue;
     const at = typeof w.resets_at === 'number' ? toMs(w.resets_at) : typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
-    out[key] = { utilization: Math.round(w.utilization), resetsAt: Number.isFinite(at) ? (at as number) : null };
+    out[key] = { utilization: typeof w.utilization === 'number' ? Math.round(w.utilization) : null, resetsAt: Number.isFinite(at) ? (at as number) : null };
   }
   return out;
 }
@@ -549,14 +552,23 @@ export class RunManager {
    * HIVE-65: idle check of the rate windows via the experimental SDK usage call and report to the server.
    * Never throws: the API may change or be missing. Returns the windows that were sent.
    */
+  private lastUsagePoll = -Infinity;
+
   async pollUsage(): Promise<RateWindows | null> {
-    if (this.active.size > 0) return null;
+    const now = (this.deps.now ?? Date.now)();
+    // HIVE-79: also while agents run, but at most every 5 minutes
+    if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
+    this.lastUsagePoll = now;
     try {
       const windows = await this.fetchUsage();
-      if (!Object.keys(windows).length) return null;
+      if (!Object.keys(windows).length) {
+        this.deps.log?.('Usage-Abfrage: keine Fenster in der Antwort');
+        return null;
+      }
       await this.deps.request('usage.report', { windows });
       return windows;
-    } catch {
+    } catch (e) {
+      this.deps.log?.(`Usage-Abfrage fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     }
   }
@@ -571,7 +583,7 @@ export class RunManager {
     };
     try {
       const fn = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
-      if (typeof fn !== 'function') return {};
+      if (typeof fn !== 'function') throw new Error('SDK bietet keine usage-Abfrage');
       return windowsFromUsage(await fn.call(q, { skipBehaviors: true }));
     } finally {
       q.close?.();
