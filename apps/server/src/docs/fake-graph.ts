@@ -54,6 +54,7 @@ export class FakeGraph implements GraphPort {
       }
       return out.slice(0, p.limit as number);
     }
+    if (statement.includes("t.text <> ''")) return mine.filter((n) => n.kind === 'Ticket' && n.props.text).map(row);
     if (statement.includes('embedding IS NOT NULL')) return mine.filter((n) => n.props.embedding).map(row);
     return mine.filter((n) => n.uid === p.uid).map(row);
   }

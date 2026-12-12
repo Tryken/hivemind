@@ -1,6 +1,7 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import {
+  onceCommands,
   RunnableRoleSchema,
   RunStartSchema,
   ticketBranch,
@@ -16,7 +17,7 @@ import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
-import { chatPrompt, systemPrompt, taskPrompt } from './context';
+import { chatPrompt, runBudget, systemPrompt, taskPrompt } from './context';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
@@ -96,7 +97,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (this.pausedForUpdate) return 'Warteschlange pausiert für das Server-Update';
     if (this.pausedUntil !== null && this.now() < this.pausedUntil)
       return `5h-Limit, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-    const onServer = project.runLocation === 'server' && run.role !== 'developer';
+    const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'designer';
     if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
     if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
     if (run.role === 'orchestrator') return 'startet gleich';
@@ -140,7 +141,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
-      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer';
+      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer' && run.role !== 'designer';
       if (!onServer) {
         if (!project.machineId || !project.repoPath) continue;
         if (!this.machines.hub.isOnline(project.machineId)) continue;
@@ -218,13 +219,20 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       runId: run.id,
       role,
       ticketKey: key,
-      config: { ...config[role], model: run.model },
+      // HIVE-63: "Nur dieses Mal" approvals of this ticket count for the run that follows the answer
+      // HIVE-29: the model chosen at enqueue time (story point tiers) wins over the role default
+      config: {
+        ...config[role],
+        model: run.model,
+        commands: [...config[role].commands, ...onceCommands(detail.comments)],
+      },
       baseBranch: config.baseBranch,
       branch,
       repoPath,
+      budget: runBudget(config[role].maxTokensPerTicket, detail.ticket.storyPoints, detail.comments, role),
       systemPrompt: systemPrompt(role, config[role].prompt, {
         baseBranch: config.baseBranch,
-        ticketBranch: role === 'developer' ? branch : undefined,
+        ticketBranch: role === 'developer' || role === 'designer' ? branch : undefined,
       }),
       prompt: taskPrompt({
         projectName: project.name,
@@ -248,7 +256,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, run.ticketId));
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket!.columnId));
     const role = RunnableRoleSchema.safeParse(col?.triggerRole);
-    if (role.success && role.data !== run.role) await this.runs.enqueue(run.ticketId, role.data);
+    if (role.success && role.data !== run.role)
+      await this.runs.enqueue(run.ticketId, role.data).catch((err: unknown) => {
+        if (!(err instanceof ConflictException)) throw err;
+      });
   }
 
   private async onEvent(e: BoardEvent): Promise<void> {
@@ -259,7 +270,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
       const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
       if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;
-      if (await this.runs.enqueue(e.data.ticketId, role.data)) await this.tick();
+      // HIVE-39: an umbrella ticket in a developer column simply starts nobody
+      const queued = await this.runs.enqueue(e.data.ticketId, role.data).catch((err: unknown) => {
+        if (err instanceof ConflictException) return null;
+        throw err;
+      });
+      if (queued) await this.tick();
     } else if (e.name === 'machine.upserted') {
       if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
       await this.tick();

@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('hivemind', {
   tokenMasked: () => ipcRenderer.invoke('token:masked'),
   copyToken: () => ipcRenderer.invoke('token:copy'),
   regenerateToken: () => ipcRenderer.invoke('token:regenerate'),
+  checkPrerequisites: () => ipcRenderer.invoke('prereq:check'),
+  copyText: (text: string) => ipcRenderer.invoke('text:copy', text),
   updateState: () => ipcRenderer.invoke('update:state'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),

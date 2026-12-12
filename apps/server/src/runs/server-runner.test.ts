@@ -77,6 +77,18 @@ describe('ServerRunnerService', () => {
     await done;
   });
 
+  it('rejects file reads from the runner deps', async () => {
+    const { runner, done } = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    await runner.start(start());
+    const managers = (runner as unknown as { managers: Map<string, { deps: { readFile: (p: string) => Promise<Buffer> } }> })
+      .managers;
+    const manager = [...managers.values()][0];
+    if (manager) await expect(manager.deps.readFile('x')).rejects.toThrow('keinen Dateizugriff');
+    await done;
+  });
+
   it('forgets a run whose start is refused, and reports the work folder', async () => {
     const { runner } = setup(async function* () {});
     await expect(runner.start({ runId: 'r2' } as never)).rejects.toThrow();

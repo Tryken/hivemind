@@ -4,6 +4,8 @@ import { Bot, ChevronDown, ChevronRight, Square } from 'lucide-react';
 import type { ActiveRun } from '@ab/shared';
 import { runState, useActiveRuns, useQueue, useStopRun } from '../api/runs';
 import { ApiError } from '../api/client';
+import { useProjects } from '../api/board';
+import { PauseAllButton } from '../components/PauseAllButton';
 import { AgentAvatar, AgentStatus, Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
 import { RunActivityLog } from '../components/RunActivityLog';
 import { RunCodegraph, RunTimer, RunTokens } from '../components/RunInfo';
@@ -13,6 +15,7 @@ const ROLE: Record<ActiveRun['role'], string> = {
   consultant: 'Consultant',
   developer: 'Entwickler',
   reviewer: 'Reviewer',
+  designer: 'Designer',
 };
 const ORDER: Record<ActiveRun['status'], number> = { running: 0, waiting: 1, queued: 2, done: 3, failed: 3, stopped: 3 };
 
@@ -73,6 +76,7 @@ function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () 
 export function AgentsPage() {
   const runs = useActiveRuns();
   const queue = useQueue();
+  const projects = useProjects();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const list = [...(runs.data ?? [])].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
   const running = list.filter((r) => r.status === 'running').length;
@@ -92,6 +96,16 @@ export function AgentsPage() {
           </span>
         )}
       </div>
+      {projects.data && projects.data.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {projects.data.map((p) => (
+            <span key={p.id} className="inline-flex items-center gap-2">
+              <span className="mono text-ink-muted">{p.key}</span>
+              <PauseAllButton projectKey={p.key} paused={p.paused} pausedAt={p.pausedAt} />
+            </span>
+          ))}
+        </div>
+      )}
       <section className="rounded-lg border border-line bg-surface">
         {runs.isPending ? (
           <div className="flex flex-col gap-3 p-4" aria-label="Agenten laden">

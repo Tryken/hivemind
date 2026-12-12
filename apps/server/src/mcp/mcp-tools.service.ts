@@ -23,6 +23,7 @@ import { ArchiveService } from '../board/archive.service';
 import { MachinesService } from '../machines/machines.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
+import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { UpdateService } from '../update/update.service';
 import { TokenService } from '../runner/token.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -46,6 +47,7 @@ export class McpToolsService {
     private readonly machines: MachinesService,
     private readonly notifications: NotificationsService,
     private readonly docs: DocsService,
+    private readonly rebuilder: DocsRebuildService,
     private readonly updates: UpdateService,
     private readonly claudeToken: TokenService,
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -253,6 +255,24 @@ export class McpToolsService {
       return { project: p.key, paused: a.paused };
     });
     tool(
+      'pause_all',
+      'Alle anhalten (z. B. vor einem Deploy): pausiert das Projekt und stoppt alle laufenden Agenten mit Zwischenstand (WIP-Commit auf den Ticket-Branch, Übergabe-Kommentar; Server-Läufe haben keinen Worktree und starten beim Fortsetzen neu). Sie bleiben angehalten, bis resume_all läuft.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return { project: p.key, ...(await this.control.pauseProject(p.key)) };
+      },
+    );
+    tool(
+      'resume_all',
+      'Fortsetzen nach pause_all: hebt die Projekt-Pause auf und reiht die angehaltenen Läufe wieder ein (gleicher Worktree, Übergabe-Kommentar als Kontext).',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return { project: p.key, ...(await this.control.resumeProject(p.key)) };
+      },
+    );
+    tool(
       'set_parallel_agents',
       'Wie viele Agenten eines Projekts gleichzeitig arbeiten dürfen (1 bis 8).',
       { project: projectArg, count: z.number().int().min(1).max(8) },
@@ -426,6 +446,15 @@ export class McpToolsService {
       if (!node) throw new NotFoundException('Eintrag nicht gefunden');
       return node;
     }, true);
+    tool(
+      'rebuild_docs',
+      'Baut die Projekt-Doku im Wissensgraph neu auf: alle Tickets in „Fertig“ und im Archiv plus Repo-Doku (liest der Rechner des Projekts; ist er offline, bleibt der Lauf wartend). Läuft schon ein Aufbau, liefert der Aufruf dessen Fortschritt.',
+      { project: projectArg },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return this.rebuilder.start(p.id);
+      },
+    );
     return s;
   }
 

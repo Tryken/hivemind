@@ -32,6 +32,10 @@ server {
 }
 ```
 
+## Neo4j (Wissensgraph)
+
+`NEO4J_URL` muss eine HTTP-Adresse sein, z. B. `http://neo4j:7474` (nicht `bolt://neo4j:7687`). Hivemind spricht Neo4j über HTTP an. Bei `bolt://` meldet der Start das im Log, der Graph gilt als nicht bereit und die Docs-Seite zeigt den Fehlerzustand. Der Server startet trotzdem. Dazu `NEO4J_PASSWORD` setzen.
+
 ## Erster Start
 
 Hivemind immer über die https-Adresse aufrufen. `COOKIE_SECURE=auto` (Standard) setzt das Sitzungs-Cookie über https als sicher und lässt reine http-Tests im Heimnetz trotzdem zu. Ruft man mit `COOKIE_SECURE=true` die http-Adresse auf, verwirft der Browser das Cookie und die Anmeldung scheint nichts zu tun; die Oberfläche sagt das jetzt ausdrücklich.
@@ -76,6 +80,16 @@ Optional, aber empfohlen: CodeGraph für die Code-Suche der Agenten. Einmal `npm
 Vor jedem Lauf bereitet die App den Index automatisch vor: Fehlt `.codegraph` im Projektordner, führt sie dort einmal `codegraph init` aus (das ändert nur den ignorierten Ordner `.codegraph`). Für Developer-Läufe wird der Index in den Ticket-Worktree kopiert beziehungsweise per `codegraph sync` aktualisiert. Der Consultant nutzt den Index im Projektordner.
 
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
+
+## Voraussetzungen prüfen
+
+Im Einstellungsfenster der App zeigt der Bereich „Voraussetzungen“, ob der Rechner bereit für Developer- und Consultant-Läufe ist: Git, Node, pnpm, CodeGraph, Claude-Login und der Repo-Pfad je Projekt. Gefundene Komponenten zeigen ihre Version. Fehlt etwas, steht dort ein kurzer Hinweis und der Installationsbefehl, den du mit „Kopieren“ in die Zwischenablage legst und im Terminal ausführst. Die App installiert selbst nichts.
+
+- „Erneut prüfen“ startet alle Prüfungen neu, zum Beispiel nach einer Installation.
+- Jeder Befehl hat 5 Sekunden Zeit. Antwortet er nicht, steht der Eintrag als „Prüfung fehlgeschlagen“ da.
+- Claude-Login: Die App prüft nur, ob `claude` vorhanden ist und der Ordner `.claude` in deinem Benutzerprofil existiert. Das Token liest sie nie.
+- Repo-Pfade kennt die App erst, wenn auf dem Rechner ein Lauf für ein Projekt gestartet wurde. Vorher steht dort ein Hinweis.
+- Fehlt mindestens eine Voraussetzung, zeigt das Tray-Symbol im Tooltip und im Menü die Anzahl.
 
 ## Neue Version veröffentlichen
 

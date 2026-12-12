@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Projekte</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+.hm-proj{text-decoration:none;color:var(--ink)}
+.hm-proj:hover{border-color:var(--control-border)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display: flex; flex-wrap: wrap; min-height: 900px; background: var(--bg); color: var(--ink); font-family: var(--font-sans);">
+  <dc-import name="Nav" active="projects" hint-size="240px,900px"></dc-import>
+
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start;">
+    <section style="flex: 999 1 520px; min-width: 0; padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-6);">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3);">
+        <div style="flex-grow: 1;">
+          <h1 class="display" style="margin: 0;">Projekte</h1>
+          <p class="body" style="margin: var(--space-1) 0 0; color: var(--ink-muted);">Jedes Projekt hat sein eigenes Board, seine Agenten und seinen Rechner.</p>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4);">
+        <a href="Main.dc.html" class="hm-proj" style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-card);">
+          <div style="display: flex; align-items: center; gap: var(--space-2);">
+            <span class="mono" style="padding: 2px 6px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text);">HM</span>
+            <span class="heading" style="flex-grow: 1;">Hivemind</span>
+            <x-import component-from-global-scope="AgentenBoard.AgentStatus" state="working" label="2 arbeiten"></x-import>
+          </div>
+          <div class="small" style="color: var(--ink-muted);">Werkstatt-PC · <span class="mono">D:\dev\hivemind</span></div>
+          <div style="display: flex; gap: var(--space-4);" class="small">
+            <span><b>14</b> offen</span><span><b>1</b> Rückfrage</span><span><b>8</b> fertig</span>
+          </div>
+          <x-import component-from-global-scope="AgentenBoard.TokenMeter" used="{{u1}}" label="Tokens diese Woche"></x-import>
+        </a>
+        <a href="Main.dc.html" class="hm-proj" style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-card);">
+          <div style="display: flex; align-items: center; gap: var(--space-2);">
+            <span class="mono" style="padding: 2px 6px; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--ink-muted);">IS</span>
+            <span class="heading" style="flex-grow: 1;">Inselspiel</span>
+            <x-import component-from-global-scope="AgentenBoard.AgentStatus" state="paused" label="Pausiert"></x-import>
+          </div>
+          <div class="small" style="color: var(--ink-muted);">Laptop · <span class="mono">C:\Unity\Inselspiel</span></div>
+          <div style="display: flex; gap: var(--space-4);" class="small">
+            <span><b>6</b> offen</span><span><b>1</b> Rückfrage</span><span><b>21</b> fertig</span>
+          </div>
+          <x-import component-from-global-scope="AgentenBoard.TokenMeter" used="{{u2}}" label="Tokens diese Woche"></x-import>
+        </a>
+      </div>
+    </section>
+
+    <aside aria-label="Projekt anlegen" style="flex: 1 1 360px; max-width: 420px; box-sizing: border-box; margin: var(--space-8) var(--space-8) var(--space-8) 0; padding: var(--space-6); border-radius: var(--radius-xl); background: var(--surface-raised); border: 1px solid var(--line); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: var(--space-4);">
+      <div style="display: flex; align-items: center; gap: var(--space-2);">
+        <span class="caption" style="color: var(--ink-muted); flex-grow: 1;">Schritt 2 von 3</span>
+        <x-import component-from-global-scope="AgentenBoard.IconButton" icon="x" label="Schließen"></x-import>
+      </div>
+      <h2 class="title" style="margin: 0;">Projekt anlegen</h2>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1);">
+        <span style="height: 4px; border-radius: var(--radius-pill); background: var(--accent);"></span>
+        <span style="height: 4px; border-radius: var(--radius-pill); background: var(--accent);"></span>
+        <span style="height: 4px; border-radius: var(--radius-pill); background: var(--surface-hover);"></span>
+      </div>
+      <div class="small" style="color: var(--ink-muted);">Name und Kürzel · <b style="color: var(--ink);">Rechner und Repository</b> · Agenten</div>
+      <x-import component-from-global-scope="AgentenBoard.Select" label="Rechner" hint="Hier laufen die Entwickler-Agenten." options="{{machines}}"></x-import>
+      <x-import component-from-global-scope="AgentenBoard.Input" label="Repository-Pfad" icon="folder" default-value="D:\dev\neues-projekt" hint="Ordner auf dem Rechner, muss ein Git-Repository sein."></x-import>
+      <x-import component-from-global-scope="AgentenBoard.Input" label="Basis-Branch" icon="branch" default-value="dev"></x-import>
+      <x-import component-from-global-scope="AgentenBoard.Switch" label="CodeGraph beim Anlegen indexieren" default-checked="{{yes}}"></x-import>
+      <div style="display: flex; gap: var(--space-2); justify-content: flex-end; padding-top: var(--space-2);">
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost">Zurück</x-import>
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="arrow">Weiter zu Agenten</x-import>
+      </div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      yes: true, u1: 486000, u2: 1210000,
+      machines: [{ value: 'werkstatt', label: 'Werkstatt-PC · online' }, { value: 'laptop', label: 'Laptop · offline' }]
+    };
+  }
+}
+</script>
+</body>
+</html>

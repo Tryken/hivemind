@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   answersAsText,
+  BUDGET_QUESTION_ID,
+  BUDGET_STOP_FACTOR,
+  TOKENS_PER_STORY_POINT,
+  budgetDecision,
+  budgetQuestion,
+  budgetStopLimit,
+  budgetUsage,
+  ticketTokenBudget,
   BoardToolSchemas,
   commandPrefix,
+  isPersistentGrantable,
+  narrowLegacyCommands,
+  onceCommands,
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   permissionQuestion,
@@ -59,7 +70,15 @@ describe('question answers', () => {
   it('derives the command start (program + subcommand)', () => {
     expect(commandPrefix('pnpm add zod -D')).toBe('pnpm add');
     expect(commandPrefix('  pnpm   exec playwright test ')).toBe('pnpm exec');
-    expect(commandPrefix('ls -la')).toBe('ls');
+    expect(commandPrefix('pnpm --filter @ab/local-agent add yaml')).toBe('pnpm --filter @ab/local-agent add');
+    expect(commandPrefix('pnpm --filter')).toBe('pnpm --filter');
+    expect(commandPrefix('pnpm run build --watch')).toBe('pnpm run build');
+    expect(commandPrefix('pnpm run')).toBe('pnpm run');
+    expect(commandPrefix('pnpm run -r')).toBe('pnpm run');
+    expect(commandPrefix('pnpm -r test')).toBe('pnpm -r test');
+    expect(commandPrefix('git checkout main')).toBe('git checkout');
+    expect(commandPrefix('node -e process.exit(1)')).toBe('node -e');
+    expect(commandPrefix('ls -la')).toBe('ls -la');
     expect(commandPrefix('make')).toBe('make');
     expect(commandPrefix('  ')).toBe('');
   });
@@ -73,7 +92,73 @@ describe('question answers', () => {
   it('builds the permission question with allow and deny', () => {
     const pq = permissionQuestion({ command: 'pnpm add zod', reason: 'Validierung' });
     expect(pq.title).toContain('pnpm add');
-    expect(pq.questions[0]!.options!.map((o) => o.value)).toEqual(['allow', 'deny']);
+    expect(pq.questions[0]!.options!.map((o) => o.value)).toEqual(['once', 'always', 'deny']);
+    const exec = permissionQuestion({ command: 'pnpm exec tsc', reason: 'x' });
+    expect(exec.questions[0]!.options!.map((o) => o.value)).toEqual(['once', 'deny']);
     expect(DEFAULT_AGENT_CONFIG.developer.commands).toEqual(expect.arrayContaining(['pnpm add', 'pnpm exec playwright']));
+  });
+});
+
+describe('HIVE-63 narrow approvals', () => {
+  it('never persists one-word, exec, dlx, npx, node -e and sh -c', () => {
+    for (const c of ['pnpm', 'git', 'pnpm exec tsc', 'pnpm dlx cowsay', 'pnpm -r exec ls', 'npx foo', 'node -e 1', 'sh -c ls', 'bash -c x', 'yarn dlx x', 'python -c 1'])
+      expect(isPersistentGrantable(c)).toBe(false);
+    for (const c of ['pnpm --filter @ab/local-agent add yaml', 'git checkout main', 'pnpm add zod', 'node script.js'])
+      expect(isPersistentGrantable(c)).toBe(true);
+  });
+
+  it('collects once-approvals of a ticket', () => {
+    const perm = { question: { permission: { command: 'git restore a' } } };
+    expect(
+      onceCommands([
+        { ...perm, answers: { decision: 'once' } },
+        { ...perm, answers: { decision: 'always' } },
+        { ...perm, answers: { decision: 'deny' } },
+        { ...perm, answers: null },
+        { question: null, answers: null },
+        { question: { permission: { command: 'x y' } }, answers: { decision: 'allow' } },
+      ]),
+    ).toEqual(['git restore a', 'x y']);
+  });
+
+  it('narrows legacy one-word entries or removes them', () => {
+    const r = narrowLegacyCommands(
+      ['pnpm test', 'pnpm', 'git', 'make', 'pnpm test'],
+      ['pnpm --filter @ab/local-agent add yaml', 'pnpm exec tsc', 'git checkout main', 'git checkout x', 'other thing'],
+    );
+    expect(r.commands).toEqual(['pnpm test', 'pnpm --filter @ab/local-agent add', 'git checkout']);
+    expect(r.narrowed).toEqual({ pnpm: ['pnpm --filter @ab/local-agent add'], git: ['git checkout'] });
+    expect(r.removed).toEqual(['make']);
+  });
+});
+
+describe('HIVE-25 token budget', () => {
+  it('derives the budget: explicit limit, else story points, else none', () => {
+    expect(ticketTokenBudget(300_000, 5)).toBe(300_000);
+    expect(ticketTokenBudget(0, 5)).toBe(5 * TOKENS_PER_STORY_POINT);
+    expect(ticketTokenBudget(0, null)).toBeNull();
+    expect(ticketTokenBudget(0, 0)).toBeNull();
+    expect(ticketTokenBudget(0, undefined)).toBeNull();
+  });
+
+  it('stops at 2x budget and counts input and output only', () => {
+    expect(budgetStopLimit(100)).toBe(100 * BUDGET_STOP_FACTOR);
+    expect(budgetUsage({ inputTokens: 3, outputTokens: 4 })).toBe(7);
+  });
+
+  it('asks with multiples and abort; reads the answer back', () => {
+    const q = budgetQuestion(100_000, 210_000);
+    const opts = q.questions[0]!.options!;
+    expect(opts.map((o) => o.value)).toEqual(['budget:150000', 'budget:200000', 'budget:300000', 'abort']);
+    expect(q.questions[0]!.id).toBe(BUDGET_QUESTION_ID);
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'budget:200000' })).toEqual({ budget: 200_000 });
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'abort' })).toEqual({ abort: true });
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'abort', [`${BUDGET_QUESTION_ID}_other`]: '1.000.000' })).toEqual({
+      budget: 1_000_000,
+    });
+    expect(budgetDecision({ [`${BUDGET_QUESTION_ID}_other`]: 'viel' })).toBeNull();
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'budget:x' })).toBeNull();
+    expect(budgetDecision({ [BUDGET_QUESTION_ID]: 'foo' })).toBeNull();
+    expect(budgetDecision({})).toBeNull();
   });
 });

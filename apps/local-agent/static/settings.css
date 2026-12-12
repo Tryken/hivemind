@@ -178,6 +178,52 @@ button.secondary {
   color: var(--ink);
   border: 1px solid var(--control-border);
 }
+#prereq {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.prereq-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.prereq-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.prereq-status {
+  font-size: 12px;
+  color: #4fd19a;
+}
+.prereq-item[data-status='missing'] .prereq-status,
+.prereq-item[data-status='error'] .prereq-status {
+  color: #f3bd4a;
+}
+.skeleton {
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--line), var(--accent-soft), var(--line));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+  button {
+    transition: none;
+  }
+}
 button.link {
   align-self: flex-start;
   background: none;

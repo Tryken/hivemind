@@ -5,10 +5,10 @@ import { DocToolSchemas } from './docs';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
-export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer']);
+export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
 /** Every role that can have a run; the orchestrator works on the chat, not on a ticket (F-15). */
-export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'orchestrator']);
+export const RunRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer', 'orchestrator']);
 export type RunRole = z.infer<typeof RunRoleSchema>;
 
 /** HIVE-29: from `minPoints` story points on, the run uses `model` instead of the role default. */
@@ -48,6 +48,8 @@ export const AgentConfigSchema = z.object({
   consultant: RoleConfigSchema,
   developer: RoleConfigSchema,
   reviewer: RoleConfigSchema,
+  /** HIVE-34: the only agent (besides the human) that may change design files */
+  designer: RoleConfigSchema,
   /** Base branch for ticket branches */
   baseBranch: z.string().min(1).default('dev'),
 });
@@ -108,10 +110,11 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     model: 'sonnet',
     modelTiers: [],
     prompt: '',
-    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    tools: ['Read', 'Grep', 'Bash'],
     maxTurns: 40,
     maxTokensPerTicket: 500_000,
     commands: [
+      'pnpm verify',
       'pnpm test',
       'pnpm test:cov',
       'pnpm lint',
@@ -125,6 +128,15 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     ],
     autoMerge: false,
   },
+  designer: {
+    model: 'sonnet',
+    prompt: '',
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
+    maxTurns: 40,
+    maxTokensPerTicket: 0,
+    commands: ['pnpm lint', 'pnpm typecheck', 'pnpm --filter', 'git status', 'git diff', 'git add', 'git commit', 'git log'],
+    autoMerge: false,
+  },
   baseBranch: 'dev',
 };
 
@@ -135,6 +147,7 @@ export const AgentConfigOverrideSchema = z
     consultant: RoleConfigSchema.partial(),
     developer: RoleConfigSchema.partial(),
     reviewer: RoleConfigSchema.partial(),
+    designer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
   })
   .partial();
@@ -150,6 +163,7 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
       consultant: { ...out.consultant, ...o.data.consultant },
       developer: { ...out.developer, ...o.data.developer, autoMerge: false },
       reviewer: { ...out.reviewer, ...o.data.reviewer, autoMerge: false },
+      designer: { ...out.designer, ...o.data.designer, autoMerge: false },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
     };
   }
@@ -229,6 +243,8 @@ export const RunStartSchema = z.object({
   repoPath: z.string().min(1),
   systemPrompt: z.string(),
   prompt: z.string(),
+  /** HIVE-25: token budget of this run; it stops at BUDGET_STOP_FACTOR × budget. Absent = no budget. */
+  budget: z.number().int().positive().optional(),
 });
 export type RunStart = z.infer<typeof RunStartSchema>;
 
@@ -254,8 +270,11 @@ export type Checkpoint = z.infer<typeof CheckpointSchema>;
 export const RunFinishedSchema = z.object({
   checkpoint: CheckpointSchema.optional(),
   runId: z.string(),
-  status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited']),
+  /** `budget`: stopped at a step boundary because of the token budget (HIVE-25); the run waits for a decision */
+  status: z.enum(['done', 'failed', 'waiting', 'stopped', 'limited', 'budget']),
   usage: RunUsageSchema,
+  /** HIVE-25: budget the run was measured against (status budget) */
+  budget: z.number().int().positive().optional(),
   error: z.string().max(2000).optional(),
   /** epoch ms when the 5h window reopens (status limited) */
   resetsAt: z.number().int().optional(),
@@ -319,20 +338,59 @@ export function ungrantableReason(command: string): string | null {
   return null;
 }
 
-/** Command start = program + subcommand ("pnpm add"), without package names or flags. */
+/** Options that take a value in the next word (kept in the prefix, they are not the subcommand). */
+const VALUE_FLAGS = new Set(['--filter', '-F', '-C', '--dir', '--cwd', '--prefix']);
+/** Options that carry inline code; the code itself is never part of a prefix. */
+const CODE_FLAGS = new Set(['-e', '-c', '-p', '--eval', '--print']);
+/** Programs that run arbitrary code or shell strings: only ever "Nur dieses Mal". */
+const NEVER_PROGRAMS = new Set(['npx', 'pnpx', 'bunx', 'sh', 'bash', 'zsh', 'dash', 'cmd', 'powershell', 'pwsh', 'eval']);
+const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
+const INTERPRETERS = new Set(['node', 'python', 'python3', 'deno', 'ruby', 'perl']);
+
+/**
+ * Narrowest prefix of a command: program, its leading options (with their values) and the first
+ * subcommand, e.g. "pnpm --filter @ab/local-agent add". Package names and later arguments are left out.
+ * `run` also keeps the script name. Inline code (`node -e <code>`) is never part of it.
+ */
 export function commandPrefix(command: string): string {
-  const [program, sub] = command.trim().split(/\s+/);
-  if (!program) return '';
-  return sub && !sub.startsWith('-') ? `${program} ${sub}` : program;
+  const t = command.trim().split(/\s+/);
+  if (!t[0]) return '';
+  const out = [t[0]];
+  for (let i = 1; i < t.length; i++) {
+    const w = t[i]!;
+    if (w.startsWith('-')) {
+      out.push(w);
+      if (CODE_FLAGS.has(w)) break;
+      if (VALUE_FLAGS.has(w) && i + 1 < t.length) out.push(t[++i]!);
+      continue;
+    }
+    out.push(w);
+    if (w === 'run' && PACKAGE_MANAGERS.has(t[0]) && i + 1 < t.length && !t[i + 1]!.startsWith('-')) out.push(t[i + 1]!);
+    break;
+  }
+  return out.join(' ');
+}
+
+/** True when a command may be remembered for the project ("Immer"); false = only "Nur dieses Mal". */
+export function isPersistentGrantable(command: string): boolean {
+  const prefix = commandPrefix(command).split(' ');
+  const program = prefix[0] ?? '';
+  if (prefix.length < 2) return false; // never just the program
+  if (NEVER_PROGRAMS.has(program)) return false;
+  const rest = prefix.slice(1);
+  if (PACKAGE_MANAGERS.has(program) && rest.some((w) => w === 'exec' || w === 'dlx' || w === 'x')) return false;
+  if (INTERPRETERS.has(program) && rest.some((w) => CODE_FLAGS.has(w))) return false;
+  return true;
 }
 
 /** Marks a stored question as a permission request. */
 export const PermissionRequestSchema = RequestPermissionInputSchema.extend({ prefix: z.string() });
 export type PermissionRequest = z.infer<typeof PermissionRequestSchema>;
 
-/** Question form of a permission request: one single choice, allow or deny. */
+/** Question form of a permission request: once, always (when allowed for this command) or deny. */
 export function permissionQuestion(input: RequestPermissionInput): AskUserInput {
   const prefix = commandPrefix(input.command);
+  const always = isPersistentGrantable(input.command);
   return {
     title: `Freigabe für ${prefix}`,
     questions: [
@@ -341,13 +399,125 @@ export function permissionQuestion(input: RequestPermissionInput): AskUserInput 
         type: 'single',
         label: `Darf der Entwickler „${input.command}“ ausführen? ${input.reason}`,
         options: [
-          { value: 'allow', label: 'Erlauben', description: `Gibt „${prefix}“ für dieses Projekt frei` },
+          { value: 'once', label: 'Nur dieses Mal', description: `Erlaubt „${input.command}“ nur für diesen Lauf` },
+          ...(always
+            ? [{ value: 'always', label: 'Immer für dieses Projekt', description: `Gibt „${prefix}“ (mit beliebigen weiteren Argumenten) frei` }]
+            : []),
           { value: 'deny', label: 'Ablehnen' },
         ],
         allowOther: false,
       },
     ],
   };
+}
+
+/**
+ * HIVE-63 migration: one-word entries (e.g. "pnpm") came from the old, too broad approval. Each is replaced by
+ * the prefixes of the commands that were actually requested for it (when still grantable); otherwise removed.
+ */
+export function narrowLegacyCommands(
+  commands: string[],
+  requested: string[],
+): { commands: string[]; narrowed: Record<string, string[]>; removed: string[] } {
+  const out: string[] = [];
+  const narrowed: Record<string, string[]> = {};
+  const removed: string[] = [];
+  const add = (p: string) => {
+    if (!out.includes(p)) out.push(p);
+  };
+  for (const entry of commands) {
+    if (entry.trim().includes(' ')) {
+      add(entry);
+      continue;
+    }
+    const prefixes = [
+      ...new Set(
+        requested
+          .filter((c) => c.trim().split(/\s+/)[0] === entry && isPersistentGrantable(c))
+          .map((c) => commandPrefix(c)),
+      ),
+    ];
+    if (prefixes.length === 0) removed.push(entry);
+    else {
+      narrowed[entry] = prefixes;
+      prefixes.forEach(add);
+    }
+  }
+  return { commands: out, narrowed, removed };
+}
+
+/** Commands approved with "Nur dieses Mal" on a ticket; the next run of that ticket may use them. */
+export function onceCommands(comments: ReadonlyArray<{ question?: { permission?: { command: string } } | null; answers?: Record<string, unknown> | null }>): string[] {
+  const out: string[] = [];
+  for (const c of comments) {
+    const p = c.question?.permission;
+    if (p && (c.answers?.decision === 'once' || c.answers?.decision === 'allow')) out.push(p.command);
+  }
+  return out;
+}
+
+// ---------- HIVE-25: hard token budget per ticket ----------
+/** Rule of thumb: tokens a run may use per story point when the role has no explicit limit. One place to tune. */
+export const TOKENS_PER_STORY_POINT = 40_000;
+/** A run stops when it used this many times its budget. */
+export const BUDGET_STOP_FACTOR = 2;
+/** Prefix of the first answer value of the budget question: `budget:<new budget>` or `abort`. */
+export const BUDGET_QUESTION_ID = 'budget_decision';
+export const BUDGET_MULTIPLES = [1.5, 2, 3] as const;
+
+/** Budget of a ticket: explicit role limit (> 0) first, else story points × rule of thumb, else none (null). */
+export function ticketTokenBudget(maxTokensPerTicket: number, storyPoints: number | null | undefined): number | null {
+  if (maxTokensPerTicket > 0) return Math.floor(maxTokensPerTicket);
+  if (storyPoints && storyPoints > 0) return Math.round(storyPoints * TOKENS_PER_STORY_POINT);
+  return null;
+}
+
+/** Usage at which the run stops. */
+export const budgetStopLimit = (budget: number): number => budget * BUDGET_STOP_FACTOR;
+
+/** Tokens that count against the budget (cache reads are cheap and would blow it up). */
+export const budgetUsage = (u: { inputTokens: number; outputTokens: number }): number => u.inputTokens + u.outputTokens;
+
+/** Question after a budget stop: continue with a larger budget (pick a multiple or type a number) or abort. */
+export function budgetQuestion(budget: number, used: number): AskUserInput {
+  const fmt = (n: number) => n.toLocaleString('de-DE');
+  return {
+    title: 'Token-Budget überschritten',
+    questions: [
+      {
+        id: BUDGET_QUESTION_ID,
+        type: 'single',
+        label: `Der Lauf hat ${fmt(used)} Token verbraucht (Budget ${fmt(budget)}, Stopp ab ${fmt(budgetStopLimit(budget))}). Wie geht es weiter?`,
+        options: [
+          ...BUDGET_MULTIPLES.map((m) => ({
+            value: `budget:${Math.round(budget * m)}`,
+            label: `Mit mehr Budget weitermachen: ${fmt(Math.round(budget * m))} Token`,
+            description: `${m}-faches Budget`,
+          })),
+          { value: 'abort', label: 'Abbrechen', description: 'Beendet den Lauf, es wird nichts weiter verbraucht' },
+        ],
+        recommended: `budget:${Math.round(budget * 2)}`,
+        placeholder: 'Eigenes Budget als Zahl, z. B. 400000',
+        allowOther: true,
+      },
+    ],
+  };
+}
+
+/** Reads the answer of the budget question: new budget, `abort`, or null when it is not a usable answer. */
+export function budgetDecision(answers: Record<string, unknown>): { abort: true } | { budget: number } | null {
+  const a = answers[BUDGET_QUESTION_ID];
+  const other = answers[`${BUDGET_QUESTION_ID}_other`];
+  if (typeof other === 'string' && other.trim()) {
+    const n = Number(other.replace(/[.\s_]/g, ''));
+    return Number.isFinite(n) && n > 0 ? { budget: Math.floor(n) } : null;
+  }
+  if (a === 'abort') return { abort: true };
+  if (typeof a === 'string' && a.startsWith('budget:')) {
+    const n = Number(a.slice(7));
+    return Number.isFinite(n) && n > 0 ? { budget: Math.floor(n) } : null;
+  }
+  return null;
 }
 
 /** Stored on the comment; `returnColumnId` is where the ticket goes after the answer. */
@@ -377,10 +547,57 @@ export function answersAsText(q: AskUserInput, answers: Answers): string {
     .join('\n');
 }
 
+/** HIVE-39: limits of one split; the umbrella ticket needs at least two sub-tickets */
+export const SPLIT_MIN = 2;
+export const SPLIT_MAX = 10;
+export const SplitTicketItemSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(20_000).optional(),
+  points: z.number().refine((n) => (STORY_POINTS as readonly number[]).includes(n), 'Ungültige Storypunkte'),
+  /** 0-based indexes of sub-tickets in the same list that must be finished first */
+  dependsOn: z.array(z.number().int().min(0)).max(SPLIT_MAX).optional(),
+});
+export type SplitTicketItem = z.infer<typeof SplitTicketItemSchema>;
+/** Error text for a bad dependency graph (index out of range, self reference, cycle), else null. */
+export function splitDependencyError(items: { dependsOn?: number[] }[]): string | null {
+  for (const [i, it] of items.entries())
+    for (const d of it.dependsOn ?? []) {
+      if (d >= items.length) return `Abhängigkeit ${d} gibt es nicht (Unter-Ticket ${i})`;
+      if (d === i) return `Unter-Ticket ${i} kann nicht von sich selbst abhängen`;
+    }
+  const state = items.map(() => 0); // 0 new, 1 visiting, 2 done
+  const visit = (n: number): boolean => {
+    if (state[n] === 1) return true;
+    if (state[n] === 2) return false;
+    state[n] = 1;
+    const cyclic = (items[n]!.dependsOn ?? []).some(visit);
+    state[n] = 2;
+    return cyclic;
+  };
+  return items.some((_, i) => visit(i)) ? 'Die Abhängigkeiten der Unter-Tickets bilden einen Zyklus' : null;
+}
+export const SplitTicketInputSchema = z.object({
+  tickets: z
+    .array(SplitTicketItemSchema)
+    .min(SPLIT_MIN, `Eine Aufteilung braucht mindestens ${SPLIT_MIN} Unter-Tickets`)
+    .max(SPLIT_MAX, `Eine Aufteilung erlaubt höchstens ${SPLIT_MAX} Unter-Tickets`)
+    .superRefine((items, ctx) => {
+      const err = splitDependencyError(items);
+      if (err) ctx.addIssue({ code: 'custom', message: err });
+    }),
+});
+export type SplitTicketInput = z.infer<typeof SplitTicketInputSchema>;
+
 // ---------- board tools (F-12), machine → server requests ----------
 export const BoardToolSchemas = {
+  'board.split_ticket': SplitTicketInputSchema.extend({ runId: z.string() }),
   'board.get_ticket': z.object({ runId: z.string() }),
-  'board.comment': z.object({ runId: z.string(), body: z.string().min(1).max(20_000) }),
+  'board.comment': z.object({
+    runId: z.string(),
+    body: z.string().min(1).max(20_000),
+    summary: z.string().trim().max(200).optional(),
+  }),
+  'board.get_comment': z.object({ runId: z.string(), id: z.string().min(1).max(100) }),
   'board.update_ticket': z.object({
     runId: z.string(),
     title: z.string().trim().min(1).max(200).optional(),
@@ -422,6 +639,10 @@ export const BoardToolSchemas = {
       .max(40),
   }),
   'board.list_attachments': z.object({ runId: z.string(), ticket: z.string().max(40) }),
+  // HIVE-32: orchestrator tools `get_ticket` / `update_ticket` (own method names, the agent ones are `board.get_ticket` …)
+  'board.read_ticket': z.object({ runId: z.string(), ticket: z.string().max(40), full: z.boolean().optional() }),
+  // the changed fields are validated on the server with UpdateTicketInputSchema (board.ts imports this file, no cycle)
+  'board.edit_ticket': z.object({ runId: z.string(), ticket: z.string().max(40) }).passthrough(),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
   ...DocToolSchemas,

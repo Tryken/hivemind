@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import {
+  Bot,
+  BookOpen,
+  FolderKanban,
+  Gauge,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Server,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react';
+import { useHealth } from '../api/health';
+import { useQueue } from '../api/runs';
+import { AdminOnly } from '../auth/AdminOnly';
+import { NARROW_QUERY, useUi } from '../stores/ui';
+import { Skeleton } from '../ui/components';
+
+const SIDEBAR_ID = 'hauptnavigation';
+
+/** True while the window is narrower than the overlay threshold. */
+function useNarrow(): boolean {
+  const query = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(NARROW_QUERY).matches;
+  const [narrow, setNarrow] = useState(query);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return narrow;
+}
+
+const itemClass = (active: boolean, collapsed: boolean) =>
+  [
+    'flex h-8 items-center gap-2 rounded-md px-2 text-[14px] no-underline transition duration-fast ease-out',
+    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring motion-reduce:transition-none',
+    active ? 'bg-surface-hover font-medium text-ink' : 'text-ink-muted hover:bg-surface-hover hover:text-ink',
+    collapsed ? 'justify-center' : '',
+  ].join(' ');
+
+interface ItemProps {
+  label: string;
+  icon: ReactNode;
+  collapsed: boolean;
+}
+
+function NavItem({ label, icon, collapsed, to, active }: ItemProps & { to: string; active: boolean }) {
+  return (
+    <Link
+      to={to}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
+      aria-current={active ? 'page' : undefined}
+      className={itemClass(active, collapsed)}
+    >
+      {icon}
+      {!collapsed && <span className="truncate">{label}</span>}
+    </Link>
+  );
+}
+
+function DisabledItem({ label, icon, collapsed }: ItemProps) {
+  return (
+    <span
+      aria-disabled="true"
+      title={collapsed ? `${label} (Projekt wählen)` : 'Projekt wählen'}
+      aria-label={collapsed ? label : undefined}
+      className={`${itemClass(false, collapsed)} cursor-default opacity-50 hover:bg-transparent hover:text-ink-muted`}
+    >
+      {icon}
+      {!collapsed && <span className="truncate">{label}</span>}
+    </span>
+  );
+}
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+/** 5h window: derived from the queue/limit state. */
+export function TokenWindow({ collapsed }: { collapsed: boolean }) {
+  const { data, isPending, isError } = useQueue();
+  const icon = <Gauge size={16} aria-hidden className="shrink-0" />;
+  let text: string;
+  let tone = 'text-ink-muted';
+  if (isPending) {
+    return (
+      <div className="px-2" aria-label="5h-Fenster lädt">
+        <Skeleton className={collapsed ? 'w-4' : 'w-full'} />
+      </div>
+    );
+  }
+  if (isError) {
+    text = 'Limit nicht ladbar';
+    tone = 'text-error';
+  } else if (data.pausedReason === 'update') {
+    text = 'Pausiert für Update';
+  } else if (data.pausedUntil) {
+    text = `Limit erreicht, weiter ab ${time(data.pausedUntil)}`;
+    tone = 'text-wait';
+  } else if (data.running === 0 && data.queued === 0) {
+    text = 'Keine Läufe aktiv';
+  } else {
+    text = `${data.running} laufen, ${data.queued} wartend`;
+  }
+  return (
+    <div
+      role="status"
+      title={collapsed ? `5h-Fenster: ${text}` : undefined}
+      className={`flex items-center gap-2 px-2 text-[12px] ${tone} ${collapsed ? 'justify-center' : ''}`}
+    >
+      {icon}
+      {collapsed ? (
+        <span className="sr-only">{`5h-Fenster: ${text}`}</span>
+      ) : (
+        <span className="flex min-w-0 flex-col">
+          <span className="font-medium text-ink">5h-Fenster</span>
+          <span className="truncate">{text}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function ServerStatus({ collapsed = false }: { collapsed?: boolean }) {
+  const { data, isPending, isError } = useHealth();
+  if (isPending) return <Skeleton className="w-24" />;
+  const text = isError ? 'Server nicht erreichbar' : `Server verbunden · v${data.version}`;
+  return (
+    <span
+      title={collapsed ? text : undefined}
+      className={`inline-flex items-center gap-2 px-2 text-[12px] font-medium ${isError ? 'text-error' : 'text-done'} ${collapsed ? 'justify-center' : ''}`}
+    >
+      <span aria-hidden className="h-2 w-2 shrink-0 rounded-pill bg-current" />
+      <span className={collapsed ? 'sr-only' : ''}>{text}</span>
+    </span>
+  );
+}
+
+export function Sidebar({ onLogout }: { onLogout: () => void }) {
+  const { projectKey } = useParams();
+  const { pathname } = useLocation();
+  const narrow = useNarrow();
+  const storedCollapsed = useUi((s) => s.sidebarCollapsed);
+  const toggle = useUi((s) => s.toggleSidebar);
+  const setCollapsed = useUi((s) => s.setSidebarCollapsed);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const overlay = narrow && !storedCollapsed;
+  // Narrow windows show the compact rail; the expanded state floats above the content.
+  const collapsed = narrow ? false : storedCollapsed;
+  const railOnly = narrow && storedCollapsed;
+  const compact = collapsed || railOnly;
+
+  const base = projectKey ? `/p/${projectKey}` : '';
+  const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
+  const at = (path: string) => pathname === path;
+
+  const close = () => {
+    setCollapsed(true);
+    toggleRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!overlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCollapsed(true);
+        toggleRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [overlay, setCollapsed]);
+
+  const p = (label: string, icon: ReactNode, to: string, active: boolean) =>
+    projectKey ? (
+      <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
+    ) : (
+      <DisabledItem label={label} icon={icon} collapsed={compact} />
+    );
+
+  return (
+    <>
+      {overlay && <div aria-hidden className="fixed inset-0 z-30 bg-scrim" onClick={close} />}
+      <div className={`relative shrink-0 ${narrow ? 'w-sidebar-collapsed' : ''}`}>
+        <nav
+          id={SIDEBAR_ID}
+          aria-label="Hauptnavigation"
+          className={[
+            'flex h-full flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2',
+            'transition-[width] duration-base ease-out motion-reduce:transition-none',
+            compact ? 'w-sidebar-collapsed' : 'w-sidebar',
+            overlay ? 'fixed inset-y-0 left-0 z-40 shadow-panel' : '',
+          ].join(' ')}
+        >
+          <div className={`flex items-center gap-2 ${compact ? 'flex-col' : 'justify-between'} px-1 pb-2`}>
+            <Link to="/" className="flex items-center gap-2 text-ink no-underline" aria-label="Hivemind">
+              <img src="/icon.svg" alt="" width={22} height={22} />
+              {!compact && <span className="heading">Hivemind</span>}
+            </Link>
+            <button
+              ref={toggleRef}
+              type="button"
+              onClick={toggle}
+              aria-expanded={!storedCollapsed}
+              aria-controls={SIDEBAR_ID}
+              aria-label={storedCollapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
+              title={storedCollapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
+              className="inline-grid h-[30px] w-[30px] place-items-center rounded-md text-ink-muted transition duration-fast ease-out hover:bg-surface-hover hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring motion-reduce:transition-none"
+            >
+              {storedCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          </div>
+          <NavItem label="Projekte" icon={<FolderKanban size={16} className="shrink-0" />} collapsed={compact} to="/" active={at('/')} />
+          {p('Board', <LayoutDashboard size={16} className="shrink-0" />, base, isBoard)}
+          {p('Chat', <MessageSquare size={16} className="shrink-0" />, `${base}/chat`, at(`${base}/chat`))}
+          {p('Docs', <BookOpen size={16} className="shrink-0" />, `${base}/docs`, at(`${base}/docs`))}
+          {p('Einstellungen', <Settings size={16} className="shrink-0" />, `${base}/settings`, at(`${base}/settings`))}
+          <hr className="my-1 border-line" />
+          <NavItem label="Agenten" icon={<Bot size={16} className="shrink-0" />} collapsed={compact} to="/agents" active={at('/agents')} />
+          <NavItem label="Rechner" icon={<Monitor size={16} className="shrink-0" />} collapsed={compact} to="/machines" active={at('/machines')} />
+          <AdminOnly>
+            <NavItem label="Server" icon={<Server size={16} className="shrink-0" />} collapsed={compact} to="/settings/server" active={at('/settings/server')} />
+          </AdminOnly>
+          <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
+          <button
+            type="button"
+            onClick={onLogout}
+            title={compact ? 'Abmelden' : undefined}
+            aria-label={compact ? 'Abmelden' : undefined}
+            className={`${itemClass(false, compact)} w-full`}
+          >
+            <LogOut size={16} className="shrink-0" />
+            {!compact && <span className="truncate">Abmelden</span>}
+          </button>
+          <span className="flex-1" />
+          <TokenWindow collapsed={compact} />
+          <ServerStatus collapsed={compact} />
+        </nav>
+      </div>
+    </>
+  );
+}

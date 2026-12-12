@@ -1,7 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from './config';
 
 const SECRET = 'x'.repeat(32);
+
+describe('loadConfig neo4j', () => {
+  const env = { NODE_ENV: 'test' as const, APP_SECRET: SECRET, NEO4J_PASSWORD: 'pw' };
+  it('marks the graph as not ready for bolt:// and says why, but does not throw', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(loadConfig({ ...env, NEO4J_URL: 'bolt://neo4j:7687' }).neo4j).toBeUndefined();
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('Hivemind spricht Neo4j über HTTP an, z. B. http://neo4j:7474'));
+    err.mockRestore();
+  });
+  it('keeps an http address', () => {
+    expect(loadConfig({ ...env, NEO4J_URL: 'http://neo4j:7474' }).neo4j?.url).toBe('http://neo4j:7474');
+    expect(loadConfig({ NODE_ENV: 'test', APP_SECRET: SECRET }).neo4j).toBeUndefined();
+  });
+});
 
 describe('loadConfig', () => {
   it('reads a production config with automatic cookie security by default', () => {

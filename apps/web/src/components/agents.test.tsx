@@ -209,7 +209,7 @@ describe('BoardPage with agents', () => {
       'GET /queue': () => ({ pausedUntil: '2026-12-10T19:40:00Z', running: 0, queued: 2 }),
     });
     renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
-    expect(await screen.findByText('Rückfrage')).toBeTruthy();
+    expect(await screen.findByText('Wartet auf Entscheidung')).toBeTruthy();
     expect(screen.getByText('Arbeitet')).toBeTruthy();
     expect(screen.getByText(/5h-Limit erreicht · Agenten warten bis/)).toBeTruthy();
   });

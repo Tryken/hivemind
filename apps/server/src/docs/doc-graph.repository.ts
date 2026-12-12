@@ -173,6 +173,17 @@ export class DocGraphRepository {
     }));
   }
 
+  /** HIVE-58: ticket doc entries (only those with a text, i.e. built from a finished ticket). */
+  async ticketDocs(projectId: string): Promise<{ key: string; title: string; summary: string }[]> {
+    const rows = await this.exec(
+      projectId,
+      `MATCH (t:Ticket {projectId: $projectId}) WHERE t.text <> '' ` +
+        `RETURN t.id AS id, t.title AS title, t.summary AS summary ORDER BY t.id DESC LIMIT $limit`,
+      { limit: 500 },
+    );
+    return rows.map((r) => ({ key: str(r.id).replace(/^ticket:/, ''), title: str(r.title), summary: str(r.summary) }));
+  }
+
   /** All searchable nodes of the project with their vectors; ranking happens in the service. */
   async embedded(projectId: string): Promise<EmbeddedRow[]> {
     const rows = await this.exec(

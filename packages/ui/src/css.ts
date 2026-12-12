@@ -1,4 +1,4 @@
-import { type DesignTokens, valueFor } from './tokens';
+import { type DesignTokens, LAYOUT, valueFor } from './tokens';
 
 /** Compiles tokens.json into CSS custom properties: first theme on :root, others on [data-theme]. */
 export function toCss(t: DesignTokens): string {
@@ -10,7 +10,8 @@ export function toCss(t: DesignTokens): string {
 
   const flat = [...t.spacing.tokens, ...t.radius.tokens, ...t.duration.tokens, ...t.easing.tokens]
     .map((tok) => `  --${tok.name}: ${tok.value as string};`)
-    .concat(Object.entries(t.type.families).map(([k, v]) => `  --font-${k}: ${v};`));
+    .concat(Object.entries(t.type.families).map(([k, v]) => `  --font-${k}: ${v};`))
+    .concat(Object.entries(LAYOUT).map(([k, v]) => `  --${k}: ${v};`));
 
   const styles = t.type.groups.flatMap((g) =>
     g.styles.map((s) => {
