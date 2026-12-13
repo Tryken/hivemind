@@ -584,13 +584,20 @@ export class RunManager {
       const { windows, note } = await this.fetchUsage();
       if (!Object.keys(windows).length) {
         this.deps.log?.('Usage-Abfrage: keine Fenster in der Antwort');
-        if (note) await this.deps.request('usage.report', { windows: {}, note });
+        // always tell the server why, so the reason is visible without the app log
+        await this.deps.request('usage.report', { windows: {}, note: note ?? 'Nutzung nicht abrufbar: Antwort ohne Fenster' });
         return null;
       }
       await this.deps.request('usage.report', { windows });
       return windows;
     } catch (e) {
-      this.deps.log?.(`Usage-Abfrage fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
+      const msg = clip(e instanceof Error ? e.message : String(e), 200);
+      this.deps.log?.(`Usage-Abfrage fehlgeschlagen: ${msg}`);
+      try {
+        await this.deps.request('usage.report', { windows: {}, note: `Nutzung nicht abrufbar: ${msg}` });
+      } catch {
+        // the server is unreachable too; the log line above is all we can do
+      }
       return null;
     }
   }
@@ -614,7 +621,9 @@ export class RunManager {
       const note =
         u.rate_limits_available === false && !Object.keys(windows).length
           ? 'Nutzung nicht abrufbar: Token ohne Profilrecht, `claude login` auf einem Rechner ausführen'
-          : null;
+          : Object.keys(windows).length
+            ? null
+            : `Nutzung nicht abrufbar: keine Fenster (rate_limits_available=${String(u.rate_limits_available)}, Abo=${String(u.subscription_type ?? 'unbekannt')})`;
       return { windows, note };
     } finally {
       q.close?.();
