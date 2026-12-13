@@ -36,6 +36,14 @@ reviewer:
 
 Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und `designer`. Je Abschnitt sind `model`, `prompt`, `tools`, `commands`, `maxTurns` und `maxTokensPerTicket` möglich. Unbekannte Felder werden ignoriert. `autoMerge` bleibt immer aus.
 
+## UI-Tickets und der Designer
+
+- Der Consultant markiert Tickets mit sichtbarer UI-Änderung mit der Zeile `Tag: ui` am Anfang der Beschreibung.
+- Gibt es in `design/drafts` keinen passenden Entwurf oder muss er angepasst werden, schiebt der Consultant das Ticket in die Spalte „Design“. Gibt es einen passenden Entwurf, geht es direkt nach „Bereit“.
+- Der Designer legt Entwurf sowie die Bilder „vorher“ und „nachher“ ins Ticket und schiebt es nach „Freigabe“. Nach deiner Freigabe geht das Ticket nach „Bereit“.
+- Der Entwickler hängt nach dem Merge der CI-Referenzen die Screenshots an das Ticket. Der Reviewer prüft, dass sie dort hängen.
+- Bilder landen nie im Modellkontext. Agenten hängen sie nur per `attach_file` an. Nur wenn du ausdrücklich verlangst, dass ein Agent ein Bild ansieht, tut er das.
+
 ## Sicherheit
 
 - Die Datei wird nur als Daten gelesen und gegen das Schema geprüft. Befehle daraus werden nie als Text ausgeführt, sondern wie Befehle aus den Projekteinstellungen von der Berechtigungsprüfung begrenzt (keine Verkettung, kein `git push`).
