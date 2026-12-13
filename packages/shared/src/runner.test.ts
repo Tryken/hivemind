@@ -481,6 +481,22 @@ describe('RunManager', () => {
       }
     });
 
+    it('reports a hint when rate_limits_available is false (HIVE-87)', async () => {
+      const { mgr, request } = idle(async () => ({ rate_limits: null, rate_limits_available: false, subscription_type: 'max' }));
+      expect(await mgr.pollUsage()).toBeNull();
+      expect(request).toHaveBeenCalledWith('usage.report', { windows: {}, note: expect.stringContaining('Token ohne Profilrecht') });
+    });
+
+    it('reports both windows without a hint (HIVE-87)', async () => {
+      const { mgr, request } = idle(async () => ({
+        rate_limits_available: true,
+        rate_limits: { five_hour: { utilization: 10, resets_at: 1_700_000_000 }, seven_day: { utilization: 20, resets_at: 1_700_500_000 } },
+      }));
+      const w = await mgr.pollUsage();
+      expect(Object.keys(w ?? {})).toEqual(['five_hour', 'seven_day']);
+      expect(request).toHaveBeenCalledWith('usage.report', { windows: w });
+    });
+
     it('polls during runs at most every 5 minutes and logs failures (HIVE-79)', async () => {
       const usage = vi.fn(async () => ({ rate_limits: { seven_day: { utilization: 7, resets_at: 1_700_500_000 } } }));
       const close = vi.fn();

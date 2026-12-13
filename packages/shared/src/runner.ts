@@ -579,9 +579,10 @@ export class RunManager {
     if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
     this.lastUsagePoll = now;
     try {
-      const windows = await this.fetchUsage();
+      const { windows, note } = await this.fetchUsage();
       if (!Object.keys(windows).length) {
         this.deps.log?.('Usage-Abfrage: keine Fenster in der Antwort');
+        if (note) await this.deps.request('usage.report', { windows: {}, note });
         return null;
       }
       await this.deps.request('usage.report', { windows });
@@ -592,7 +593,7 @@ export class RunManager {
     }
   }
 
-  private async fetchUsage(): Promise<RateWindows> {
+  private async fetchUsage(): Promise<{ windows: RateWindows; note: string | null }> {
     const sdk = await this.deps.sdk();
     // keeps the input open, no turn is ever started
     const idle = { [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<never>>(() => undefined) }) };
@@ -603,7 +604,16 @@ export class RunManager {
     try {
       const fn = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
       if (typeof fn !== 'function') throw new Error('SDK bietet keine usage-Abfrage');
-      return windowsFromUsage(await fn.call(q, { skipBehaviors: true }));
+      const usage = await fn.call(q, { skipBehaviors: true });
+      const u = (usage ?? {}) as { rate_limits_available?: unknown; subscription_type?: unknown };
+      const windows = windowsFromUsage(usage);
+      // HIVE-87: this query runs without the central token (no token env) = the local Claude login; never log a token
+      this.deps.log?.(`Usage-Abfrage: Login=lokal, rate_limits_available=${String(u.rate_limits_available)}, subscription_type=${String(u.subscription_type ?? 'unbekannt')}`);
+      const note =
+        u.rate_limits_available === false && !Object.keys(windows).length
+          ? 'Nutzung nicht abrufbar: Token ohne Profilrecht, `claude login` auf einem Rechner ausführen'
+          : null;
+      return { windows, note };
     } finally {
       q.close?.();
     }
