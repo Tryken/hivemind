@@ -34,10 +34,8 @@ describe('ticket detail usage (HIVE-89)', () => {
   it('sums the tokens of all runs and names the latest agent and the branch', async () => {
     const db = app.get<Db>(DB);
     const [t] = await db.select().from(tickets);
-    await db.insert(agentRuns).values([
-      { ticketId: t!.id, projectId: t!.projectId, role: 'developer', model: 'm', status: 'done', inputTokens: 100, outputTokens: 50 },
-      { ticketId: t!.id, projectId: t!.projectId, role: 'reviewer', model: 'm', status: 'running', inputTokens: 10, outputTokens: 5 },
-    ]);
+    await db.insert(agentRuns).values({ ticketId: t!.id, projectId: t!.projectId, role: 'developer', model: 'm', status: 'done', inputTokens: 100, outputTokens: 50, createdAt: new Date(Date.now() + 60_000) });
+    await db.insert(agentRuns).values({ ticketId: t!.id, projectId: t!.projectId, role: 'reviewer', model: 'm', status: 'running', inputTokens: 10, outputTokens: 5, createdAt: new Date(Date.now() + 120_000) });
     const d = await detail();
     expect(d.usage?.tokensUsed).toBe(165);
     expect(d.usage?.agentRole).toBe('reviewer');
