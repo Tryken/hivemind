@@ -415,9 +415,23 @@ describe('RunManager', () => {
   });
 
   it('noteRateLimit and windowsFromUsage read the SDK shapes', () => {
-    const w: Record<string, { utilization: number; resetsAt: number | null }> = {};
+    const w: Record<string, { utilization: number | null; resetsAt: number | null }> = {};
     expect(noteRateLimit(w, { rateLimitType: 'seven_day_opus', utilization: 12 })).toBe('seven_day_opus');
     expect(w.seven_day_opus).toEqual({ utilization: 12, resetsAt: null });
+    // HIVE-79: real event without utilization → unknown (null), never 0; usage answer with both windows
+    expect(noteRateLimit(w, { status: 'allowed', rateLimitType: 'five_hour', resetsAt: 1_700_000_000, isUsingOverage: false })).toBe('five_hour');
+    expect(w.five_hour).toEqual({ utilization: null, resetsAt: 1_700_000_000_000 });
+    expect(
+      windowsFromUsage({
+        rate_limits: {
+          five_hour: { utilization: 12, resets_at: 1_700_000_000 },
+          seven_day: { utilization: 7, resets_at: 1_700_500_000 },
+        },
+      }),
+    ).toEqual({
+      five_hour: { utilization: 12, resetsAt: 1_700_000_000_000 },
+      seven_day: { utilization: 7, resetsAt: 1_700_500_000_000 },
+    });
     expect(noteRateLimit(w, { rateLimitType: 1 })).toBeNull();
     expect(
       windowsFromUsage({
@@ -431,6 +445,7 @@ describe('RunManager', () => {
     ).toEqual({
       five_hour: { utilization: 9, resetsAt: Date.parse('2026-01-01T10:00:00.000Z') },
       seven_day: { utilization: 50, resetsAt: 1_700_000_000_000 },
+      seven_day_opus: { utilization: null, resetsAt: null },
     });
     expect(windowsFromUsage({ rate_limits: { five_hour: { utilization: 1, resets_at: 'kaputt' } } })).toEqual({ five_hour: { utilization: 1, resetsAt: null } });
     expect(windowsFromUsage(null)).toEqual({});
@@ -466,12 +481,31 @@ describe('RunManager', () => {
       }
     });
 
-    it('stays out of the way while a run is active', async () => {
-      const usage = vi.fn(async () => ({}));
-      const { mgr } = idle(usage);
+    it('polls during runs at most every 5 minutes and logs failures (HIVE-79)', async () => {
+      const usage = vi.fn(async () => ({ rate_limits: { seven_day: { utilization: 7, resets_at: 1_700_500_000 } } }));
+      const close = vi.fn();
+      const sdk = {
+        tool: () => ({}),
+        createSdkMcpServer: () => ({}),
+        query: () => Object.assign((async function* () {})(), { close, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usage }),
+      };
+      let t = 1_000_000;
+      const log = vi.fn();
+      const mgr = new RunManager({ sdk: async () => sdk as never, request: vi.fn(async () => ({ ok: true })), ensureWorktree: vi.fn(), readFile: vi.fn(), now: () => t, log });
       (mgr as unknown as { active: Map<string, object> }).active.set('r', {});
-      expect(await mgr.pollUsage()).toBeNull();
-      expect(usage).not.toHaveBeenCalled();
+      expect(await mgr.pollUsage()).not.toBeNull();
+      t += 60_000;
+      expect(await mgr.pollUsage()).toBeNull(); // throttled
+      expect(usage).toHaveBeenCalledTimes(1);
+      t += 5 * 60_000;
+      expect(await mgr.pollUsage()).not.toBeNull();
+      expect(usage).toHaveBeenCalledTimes(2);
+
+      const bad = idle(undefined);
+      const mgr2 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: vi.fn(), ensureWorktree: vi.fn(), readFile: vi.fn(), log });
+      expect(await mgr2.pollUsage()).toBeNull();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Usage-Abfrage fehlgeschlagen'));
+      expect(bad.request).not.toHaveBeenCalled();
     });
   });
 
