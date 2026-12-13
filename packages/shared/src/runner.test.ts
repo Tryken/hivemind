@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_AGENT_CONFIG, type AgentsFileState, type RunStart } from './agents';
+import {
+  AskUserInputSchema,
+  DEFAULT_AGENT_CONFIG,
+  RequestPermissionInputSchema,
+  type AgentsFileState,
+  type RunStart,
+} from './agents';
+import { ReportProgressInputSchema } from './activity';
 import {
   boardToolNames,
   boardToolNamesFor,
@@ -118,6 +125,23 @@ describe('HIVE-69 tool filtering', () => {
     expect(dev).not.toContain('mcp__codegraph__codegraph_explore');
     expect(disallowedToolsFor('consultant', false)).not.toContain('mcp__board__split_ticket');
     expect(disallowedToolsFor('orchestrator', true)).toEqual([]);
+  });
+
+  it('HIVE-80: offers each role only its board tools', () => {
+    expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__record_decision');
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__split_ticket');
+    expect(boardToolNamesFor('consultant')).not.toContain('mcp__board__attach_file');
+    expect(boardToolNamesFor('developer')).toContain('mcp__board__record_decision');
+    for (const role of ['reviewer', 'consultant', 'developer']) {
+      const off = disallowedToolsFor(role, true);
+      for (const t of boardToolNamesFor(role)) expect(off).not.toContain(t);
+    }
+  });
+
+  it('HIVE-80: server schemas still enforce the limits the lean tool schemas dropped', () => {
+    expect(AskUserInputSchema.safeParse({ title: 'x'.repeat(201), questions: [] }).success).toBe(false);
+    expect(RequestPermissionInputSchema.safeParse({ command: '', reason: 'r' }).success).toBe(false);
+    expect(ReportProgressInputSchema.safeParse({ percent: 150, doing: 'a', next: 'b' }).success).toBe(false);
   });
 
   it('formats the SDK context usage and survives odd input', () => {
