@@ -17,7 +17,8 @@ import { EventsService } from '../events/events.service';
 import { MachineHub } from './machine-hub';
 
 type Row = typeof machines.$inferSelect;
-const iso = (d: Date | null) => (d ? d.toISOString() : null);
+export const TOUCH_INTERVAL_MS = 60_000;
+const iso =(d: Date | null) => (d ? d.toISOString() : null);
 
 /** Handles a request the machine sends to the server (board tools, run results). Registered by the runs module. */
 export type MachineRequestHandler = (machineId: string, method: string, params: unknown) => Promise<unknown>;
@@ -139,12 +140,22 @@ export class MachinesService {
   }
 
   async touch(id: string, appVersion?: string): Promise<Machine | null> {
+    this.lastTouch.set(id, Date.now());
     const [row] = await this.db
       .update(machines)
       .set({ lastSeenAt: new Date(), ...(appVersion ? { appVersion } : {}) })
       .where(eq(machines.id, id))
       .returning();
     return row ? this.publish(row) : null;
+  }
+
+  private readonly lastTouch = new Map<string, number>();
+
+  /** HIVE-83: activity on the tunnel refreshes `lastSeenAt`, but writes to the DB at most once per interval. */
+  async touchThrottled(id: string, now = Date.now()): Promise<void> {
+    const last = this.lastTouch.get(id);
+    if (last !== undefined && now - last < TOUCH_INTERVAL_MS) return;
+    await this.touch(id);
   }
 
   async ping(id: string): Promise<PingResult> {
