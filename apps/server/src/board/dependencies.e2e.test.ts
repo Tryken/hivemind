@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Board, BoardEvent, Comment, Ticket, TicketBlocker, TicketDetail } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { tickets } from '../db/schema';
+import { projects, tickets } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { EventsService } from '../events/events.service';
 
@@ -107,5 +107,28 @@ describe('ticket dependencies (HIVE-31)', () => {
     const comments: Comment[] = (await detail(b.key)).comments;
     expect(comments[0]!.authorName).toBe('sven');
     expect(comments[0]!.body).toMatch(/Sperre übersteuert \(.+\).*COZY-1/);
+  });
+
+  it('HIVE-90: the wait reason says "blockiert durch" while a predecessor is open, not when done or forced', async () => {
+    await db.update(projects).set({ runLocation: 'server' });
+    const a = await make('A');
+    const b = await make('B');
+    await json('POST', `/tickets/${b.key}/dependencies`, { blockedBy: a.key });
+    await json('POST', `/tickets/${b.key}/runs`, { role: 'consultant' });
+    const reason = async () =>
+      (await json<Array<{ ticketKey: string | null; waitReason: string | null }>>('GET', '/runs/active')).find(
+        (r) => r.ticketKey === b.key,
+      )?.waitReason;
+    expect(await reason()).toBe(`blockiert durch ${a.key}`);
+    await done(a.key);
+    expect(await reason() ?? '').not.toMatch(/blockiert durch/);
+    const c = await make('C');
+    const d = await make('D');
+    await json('POST', `/tickets/${d.key}/dependencies`, { blockedBy: c.key });
+    await json('POST', `/tickets/${d.key}/runs`, { role: 'consultant', force: true });
+    const forced = (await json<Array<{ ticketKey: string | null; waitReason: string | null }>>('GET', '/runs/active')).find(
+      (r) => r.ticketKey === d.key,
+    );
+    expect(forced?.waitReason ?? '').not.toMatch(/blockiert durch/);
   });
 });
