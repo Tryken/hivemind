@@ -17,7 +17,7 @@ import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
 import { eq } from 'drizzle-orm';
 import { DB, type Db } from '../db/db';
-import { comments, runActivity } from '../db/schema';
+import { agentRuns, comments, runActivity } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 
 const token = MACHINE_TOKEN_PREFIX + 'r'.repeat(43);
@@ -616,15 +616,18 @@ describe('agent runs, queue and board tools', () => {
   });
 
   it('HIVE-81: the watchdog requeues a waiting run without an open question', async () => {
-    const t = (await req('POST', '/projects/HM/tickets', { title: 'Verwaist', columnId: col('Neu').id })).json();
-    await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'consultant running');
+    // free the slots held by runs of earlier tests
+    for (const r of await app.get<Db>(DB).select().from(agentRuns).where(eq(agentRuns.status, 'running'))) await finish(r.id, 'done');
+    await req('PATCH', '/projects/HM', { maxParallelAgents: 8, paused: false });
+    const t = (await req('POST', '/projects/HM/tickets', { title: 'Verwaist', columnId: col('Bereit').id })).json();
+    await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'developer running');
     const run = (await runs(t.key))[0]!;
     await finish(run.id, 'waiting');
     expect((await runs(t.key))[0]!.status).toBe('waiting');
     const queue = app.get(QueueService);
     const before = machine.starts.length;
     const db = app.get<Db>(DB);
-    const base = { ticketId: run.ticketId!, authorRole: 'consultant' as const, authorName: 'x', body: 'Frage', question: { title: 'F', questions: [] } };
+    const base = { ticketId: run.ticketId!, authorRole: 'developer' as const, authorName: 'x', body: 'Frage', question: { title: 'F', questions: [] } };
     // a budget stop answered by the user waits on purpose: never requeued
     const [budget] = await db.insert(comments).values({ ...base, answers: { budget_decision: 'abort' } }).returning();
     expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(0);
