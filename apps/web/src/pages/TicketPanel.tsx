@@ -27,18 +27,19 @@ import { MoveMenuButton } from '../components/MoveMenu';
 import { AgentRuns } from '../components/AgentRuns';
 import { TokenMeter } from '../components/TokenMeter';
 
-const ROLE_LABEL: Record<string, string> = {
-  consultant: 'Berater',
-  developer: 'Entwickler',
-  reviewer: 'Reviewer',
-  designer: 'Designer',
-};
 import { TagEditor } from '../components/TagEditor';
 import { QuestionForm }from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
+
+const ROLE_LABEL: Record<string, string> = {
+  consultant: 'Berater',
+  developer: 'Entwickler',
+  reviewer: 'Reviewer',
+  designer: 'Designer',
+};
 
 const PRIORITIES = [
   [1, 'Dringend'],
@@ -296,8 +297,14 @@ export function TicketPanel({
               </div>
             ))}
           </div>
-          {detail.data.usage && (
+          {detail.data.usage ? (
             <TokenMeter used={detail.data.usage.tokensUsed} limit={detail.data.usage.tokenBudget} label="Tokens des Tickets" />
+          ) : detail.isFetching ? (
+            <Skeleton className="h-8 w-full" />
+          ) : (
+            <p role="alert" className="small m-0 text-error">
+              Verbrauch nicht verfügbar
+            </p>
           )}
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 small">
             <dt className="text-ink-muted">Spalte</dt>
