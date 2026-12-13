@@ -24,6 +24,7 @@ function setup() {
     hub: new MachineHub(),
     authenticate: vi.fn(() => new Promise((r) => (release = r))),
     touch: vi.fn(async () => null),
+    touchThrottled: vi.fn(async () => undefined),
     pushToken: vi.fn(async () => undefined),
   };
   const gateway = new MachinesGateway(service as unknown as MachinesService);
@@ -45,6 +46,18 @@ describe('MachinesGateway (timing)', () => {
     expect(JSON.parse(client.sent[0]!).type).toBe('pong');
     expect(service.hub.isOnline('m1')).toBe(true);
     expect(service.pushToken).toHaveBeenCalledWith('m1');
+    expect(service.touchThrottled).toHaveBeenCalledTimes(1);
+    expect(service.touchThrottled).toHaveBeenCalledWith('m1');
+  });
+
+  it('touches throttled on responses and not on hello', async () => {
+    const { service, client, done, release } = setup();
+    release({ id: 'm1', name: 'PC' });
+    await done;
+    client.emit('message', JSON.stringify({ id: 'h', type: 'hello', payload: { appVersion: '1.0.0' } }));
+    expect(service.touchThrottled).not.toHaveBeenCalled();
+    client.emit('message', JSON.stringify({ id: 'p', type: 'ping', payload: { sentAt: 1 } }));
+    expect(service.touchThrottled).toHaveBeenCalledWith('m1');
   });
 
   it('does not attach a socket that closed during the lookup', async () => {

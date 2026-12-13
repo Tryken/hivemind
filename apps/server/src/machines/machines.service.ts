@@ -18,7 +18,7 @@ import { MachineHub } from './machine-hub';
 
 type Row = typeof machines.$inferSelect;
 export const TOUCH_INTERVAL_MS = 60_000;
-const iso =(d: Date | null) => (d ? d.toISOString() : null);
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** Handles a request the machine sends to the server (board tools, run results). Registered by the runs module. */
 export type MachineRequestHandler = (machineId: string, method: string, params: unknown) => Promise<unknown>;
