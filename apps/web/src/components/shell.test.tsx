@@ -276,6 +276,7 @@ describe('Board columns and attachments', () => {
       }),
     });
     renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    fireEvent.click(await screen.findByRole('tab', { name: /Anhänge/ }));
     expect(await screen.findByText(/Keine Anhänge/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Datei anhängen' }));
     fireEvent.change(screen.getByLabelText('Datei auswählen'), {
@@ -283,6 +284,26 @@ describe('Board columns and attachments', () => {
     });
     expect(await screen.findByText('bild.png')).toBeTruthy();
     expect(screen.getByText('3,0 MB')).toBeTruthy();
+  });
+
+  it('shows meta placeholders and switches between the tabs', async () => {
+    const b = board();
+    mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => ({ ticket: b.tickets[0]!, comments: [], attachments: [] }),
+      'GET /tickets/:key/runs': () => [],
+    });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    const history = await screen.findByRole('tab', { name: /Verlauf/ });
+    expect(history.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Noch keine Kommentare.')).toBeTruthy();
+    expect(screen.getByText('Rechner')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Lauf/ }));
+    expect(await screen.findByText('Noch keine Daten.')).toBeTruthy();
+    expect(screen.queryByText('Noch keine Kommentare.')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /Anhänge/ }));
+    expect(await screen.findByText(/Keine Anhänge/)).toBeTruthy();
+    expect(screen.queryByText('Noch keine Daten.')).toBeNull();
   });
 
   it('reports a failed upload', async () => {
@@ -293,6 +314,7 @@ describe('Board columns and attachments', () => {
       'POST /tickets/:key/attachments': () => status(413, 'Datei ist größer als 20 MB'),
     });
     renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    fireEvent.click(await screen.findByRole('tab', { name: /Anhänge/ }));
     fireEvent.change(await screen.findByLabelText('Datei auswählen'), {
       target: { files: [new File(['x'], 'big.bin')] },
     });
