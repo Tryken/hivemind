@@ -1,7 +1,15 @@
 name: Update screenshots
 # HIVE-35: erzeugt die Linux-Referenzbilder der Screenshot-Tests und committet sie auf den gewählten Branch.
+# Läuft automatisch bei jedem Push auf einen Ticket-Branch, der die Oberfläche ändert (Agenten haben kein Linux-Playwright).
+# Pushes dieses Workflows (GITHUB_TOKEN) lösen ihn nicht erneut aus.
 on:
   workflow_dispatch:
+  push:
+    branches: ['HIVE-*']
+    paths: ['apps/web/**', 'packages/ui/**', 'design/**']
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -22,5 +30,5 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add apps/web/e2e/__screenshots__/linux
-          git diff --cached --quiet || git commit -m "HIVE-35: Screenshot-Referenzen (Linux)"
+          git diff --cached --quiet || git commit -m "Screenshot-Referenzen (Linux) für ${GITHUB_REF_NAME}"
           git push
