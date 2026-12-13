@@ -3,6 +3,9 @@ import { coverage } from '../../vitest.shared';
 
 export default defineConfig({
   test: {
+    // echte git-Operationen (init/worktree) sind unter Last auf Windows langsam
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
     coverage: {
       ...coverage,
       exclude: [...coverage.exclude, 'src/preload.ts', 'src/electron/**'],
