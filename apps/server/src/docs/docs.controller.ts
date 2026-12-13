@@ -5,7 +5,7 @@ import { BoardService } from '../board/board.service';
 import { parseBody } from '../common/zod';
 import { DocsViewService } from './docs-view.service';
 
-/** Read-only endpoints of the web docs view (F-01, F-22; search is a stub until F-21). */
+/** Read-only endpoints of the web docs view (F-01, F-21, F-22). */
 @Controller('projects/:key/docs')
 export class DocsController {
   constructor(

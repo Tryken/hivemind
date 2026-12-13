@@ -105,7 +105,14 @@ test('Einstellungen', async ({ page }) => {
   await shot(page, 'settings');
 });
 
-test('Ticket-Detail', async ({ page }) => {
+test('Rechner', async ({ page }) => {
+  await mockApi(page, { signedIn: true });
+  await page.goto('/machines');
+  await expect(page.getByRole('heading').first()).toBeVisible();
+  await shot(page, 'machines');
+});
+
+test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');
   await expect(page.getByText('Beschreibung des Tickets.').first()).toBeVisible();

@@ -362,7 +362,7 @@ function RebuildDocsCard({ project }: { project: string }) {
   const s = state.data;
   const running = s?.status === 'running' || start.isPending;
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4" aria-labelledby="rebuild-docs-title">
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5" aria-labelledby="rebuild-docs-title">
       <h2 id="rebuild-docs-title" className="m-0 text-[15px] font-semibold text-ink">
         Doku
       </h2>

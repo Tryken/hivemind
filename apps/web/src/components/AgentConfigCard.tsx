@@ -44,7 +44,7 @@ const show = (v: unknown): string => {
 export function AgentConfigCard({ view }: { view: AgentConfigView }) {
   const { file, effective, sources } = view;
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5" aria-labelledby="agent-config-title">
+    <section className="flex flex-col gap-4 rounded-lg bg-surface-sunken p-5" aria-labelledby="agent-config-title">
       <h2 id="agent-config-title" className="heading m-0 text-ink">
         Agenten-Konfiguration
       </h2>
@@ -62,28 +62,35 @@ export function AgentConfigCard({ view }: { view: AgentConfigView }) {
         </p>
       )}
       {file?.status === 'ok' && <p className="m-0 text-[13px] text-ink-muted">agents.yaml wurde beim letzten Lauf gelesen.</p>}
-      <dl className="m-0 flex flex-col gap-1 text-[13px]">
-        <div className="flex items-center justify-between gap-3">
-          <dt className="text-ink-muted">Basis-Branch</dt>
-          <dd className="m-0 flex items-center gap-2">
-            <span className="mono">{effective.baseBranch}</span>
-            <SourceBadge source={sources.baseBranch ?? 'default'} />
-          </dd>
-        </div>
-        {CONFIG_ROLES.map((role) =>
-          ROLE_CONFIG_FIELDS.map((field) => (
-            <div key={`${role}.${field}`} className="flex items-center justify-between gap-3">
-              <dt className="text-ink-muted">
-                {ROLE_LABEL[role]}: {FIELD_LABEL[field]}
-              </dt>
-              <dd className="m-0 flex items-center gap-2">
-                <span className="mono">{show(effective[role][field])}</span>
-                <SourceBadge source={sources[`${role}.${field}`] ?? 'default'} />
-              </dd>
-            </div>
-          )),
-        )}
+      <dl className="m-0 flex items-center justify-between gap-3 text-[13px]">
+        <dt className="text-ink-muted">Basis-Branch</dt>
+        <dd className="m-0 flex items-center gap-2">
+          <span className="mono">{effective.baseBranch}</span>
+          <SourceBadge source={sources.baseBranch ?? 'default'} />
+        </dd>
       </dl>
+      {CONFIG_ROLES.map((role) => (
+        <div
+          key={role}
+          data-role={role}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5"
+        >
+          <h3 className="heading m-0 text-ink">{ROLE_LABEL[role]}</h3>
+          <dl className="m-0 flex flex-col gap-2 text-[13px]">
+            {ROLE_CONFIG_FIELDS.map((field) => (
+              <div key={`${role}.${field}`} className="flex items-center justify-between gap-3">
+                <dt className="text-ink-muted">
+                  {ROLE_LABEL[role]}: {FIELD_LABEL[field]}
+                </dt>
+                <dd className="m-0 flex items-center gap-2">
+                  <span className="mono">{show(effective[role][field])}</span>
+                  <SourceBadge source={sources[`${role}.${field}`] ?? 'default'} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
     </section>
   );
 }

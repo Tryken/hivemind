@@ -98,9 +98,13 @@ describe('docs view endpoints', () => {
     expect((await app.inject({ method: 'GET', url: '/api/projects/NOPE/docs', cookies })).statusCode).toBe(404);
   });
 
-  it('search is a stub: empty hits, stub flag, validated query', async () => {
-    const res = await get('/search?q=auth');
-    expect(res.json()).toEqual({ hits: [], stub: true });
+  it('search uses the graph (F-21): hits with path, validated query', async () => {
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockResolvedValue();
+    const hit = { id: 'doc:a', kind: 'DocSection', title: 'Auth', summary: 's', score: 0.9, path: ['Dokumentation', 'api'] };
+    const spy = vi.spyOn(svc, 'search').mockResolvedValue([hit] as never);
+    expect((await get('/search?q=auth')).json()).toEqual({ hits: [hit], stub: false });
+    expect(spy).toHaveBeenCalledWith(expect.any(String), 'auth');
     expect((await get('/search')).statusCode).toBe(400);
   });
 
