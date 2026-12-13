@@ -252,20 +252,34 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
     if (fs.exists(marker)) await unlinkModules(o.dir, dirs, fs); // stale links: never install through them
     const root = dirname(o.dir);
     const cache = cacheDir(root, key);
-    const hit = fs.exists(join(cache, READY));
-    // any lockfile gets its own cache (a branch behind origin/<base> has an older lockfile, not a broken one)
-    if (!hit) {
+    const link = async () => {
+      await linkModules(cache, o.dir, dirs, fs);
+      fs.write(marker, key);
+      const stored = fs.read(join(cache, 'node_modules', '.hm-lock-hash'));
+      if (stored) fs.write(join(o.dir, 'node_modules', '.hm-lock-hash'), stored);
+    };
+    const build = async (): Promise<string | null> => {
       const problem = await buildCache(o, key);
-      if (problem) {
-        note(`Cache-Aufbau fehlgeschlagen: ${problem}`);
-        return await local();
-      }
-    } else note(`Abhängigkeiten: Cache-Treffer (${short})`);
-    await linkModules(cache, o.dir, dirs, fs);
-    fs.write(marker, key);
-    const hashFile = join(cache, 'node_modules', '.hm-lock-hash');
-    const stored = fs.read(hashFile);
-    if (stored) fs.write(join(o.dir, 'node_modules', '.hm-lock-hash'), stored);
+      if (problem) note(`Cache-Aufbau fehlgeschlagen: ${problem}`);
+      return problem;
+    };
+    // any lockfile gets its own cache (a branch behind origin/<base> has an older lockfile, not a broken one)
+    if (!fs.exists(join(cache, READY))) {
+      if (await build()) return await local();
+      await link();
+      return null;
+    }
+    note(`Abhängigkeiten: Cache-Treffer (${short})`);
+    try {
+      await link();
+    } catch (e) {
+      // a cache that cannot be linked (dangling package link, half-written folder) is broken: rebuild it once
+      note(`Cache ${short} beschädigt (${e instanceof Error ? e.message : String(e)}), wird neu aufgebaut`);
+      await unlinkModules(o.dir, dirs, fs);
+      await fs.rm(join(cache, READY));
+      if (await build()) return await local();
+      await link();
+    }
     return null;
   } catch (e) {
     note(`Cache nicht nutzbar (${e instanceof Error ? e.message : String(e)}), lokale Installation`);
@@ -305,7 +319,8 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
   if (
     lock !== null &&
     isPlainInstall(o.command) &&
-    fs.exists(join(o.dir, 'node_modules')) &&
+    fs.exists(join(o.dir, 'node_modules', '.modules.yaml')) &&
+    fs.exists(join(o.dir, 'node_modules', '.bin')) &&
     fs.read(join(o.dir, HASH_FILE))?.trim() === sha
   ) {
     const text = 'Abhängigkeiten sind bereits installiert, Lockfile unverändert (kein Install nötig)';

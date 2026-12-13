@@ -126,6 +126,8 @@ export const AGENT_CLI_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
   // pnpm never waits for a TTY answer (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY)
   CI: 'true',
+  // no claude.ai connectors in agent runs (see strictMcpConfig)
+  ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
   BASH_DEFAULT_TIMEOUT_MS: '600000',
   BASH_MAX_TIMEOUT_MS: '600000',
 };
@@ -776,6 +778,8 @@ export class RunManager {
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           disallowedTools: disallowedToolsFor(p.role, codegraph.ok),
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
+          // only our servers: the claude.ai connectors of the login (GitHub, Docs, …) cost ~22k tokens per turn
+          strictMcpConfig: true,
           canUseTool: async (name: string, raw: Record<string, unknown>) => {
             // pnpm asks for a TTY without CI=true; the env sets it, so a leading "CI=true " is dropped
             const input = name === 'Bash' && typeof raw.command === 'string' ? withoutCiPrefix(raw) : raw;
