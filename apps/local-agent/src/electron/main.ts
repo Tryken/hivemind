@@ -579,7 +579,7 @@ void app.whenReady().then(() => {
     for (const repo of knownRepos) {
       if (knownBases[repo]) void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
     }
-  }, 10 * 60_000).unref();
+  }, 5 * 60_000).unref();
   void runPrereqCheck().catch(() => undefined); // non-blocking: only feeds the tray warning
   startTunnel();
   applyAutostart();

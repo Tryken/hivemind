@@ -71,6 +71,20 @@ describe('design sync', () => {
     await rm(baseDir, { recursive: true, force: true });
   });
 
+  it('picks up a draft merged into base later, without touching the checkout', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'hm-base-'));
+    await mkdir(join(baseDir, 'design'));
+    const request = vi.fn(async (_m: string, _p: unknown) => ({}));
+    const s = store();
+    const opts = { repoPath: repo, store: s, request, base: 'dev', baseWorktree: async () => baseDir };
+    await syncDesign(opts);
+    await writeFile(join(baseDir, 'design', 'M-01.html'), '<p>gemergt</p>');
+    const r = await syncDesign(opts);
+    expect(r.sent).toBe(1);
+    expect(request.mock.calls.at(-1)![1]).toMatchObject({ present: ['M-01.html'] });
+    await rm(baseDir, { recursive: true, force: true });
+  });
+
   it('splits large changes into packages and keeps the old state when the server fails', async () => {
     for (let i = 0; i < 5; i++) await writeFile(join(repo, 'design', `b${i}.html`), 'y'.repeat(1_900_000));
     const st = store();
