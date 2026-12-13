@@ -161,7 +161,7 @@ describe('buildCache', () => {
 });
 
 describe('linkModules', () => {
-  it('points workspace links into the worktree and keeps scoped folders real', () => {
+  it('points workspace links into the worktree and keeps scoped folders real', async () => {
     const m = memFs();
     const cache = resolve('/c');
     const wt = resolve('/w');
@@ -171,7 +171,7 @@ describe('linkModules', () => {
     m.dirs.add(join(cache, 'apps/web/node_modules/@types'));
     m.dirs.add(join(cache, 'apps/web/node_modules/@types/node'));
     m.files.set(join(cache, 'apps/web/node_modules/.modules.yaml'), 'y');
-    linkModules(cache, wt, ['apps/web'], m.fs);
+    await linkModules(cache, wt, ['apps/web'], m.fs);
     expect(m.links.get(join(wt, 'apps/web/node_modules/@ab/shared'))).toBe(join(wt, 'packages/shared'));
     expect(m.links.get(join(wt, 'apps/web/node_modules/@types/node'))).toBe(join(cache, 'apps/web/node_modules/@types/node'));
     expect(m.files.get(join(wt, 'apps/web/node_modules/.modules.yaml'))).toBe('y');
@@ -179,7 +179,7 @@ describe('linkModules', () => {
 });
 
 describe('cleanupCaches', () => {
-  it('keeps referenced and the two newest caches', () => {
+  it('keeps referenced and the two newest caches', async () => {
     const m = memFs();
     const root = resolve('/wt');
     for (const [k, t] of [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5]] as const) {
@@ -188,7 +188,7 @@ describe('cleanupCaches', () => {
     }
     m.files.set(join(root, 'HIVE-1', 'node_modules', '.hm-linked'), 'a');
     m.dirs.add(join(root, 'HIVE-1'));
-    expect(cleanupCaches(root, m.fs).sort()).toEqual(['b', 'c']);
+    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['b', 'c']);
   });
 });
 
