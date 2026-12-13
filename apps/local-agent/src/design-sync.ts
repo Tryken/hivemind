@@ -59,8 +59,12 @@ export async function syncDesign(opts: {
   store: HashStore;
   request: (method: string, params: unknown) => Promise<unknown>;
   force?: boolean;
+  /** HIVE-94: base branch; design/ is then read from the `_base` worktree (origin/<base>), not the user's checkout. */
+  base?: string;
+  baseWorktree?: (repoPath: string, base: string) => Promise<string>;
 }): Promise<{ sent: number; skipped: number }> {
-  const files = await readDesign(opts.repoPath);
+  const source = opts.base && opts.baseWorktree ? await opts.baseWorktree(opts.repoPath, opts.base) : opts.repoPath;
+  const files = await readDesign(source);
   const key = `${opts.repoPath}#design`;
   const known = opts.force ? {} : await opts.store.load(key);
   const changed = files.filter((f) => known[f.path] !== f.hash);

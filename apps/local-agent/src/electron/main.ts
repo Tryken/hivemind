@@ -74,12 +74,27 @@ const designStore: HashStore = {
 const designWatchers = new Map<string, { close: () => void }>();
 const designTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** HIVE-94: base branch per repo (seen in run.start / docs.collect); design/ is read from origin/<base>. */
+const basesFile = () => join(app.getPath('userData'), 'known-bases.json');
+let knownBases: Record<string, string> = {};
+function rememberBase(repo: string, base: unknown) {
+  if (typeof base !== 'string' || !base || knownBases[repo] === base) return;
+  knownBases = { ...knownBases, [repo]: base };
+  try {
+    writeFileSync(basesFile(), JSON.stringify(knownBases));
+  } catch (e) {
+    console.warn('Basis-Branch nicht gespeichert:', e);
+  }
+}
+
 function syncDesignNow(repo: string, force = false) {
   if (!tunnel || state !== 'online') return Promise.resolve({ sent: 0, skipped: 0 });
   return syncDesign({
     repoPath: repo,
     store: designStore,
     force,
+    base: knownBases[repo],
+    baseWorktree: (r, b) => ensureBaseWorktree(r, b),
     request: (method, params) => (tunnel ? tunnel.request(method, params, 60_000) : Promise.reject(new Error('Keine Verbindung'))),
   });
 }
@@ -177,8 +192,11 @@ const runner = new RunManager({
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
   checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
-  syncDocs: (p) =>
-    syncRepoDocs({
+  syncDocs: async (p) => {
+    rememberBase(p.repoPath, p.baseBranch);
+    // after a merge the new design files go up as well
+    void syncDesignNow(p.repoPath).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
+    return syncRepoDocs({
       repoPath: p.repoPath,
       base: p.baseBranch,
       runId: p.runId,
@@ -186,7 +204,8 @@ const runner = new RunManager({
       store: docHashStore,
       request: (method, params) =>
         tunnel ? tunnel.request(method, params) : Promise.reject(new Error('Keine Verbindung')),
-    }),
+    });
+  },
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
   ensureWorktree: async (repo, branch, base, note, signal) => {
     const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
@@ -272,6 +291,7 @@ function startTunnel() {
         }),
       'docs.collect': (params) => {
         const p = params as { repoPath: string; baseBranch: string; force?: boolean };
+        rememberBase(p.repoPath, p.baseBranch);
         return collectRepoDocs({
           repoPath: p.repoPath,
           base: p.baseBranch,
@@ -281,8 +301,9 @@ function startTunnel() {
         });
       },
       'design.collect': (params) => {
-        const p = params as { repoPath?: unknown; force?: boolean };
+        const p = params as { repoPath?: unknown; baseBranch?: unknown; force?: boolean };
         if (typeof p?.repoPath !== 'string') throw new Error('repoPath fehlt');
+        rememberBase(p.repoPath, p.baseBranch);
         return syncDesignNow(p.repoPath, p.force === true);
       },
       'run.start': (params) => {
@@ -313,6 +334,7 @@ function loadRepos(): string[] {
 function rememberRepo(params: unknown) {
   const p = (params as { repoPath?: unknown } | null)?.repoPath;
   if (typeof p !== 'string' || !p) return;
+  rememberBase(p, (params as { baseBranch?: unknown }).baseBranch);
   if (!knownRepos.includes(p)) {
     knownRepos = [...knownRepos, p].slice(-20);
     writeFileSync(reposFile(), JSON.stringify(knownRepos));
@@ -547,6 +569,17 @@ void app.whenReady().then(() => {
   tray = new Tray(nativeImage.createFromPath(join(__dirname, '../assets/tray.png')));
   tray.on('click', openSettings);
   knownRepos = loadRepos();
+  try {
+    knownBases = JSON.parse(readFileSync(basesFile(), 'utf8')) as Record<string, string>;
+  } catch {
+    knownBases = {};
+  }
+  // HIVE-94: regular fetch of origin/<base>; changed design files go up (delta), docs come with the next merge/rebuild
+  setInterval(() => {
+    for (const repo of knownRepos) {
+      if (knownBases[repo]) void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
+    }
+  }, 10 * 60_000).unref();
   void runPrereqCheck().catch(() => undefined); // non-blocking: only feeds the tray warning
   startTunnel();
   applyAutostart();

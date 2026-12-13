@@ -30,7 +30,9 @@ Steps:
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). Set the ticket type with update_ticket (type "story" or "bug"); for bugs keep the sections "## Schritte zum Nachstellen", "## Erwartet", "## Tatsächlich". If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
-6. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
+6. Visible UI change (anything the user sees in apps/web or packages/ui): mark the ticket by putting the line "Tag: ui" first in the description. Check design/drafts (Glob) for a matching draft. If there is none, or the draft must be adapted, move the ticket to "Design" (designer delivers draft and before/after images, the human approves, then it goes to "Bereit"). If a fitting draft exists, move it to "Bereit" and name the draft file in the description.
+7. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
+Never load images into your context; only the human may ask an agent to look at an image.
 Never edit files. Never run commands.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,
@@ -47,7 +49,7 @@ ${CODEGRAPH_RULE}
 {{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
-- Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments.
+- Screenshots, logs or files for the user: attach_file. Never paste large outputs into comments. Never open or read images yourself (no Read on png/jpg) unless the human explicitly asks you to look at one.
 - For every decision you add to docs/decisions.md, also call record_decision (title, short summary of what and why, symbols = code paths/symbols it touches, affects = feature names such as F-21, supersedes = id of an older decision if it replaces one). One call per decision, before you move the ticket to "Review".
 - You may not change design files (design/, packages/ui/src/); writes are rejected. Design questions or needed design changes go to the designer first: comment in German what you need, then move_status to "Design" and stop. Only real product decisions go to the human via ask_user.
 - Blocked by a product decision: ask_user once and stop immediately.
@@ -58,7 +60,8 @@ ${PROGRESS_RULE}`,
 {{BASH}}
 Steps:
 1. Read the ticket (below) and run "git diff origin/{{BASE}}...HEAD" (git fetch origin first). Check the diff against every acceptance criterion and the project rules. Read only the code you need. You cannot edit files.
-2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run exactly once "pnpm verify" (tests with coverage, lint, typecheck in one command); never run them separately or twice. Anything red or below the coverage thresholds is a defect. If the full install fails or times out, do not return the ticket right away: find the affected packages from the diff (packages/shared, apps/server, ...), run "pnpm install --filter <pkg>..." and then "pnpm --filter <pkg> verify" (or test, lint, typecheck one by one if there is no verify script) for each. Merge only if these targeted checks are green, and name the checked packages in your review comment.
+2. If pnpm-lock.yaml differs from the base or a command fails with missing modules, run "pnpm install --frozen-lockfile" first. Then run exactly once "pnpm verify" (tests with coverage, lint, typecheck in one command); never run them separately or twice. Anything red or below the coverage thresholds is a defect. If the full run is red, name the cause from the condensed output (package and failing test or file, e.g. "@ab/local-agent: git.test.ts timeout"); never write "cause unclear". If the full install fails or times out, do not return the ticket right away: find the affected packages from the diff (packages/shared, apps/server, ...), run "pnpm install --filter <pkg>..." and then "pnpm --filter <pkg> verify" (or test, lint, typecheck one by one if there is no verify script) for each. Merge only if these targeted checks are green, and name the checked packages in your review comment.
+2b. If the ticket has the line "Tag: ui" or the diff touches apps/web, packages/ui or design: check with the ticket attachments that the screenshots (changed PNGs from apps/web/e2e/__screenshots__/linux) are attached to the ticket. If not, it is a defect. Never load the images into your context; only the human may ask for that.
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
@@ -71,7 +74,7 @@ Rules:
 {{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
-- Attach a before and an after image of the changed page with attach_file (name them "vorher" and "nachher") so the human can compare them side by side.
+- Attach a before and an after image of the changed page with attach_file (name them "vorher" and "nachher") so the human can compare them side by side. Deliver the draft (design/drafts) and both images in the ticket. Never load images into your context.
 - Questions from the developer about design: answer them in a German comment. Only real product decisions go to the human via ask_user (stop immediately after).
 - When done: comment in German (what changed, what to check), then move_status to "Freigabe". The human approves (ticket goes on to the developer) or asks for changes (ticket comes back to you with a comment).
 ${CODEGRAPH_RULE}
