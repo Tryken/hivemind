@@ -414,7 +414,10 @@ export function ProjectSettingsPage() {
       >
         <ArrowLeft size={14} /> Zurück zum Board
       </Link>
-      <h1 className="title m-0">Projekteinstellungen</h1>
+      <div>
+        <div className="small text-ink-muted">Hivemind</div>
+        <h1 className="display m-0">Projekteinstellungen</h1>
+      </div>
       {settings.isPending ? (
         <div className="flex flex-col gap-3">
           <Skeleton className="h-8 w-full" />
