@@ -92,6 +92,17 @@ describe('Sidebar', () => {
     expect(await screen.findByText('Wochenbudget erreicht (70 %), Agenten pausiert')).toBeTruthy();
   });
 
+  it('shows the usage note without and with windows (HIVE-87)', async () => {
+    const note = 'Nutzung nicht abrufbar: Token ohne Profilrecht, `claude login` auf einem Rechner ausführen';
+    api(() => ({ pausedUntil: null, running: 0, queued: 0, windows: {}, usageNote: note }));
+    const a = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText(note)).toBeTruthy();
+    a.unmount();
+    api(() => ({ pausedUntil: null, running: 0, queued: 0, windows: { seven_day: { utilization: 5, resetsAt: null } }, usageNote: note }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText(note)).toBeTruthy();
+  });
+
   it('shows the daily budget as third row, reached and overridden (HIVE-65)', async () => {
     const daily = { enabled: true, allowance: 10, used: 4.5, base: 60, override: null, raisedBy: null };
     const base = { pausedUntil: null, running: 0, queued: 0, weeklyBudget: 80, windows: { seven_day: { utilization: 64.5, resetsAt: null } } };

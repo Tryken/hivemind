@@ -66,6 +66,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private again = false;
   /** HIVE-65 */
   private windows: RateWindows = {};
+  private usageNote: string | null = null;
   private limitKind: 'limit' | 'weekly' = 'limit';
   private budgetValue: number | null = null;
   private budgetLoaded = false;
@@ -109,6 +110,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       running,
       queued: queued.length,
       windows: this.windows,
+      usageNote: this.usageNote,
       weeklyBudget,
       daily: this.dailyView(),
     };
@@ -237,13 +239,20 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
-  async reportWindows(next: RateWindows): Promise<void> {
+  async reportWindows(next: RateWindows, note: string | null = null): Promise<void> {
+    // HIVE-87: windows clear the hint; a hint without windows sets it
+    const nextNote = Object.keys(next).length ? null : note ?? this.usageNote;
+    const noteChanged = nextNote !== this.usageNote;
+    this.usageNote = nextNote;
     const merged: RateWindows = { ...this.windows };
     for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
       // HIVE-79: an unknown value never overwrites a known one
       merged[k] = w.utilization === null && merged[k]?.utilization != null ? { utilization: merged[k]!.utilization, resetsAt: w.resetsAt ?? merged[k]!.resetsAt } : w;
     }
-    if (JSON.stringify(merged) === JSON.stringify(this.windows)) return;
+    if (JSON.stringify(merged) === JSON.stringify(this.windows)) {
+      if (noteChanged) await this.publishState();
+      return;
+    }
     this.windows = merged;
     await this.weeklyBudget();
     await this.rollDay();

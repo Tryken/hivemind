@@ -200,10 +200,18 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
         <div role="status" className="flex flex-col gap-1 px-2 text-[12px] text-ink-muted">
           {rows}
           {budget && <span className="text-wait">{budget}</span>}
+          {data.usageNote && <span className="text-wait">{data.usageNote}</span>}
           {!budget && tone === 'text-wait' && !five && !week && <span className={tone}>{text}</span>}
         </div>
       );
     }
+  }
+  if (!isError && data?.usageNote && !collapsed) {
+    return (
+      <div role="status" className="flex flex-col gap-1 px-2 text-[12px] text-wait">
+        <span>{data.usageNote}</span>
+      </div>
+    );
   }
   return (
     <div
