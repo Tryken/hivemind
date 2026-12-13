@@ -373,6 +373,8 @@ export const QueueStateSchema = z.object({
   queued: z.number().int(),
   /** HIVE-65: last known rate windows of the Claude account */
   windows: RateWindowsSchema.optional(),
+  /** HIVE-87: why no usage is available (e.g. token without profile scope); null/absent = fine */
+  usageNote: z.string().nullable().optional(),
   /** HIVE-65: agents pause from this weekly percentage on (weekly cap); null = off */
   weeklyBudget: z.number().int().min(1).max(100).nullable().optional(),
   /** HIVE-65: daily budget derived from the weekly cap; null while the cap is off or no weekly value is known */
@@ -742,7 +744,7 @@ export const BoardToolSchemas = {
   'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
   /** HIVE-65: idle poll of the app (usage API), no run needed */
-  'usage.report': z.object({ windows: RateWindowsSchema }),
+  'usage.report': z.object({ windows: RateWindowsSchema, note: z.string().max(300).nullable().optional() }),
   /** HIVE-38: the app reports what it found in `agents.yaml` before every run */
   'agents.file': AgentsFileStateSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,

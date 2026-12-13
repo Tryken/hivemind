@@ -118,7 +118,8 @@ export class AgentToolsService implements OnModuleInit {
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
     if (method === 'usage.report') {
-      await this.queue.reportWindows((parsed.data as { windows: RateWindows }).windows);
+      const d = parsed.data as { windows: RateWindows; note?: string | null };
+      await this.queue.reportWindows(d.windows, d.note ?? null);
       return { ok: true };
     }
     const input = parsed.data as { runId: string };
