@@ -115,16 +115,27 @@ export class RunControlService {
     const ranked = new Map(
       (await this.runs.queuedRanked()).map((q, i) => [q.run.id, { rank: i + 1, reason: queueReason(q) }]),
     );
+    // HIVE-90: a queued run held back by open predecessors says so instead of "startet gleich"
+    const blocked = new Map<string, string[]>();
+    for (const r of rows) {
+      if (r.status !== 'queued' || !r.ticketId || r.role === 'orchestrator') continue;
+      const reason = this.queue.waitReason(r, project.get(r.projectId)!, running.get(r.projectId) ?? 0);
+      if (reason !== 'startet gleich' && !reason?.startsWith('Limit ')) continue;
+      if (await this.board.isForceStart(r.ticketId)) continue;
+      const open = await this.board.openBlockerKeys(r.ticketId);
+      if (open.length) blocked.set(r.id, open);
+    }
     return rows.map((r) => {
       const p = project.get(r.projectId)!;
       const t = r.ticketId ? ticket.get(r.ticketId) : undefined;
+      const open = blocked.get(r.id);
       return {
         ...toRun(r),
         ticketKey: t ? `${p.key}-${t.number}` : null,
         ticketTitle: t?.title ?? null,
         projectKey: p.key,
         machineName: r.machineId ? (machineName.get(r.machineId) ?? null) : r.status === 'running' ? 'Server' : null,
-        waitReason: this.queue.waitReason(r, p, running.get(r.projectId) ?? 0),
+        waitReason: open ? `blockiert durch ${open.join(', ')}` : this.queue.waitReason(r, p, running.get(r.projectId) ?? 0),
         queueRank: ranked.get(r.id)?.rank ?? null,
         queueReason: ranked.get(r.id)?.reason ?? null,
       };

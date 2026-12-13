@@ -901,6 +901,22 @@ export class BoardService implements OnModuleInit {
     return comment;
   }
 
+  /** HIVE-90: marks the unused "Nur dieses Mal" grants of a ticket as used by this run. */
+  async consumeOnceGrants(key: string, runId: string): Promise<void> {
+    const { ticket } = await this.ticketByKey(key);
+    const rows = await this.db.select().from(comments).where(eq(comments.ticketId, ticket.id));
+    for (const r of rows) {
+      const q = r.question as StoredQuestion | null;
+      const a = r.answers as Record<string, unknown> | null;
+      if (!q?.permission || !a || a.usedBy) continue;
+      if (a.decision !== 'once' && a.decision !== 'allow') continue;
+      await this.db
+        .update(comments)
+        .set({ answers: { ...a, usedBy: runId } as Answers })
+        .where(eq(comments.id, r.id));
+    }
+  }
+
   /** F-08: answers are stored on the question, echoed as a comment, and the ticket goes back to the agent. */
   async answerQuestion(key: string, commentId: string, userId: string, answers: Answers): Promise<Comment> {
     const { ticket } = await this.ticketByKey(key);

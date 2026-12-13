@@ -319,6 +319,8 @@ export const RunStartSchema = z.object({
   budget: z.number().int().positive().optional(),
   /** HIVE-38: raw project override. With it the app merges default < agents.yaml < project itself. */
   projectConfig: AgentConfigOverrideSchema.optional(),
+  /** HIVE-90: "Nur dieses Mal" commands of this ticket; they survive the agents.yaml merge of `config` */
+  onceCommands: z.array(z.string()).optional(),
   /** HIVE-38: system prompt without project rules, `{{BASE}}` not yet replaced (rebuilt after the merge) */
   systemPromptTemplate: z.string().optional(),
 });
@@ -563,10 +565,16 @@ export function narrowLegacyCommands(
 }
 
 /** Commands approved with "Nur dieses Mal" on a ticket; the next run of that ticket may use them. */
-export function onceCommands(comments: ReadonlyArray<{ question?: { permission?: { command: string } } | null; answers?: Record<string, unknown> | null }>): string[] {
+export function onceCommands(
+  comments: ReadonlyArray<{ question?: { permission?: { command: string } } | null; answers?: Record<string, unknown> | null }>,
+  runId?: string,
+): string[] {
   const out: string[] = [];
   for (const c of comments) {
     const p = c.question?.permission;
+    // HIVE-90: a grant is used up by the first run that received it (`usedBy`); only that run may get it again (requeue)
+    const usedBy = c.answers?.usedBy;
+    if (usedBy && usedBy !== runId) continue;
     if (p && (c.answers?.decision === 'once' || c.answers?.decision === 'allow')) out.push(p.command);
   }
   return out;

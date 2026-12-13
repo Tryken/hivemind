@@ -914,6 +914,20 @@ describe('RunManager agents.yaml (HIVE-38)', () => {
     expect(s.request).toHaveBeenCalledWith('agents.file', { runId: 'r1', status: 'ok', config: expect.any(Object) }, 10_000);
   });
 
+  it('HIVE-90: keeps the one-time approved commands of the ticket after the agents.yaml merge', async () => {
+    const cmd = 'gh workflow run update-screenshots --ref x';
+    let verdicts: string[] = [];
+    const s = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      verdicts = [(await can('Bash', { command: cmd })).behavior, (await can('Bash', { command: 'gh pr merge' })).behavior];
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    (s.deps as { loadAgentsFile?: unknown }).loadAgentsFile = vi.fn(async () => ({ status: 'missing' }));
+    s.mgr.start(start({ role: 'developer', projectConfig: {}, onceCommands: [cmd] }));
+    await s.finished;
+    expect(verdicts).toEqual(['allow', 'deny']);
+  });
+
   it('works without a file (only default + project) and keeps the prompt when there is no template', async () => {
     const s = withFile({ status: 'missing' }, { systemPromptTemplate: undefined, projectConfig: { consultant: { maxTurns: 7 } } });
     s.run();

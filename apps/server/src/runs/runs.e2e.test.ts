@@ -612,6 +612,20 @@ describe('agent runs, queue and board tools', () => {
       expect((await req('POST', `/tickets/${t.key}/comments/${q.id}/answers`, { answers })).statusCode).toBe(201);
       await until(() => machine.starts.length === before + 1, 'run continues after the answer');
       expect((await runs(t.key))[0]!.status).toBe('running');
+      // HIVE-90: the new run gets the one-time approved command (also as separate field, it survives the agents.yaml merge)
+      if (permission) {
+        const start = machine.starts.at(-1) as { runId: string; config: { commands: string[] }; onceCommands?: string[] };
+        expect(start.onceCommands).toEqual(['pnpm --filter @ab/web add mermaid']);
+        expect(start.config.commands).toContain('pnpm --filter @ab/web add mermaid');
+        // HIVE-90: the grant is used up by that run; the next run of the ticket must ask again
+        await finish(start.runId, 'done');
+        const after = machine.starts.length;
+        await req('POST', `/tickets/${t.key}/runs`, { role: 'developer' });
+        await until(() => machine.starts.length === after + 1, 'further run');
+        const again = machine.starts.at(-1) as { config: { commands: string[] }; onceCommands?: string[] };
+        expect(again.onceCommands).toEqual([]);
+        expect(again.config.commands).not.toContain('pnpm --filter @ab/web add mermaid');
+      }
     }
   });
 

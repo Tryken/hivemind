@@ -515,6 +515,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const detail = await this.board.ticketDetail(key);
     const config = await this.runs.configFor(project.id);
     const branch = ticketBranch(key, detail.ticket.title);
+    const once = onceCommands(detail.comments, run.id);
+    // HIVE-90: this run uses up the "Nur dieses Mal" grants; later runs of the ticket do not get them
+    if (once.length) await this.board.consumeOnceGrants(key, run.id);
     return RunStartSchema.parse({
       runId: run.id,
       role,
@@ -524,8 +527,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       config: {
         ...config[role],
         model: run.model,
-        commands: [...config[role].commands, ...onceCommands(detail.comments)],
+        commands: [...config[role].commands, ...once],
       },
+      onceCommands: once,
       baseBranch: config.baseBranch,
       branch,
       repoPath,
