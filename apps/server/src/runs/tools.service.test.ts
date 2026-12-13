@@ -35,6 +35,33 @@ function setup(role: string, projectId = 'p1') {
   return { svc, board, docs, reportProgress };
 }
 
+describe('usage.report (HIVE-87)', () => {
+  function usageSetup() {
+    const reportWindows = vi.fn().mockResolvedValue(undefined);
+    const svc = new AgentToolsService(
+      {} as never,
+      {} as never,
+      { reportWindows } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    return { svc, reportWindows };
+  }
+
+  it('passes windows and the note on to the queue', async () => {
+    const { svc, reportWindows } = usageSetup();
+    expect(await svc.handle('m', 'usage.report', { windows: {}, note: 'Nutzung nicht abrufbar' })).toEqual({ ok: true });
+    expect(reportWindows).toHaveBeenCalledWith({}, 'Nutzung nicht abrufbar');
+    const w = { seven_day: { utilization: 12, resetsAt: 5 } };
+    await svc.handle('m', 'usage.report', { windows: w });
+    expect(reportWindows).toHaveBeenLastCalledWith(w, null);
+  });
+});
+
 describe('board.report_progress (HIVE-51)', () => {
   const ok = { runId: 'r1', percent: 40, doing: 'Tests schreiben', next: 'Doku' };
 
