@@ -677,4 +677,37 @@ describe('QueueService edge cases', () => {
     expect(unsub).toHaveBeenCalled();
     q.onModuleDestroy(); // idempotent
   });
+
+  describe('HIVE-81 watchdog', () => {
+    it('logs requeued runs and never throws when the requeue fails', async () => {
+      const { q, runs } = make(async () => ({}));
+      const requeue = vi.fn(async () => [{ id: 'r1' }]);
+      (runs as unknown as { requeueStalledWaiting: unknown }).requeueStalledWaiting = requeue;
+      const log = (q as unknown as { log: { warn: (m: string) => void; error: (m: string) => void } }).log;
+      const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+      const error = vi.spyOn(log, 'error').mockImplementation(() => undefined);
+      await q.watchdog();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('r1'));
+      requeue.mockRejectedValueOnce(new Error('db down'));
+      await expect(q.watchdog()).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('db down'));
+    });
+
+    it('runs the watchdog and a tick every 10 seconds', async () => {
+      vi.useFakeTimers();
+      try {
+        const { q, runs } = make(async () => ({}));
+        const requeue = vi.fn(async () => []);
+        (runs as unknown as { requeueStalledWaiting: unknown }).requeueStalledWaiting = requeue;
+        const tick = vi.spyOn(q, 'tick').mockResolvedValue(undefined);
+        q.onModuleInit();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(requeue).toHaveBeenCalledTimes(1);
+        expect(tick).toHaveBeenCalledTimes(1);
+        q.onModuleDestroy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
