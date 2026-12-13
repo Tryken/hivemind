@@ -276,6 +276,7 @@ describe('Board columns and attachments', () => {
       }),
     });
     renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    fireEvent.click(await screen.findByRole('tab', { name: /Anhänge/ }));
     expect(await screen.findByText(/Keine Anhänge/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Datei anhängen' }));
     fireEvent.change(screen.getByLabelText('Datei auswählen'), {
@@ -293,6 +294,7 @@ describe('Board columns and attachments', () => {
       'POST /tickets/:key/attachments': () => status(413, 'Datei ist größer als 20 MB'),
     });
     renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    fireEvent.click(await screen.findByRole('tab', { name: /Anhänge/ }));
     fireEvent.change(await screen.findByLabelText('Datei auswählen'), {
       target: { files: [new File(['x'], 'big.bin')] },
     });

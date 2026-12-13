@@ -176,6 +176,7 @@ export function TicketPanel({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [comment, setComment] = useState('');
+  const [tab, setTab] = useState<'history' | 'run' | 'files'>('history');
 
   const move = useMoveTicket(board.project.key);
   const t = detail.data?.ticket;
@@ -267,6 +268,21 @@ export function TicketPanel({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
           />
+          <div className="grid grid-cols-2 gap-3" aria-label="Status">
+            {(
+              [
+                ['Status', column?.name ?? '–'],
+                ['Agent', '–'],
+                ['Branch', '–'],
+                ['Rechner', '–'],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label} className="flex flex-col gap-1">
+                <span className="caption text-ink-muted">{label}</span>
+                <span className={label === 'Branch' ? 'mono' : 'small'}>{value}</span>
+              </div>
+            ))}
+          </div>
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 small">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>
@@ -400,13 +416,6 @@ export function TicketPanel({
             </section>
           )}
 
-          <AgentRuns
-            ticketId={t.id}
-            ticketKey={t.key}
-            storyPoints={t.storyPoints}
-            blocked={openBlockers(t.blockedBy).length > 0}
-          />
-
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <h2 className="heading m-0">Beschreibung</h2>
@@ -456,9 +465,53 @@ export function TicketPanel({
             )}
           </section>
 
-          <BeforeAfter list={detail.data.attachments} />
-          <Attachments ticketKey={t.key} list={detail.data.attachments} />
+          <div role="tablist" aria-label="Ticket-Bereiche" className="flex gap-1 border-b border-line">
+            {(
+              [
+                ['history', 'Verlauf', detail.data.comments.length],
+                ['run', 'Lauf', undefined],
+                ['files', 'Anhänge', detail.data.attachments.length],
+              ] as const
+            ).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                onClick={() => setTab(value)}
+                className={`small -mb-px cursor-pointer border-0 border-b-2 bg-transparent px-3 py-2 transition duration-fast ${
+                  tab === value ? 'border-accent text-ink' : 'border-transparent text-ink-muted hover:text-ink'
+                }`}
+              >
+                {label}
+                {count ? <span className="ml-1 text-ink-muted">{count}</span> : null}
+              </button>
+            ))}
+          </div>
 
+          {tab === 'run' && (
+            <>
+              <AgentRuns
+                ticketId={t.id}
+                ticketKey={t.key}
+                storyPoints={t.storyPoints}
+                blocked={openBlockers(t.blockedBy).length > 0}
+              />
+              <section className="flex flex-col gap-1" aria-label="Tokens">
+                <span className="caption text-ink-muted">Tokens für dieses Ticket</span>
+                <span className="small text-ink-muted">Noch keine Daten.</span>
+              </section>
+            </>
+          )}
+
+          {tab === 'files' && (
+            <>
+              <BeforeAfter list={detail.data.attachments} />
+              <Attachments ticketKey={t.key} list={detail.data.attachments} />
+            </>
+          )}
+
+          {tab === 'history' && (
           <section className="flex flex-col gap-3">
             <h2 className="heading m-0">Verlauf</h2>
             {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
@@ -528,6 +581,7 @@ export function TicketPanel({
               </Button>
             </form>
           </section>
+          )}
         </div>
       )}
     </motion.aside>
