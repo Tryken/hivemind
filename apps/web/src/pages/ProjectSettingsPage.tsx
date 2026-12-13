@@ -18,6 +18,7 @@ import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/comp
 import { toast } from '../ui/toast';
 import { AgentCountControl } from '../components/AgentCountControl';
 import { ModelSettingsCard } from '../components/ModelSettingsCard';
+import { AgentSettingsCard } from '../components/AgentSettingsCard';
 import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
 
 /** F-16: write-only Claude token for server runs. Shows only "stored yes/no" and when. */
@@ -430,6 +431,7 @@ export function ProjectSettingsPage() {
         <>
           <SettingsForm settings={settings.data} />
           <AgentConfigCard view={settings.data.agentConfig} />
+          <AgentSettingsCard projectKey={projectKey} />
           <ModelSettingsCard projectKey={projectKey} />
           <ServerTokenCard />
           <RebuildDocsCard project={projectKey} />

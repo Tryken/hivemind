@@ -11,6 +11,8 @@ import {
 } from '@ab/shared';
 import { runKeys, runsApi, useQueue } from '../api/runs';
 import { useIsAdmin, useMe } from '../api/auth';
+import { useProjects } from '../api/board';
+import { useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { useHealth } from '../api/health';
 import {
@@ -403,6 +405,41 @@ function DailyBudgetControls({ queue }: { queue: QueueState }) {
   );
 }
 
+/** HIVE-91: all projects with machine and run location; links to the project settings. */
+function ProjectsCard() {
+  const projects = useProjects();
+  const machines = useMachines();
+  const machineName = (id: string | null) => machines.data?.find((m) => m.id === id)?.name ?? 'Kein Rechner';
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5" aria-labelledby="projects-title">
+      <h2 id="projects-title" className="heading m-0 text-ink">
+        Projekte
+      </h2>
+      {projects.isPending ? (
+        <Skeleton className="h-16 w-full" />
+      ) : projects.isError ? (
+        <ErrorState message={(projects.error as Error).message} onRetry={() => void projects.refetch()} />
+      ) : projects.data.length === 0 ? (
+        <EmptyState icon={<span aria-hidden>📁</span>} title="Keine Projekte" description="Lege auf der Startseite ein Projekt an." />
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {projects.data.map((p) => (
+            <li key={p.id} className="flex items-center justify-between gap-3 text-[13px]">
+              <Link to={`/p/${p.key}/settings`} className="text-ink no-underline hover:underline">
+                {p.name} <span className="mono text-ink-muted">{p.key}</span>
+              </Link>
+              <span className="text-ink-muted">
+                {machineName(p.machineId)} · {p.runLocation === 'server' ? 'Server' : 'Rechner'}
+                {p.paused ? ' · pausiert' : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** HIVE-16: global server settings, admins only. The server enforces the role; this page is comfort. */
 export function ServerSettingsPage() {
   const me = useMe();
@@ -421,6 +458,7 @@ export function ServerSettingsPage() {
       ) : admin ? (
         <>
           <WeeklyBudgetCard />
+          <ProjectsCard />
           <UpdateCard />
         </>
       ) : (

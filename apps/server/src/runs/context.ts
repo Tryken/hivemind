@@ -91,7 +91,8 @@ const ORCHESTRATOR_PROMPT = `You are the Orchestrator of a Kanban board where AI
 
 const PUSH_RULE = (branch: string) =>
   `- Before pushing: "git fetch origin", then "git merge origin/{{BASE}}" into your ticket branch. Resolve conflicts keeping both sides, run "pnpm install --frozen-lockfile" if pnpm-lock.yaml changed, rerun the affected tests, commit.
-- Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.`;
+- Then run exactly "git push origin HEAD:${branch}" (only your ticket branch, never the base branch). Merging into the base branch is the reviewer's job. Mention the push in your comment.
+- UI screenshots: never run Playwright or e2e:update locally and never ask for it. After each push that touches apps/web, packages/ui or design, CI regenerates the Linux references and commits them to your branch. So before every later push also run "git merge origin/${branch}"; if the push is rejected, fetch, merge it and push again. Once those references are on your branch, attach the changed PNGs from apps/web/e2e/__screenshots__/linux to the ticket with attach_file so the user can see the result.`;
 
 const BASH_RULE =
   '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';

@@ -95,14 +95,20 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
  * project config lists: fetch, merge the base in (or abort it) and reinstall from the lockfile.
  * Exact matches only, so `pnpm install <pkg>` (adds a dependency) stays behind the allowlist.
  */
-export function builtinCommands(ctx: Pick<PermissionContext, 'role' | 'baseBranch'>): string[] {
+export function builtinCommands(ctx: Pick<PermissionContext, 'role' | 'baseBranch' | 'pushTarget'>): string[] {
   if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return [];
   const base = ctx.baseBranch ? [`git merge origin/${ctx.baseBranch}`, `git merge --no-edit origin/${ctx.baseBranch}`] : [];
+  // CI commits screenshot references onto the ticket branch: merging it back must never need a permission request
+  const own =
+    ctx.pushTarget && ctx.pushTarget !== ctx.baseBranch
+      ? [`git fetch origin ${ctx.pushTarget}`, `git merge origin/${ctx.pushTarget}`, `git merge --no-edit origin/${ctx.pushTarget}`]
+      : [];
   return [
     'git fetch',
     'git fetch origin',
     ...(ctx.baseBranch ? [`git fetch origin ${ctx.baseBranch}`] : []),
     ...base,
+    ...own,
     'git merge --abort',
     'git status',
     'git log',

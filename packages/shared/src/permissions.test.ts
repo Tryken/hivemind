@@ -147,6 +147,10 @@ describe('agent permissions', () => {
         expect(checkCommand(c, cmd).behavior).toBe('deny');
     }
     expect(builtinCommands({ role: 'developer' })).not.toContain('git merge origin/undefined');
+    // HIVE-35 follow-up: CI commits screenshot references to the ticket branch, merging it back is always allowed
+    const own = builtinCommands({ role: 'developer', baseBranch: 'dev', pushTarget: 'HIVE-1-x' });
+    expect(own).toEqual(expect.arrayContaining(['git fetch origin HIVE-1-x', 'git merge origin/HIVE-1-x', 'git merge --no-edit origin/HIVE-1-x']));
+    expect(builtinCommands({ role: 'reviewer', baseBranch: 'dev', pushTarget: 'dev' })).not.toContain('git merge origin/HIVE-1-x');
     expect(builtinCommands({ role: 'developer' })).toContain('git fetch');
     for (const role of ['consultant', 'orchestrator'] as const) expect(builtinCommands({ role, baseBranch: 'dev' })).toEqual([]);
   });

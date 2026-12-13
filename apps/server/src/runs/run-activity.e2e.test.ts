@@ -164,6 +164,33 @@ describe('run activity', () => {
     await expect(tools.handle(machineId, 'agents.file', { runId, status: 'kaputt' })).rejects.toThrow();
   });
 
+  it('HIVE-91: edits agent settings, moves the trigger column and honours the switch', async () => {
+    const first = (await req('GET', '/projects/HM/agent-settings')).json();
+    expect(first.roles.developer).toMatchObject({ enabled: true, maxTurns: 80 });
+    expect(first.columns.length).toBeGreaterThan(2);
+    const target = first.columns.find((c: string) => c !== first.roles.reviewer.triggerColumn)!;
+
+    const res = await req('PATCH', '/projects/HM/agent-settings', {
+      roles: { reviewer: { enabled: false, maxTurns: 12, triggerColumn: target }, designer: { triggerColumn: null } },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().roles.reviewer).toMatchObject({ enabled: false, maxTurns: 12, triggerColumn: target });
+    expect(res.json().roles.designer.triggerColumn).toBeNull();
+    expect(res.json().roles.developer.maxTurns).toBe(80);
+
+    const t = await app.get(BoardService).createTicket('HM', { title: 'Zweites' });
+    expect(await app.get(RunsService).enqueue(t.id, 'reviewer')).toBeNull();
+
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { triggerColumn: 'Gibt es nicht' } } })).statusCode).toBe(400);
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { orchestrator: { triggerColumn: target } } })).statusCode).toBe(400);
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { consultant: { runLocation: 'server' } } })).statusCode).toBe(400);
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { runLocation: 'server' } } })).statusCode).toBe(400);
+    const loc = await req('PATCH', '/projects/HM/agent-settings', { roles: { consultant: { runLocation: 'local' } } });
+    expect(loc.json().roles.consultant.runLocation).toBe('local');
+    expect(loc.json().roles.orchestrator.runLocation).toBe('local');
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { maxTurns: 0 } } })).statusCode).toBe(400);
+  });
+
   it('lists active runs with ticket, machine and why queued ones wait', async () => {
     const board = app.get(BoardService);
     const second = await board.createTicket('HM', { title: 'Zweites' });
