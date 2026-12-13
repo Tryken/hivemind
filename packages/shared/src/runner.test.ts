@@ -481,12 +481,31 @@ describe('RunManager', () => {
       }
     });
 
-    it('stays out of the way while a run is active', async () => {
-      const usage = vi.fn(async () => ({}));
-      const { mgr } = idle(usage);
+    it('polls during runs at most every 5 minutes and logs failures (HIVE-79)', async () => {
+      const usage = vi.fn(async () => ({ rate_limits: { seven_day: { utilization: 7, resets_at: 1_700_500_000 } } }));
+      const close = vi.fn();
+      const sdk = {
+        tool: () => ({}),
+        createSdkMcpServer: () => ({}),
+        query: () => Object.assign((async function* () {})(), { close, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usage }),
+      };
+      let t = 1_000_000;
+      const log = vi.fn();
+      const mgr = new RunManager({ sdk: async () => sdk as never, request: vi.fn(async () => ({ ok: true })), ensureWorktree: vi.fn(), readFile: vi.fn(), now: () => t, log });
       (mgr as unknown as { active: Map<string, object> }).active.set('r', {});
-      expect(await mgr.pollUsage()).toBeNull();
-      expect(usage).not.toHaveBeenCalled();
+      expect(await mgr.pollUsage()).not.toBeNull();
+      t += 60_000;
+      expect(await mgr.pollUsage()).toBeNull(); // throttled
+      expect(usage).toHaveBeenCalledTimes(1);
+      t += 5 * 60_000;
+      expect(await mgr.pollUsage()).not.toBeNull();
+      expect(usage).toHaveBeenCalledTimes(2);
+
+      const bad = idle(undefined);
+      const mgr2 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: vi.fn(), ensureWorktree: vi.fn(), readFile: vi.fn(), log });
+      expect(await mgr2.pollUsage()).toBeNull();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Usage-Abfrage fehlgeschlagen'));
+      expect(bad.request).not.toHaveBeenCalled();
     });
   });
 
