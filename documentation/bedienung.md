@@ -119,6 +119,8 @@ Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Proj
 - **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole. Ist der Wissensgraph (Neo4j) nicht erreichbar, steht dort „Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung.“ mit der Schaltfläche „Erneut versuchen“. Die genaue Ursache (HTTP-Status oder Cypher-Meldung, nie das Passwort) steht im Server-Log. Der Server startet auch ohne Neo4j und richtet das Schema beim nächsten Zugriff ein.
 - **Tickets:** ein Eintrag je erledigtem Ticket mit Link zum Ticket. Sobald ein Ticket nach „Fertig“ wechselt, setzt der Server den Eintrag ohne KI aus Titel, Ziel, abgehakten Kriterien, dem letzten Entwickler- und Reviewer-Kommentar, betroffenen Dateien und F-IDs zusammen. Wechselt das Ticket erneut, wird derselbe Eintrag aktualisiert.
 
+**Markdown:** Projektdokument und Ticket-Beschreibungen zeigen GFM-Tabellen, Mermaid-Diagramme (```` ```mermaid ````, die Bibliothek wird erst geladen, wenn ein Block vorkommt), Bilder aus Anhängen (`![Beschreibung](attachment:HIVE-1/<id>)`, die Beschreibung erscheint als Bildunterschrift; externe Bilder werden nicht geladen) und Ticket-Keys als Links. Verweise auf Entscheidungen oder Doku-Einträge sind noch keine Links, dafür gibt es keine eigene Seite.
+
 Beim Laden siehst du Platzhalter, ohne Inhalt einen Hinweis, bei Fehlern die Meldung mit **Erneut versuchen**.
 
 > **Hinweis:** Die Suche ist vorerst ein Platzhalter. Sie liefert noch keine Treffer und zeigt dazu einen Hinweis. Sie wird angebunden, sobald der Wissensgraph mit lokalen Embeddings fertig ist (F-21).
