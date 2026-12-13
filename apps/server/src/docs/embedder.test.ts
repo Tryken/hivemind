@@ -34,6 +34,13 @@ describe('NeuralEmbedder', () => {
     expect(await e.isNeural()).toBe(false);
   });
 
+  it('falls back with a warning when loading hangs', async () => {
+    const warn = vi.fn();
+    const e = new NeuralEmbedder(() => new Promise(() => undefined), warn, 20);
+    expect(await e.embed('t')).toEqual(new HashEmbedder().embed('t'));
+    expect(warn.mock.calls[0]![0]).toContain('Fallback');
+  });
+
   it('stringifies non-Error load failures', async () => {
     const warn = vi.fn();
     await new NeuralEmbedder(() => Promise.reject('x'), warn).embed('t');

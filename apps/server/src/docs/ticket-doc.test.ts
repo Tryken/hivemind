@@ -121,6 +121,19 @@ describe('TicketDocService', () => {
     board.ticketDocSource.mockResolvedValue(null);
     expect(await svc.rebuild('p')).toBe(0);
   });
+
+  it('rebuild reports the total before the first ticket', async () => {
+    const { svc } = make();
+    const progress = vi.fn();
+    await svc.rebuild('p', progress);
+    expect(progress).toHaveBeenNthCalledWith(1, 0, 2);
+  });
+
+  it('rebuild fails with a reason when a step hangs', async () => {
+    const { svc, board } = make();
+    board.ticketDocSource.mockReturnValue(new Promise(() => undefined));
+    await expect(svc.rebuild('p', undefined, 20)).rejects.toThrow('Zeitüberschreitung');
+  });
 });
 
 describe('DocsRebuildService', () => {
