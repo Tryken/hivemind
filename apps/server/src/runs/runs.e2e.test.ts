@@ -12,11 +12,12 @@ import {
 } from '@ab/shared';
 import { createTestApp, signIn } from '../test-utils';
 import { QueueService } from './queue.service';
+import { RunsService } from './runs.service';
 import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
 import { eq } from 'drizzle-orm';
 import { DB, type Db } from '../db/db';
-import { runActivity } from '../db/schema';
+import { agentRuns, comments, runActivity } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 
 const token = MACHINE_TOKEN_PREFIX + 'r'.repeat(43);
@@ -581,5 +582,65 @@ describe('agent runs, queue and board tools', () => {
     const none = (await req('POST', '/projects/HM/tickets', { title: 'Offen', columnId: col('Bereit').id })).json();
     await until(async () => (await runs(none.key)).length === 1, 'run without points');
     expect((await runs(none.key))[0]!.model).toBe('sonnet');
+  });
+
+  it('HIVE-81: a normal answer and a "Nur dieses Mal" approval both start the next run', async () => {
+    const ask = async (key: string, runId: string, permission: boolean) => {
+      expect(
+        (
+          await machine.call(permission ? 'board.request_permission' : 'board.ask_user', {
+            runId,
+            ...(permission
+              ? { command: 'pnpm --filter @ab/web add mermaid', reason: 'Diagramme' }
+              : {
+                  title: 'Frage?',
+                  questions: [{ id: 'a', type: 'single', label: 'Q', options: [{ value: 'x', label: 'X' }] }],
+                }),
+          })
+        ).ok,
+      ).toBe(true);
+      await finish(runId, 'waiting');
+      return (await detail(key)).comments.find((c) => c.question && !c.answers)!;
+    };
+    for (const permission of [false, true]) {
+      const t = (await req('POST', '/projects/HM/tickets', { title: `Antwort ${permission}`, columnId: col('Bereit').id })).json();
+      await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'developer running');
+      const first = (await runs(t.key))[0]!;
+      const q = await ask(t.key, first.id, permission);
+      const before = machine.starts.length;
+      const answers = permission ? { decision: 'once' } : { a: 'x' };
+      expect((await req('POST', `/tickets/${t.key}/comments/${q.id}/answers`, { answers })).statusCode).toBe(201);
+      await until(() => machine.starts.length === before + 1, 'run continues after the answer');
+      expect((await runs(t.key))[0]!.status).toBe('running');
+    }
+  });
+
+  it('HIVE-81: the watchdog requeues a waiting run without an open question', async () => {
+    // free the slots held by runs of earlier tests
+    for (const r of await app.get<Db>(DB).select().from(agentRuns).where(eq(agentRuns.status, 'running'))) await finish(r.id, 'done');
+    await req('PATCH', '/projects/HM', { maxParallelAgents: 8, paused: false });
+    const t = (await req('POST', '/projects/HM/tickets', { title: 'Verwaist', columnId: col('Bereit').id })).json();
+    await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'developer running');
+    const run = (await runs(t.key))[0]!;
+    await finish(run.id, 'waiting');
+    expect((await runs(t.key))[0]!.status).toBe('waiting');
+    const queue = app.get(QueueService);
+    const before = machine.starts.length;
+    const db = app.get<Db>(DB);
+    const base = { ticketId: run.ticketId!, authorRole: 'developer' as const, authorName: 'x', body: 'Frage', question: { title: 'F', questions: [] } };
+    // a budget stop answered by the user waits on purpose: never requeued
+    const [budget] = await db.insert(comments).values({ ...base, answers: { budget_decision: 'abort' } }).returning();
+    expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(0);
+    await db.delete(comments).where(eq(comments.id, budget!.id));
+    // no answered question at all: not requeued either
+    expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(0);
+    await db.insert(comments).values({ ...base, answers: { a: 'x' } });
+    expect(await app.get(RunsService).requeueStalledWaiting(60_000)).toHaveLength(0);
+    expect(await app.get(RunsService).requeueStalledWaiting(0)).toHaveLength(1);
+    await queue.tick();
+    await until(() => machine.starts.length === before + 1, 'run restarted');
+    const latest = (await runs(t.key))[0]!;
+    const log = await app.get<Db>(DB).select().from(runActivity).where(eq(runActivity.runId, latest.id));
+    expect(log.some((l) => l.tool === 'watchdog')).toBe(true);
   });
 });

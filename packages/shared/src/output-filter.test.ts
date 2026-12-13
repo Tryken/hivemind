@@ -3,7 +3,31 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FILTER_SCRIPT, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
+import { echoCommand, FILTER_SCRIPT, isInstallCommand, isNoisy, isPlainInstall, serializeTurbo, wrapCommand } from './output-filter';
+
+describe('install helpers (HIVE-82)', () => {
+  it('detects install commands without shell operators', () => {
+    for (const c of ['pnpm install', 'pnpm i', 'pnpm add zod', 'pnpm --filter @ab/web add x', 'pnpm install --filter @ab/shared...'])
+      expect(isInstallCommand(c), c).toBe(true);
+    for (const c of ['pnpm test', 'pnpm install && pnpm test', 'echo pnpm install', 'pnpm install | cat']) expect(isInstallCommand(c), c).toBe(false);
+  });
+
+  it('knows plain installs', () => {
+    expect(isPlainInstall('pnpm install --frozen-lockfile')).toBe(true);
+    expect(isPlainInstall('pnpm i --filter @ab/shared...')).toBe(true);
+    expect(isPlainInstall('pnpm -F x install')).toBe(true);
+    expect(isPlainInstall('pnpm add zod')).toBe(false);
+    expect(isPlainInstall('pnpm install zod')).toBe(false);
+    expect(isPlainInstall('pnpm install --no-frozen-lockfile')).toBe(false);
+    expect(isPlainInstall('npm install')).toBe(false);
+  });
+
+  it('echoCommand prints the text and exits with the code', () => {
+    const out = spawnSync(echoCommand('Grüße', 3), { shell: true, encoding: 'utf8' });
+    expect(out.stdout.trim()).toBe('Grüße');
+    expect(out.status).toBe(3);
+  });
+});
 
 const script = join(mkdtempSync(join(tmpdir(), 'hm-filter-')), 'filter.cjs');
 writeFileSync(script, FILTER_SCRIPT);
