@@ -165,6 +165,26 @@ export async function linkModules(cache: string, wt: string, dirs: string[], fs:
 
 const isInsideNm = (p: string) => p.split(/[\\/]/).includes('node_modules');
 
+/**
+ * Direct dependencies (dependencies + devDependencies) of each workspace folder that do not resolve in its
+ * node_modules. A matching lockfile hash says nothing about a half-linked or emptied folder; this does.
+ */
+export function missingDeps(wt: string, dirs: string[], fs: Fs = realFs): string[] {
+  const missing: string[] = [];
+  for (const d of dirs) {
+    let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    try {
+      pkg = JSON.parse(fs.read(join(wt, d, 'package.json')) ?? '{}');
+    } catch {
+      continue;
+    }
+    for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
+      if (!fs.exists(join(wt, d, 'node_modules', name, 'package.json'))) missing.push(`${d || '.'}:${name}`);
+    }
+  }
+  return missing;
+}
+
 /** Removes the linked node_modules again (links only, never the cache content). */
 export async function unlinkModules(wt: string, dirs: string[], fs: Fs = realFs): Promise<void> {
   for (const d of dirs) await fs.rm(join(wt, d, 'node_modules'));
@@ -247,13 +267,15 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
   const local = () =>
     installDeps(o.dir, o.run, fs.exists, o.platform, note, { read: fs.read, write: fs.write }, o.signal, o.timeoutMs);
   try {
-    if (fs.read(marker)?.trim() === key) return null; // already linked for this lockfile
     const dirs = await workspaceDirs(o.dir, o.git);
+    if (fs.read(marker)?.trim() === key && !missingDeps(o.dir, dirs, fs).length) return null; // linked and complete
     if (fs.exists(marker)) await unlinkModules(o.dir, dirs, fs); // stale links: never install through them
     const root = dirname(o.dir);
     const cache = cacheDir(root, key);
     const link = async () => {
       await linkModules(cache, o.dir, dirs, fs);
+      const missing = missingDeps(o.dir, dirs, fs);
+      if (missing.length) throw new Error(`fehlende Pakete: ${missing.slice(0, 5).join(', ')}`);
       fs.write(marker, key);
       const stored = fs.read(join(cache, 'node_modules', '.hm-lock-hash'));
       if (stored) fs.write(join(o.dir, 'node_modules', '.hm-lock-hash'), stored);
@@ -321,7 +343,8 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
     isPlainInstall(o.command) &&
     fs.exists(join(o.dir, 'node_modules', '.modules.yaml')) &&
     fs.exists(join(o.dir, 'node_modules', '.bin')) &&
-    fs.read(join(o.dir, HASH_FILE))?.trim() === sha
+    fs.read(join(o.dir, HASH_FILE))?.trim() === sha &&
+    !missingDeps(o.dir, await workspaceDirs(o.dir, o.git), fs).length
   ) {
     const text = 'Abhängigkeiten sind bereits installiert, Lockfile unverändert (kein Install nötig)';
     note(text);
