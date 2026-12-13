@@ -1,7 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   cpSync,
   existsSync,
+  renameSync,
+  rm as rmAsync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -12,7 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, parse, relative, resolve } from 'node:path';
 import { isPlainInstall } from '@ab/shared/runner';
 import { exec, ExecTimeout, HASH_FILE, INSTALL_TIMEOUT_MS, installDeps, withInstallLock, type Exec } from './deps';
 import type { Git } from './git';
@@ -48,6 +50,26 @@ export interface Fs {
 }
 
 /* v8 ignore start -- thin OS adapter */
+const RM_RETRY = { recursive: true, force: true, maxRetries: 10, retryDelay: 300 } as const;
+
+/**
+ * Windows: a virus scanner or indexer often still holds files in a big node_modules, so a plain rmSync fails with
+ * ENOTEMPTY/EBUSY/EPERM. Move the folder out of the way first (same drive, instant) and delete it in the
+ * background; if the move fails, delete in place with retries.
+ */
+function removeDir(p: string): void {
+  if (!existsSync(p)) return;
+  const trash = join(parse(resolve(p)).root, '.hm-trash', randomUUID());
+  try {
+    mkdirSync(dirname(trash), { recursive: true });
+    renameSync(p, trash);
+  } catch {
+    rmSync(p, RM_RETRY);
+    return;
+  }
+  rmAsync(trash, RM_RETRY, () => undefined);
+}
+
 export const realFs: Fs = {
   exists: existsSync,
   read: (p) => {
@@ -62,7 +84,7 @@ export const realFs: Fs = {
     writeFileSync(p, d);
   },
   mkdir: (p) => void mkdirSync(p, { recursive: true }),
-  rm: (p) => rmSync(p, { recursive: true, force: true }),
+  rm: (p) => removeDir(p),
   copy: (a, b) => {
     mkdirSync(dirname(b), { recursive: true });
     cpSync(a, b);
