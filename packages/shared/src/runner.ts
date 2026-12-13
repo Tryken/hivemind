@@ -650,7 +650,10 @@ export class RunManager {
     await this.deps.request('agents.file', { runId: p.runId, ...file }, 10_000).catch(() => undefined);
     if (file.status === 'invalid') throw new Error(file.error ?? 'agents.yaml ist ungültig');
     const merged = resolveAgentConfig(file.config, p.projectConfig);
-    const config = merged[p.role];
+    const base = merged[p.role];
+    // HIVE-90: one-time approvals of the ticket are not part of the merge inputs, add them back
+    const once = (p.onceCommands ?? []).filter((c) => !base.commands.includes(c));
+    const config = once.length ? { ...base, commands: [...base.commands, ...once] } : base;
     return {
       ...p,
       config,

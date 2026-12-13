@@ -526,6 +526,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         model: run.model,
         commands: [...config[role].commands, ...onceCommands(detail.comments)],
       },
+      onceCommands: onceCommands(detail.comments),
       baseBranch: config.baseBranch,
       branch,
       repoPath,

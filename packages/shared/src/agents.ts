@@ -319,6 +319,8 @@ export const RunStartSchema = z.object({
   budget: z.number().int().positive().optional(),
   /** HIVE-38: raw project override. With it the app merges default < agents.yaml < project itself. */
   projectConfig: AgentConfigOverrideSchema.optional(),
+  /** HIVE-90: "Nur dieses Mal" commands of this ticket; they survive the agents.yaml merge of `config` */
+  onceCommands: z.array(z.string()).optional(),
   /** HIVE-38: system prompt without project rules, `{{BASE}}` not yet replaced (rebuilt after the merge) */
   systemPromptTemplate: z.string().optional(),
 });
