@@ -57,6 +57,11 @@ export class DocsViewService {
     }
   }
 
+  async toc(projectId: string, depth: number) {
+    await this.docs.ensureReady();
+    return this.docs.toc(projectId, depth);
+  }
+
   expand(projectId: string, id: string) {
     return this.docs.expand(projectId, id);
   }

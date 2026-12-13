@@ -1,6 +1,6 @@
 import { Controller, Get, HttpCode, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { DocsRebuildService } from './docs-rebuild.service';
-import { DocSearchQuerySchema, type DocDetail } from '@ab/shared';
+import { DocSearchQuerySchema, TocQuerySchema, type DocDetail } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { parseBody } from '../common/zod';
 import { DocsViewService } from './docs-view.service';
@@ -44,6 +44,13 @@ export class DocsController {
   async rebuildState(@Param('key') key: string) {
     const p = await this.board.projectSettings(key);
     return this.rebuilder.state(p.id);
+  }
+
+  /** HIVE-73: table of contents (topic tree) for the docs page. */
+  @Get('toc')
+  async toc(@Param('key') key: string, @Query() query: unknown) {
+    const p = await this.board.projectSettings(key);
+    return this.view.toc(p.id, parseBody(TocQuerySchema, query).depth);
   }
 
   @Get('search')

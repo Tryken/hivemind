@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DecisionsResult, DocDetail, DocsRebuildState, DocSearchResult, DocsProjectDoc, TicketDocsResult } from '@ab/shared';
+import type { DecisionsResult, DocDetail, DocsRebuildState, DocSearchResult, DocsProjectDoc, TicketDocsResult, TocResult } from '@ab/shared';
 import { api } from './client';
 
 export const docsKeys = {
@@ -26,7 +26,10 @@ export const docsApi = {
 export const useProjectDoc = (project: string) =>
   useQuery({ queryKey: docsKeys.doc(project), queryFn: () => docsApi.doc(project) });
 
-export const useDecisions = (project: string) =>
+export const useToc = (project: string) =>
+  useQuery({ queryKey: ['docs', project, 'toc'] as const, queryFn: () => api<TocResult>(`${base(project)}/toc?depth=4`) });
+
+export const useDecisions =(project: string) =>
   useQuery({ queryKey: docsKeys.decisions(project), queryFn: () => docsApi.decisions(project) });
 
 export const useTicketDocs = (project: string) =>

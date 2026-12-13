@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { RichMarkdown } from '../components/RichMarkdown';
-import { BookOpen, Gavel, Search, Ticket } from 'lucide-react';
+import { BookOpen, ChevronRight, Gavel, ListTree, Search, Ticket } from 'lucide-react';
+import type { TopicNode } from '@ab/shared';
 import { ApiError } from '../api/client';
-import { useDecisions, useDocDetail, useDocSearch, useProjectDoc, useTicketDocs } from '../api/docs';
+import { useDecisions, useDocDetail, useDocSearch, useProjectDoc, useTicketDocs, useToc } from '../api/docs';
 import { Button, EmptyState, ErrorState, Input, Skeleton } from '../ui/components';
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
@@ -166,10 +167,86 @@ function Detail({ project, id }: { project: string; id: string }) {
   );
 }
 
-function SearchSection({ project }: { project: string }) {
+function TocItem({
+  node,
+  selected,
+  onSelect,
+}: {
+  node: TopicNode;
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (node.type === 'entry' || node.children.length === 0) {
+    return (
+      <li>
+        <button
+          type="button"
+          onClick={() => onSelect(node.id)}
+          aria-current={selected === node.id ? 'true' : undefined}
+          className="small flex w-full bg-transparent px-2 py-1 text-left hover:bg-surface-hover"
+        >
+          {node.title}
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="small flex w-full items-center gap-1 bg-transparent px-2 py-1 text-left font-medium hover:bg-surface-hover"
+      >
+        <ChevronRight size={14} className={`transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
+        <span className="flex-1">{node.title}</span>
+        <span className="caption text-ink-muted" aria-label={`${node.count} Einträge`}>
+          {node.count}
+        </span>
+      </button>
+      {open && (
+        <ul className="m-0 ml-3 list-none border-l border-line p-0">
+          {node.children.map((c) => (
+            <TocItem key={c.id} node={c} selected={selected} onSelect={onSelect} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function TocSection({ project, selected, onSelect }: { project: string; selected: string | null; onSelect: (id: string) => void }) {
+  const q = useToc(project);
+  return (
+    <nav aria-label="Inhaltsverzeichnis" className="rounded-lg border border-line bg-surface">
+      <h2 className="heading m-0 flex items-center gap-2 border-b border-line px-4 py-3">
+        <ListTree size={16} /> Inhalt
+      </h2>
+      {q.isPending ? (
+        <Loading label="Inhaltsverzeichnis lädt" />
+      ) : q.isError ? (
+        <ErrorState message={message(q.error)} onRetry={() => void q.refetch()} />
+      ) : q.data.topics.length === 0 ? (
+        <EmptyState
+          icon={<ListTree size={18} />}
+          title="Noch kein Inhaltsverzeichnis"
+          description="Sobald Dokumentation indexiert ist, erscheinen hier die Themen."
+        />
+      ) : (
+        <ul className="m-0 list-none p-2">
+          {q.data.topics.map((t) => (
+            <TocItem key={t.id} node={t} selected={selected} onSelect={onSelect} />
+          ))}
+        </ul>
+      )}
+    </nav>
+  );
+}
+
+function SearchSection({ project, selected, setSelected }: { project: string; selected: string | null; setSelected: (id: string | null) => void }) {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
   const search = useDocSearch(project, query);
 
   const submit = (e: FormEvent) => {
@@ -217,6 +294,11 @@ function SearchSection({ project }: { project: string }) {
                     className="flex w-full flex-col gap-1 bg-transparent px-4 py-3 text-left hover:bg-surface-hover"
                   >
                     <span className="font-medium">{h.title}</span>
+                    {h.path && h.path.length > 0 && (
+                      <span className="caption text-ink-muted" aria-label="Themenpfad">
+                        {h.path.join(' › ')}
+                      </span>
+                    )}
                     <span className="small text-ink-muted">{h.summary}</span>
                   </button>
                 </li>
@@ -225,20 +307,30 @@ function SearchSection({ project }: { project: string }) {
           )}
         </>
       )}
-      {selected && <Detail project={project} id={selected} />}
     </Section>
   );
 }
 
 export function DocsPage() {
   const { projectKey = '' } = useParams();
+  const [selected, setSelected] = useState<string | null>(null);
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4 p-6">
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-6">
       <h1 className="heading m-0">Docs</h1>
-      <SearchSection project={projectKey} />
-      <ProjectDocSection project={projectKey} />
-      <DecisionsSection project={projectKey} />
-      <TicketDocsSection project={projectKey} />
+      <SearchSection project={projectKey} selected={selected} setSelected={setSelected} />
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[280px_1fr]">
+        <TocSection project={projectKey} selected={selected} onSelect={setSelected} />
+        <div className="flex min-w-0 flex-col gap-4">
+          {selected && (
+            <Section title="Eintrag" icon={<BookOpen size={16} />}>
+              <Detail project={projectKey} id={selected} />
+            </Section>
+          )}
+          <ProjectDocSection project={projectKey} />
+          <DecisionsSection project={projectKey} />
+          <TicketDocsSection project={projectKey} />
+        </div>
+      </div>
     </div>
   );
 }
