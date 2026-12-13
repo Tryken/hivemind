@@ -516,8 +516,10 @@ describe('MCP connector (OAuth + tools)', () => {
     await call('mark_notifications_read');
     expect(await call('list_notifications', { unreadOnly: true })).toEqual([]);
 
-    const docs = app.get(DocsService) as unknown as { search: unknown; expand: unknown };
-    docs.search = async () => [{ id: 'd1', title: 'Entscheidung', score: 0.9 }];
+    const docs = app.get(DocsService) as unknown as { search: unknown; expand: unknown; toc: unknown };
+    docs.toc = async (_p: string, depth?: number) => ({ depth: depth ?? 2, topics: [] });
+    expect(await call('doc_toc', { project: 'COZY', depth: 3 })).toMatchObject({ depth: 3 });
+    docs.search =async () => [{ id: 'd1', title: 'Entscheidung', score: 0.9 }];
     docs.expand = async (_p: string, id: string) => (id === 'd1' ? { node: { id: 'd1' }, related: [] } : null);
     expect(await call('search_docs', { project: 'COZY', query: 'Login' })).toEqual([expect.objectContaining({ id: 'd1' })]);
     expect(await call('expand_doc', { project: 'COZY', id: 'd1' })).toMatchObject({ node: { id: 'd1' } });

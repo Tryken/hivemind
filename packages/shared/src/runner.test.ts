@@ -816,6 +816,7 @@ describe('RunManager orchestrator', () => {
       'board.stop_agent',
       'docs.search',
       'docs.expand',
+      'docs.toc',
     ]);
   });
 
