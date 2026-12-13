@@ -940,7 +940,17 @@ export class BoardService implements OnModuleInit {
     await this.clearSystemTags(key);
     if (question.returnColumnId && !aborted) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));
-      if (col) await this.moveTicket(key, { columnId: col.id, position: 0 });
+      if (col && col.id !== ticket.columnId) await this.moveTicket(key, { columnId: col.id, position: 0 });
+    }
+    // HIVE-81: a ticket that did not change column (no wait column, or the return column is the current one)
+    // fires no `ticket.entered`; send it so the run continues with the answer in its context
+    if (!aborted) {
+      const { ticket: now } = await this.ticketByKey(key);
+      if (now.columnId === ticket.columnId)
+        this.events.emit({
+          name: 'ticket.entered',
+          data: { ticketId: ticket.id, projectId: ticket.projectId, columnId: now.columnId },
+        });
     }
     return toComment(updated!);
   }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ExecTimeout } from './deps';
-import { runAgentInstall, buildCache, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
+import { runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
 
 /** in-memory file system: files map path → content, dirs set, links map path → target */
 function memFs() {
@@ -94,18 +94,19 @@ describe('setupDeps', () => {
     expect(s.note).not.toHaveBeenCalled();
   });
 
-  it('installs locally when the lockfile differs from base and never writes the cache', async () => {
+  it('builds a separate cache when the lockfile differs from base', async () => {
     const s = setup('CHANGED', 'LOCK');
-    await setupDeps(s.opts);
-    expect(s.note).toHaveBeenCalledWith('Lokale Installation (Lockfile geändert)');
-    expect(s.m.dirs.has(join(s.root, '_deps'))).toBe(false);
-    expect(s.run.mock.calls[0]![2].cwd).toBe(s.dir);
+    expect(await setupDeps(s.opts)).toBeNull();
+    const key = cacheKey('CHANGED', ...KEY_ARGS);
+    expect(s.run.mock.calls[0]![2].cwd).toBe(cacheDir(s.root, key));
+    expect((s.run.mock.calls[0]![2] as { timeoutMs?: number }).timeoutMs).toBe(CACHE_TIMEOUT_MS);
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(key);
   });
 
-  it('installs locally when the base lock is unknown', async () => {
+  it('builds the cache when the base lock is unknown', async () => {
     const s = setup('LOCK', null);
     await setupDeps(s.opts);
-    expect(s.note).toHaveBeenCalledWith('Lokale Installation (Lockfile geändert)');
+    expect(s.run.mock.calls[0]![2].cwd).toBe(cacheDir(s.root, cacheKey('LOCK', ...KEY_ARGS)));
   });
 
   it('skips without lockfile', async () => {
@@ -120,8 +121,8 @@ describe('setupDeps', () => {
     s.m.files.set(join(s.dir, 'node_modules', '.hm-linked'), 'oldkey');
     s.m.links.set(join(s.dir, 'node_modules', '.pnpm'), join(s.root, '_deps', 'oldkey'));
     await setupDeps(s.opts);
-    expect(s.m.links.size).toBe(0);
-    expect(s.m.files.has(join(s.dir, 'node_modules', '.hm-linked'))).toBe(false);
+    expect([...s.m.links.values()].some((t) => t.includes('oldkey'))).toBe(false);
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(cacheKey('NEW', ...KEY_ARGS));
   });
 
   it('falls back to a local install when linking throws', async () => {
@@ -160,7 +161,7 @@ describe('buildCache', () => {
 });
 
 describe('linkModules', () => {
-  it('points workspace links into the worktree and keeps scoped folders real', () => {
+  it('points workspace links into the worktree and keeps scoped folders real', async () => {
     const m = memFs();
     const cache = resolve('/c');
     const wt = resolve('/w');
@@ -170,7 +171,7 @@ describe('linkModules', () => {
     m.dirs.add(join(cache, 'apps/web/node_modules/@types'));
     m.dirs.add(join(cache, 'apps/web/node_modules/@types/node'));
     m.files.set(join(cache, 'apps/web/node_modules/.modules.yaml'), 'y');
-    linkModules(cache, wt, ['apps/web'], m.fs);
+    await linkModules(cache, wt, ['apps/web'], m.fs);
     expect(m.links.get(join(wt, 'apps/web/node_modules/@ab/shared'))).toBe(join(wt, 'packages/shared'));
     expect(m.links.get(join(wt, 'apps/web/node_modules/@types/node'))).toBe(join(cache, 'apps/web/node_modules/@types/node'));
     expect(m.files.get(join(wt, 'apps/web/node_modules/.modules.yaml'))).toBe('y');
@@ -178,7 +179,7 @@ describe('linkModules', () => {
 });
 
 describe('cleanupCaches', () => {
-  it('keeps referenced and the two newest caches', () => {
+  it('keeps referenced and the two newest caches', async () => {
     const m = memFs();
     const root = resolve('/wt');
     for (const [k, t] of [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5]] as const) {
@@ -187,7 +188,7 @@ describe('cleanupCaches', () => {
     }
     m.files.set(join(root, 'HIVE-1', 'node_modules', '.hm-linked'), 'a');
     m.dirs.add(join(root, 'HIVE-1'));
-    expect(cleanupCaches(root, m.fs).sort()).toEqual(['b', 'c']);
+    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['b', 'c']);
   });
 });
 

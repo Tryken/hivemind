@@ -88,7 +88,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.unsubscribe = this.events.subscribe((e) => void this.onEvent(e));
-    this.timer = setInterval(() => void this.tick(), 10_000);
+    this.timer = setInterval(() => void this.watchdog().then(() => this.tick()), 10_000);
     this.timer.unref?.();
   }
 
@@ -318,6 +318,16 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     this.pausedForUpdate = false;
     await this.publishState();
     await this.tick();
+  }
+
+  /** HIVE-81: re-queues runs stuck on `waiting` without an open question (never throws). */
+  async watchdog(): Promise<void> {
+    try {
+      const requeued = await this.runs.requeueStalledWaiting();
+      for (const r of requeued) this.log.warn(`Lauf ${r.id} stand auf „wartet“ ohne Rückfrage, neu eingereiht`);
+    } catch (err) {
+      this.log.error(`Watchdog fehlgeschlagen: ${(err as Error).message}`);
+    }
   }
 
   /** Runs one scheduling pass; concurrent calls are folded into one follow-up pass. */

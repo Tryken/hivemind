@@ -83,6 +83,12 @@ export class DocGraphRepository {
       `CREATE CONSTRAINT ${l.toLowerCase()}_uid IF NOT EXISTS FOR (n:${l}) REQUIRE n.uid IS UNIQUE`,
       `CREATE INDEX ${l.toLowerCase()}_project IF NOT EXISTS FOR (n:${l}) ON (n.projectId)`,
     ]);
+    // HIVE-72: cosine vector indexes (384 dims, multilingual-e5-small) for docs, tickets, decisions, features
+    for (const l of ['DocSection', 'Ticket', 'Decision', 'Feature'])
+      stmts.push(
+        `CREATE VECTOR INDEX ${l.toLowerCase()}_embedding IF NOT EXISTS FOR (n:${l}) ON (n.embedding) ` +
+          `OPTIONS {indexConfig: {\`vector.dimensions\`: 384, \`vector.similarity_function\`: 'cosine'}}`,
+      );
     for (const s of stmts) await this.graph.run(s, {});
   }
 
