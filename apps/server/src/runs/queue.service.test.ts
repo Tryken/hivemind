@@ -522,7 +522,10 @@ describe('QueueService edge cases', () => {
       await q.reportWindows({}); // no new note: kept
       expect((await q.state()).usageNote).toBe('Nutzung nicht abrufbar');
       expect(published).toHaveBeenCalledTimes(1); // unchanged: no publish
-      await q.reportWindows(week(10), 'ignored'); // windows clear it
+      // a run's rate_limit_event (utilization unknown) keeps the hint
+      await q.reportWindows({ five_hour: { utilization: null, resetsAt: 1 } });
+      expect((await q.state()).usageNote).toBe('Nutzung nicht abrufbar');
+      await q.reportWindows(week(10), 'ignored'); // known windows clear it
       expect((await q.state()).usageNote).toBeNull();
     });
 

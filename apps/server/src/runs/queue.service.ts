@@ -240,8 +240,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
   async reportWindows(next: RateWindows, note: string | null = null): Promise<void> {
-    // HIVE-87: windows clear the hint; a hint without windows sets it
-    const nextNote = Object.keys(next).length ? null : note ?? this.usageNote;
+    // HIVE-87: only a known utilization clears the hint (rate_limit_events from runs carry null); a hint sets it
+    const known = Object.values(next).some((w) => w?.utilization != null);
+    const nextNote = known ? null : note ?? this.usageNote;
     const noteChanged = nextNote !== this.usageNote;
     this.usageNote = nextNote;
     const merged: RateWindows = { ...this.windows };
