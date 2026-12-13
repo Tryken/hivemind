@@ -110,6 +110,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'pnpm test:cov',
       'pnpm db:generate',
       'pnpm exec playwright',
+      'pnpm verify',
     ],
     autoMerge: false,
   },
@@ -122,6 +123,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     maxTokensPerTicket: 500_000,
     commands: [
       'pnpm verify',
+      'pnpm install --filter',
       'pnpm test',
       'pnpm test:cov',
       'pnpm lint',

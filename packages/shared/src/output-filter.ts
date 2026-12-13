@@ -10,6 +10,34 @@ export const NOISY_COMMAND =
 
 export const isNoisy = (command: string): boolean => NOISY_COMMAND.test(command.trim());
 
+/** HIVE-82: `pnpm install|i|add ...` (single command, no shell operators); these run through the app's install lock */
+export const isInstallCommand = (command: string): boolean =>
+  /^pnpm\s+(?:(?:-r|--recursive|-w|--workspace-root|--filter\s+\S+|-F\s+\S+)\s+)*(?:install|i|add)(?:\s|$)/.test(command.trim()) &&
+  !/[;&|<>`$()]/.test(command);
+
+/** HIVE-82: install without new packages and without lockfile changes (a no-op when the lockfile is unchanged) */
+export function isPlainInstall(command: string): boolean {
+  const tokens = command.trim().split(/\s+/);
+  if (tokens[0] !== 'pnpm') return false;
+  let verb = '';
+  let skip = false;
+  for (const x of tokens.slice(1)) {
+    if (skip) skip = false;
+    else if (x === '--filter' || x === '-F') skip = true;
+    else if (x === '--no-frozen-lockfile' || x === '--fix-lockfile' || x === '--lockfile-only') return false;
+    else if (x.startsWith('-')) continue;
+    else if (!verb) verb = x;
+    else return false;
+  }
+  return verb === 'install' || verb === 'i';
+}
+
+/** Command that only prints `text` and exits with `code` (replaces a command the app ran itself). */
+export function echoCommand(text: string, code = 0): string {
+  const b64 = Buffer.from(text, 'utf8').toString('base64');
+  return `node -e "process.stdout.write(Buffer.from('${b64}','base64').toString()+'\\n');process.exit(${code})"`;
+}
+
 /** Root scripts that fan out over every package through turbo (no --filter). */
 const TURBO_ROOT = /^pnpm\s+(?:run\s+)?(?:test(?::\w+)?|typecheck|build)(?:\s|$)/;
 
