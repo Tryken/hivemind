@@ -44,6 +44,9 @@ import {
   openBlockers,
   parseTicketKey,
   type TicketBlocker,
+  type TicketUsage,
+  ticketBranch,
+  ticketTokenBudget,
   ticketKey,
   type Board,
   type Column,
@@ -585,6 +588,7 @@ export class BoardService implements OnModuleInit {
       if (parent) parentKey = ticketKey(project.key, parent.number);
     }
     return {
+      usage: await this.usageOf(ticket, project),
       ticket: (await this.withBlockers([toTicket(ticket, project.key, await this.countComments(ticket.id))]))[0]!,
       comments: list.map(toComment),
       attachments: files.map(toAttachment),
@@ -596,6 +600,30 @@ export class BoardService implements OnModuleInit {
         storyPoints: k.t.storyPoints as Ticket['storyPoints'],
       })),
       parentKey,
+    };
+  }
+
+  /** HIVE-89: token use of all runs of the ticket, its budget (HIVE-25), latest agent and work branch. */
+  private async usageOf(ticket: TicketRow, project: ProjectRow): Promise<TicketUsage> {
+    const runs = await this.db
+      .select({ role: agentRuns.role, status: agentRuns.status, inT: agentRuns.inputTokens, outT: agentRuns.outputTokens })
+      .from(agentRuns)
+      .where(eq(agentRuns.ticketId, ticket.id))
+      .orderBy(desc(agentRuns.createdAt));
+    const latest = runs[0];
+    const role: string = ticket.assignedRole ?? latest?.role ?? 'developer';
+    const config = mergeAgentConfig(DEFAULT_AGENT_CONFIG, project.agentConfig) as unknown as Record<
+      string,
+      { maxTokensPerTicket?: number } | undefined
+    >;
+    const maxTokens = config[role]?.maxTokensPerTicket ?? 0;
+    const worked = runs.some((r) => r.role === 'developer' || r.role === 'designer');
+    return {
+      tokensUsed: runs.reduce((s, r) => s + r.inT + r.outT, 0),
+      tokenBudget: ticketTokenBudget(maxTokens, ticket.storyPoints),
+      agentRole: latest?.role ?? null,
+      agentStatus: latest?.status ?? null,
+      branch: ticket.branch ?? (worked ? ticketBranch(ticketKey(project.key, ticket.number), ticket.title) : null),
     };
   }
 
