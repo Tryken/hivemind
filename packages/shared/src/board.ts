@@ -285,8 +285,23 @@ export const parseAttachmentRef = (text: string): AttachmentRef | null => {
 export const formatAttachmentRef = (ticketKey: string, id: string): string => `attachment:${ticketKey}/${id}`;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
+/** HIVE-89: token use of the ticket against its budget, plus the agent and branch of its latest work */
+export const TicketUsageSchema = z.object({
+  /** input + output tokens of all runs of the ticket */
+  tokensUsed: z.number().int().nonnegative(),
+  /** budget per ticket (HIVE-25); null = none set */
+  tokenBudget: z.number().int().nullable(),
+  /** role of the latest run; null = no run yet */
+  agentRole: AgentRoleSchema.nullable(),
+  agentStatus: z.string().nullable(),
+  /** work branch once a developer or designer run exists */
+  branch: z.string().nullable(),
+});
+export type TicketUsage = z.infer<typeof TicketUsageSchema>;
+
 export const TicketDetailSchema = z.object({
   ticket: TicketSchema,
+  usage: TicketUsageSchema.optional(),
   comments: z.array(CommentSchema),
   attachments: z.array(AttachmentSchema),
   /** HIVE-39: sub-tickets (empty for normal tickets) */

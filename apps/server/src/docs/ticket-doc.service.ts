@@ -4,6 +4,17 @@ import { BoardService } from '../board/board.service';
 import { EventsService } from '../events/events.service';
 import { DocsService } from './docs.service';
 
+export const STEP_TIMEOUT_MS = 2 * 60_000;
+
+/** HIVE-92: a hanging step (model, graph) must fail the rebuild with a reason instead of running forever. */
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Zeitüberschreitung (${Math.round(ms / 1000)} s): ${what}`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * HIVE-58: a ticket entering "Fertig" gets its doc node (id = ticket key, so repeated moves update it).
  * The merge run of the reviewer only refreshes the repo docs (local app), never the ticket node.
@@ -49,11 +60,24 @@ export class TicketDocService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Rebuild: all tickets in "Fertig" and the archive. `onProgress` is called after each ticket. */
-  async rebuild(projectId: string, onProgress?: (done: number, total: number) => void): Promise<number> {
-    const ids = await this.board.finishedTicketIds(projectId);
+  async rebuild(
+    projectId: string,
+    onProgress?: (done: number, total: number) => void,
+    stepTimeoutMs = STEP_TIMEOUT_MS,
+  ): Promise<number> {
+    const ids = await withTimeout(this.board.finishedTicketIds(projectId), stepTimeoutMs, 'Ticketliste lesen');
     let done = 0;
+    onProgress?.(0, ids.length);
     for (const id of ids) {
-      if (await this.syncTicket(id).catch(() => false)) done++;
+      const ok = await withTimeout(
+        this.syncTicket(id).catch((err: unknown) => {
+          this.log.warn(`Ticket ${id} nicht indexiert: ${err instanceof Error ? err.message : String(err)}`);
+          return false;
+        }),
+        stepTimeoutMs,
+        `Ticket ${id} indexieren`,
+      );
+      if (ok) done++;
       onProgress?.(done, ids.length);
       // give the event loop air: the embedder is synchronous
       await new Promise((r) => setImmediate(r));

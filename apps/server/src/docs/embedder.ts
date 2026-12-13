@@ -64,6 +64,7 @@ export class NeuralEmbedder implements Embedder {
   constructor(
     private readonly load: ExtractorLoader,
     private readonly warn: (msg: string) => void = (m) => console.warn(m),
+    private readonly loadTimeoutMs = 90_000,
   ) {}
 
   /** True when the neural model is in use (after the first embed call). */
@@ -72,10 +73,23 @@ export class NeuralEmbedder implements Embedder {
   }
 
   private get(): Promise<Extractor | null> {
-    this.extractor ??= this.load().catch((e: unknown) => {
-      this.warn(`Embedding-Modell nicht ladbar, Fallback auf HashEmbedder: ${e instanceof Error ? e.message : String(e)}`);
-      return null;
-    });
+    if (!this.extractor) {
+      const started = Date.now();
+      let timer: NodeJS.Timeout;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Laden nach ${this.loadTimeoutMs} ms abgebrochen`)), this.loadTimeoutMs);
+      });
+      this.extractor = Promise.race([this.load(), timeout])
+        .then((ex) => {
+          this.warn(`Embedding-Modell geladen in ${Date.now() - started} ms`);
+          return ex;
+        })
+        .catch((e: unknown) => {
+          this.warn(`Embedding-Modell nicht ladbar, Fallback auf HashEmbedder: ${e instanceof Error ? e.message : String(e)}`);
+          return null;
+        })
+        .finally(() => clearTimeout(timer));
+    }
     return this.extractor;
   }
 

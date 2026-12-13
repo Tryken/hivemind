@@ -473,6 +473,14 @@ describe('RunManager', () => {
       expect(close).toHaveBeenCalled();
     });
 
+    it('starts the usage query with the Claude executable of the app (claude.exe in app.asar cannot launch)', async () => {
+      const query = vi.fn(() => Object.assign((async function* () {})(), { close: vi.fn(), usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({}) }));
+      const sdk = { tool: () => ({}), createSdkMcpServer: () => ({}), query };
+      const mgr = new RunManager({ sdk: async () => sdk as never, request: vi.fn(), ensureWorktree: vi.fn(), readFile: vi.fn(), claudePath: () => 'C:\\x.asar.unpacked\\claude.exe' } as never);
+      await mgr.pollUsage();
+      expect((query.mock.calls[0] as unknown as [{ options: Record<string, unknown> }])[0].options).toEqual({ pathToClaudeCodeExecutable: 'C:\\x.asar.unpacked\\claude.exe' });
+    });
+
     it('reports no windows but the reason when the API is missing, empty or throws (HIVE-87)', async () => {
       const cases: [unknown, string][] = [
         [undefined, 'keine usage-Abfrage'],
