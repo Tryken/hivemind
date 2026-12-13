@@ -104,6 +104,16 @@ describe('docs view endpoints', () => {
     expect((await get('/search')).statusCode).toBe(400);
   });
 
+  it('serves the toc with a validated depth and 404 for unknown projects', async () => {
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockResolvedValue();
+    const spy = vi.spyOn(svc, 'toc').mockResolvedValue({ depth: 3, total: 0, topics: [] } as never);
+    expect((await get('/toc?depth=3')).json()).toMatchObject({ depth: 3, topics: [] });
+    expect(spy).toHaveBeenCalledWith(expect.any(String), 3);
+    expect((await get('/toc?depth=x')).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/projects/NOPE/docs/toc', cookies })).statusCode).toBe(404);
+  });
+
   it('lists decisions via the repository', async () => {
     const items = [{ id: 'dec:1', title: 'A', summary: 's', ticketKey: 'CBS-1', symbols: [] }];
     const svc = app.get(DocsService);

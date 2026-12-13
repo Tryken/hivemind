@@ -473,11 +473,16 @@ describe('RunManager', () => {
       expect(close).toHaveBeenCalled();
     });
 
-    it('reports nothing when the API is missing, empty or throws', async () => {
-      for (const usage of [undefined, async () => ({}), async () => Promise.reject(new Error('weg'))]) {
-        const { mgr, request } = idle(usage);
+    it('reports no windows but the reason when the API is missing, empty or throws (HIVE-87)', async () => {
+      const cases: [unknown, string][] = [
+        [undefined, 'keine usage-Abfrage'],
+        [async () => ({}), 'keine Fenster (rate_limits_available=undefined, Abo=unbekannt)'],
+        [async () => Promise.reject(new Error('weg')), 'Nutzung nicht abrufbar: weg'],
+      ];
+      for (const [usage, reason] of cases) {
+        const { mgr, request } = idle(usage as never);
         expect(await mgr.pollUsage()).toBeNull();
-        expect(request).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledWith('usage.report', { windows: {}, note: expect.stringContaining(reason) });
       }
     });
 
@@ -518,9 +523,14 @@ describe('RunManager', () => {
       expect(usage).toHaveBeenCalledTimes(2);
 
       const bad = idle(undefined);
-      const mgr2 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: vi.fn(), ensureWorktree: vi.fn(), readFile: vi.fn(), log });
+      const req2 = vi.fn();
+      const mgr2 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: req2, ensureWorktree: vi.fn(), readFile: vi.fn(), log });
       expect(await mgr2.pollUsage()).toBeNull();
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Usage-Abfrage fehlgeschlagen'));
+      // the reason reaches the server as a note (HIVE-87)
+      expect(req2).toHaveBeenCalledWith('usage.report', { windows: {}, note: expect.stringContaining('keine usage-Abfrage') });
+      const mgr3 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: vi.fn(async () => { throw new Error('offline'); }), ensureWorktree: vi.fn(), readFile: vi.fn(), log });
+      expect(await mgr3.pollUsage()).toBeNull();
       expect(bad.request).not.toHaveBeenCalled();
     });
   });

@@ -11,6 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('DocsPage', () => {
   it('shows skeletons while loading, then doc and decisions', async () => {
     mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({ depth: 4, total: 0, topics: [] }),
       'GET /projects/CBS/docs': () => ({ projectDoc: '# Titel\n\nText <script>alert(1)</script>' }),
       'GET /projects/CBS/docs/decisions': () => ({
         state: 'ok',
@@ -38,6 +39,7 @@ describe('DocsPage', () => {
   it('shows a German hint when the knowledge graph is unavailable, with retry', async () => {
     let down = true;
     mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({ depth: 4, total: 0, topics: [] }),
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
       'GET /projects/CBS/docs/decisions': () =>
         down ? { state: 'unavailable', items: [] } : { state: 'empty', items: [] },
@@ -49,8 +51,58 @@ describe('DocsPage', () => {
     expect(await screen.findByText('Noch keine Entscheidungen')).toBeTruthy();
   });
 
-  it('shows empty states', async () => {
+  it('shows the table of contents with counts, expands and selects an entry; search hits show their path', async () => {
     mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({
+        depth: 4,
+        total: 2,
+        topics: [
+          {
+            id: 't1',
+            type: 'topic',
+            title: 'Architektur',
+            count: 2,
+            children: [{ id: 'e1', type: 'entry', entryKind: 'Decision', title: 'Neo4j nutzen', count: 1, children: [] }],
+          },
+        ],
+      }),
+      'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/tickets': () => ({ state: 'empty', items: [] }),
+      'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
+      'GET /projects/CBS/docs/search.*': () => ({
+        stub: false,
+        hits: [{ id: 'e1', kind: 'Decision', title: 'Treffer', summary: 'S', score: 1, path: ['Architektur', 'Graph'] }],
+      }),
+      'GET /projects/CBS/docs/nodes/e1': () => ({
+        node: { id: 'e1', kind: 'Decision', title: 'Neo4j nutzen', summary: 's', text: 'Begründung', path: '' },
+        related: [],
+      }),
+    });
+    open();
+    const topic = await screen.findByRole('button', { name: /Architektur/ });
+    expect(topic.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByLabelText('2 Einträge')).toBeTruthy();
+    await userEvent.click(topic);
+    await userEvent.click(screen.getByRole('button', { name: 'Neo4j nutzen' }));
+    expect(await screen.findByText('Begründung')).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('Dokumentation durchsuchen'), 'x{enter}');
+    expect((await screen.findByLabelText('Themenpfad')).textContent).toBe('Architektur › Graph');
+  });
+
+  it('shows toc empty and error states', async () => {
+    mockApi({
+      'GET /projects/CBS/docs/toc.*': () => status(500, 'Toc kaputt'),
+      'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/tickets': () => ({ state: 'empty', items: [] }),
+      'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
+    });
+    open();
+    expect(await screen.findByText('Toc kaputt')).toBeTruthy();
+  });
+
+  it('shows empty states',async () => {
+    mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({ depth: 4, total: 0, topics: [] }),
       'GET /projects/CBS/docs': () => ({ projectDoc: '  ' }),
       'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
     });
@@ -62,6 +114,7 @@ describe('DocsPage', () => {
   it('shows error states with retry', async () => {
     let fail = true;
     mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({ depth: 4, total: 0, topics: [] }),
       'GET /projects/CBS/docs': () => (fail ? status(500, 'Kaputt') : { projectDoc: 'ok' }),
       'GET /projects/CBS/docs/decisions': () => status(500, 'Graph weg'),
     });
@@ -75,6 +128,7 @@ describe('DocsPage', () => {
 
   it('search stub: placeholder note and empty state, no fake hits', async () => {
     const calls = mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({ depth: 4, total: 0, topics: [] }),
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
       'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
       'GET /projects/CBS/docs/search.*': () => ({ hits: [], stub: true }),
@@ -90,6 +144,7 @@ describe('DocsPage', () => {
   it('search hits load details on selection; search errors can be retried', async () => {
     let failSearch = true;
     mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({ depth: 4, total: 0, topics: [] }),
       'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
       'GET /projects/CBS/docs/tickets': () => ({ state: 'empty', items: [] }),
       'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),

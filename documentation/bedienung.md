@@ -114,7 +114,9 @@ Gut zu wissen:
 
 Im Board öffnest du über **Docs** (oder per Strg+K) die Dokumentation des Projekts. Die Seite zeigt:
 
-- **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge.
+- **Inhalt:** Inhaltsverzeichnis der indexierten Dokumentation als aufklappbarer Baum mit Anzahl der Einträge je Thema. Ein Klick auf einen Eintrag lädt die Details. Ohne indexierte Dokumentation steht dort „Noch kein Inhaltsverzeichnis“.
+- **Suche:** Suchfeld mit Trefferliste. Ein Klick auf einen Treffer lädt die Details und verknüpfte Einträge. Solange die Suche nicht angebunden ist, weist die Seite darauf hin und liefert keine Treffer.
+- **Graph neu aufbauen:** In den Projekteinstellungen baut **Doku neu aufbauen** den Wissensgraph aus Repo-Doku und erledigten Tickets neu auf. Der Lauf ersetzt je Datei den alten Stand, ist also gefahrlos wiederholbar.
 - **Projektdokument:** der Markdown-Text aus den Projekteinstellungen. Rohes HTML wird nicht angezeigt.
 - **Entscheidungen:** Liste mit Verweis auf das Ticket und die betroffenen Code-Symbole. Ist der Wissensgraph (Neo4j) nicht erreichbar, steht dort „Der Wissensgraph ist gerade nicht erreichbar. Prüfe die Neo4j-Verbindung.“ mit der Schaltfläche „Erneut versuchen“. Die genaue Ursache (HTTP-Status oder Cypher-Meldung, nie das Passwort) steht im Server-Log. Der Server startet auch ohne Neo4j und richtet das Schema beim nächsten Zugriff ein.
 - **Tickets:** ein Eintrag je erledigtem Ticket mit Link zum Ticket. Sobald ein Ticket nach „Fertig“ wechselt, setzt der Server den Eintrag ohne KI aus Titel, Ziel, abgehakten Kriterien, dem letzten Entwickler- und Reviewer-Kommentar, betroffenen Dateien und F-IDs zusammen. Wechselt das Ticket erneut, wird derselbe Eintrag aktualisiert.
