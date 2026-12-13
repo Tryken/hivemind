@@ -606,7 +606,9 @@ export class RunManager {
     const sdk = await this.deps.sdk();
     // keeps the input open, no turn is ever started
     const idle = { [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<never>>(() => undefined) }) };
-    const q = sdk.query({ prompt: idle as unknown as string, options: {} }) as unknown as {
+    // same executable as the runs: inside the packaged app the SDK's default claude.exe sits in app.asar and cannot start
+    const options = this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {};
+    const q = sdk.query({ prompt: idle as unknown as string, options }) as unknown as {
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (o: { skipBehaviors: boolean }) => Promise<unknown>;
       close?: () => void;
     };
