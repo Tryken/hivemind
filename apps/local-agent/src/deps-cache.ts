@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdir, rename, rm as rmPromise } from 'node:fs/promises';
-import { dirname, join, parse, relative, resolve } from 'node:path';
+import { basename, dirname, join, parse, relative, resolve } from 'node:path';
 import { isPlainInstall } from '@ab/shared/runner';
 import { exec, ExecTimeout, HASH_FILE, INSTALL_TIMEOUT_MS, installDeps, withInstallLock, type Exec } from './deps';
 import type { Git } from './git';
@@ -30,6 +30,19 @@ export const cacheKey = (lock: string, pnpmVersion: string, nodeMajor: string): 
   createHash('sha256').update(`${lock}\0${pnpmVersion}\0${nodeMajor}`).digest('hex');
 
 export const cacheDir = (worktreeRoot: string, key: string): string => join(worktreeRoot, DEPS_DIR, key);
+const BROKEN = '.hm-broken';
+
+/**
+ * The cache folder in use for `key`: `<key>`, or `<key>.1`, `<key>.2` … once earlier ones were marked broken.
+ * A broken cache is never deleted in place (other worktrees or running tests may still use its files); the next
+ * generation is built next to it and cleanupCaches removes the old one once nothing links to it.
+ */
+export function currentCache(worktreeRoot: string, key: string, fs: Fs = realFs): string {
+  for (let n = 0; ; n++) {
+    const dir = cacheDir(worktreeRoot, n ? `${key}.${n}` : key);
+    if (!fs.exists(join(dir, BROKEN))) return dir;
+  }
+}
 
 /** file system access, injectable for tests */
 export interface Fs {
@@ -205,15 +218,15 @@ export interface SetupOptions {
   timeoutMs?: number;
 }
 
-/** one install per key, parallel runs with the same hash wait for it */
+/** one install per cache folder, parallel runs with the same lockfile wait for it */
 const building = new Map<string, Promise<string | null>>();
 
 /** Builds the cache folder for `key` from the tracked files of `dir`. Returns an error text or null. */
 export function buildCache(o: SetupOptions, key: string): Promise<string | null> {
   const root = dirname(o.dir);
-  const cache = cacheDir(root, key);
   const fs = o.fs ?? realFs;
-  const existing = building.get(key);
+  const cache = currentCache(root, key, fs);
+  const existing = building.get(cache);
   if (existing) {
     o.note?.('wartet auf Cache-Aufbau eines anderen Laufs');
     return existing;
@@ -245,8 +258,8 @@ export function buildCache(o: SetupOptions, key: string): Promise<string | null>
     fs.write(join(cache, READY), key);
     o.note?.(`Cache aufgebaut in ${Math.round((Date.now() - started) / 1000)}s`);
     return null;
-  })().finally(() => building.delete(key));
-  building.set(key, job);
+  })().finally(() => building.delete(cache));
+  building.set(cache, job);
   return job;
 }
 
@@ -268,15 +281,15 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
     installDeps(o.dir, o.run, fs.exists, o.platform, note, { read: fs.read, write: fs.write }, o.signal, o.timeoutMs);
   try {
     const dirs = await workspaceDirs(o.dir, o.git);
-    if (fs.read(marker)?.trim() === key && !missingDeps(o.dir, dirs, fs).length) return null; // linked and complete
-    if (fs.exists(marker)) await unlinkModules(o.dir, dirs, fs); // stale links: never install through them
     const root = dirname(o.dir);
-    const cache = cacheDir(root, key);
+    let cache = currentCache(root, key, fs);
+    if (fs.read(marker)?.trim() === basename(cache) && !missingDeps(o.dir, dirs, fs).length) return null; // linked, complete
+    if (fs.exists(marker)) await unlinkModules(o.dir, dirs, fs); // stale links: never install through them
     const link = async () => {
       await linkModules(cache, o.dir, dirs, fs);
       const missing = missingDeps(o.dir, dirs, fs);
       if (missing.length) throw new Error(`fehlende Pakete: ${missing.slice(0, 5).join(', ')}`);
-      fs.write(marker, key);
+      fs.write(marker, basename(cache));
       const stored = fs.read(join(cache, 'node_modules', '.hm-lock-hash'));
       if (stored) fs.write(join(o.dir, 'node_modules', '.hm-lock-hash'), stored);
     };
@@ -298,7 +311,8 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
       // a cache that cannot be linked (dangling package link, half-written folder) is broken: rebuild it once
       note(`Cache ${short} beschädigt (${e instanceof Error ? e.message : String(e)}), wird neu aufgebaut`);
       await unlinkModules(o.dir, dirs, fs);
-      await fs.rm(join(cache, READY));
+      fs.write(join(cache, BROKEN), String(e));
+      cache = currentCache(root, key, fs);
       if (await build()) return await local();
       await link();
     }
@@ -384,7 +398,8 @@ export async function cleanupCaches(root: string, fs: Fs = realFs): Promise<stri
   const newest = [...keys].sort((a, b) => fs.mtime(join(base, b)) - fs.mtime(join(base, a))).slice(0, 2);
   const removed: string[] = [];
   for (const k of keys) {
-    if (used.has(k) || newest.includes(k) || building.has(k)) continue;
+    if (used.has(k) || building.has(join(base, k))) continue;
+    if (newest.includes(k) && !fs.exists(join(base, k, BROKEN))) continue;
     await fs.rm(join(base, k));
     removed.push(k);
   }
@@ -397,7 +412,7 @@ export async function prewarm(o: SetupOptions): Promise<void> {
   const lock = fs.read(join(o.dir, 'pnpm-lock.yaml'));
   if (lock === null) return;
   const key = cacheKey(lock, o.pnpmVersion, o.nodeMajor);
-  if (fs.exists(join(cacheDir(dirname(o.dir), key), READY))) return;
+  if (fs.exists(join(currentCache(dirname(o.dir), key, fs), READY))) return;
   await buildCache(o, key).catch(() => undefined);
   await cleanupCaches(dirname(o.dir), fs);
 }

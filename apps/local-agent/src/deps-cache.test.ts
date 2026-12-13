@@ -154,7 +154,10 @@ describe('setupDeps', () => {
     };
     expect(await setupDeps(s.opts)).toBeNull();
     expect(s.run).toHaveBeenCalledTimes(1);
-    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(key);
+    // the broken cache stays in place (marked), the next generation is built and linked
+    expect(s.m.files.has(join(cacheDir(s.root, key), '.hm-broken'))).toBe(true);
+    expect(s.run.mock.calls[0]![2].cwd).toBe(cacheDir(s.root, `${key}.1`));
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(`${key}.1`);
   });
 
   it('falls back to a local install when the rebuild of a broken cache fails', async () => {
@@ -337,5 +340,18 @@ describe('missingDeps', () => {
     const r = await runAgentInstall({ dir: s.dir, git: s.g, command: 'pnpm install', run: s.run, fs: s.m.fs, platform: 'linux', note: s.note });
     expect(r.code).toBe(0);
     expect(s.run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cache generations', () => {
+  it('cleanup removes broken caches that nothing links to, even when they are new', async () => {
+    const m = memFs();
+    const root = resolve('/wt');
+    for (const [k, t] of [['a', 1], ['b', 2], ['c', 3]] as const) {
+      m.dirs.add(join(root, '_deps', k));
+      m.mt.set(join(root, '_deps', k), t);
+    }
+    m.files.set(join(root, '_deps', 'c', '.hm-broken'), 'x');
+    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['a', 'c']);
   });
 });
