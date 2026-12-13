@@ -59,6 +59,18 @@ describe('design sync', () => {
     expect((await syncDesign({ repoPath: repo, store: st, request, force: true })).sent).toBe(2);
   });
 
+  it('reads from the base worktree but reports the user repo path', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'hm-base-'));
+    await mkdir(join(baseDir, 'design'));
+    await writeFile(join(baseDir, 'design', 'N-01.html'), '<p>neu</p>');
+    const request = vi.fn(async (_m: string, _p: unknown) => ({}));
+    const baseWorktree = vi.fn(async () => baseDir);
+    await syncDesign({ repoPath: repo, store: store(), request, base: 'dev', baseWorktree });
+    expect(baseWorktree).toHaveBeenCalledWith(repo, 'dev');
+    expect(request.mock.calls[0]![1]).toMatchObject({ repoPath: repo, present: ['N-01.html'] });
+    await rm(baseDir, { recursive: true, force: true });
+  });
+
   it('splits large changes into packages and keeps the old state when the server fails', async () => {
     for (let i = 0; i < 5; i++) await writeFile(join(repo, 'design', `b${i}.html`), 'y'.repeat(1_900_000));
     const st = store();
