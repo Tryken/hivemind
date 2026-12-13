@@ -44,8 +44,8 @@ const show = (v: unknown): string => {
 export function AgentConfigCard({ view }: { view: AgentConfigView }) {
   const { file, effective, sources } = view;
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4" aria-labelledby="agent-config-title">
-      <h2 id="agent-config-title" className="m-0 text-[15px] font-semibold text-ink">
+    <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5" aria-labelledby="agent-config-title">
+      <h2 id="agent-config-title" className="heading m-0 text-ink">
         Agenten-Konfiguration
       </h2>
       <p className="m-0 text-[13px] text-ink-muted">
