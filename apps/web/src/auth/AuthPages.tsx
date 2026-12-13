@@ -9,7 +9,7 @@ import { Button, Field, Input } from '../ui/components';
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <main className="grid min-h-screen place-items-center px-4">
-      <div className="w-full max-w-[380px] rounded-xl border border-line bg-surface-raised p-6 shadow-pop">
+      <div className="w-full max-w-[380px] rounded-xl border border-line bg-surface-raised p-8 shadow-pop">
         <div className="mb-6 flex items-center gap-3">
           <img src="/icon.svg" alt="" width={32} height={32} />
           <div>

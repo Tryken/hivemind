@@ -36,6 +36,14 @@ Web-Oberfläche: `pnpm --filter @ab/web dev`, dann http://localhost:5173. Vite l
 - Server-Tests laufen gegen eine echte Postgres-Engine im Prozess (PGlite), mit den echten Migrationen. Docker ist dafür nicht nötig.
 - Web-Tests nutzen Vitest und Testing Library mit gemocktem `fetch` (`src/test-utils.tsx`).
 
+### Screenshot-Tests (UI)
+
+Playwright prüft Login, 2FA, Board, Einstellungen und Ticket-Detail (API gemockt, Reduced Motion, dunkles Theme, 1280×800): `pnpm --filter @ab/web e2e`.
+
+- Referenzen der App liegen je Betriebssystem unter `apps/web/e2e/__screenshots__/<platform>/`. Die Linux-Bilder entstehen mit dem manuellen Workflow `update-screenshots`, nicht lokal unter Windows. Der CI-Job `screenshots` läuft erst, wenn diese Bilder im Repo liegen, und schlägt dann bei Abweichung fehl.
+- Entwurfs-Referenzen: `pnpm --filter @ab/web e2e:design` rendert `design/drafts/*.dc.html` (Login, Board, Einstellungen; hell und dunkel) nach `apps/web/e2e/__design__/`. Komponenten aus `bundle.js` erscheinen ohne `support.js` teils leer, die Bilder zeigen Layout, Farben und Abstände.
+- UI-Tickets: Der Entwickler hängt einen Screenshot der fertigen Seite neben den passenden Entwurf an.
+
 ### Perf-Test großes Board
 
 Misst Scroll- und Drag-Frames (rAF) sowie den First Paint beim zweiten Aufruf mit 2.000 Tickets und 500 Kommentaren. Läuft nicht in `pnpm test`.
