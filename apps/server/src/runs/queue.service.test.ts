@@ -452,7 +452,7 @@ describe('QueueService edge cases', () => {
     await q.pause(null, 'update'); // second call is a no-op
     expect(notifications.create).toHaveBeenCalledTimes(1);
     expect(notifications.create).toHaveBeenCalledWith('limit', 'Warteschlange pausiert für das Server-Update', null);
-    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, weeklyBudget: null, daily: null });
+    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, usageNote: null, weeklyBudget: null, daily: null });
     const before = (r.queued as ReturnType<typeof vi.fn>).mock.calls.length;
     await q.tick();
     expect(r.queued).toHaveBeenCalledTimes(before); // the pass returned early, no run was looked at
@@ -510,6 +510,23 @@ describe('QueueService edge cases', () => {
       await q.reportWindows(week(63)); // unchanged
       expect((await q.state()).windows).toEqual({ five_hour: { utilization: 42, resetsAt: 1 }, ...week(63) });
       expect((await q.state()).pausedReason).toBeNull(); // no budget, no pause
+    });
+
+    it('sets, keeps and clears the usage note (HIVE-87)', async () => {
+      const { q, runs } = make(async () => ({}));
+      stub(runs);
+      const published = vi.spyOn(q as never, 'publishState' as never);
+      await q.reportWindows({}, 'Nutzung nicht abrufbar');
+      expect((await q.state()).usageNote).toBe('Nutzung nicht abrufbar');
+      expect(published).toHaveBeenCalledTimes(1);
+      await q.reportWindows({}); // no new note: kept
+      expect((await q.state()).usageNote).toBe('Nutzung nicht abrufbar');
+      expect(published).toHaveBeenCalledTimes(1); // unchanged: no publish
+      // a run's rate_limit_event (utilization unknown) keeps the hint
+      await q.reportWindows({ five_hour: { utilization: null, resetsAt: 1 } });
+      expect((await q.state()).usageNote).toBe('Nutzung nicht abrufbar');
+      await q.reportWindows(week(10), 'ignored'); // known windows clear it
+      expect((await q.state()).usageNote).toBeNull();
     });
 
     it('keeps a known utilization when a later report has an unknown one (HIVE-79)', async () => {

@@ -473,12 +473,33 @@ describe('RunManager', () => {
       expect(close).toHaveBeenCalled();
     });
 
-    it('reports nothing when the API is missing, empty or throws', async () => {
-      for (const usage of [undefined, async () => ({}), async () => Promise.reject(new Error('weg'))]) {
-        const { mgr, request } = idle(usage);
+    it('reports no windows but the reason when the API is missing, empty or throws (HIVE-87)', async () => {
+      const cases: [unknown, string][] = [
+        [undefined, 'keine usage-Abfrage'],
+        [async () => ({}), 'keine Fenster (rate_limits_available=undefined, Abo=unbekannt)'],
+        [async () => Promise.reject(new Error('weg')), 'Nutzung nicht abrufbar: weg'],
+      ];
+      for (const [usage, reason] of cases) {
+        const { mgr, request } = idle(usage as never);
         expect(await mgr.pollUsage()).toBeNull();
-        expect(request).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledWith('usage.report', { windows: {}, note: expect.stringContaining(reason) });
       }
+    });
+
+    it('reports a hint when rate_limits_available is false (HIVE-87)', async () => {
+      const { mgr, request } = idle(async () => ({ rate_limits: null, rate_limits_available: false, subscription_type: 'max' }));
+      expect(await mgr.pollUsage()).toBeNull();
+      expect(request).toHaveBeenCalledWith('usage.report', { windows: {}, note: expect.stringContaining('Token ohne Profilrecht') });
+    });
+
+    it('reports both windows without a hint (HIVE-87)', async () => {
+      const { mgr, request } = idle(async () => ({
+        rate_limits_available: true,
+        rate_limits: { five_hour: { utilization: 10, resets_at: 1_700_000_000 }, seven_day: { utilization: 20, resets_at: 1_700_500_000 } },
+      }));
+      const w = await mgr.pollUsage();
+      expect(Object.keys(w ?? {})).toEqual(['five_hour', 'seven_day']);
+      expect(request).toHaveBeenCalledWith('usage.report', { windows: w });
     });
 
     it('polls during runs at most every 5 minutes and logs failures (HIVE-79)', async () => {
@@ -502,9 +523,14 @@ describe('RunManager', () => {
       expect(usage).toHaveBeenCalledTimes(2);
 
       const bad = idle(undefined);
-      const mgr2 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: vi.fn(), ensureWorktree: vi.fn(), readFile: vi.fn(), log });
+      const req2 = vi.fn();
+      const mgr2 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: req2, ensureWorktree: vi.fn(), readFile: vi.fn(), log });
       expect(await mgr2.pollUsage()).toBeNull();
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Usage-Abfrage fehlgeschlagen'));
+      // the reason reaches the server as a note (HIVE-87)
+      expect(req2).toHaveBeenCalledWith('usage.report', { windows: {}, note: expect.stringContaining('keine usage-Abfrage') });
+      const mgr3 = new RunManager({ sdk: async () => ({ tool: () => ({}), createSdkMcpServer: () => ({}), query: () => Object.assign((async function* () {})(), { close }) }) as never, request: vi.fn(async () => { throw new Error('offline'); }), ensureWorktree: vi.fn(), readFile: vi.fn(), log });
+      expect(await mgr3.pollUsage()).toBeNull();
       expect(bad.request).not.toHaveBeenCalled();
     });
   });
@@ -717,6 +743,8 @@ describe('RunManager codegraph fallback', () => {
       // project allow rules ("Bash(pnpm *)") must not skip canUseTool: the hook asks for every Bash call
       const pre = (options.hooks as { PreToolUse: { matcher: string; hooks: (() => Promise<unknown>)[] }[] }).PreToolUse[0]!;
       expect(pre.matcher).toBe('Bash');
+      // only our MCP servers, never the claude.ai connectors of the login
+      expect(options.strictMcpConfig).toBe(true);
       expect(await pre.hooks[0]!()).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } });
       yield { type: 'result', subtype: 'success', usage: {} };
     });
@@ -802,6 +830,7 @@ describe('RunManager orchestrator', () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
+        'doc_toc',
         'expand_doc',
         'get_ticket',
         'list_attachments',
@@ -849,6 +878,7 @@ describe('RunManager orchestrator', () => {
       'board.stop_agent',
       'docs.search',
       'docs.expand',
+      'docs.toc',
     ]);
   });
 
@@ -882,6 +912,20 @@ describe('RunManager agents.yaml (HIVE-38)', () => {
     expect(s.loadAgentsFile).toHaveBeenCalledWith('/work/hm');
     expect(s.seen.options).toMatchObject({ model: 'sonnet', maxTurns: 3, systemPrompt: 'base main\n\nProject rules:\nProjekt' });
     expect(s.request).toHaveBeenCalledWith('agents.file', { runId: 'r1', status: 'ok', config: expect.any(Object) }, 10_000);
+  });
+
+  it('HIVE-90: keeps the one-time approved commands of the ticket after the agents.yaml merge', async () => {
+    const cmd = 'gh workflow run update-screenshots --ref x';
+    let verdicts: string[] = [];
+    const s = setup(async function* ({ options }) {
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      verdicts = [(await can('Bash', { command: cmd })).behavior, (await can('Bash', { command: 'gh pr merge' })).behavior];
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    (s.deps as { loadAgentsFile?: unknown }).loadAgentsFile = vi.fn(async () => ({ status: 'missing' }));
+    s.mgr.start(start({ role: 'developer', projectConfig: {}, onceCommands: [cmd] }));
+    await s.finished;
+    expect(verdicts).toEqual(['allow', 'deny']);
   });
 
   it('works without a file (only default + project) and keeps the prompt when there is no template', async () => {

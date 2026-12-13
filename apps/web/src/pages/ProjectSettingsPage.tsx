@@ -361,7 +361,7 @@ function RebuildDocsCard({ project }: { project: string }) {
   const s = state.data;
   const running = s?.status === 'running' || start.isPending;
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4" aria-labelledby="rebuild-docs-title">
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5" aria-labelledby="rebuild-docs-title">
       <h2 id="rebuild-docs-title" className="m-0 text-[15px] font-semibold text-ink">
         Doku
       </h2>
@@ -414,7 +414,10 @@ export function ProjectSettingsPage() {
       >
         <ArrowLeft size={14} /> Zurück zum Board
       </Link>
-      <h1 className="title m-0">Projekteinstellungen</h1>
+      <div>
+        <div className="small text-ink-muted">Hivemind</div>
+        <h1 className="display m-0">Projekteinstellungen</h1>
+      </div>
       {settings.isPending ? (
         <div className="flex flex-col gap-3">
           <Skeleton className="h-8 w-full" />

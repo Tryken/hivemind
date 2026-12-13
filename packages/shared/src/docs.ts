@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const DOC_NODE_KINDS = ['Feature', 'Decision', 'Ticket', 'DocSection'] as const;
 export type DocNodeKind = (typeof DOC_NODE_KINDS)[number];
 
-export const DOC_EDGE_KINDS = ['AFFECTS', 'SUPERSEDES', 'BELONGS_TO', 'REFERS_TO_CODE'] as const;
+export const DOC_EDGE_KINDS = ['AFFECTS', 'SUPERSEDES', 'BELONGS_TO', 'REFERS_TO_CODE', 'PART_OF'] as const;
 export type DocEdgeKind = (typeof DOC_EDGE_KINDS)[number];
 
 /** Token budget: results are capped so expand_doc cannot flood the agent's context. */
@@ -37,6 +37,8 @@ export const DocToolSchemas = {
     limit: z.number().int().min(1).max(DOC_LIMITS.topK).optional(),
   }),
   'docs.expand': z.object({ runId: z.string(), id: z.string().trim().min(1).max(200) }),
+  /** HIVE-71: table of contents (topic tree) cut at `depth`. */
+  'docs.toc': z.object({ runId: z.string(), depth: z.number().int().min(1).max(4).optional() }),
   'docs.record_decision': RecordDecisionInputSchema.extend({ runId: z.string() }),
   /** Sent by the local app: markdown files of documentation/ and docs/ to (re)index. */
   'docs.index': z.object({
@@ -71,8 +73,10 @@ export const DocHitSchema =z.object({
   title: z.string(),
   summary: z.string(),
   score: z.number(),
+  /** HIVE-71: topic path (topic → subtopic → parent entries) */
+  path: z.array(z.string()).optional(),
 });
-export type DocHit = z.infer<typeof DocHitSchema>;
+export type DocHit =z.infer<typeof DocHitSchema>;
 
 // ---------- topic tree, table of contents (HIVE-70) ----------
 export const TOPIC_NODE_TYPES = ['project', 'topic', 'subtopic', 'entry'] as const;
@@ -179,6 +183,7 @@ export const DocDetailSchema = z.object({
     text: z.string(),
     path: z.string(),
   }),
+  topicPath: z.array(z.string()).optional(),
   related: z.array(
     z.object({
       id: z.string(),

@@ -8,14 +8,22 @@ export interface DocSearch {
 }
 export const DOC_SEARCH = Symbol('DOC_SEARCH');
 
-/**
- * PLACEHOLDER: no real search yet, always an empty hit list flagged `stub: true` (never fake hits).
- * TODO(F-21): replace by a DocSearch that calls DocsService.search once Neo4j + local embeddings are live.
- */
+/** Placeholder search (tests and setups without a graph): empty hits flagged `stub: true`, never fake hits. */
 @Injectable()
 export class StubDocSearch implements DocSearch {
   search(): Promise<DocSearchResult> {
     return Promise.resolve({ hits: [], stub: true });
+  }
+}
+
+/** F-21: the real search for the web docs page, the same vector search the connector's search_docs uses. */
+@Injectable()
+export class GraphDocSearch implements DocSearch {
+  constructor(private readonly docs: DocsService) {}
+
+  async search(projectId: string, query: string): Promise<DocSearchResult> {
+    await this.docs.ensureReady();
+    return { hits: await this.docs.search(projectId, query), stub: false };
   }
 }
 
@@ -55,6 +63,11 @@ export class DocsViewService {
       this.log.error(`Ticket-Doku nicht ladbar (Projekt ${projectId}): ${e instanceof Error ? e.message : String(e)}`);
       return { state: 'unavailable', items: [] };
     }
+  }
+
+  async toc(projectId: string, depth?: number) {
+    await this.docs.ensureReady();
+    return this.docs.toc(projectId, depth);
   }
 
   expand(projectId: string, id: string) {

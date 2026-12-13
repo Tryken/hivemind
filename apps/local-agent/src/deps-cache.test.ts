@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ExecTimeout } from './deps';
-import { runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
+import { missingDeps, runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
 
 /** in-memory file system: files map path → content, dirs set, links map path → target */
 function memFs() {
@@ -136,7 +136,42 @@ describe('setupDeps', () => {
     s.m.files.set(join(cacheDir(s.root, key), 'node_modules', 'x'), '');
     s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
     await setupDeps(s.opts);
-    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('Cache nicht nutzbar (EPERM)'));
+    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('beschädigt (EPERM), wird neu aufgebaut'));
+    expect(s.run).toHaveBeenCalled();
+  });
+
+  it('rebuilds a cache that cannot be linked and links the new one', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    s.m.files.set(join(cacheDir(s.root, key), '.hm-ready'), key);
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules'));
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
+    const link = s.m.fs.link;
+    let calls = 0;
+    s.m.fs.link = (t, p) => {
+      if (calls++ === 0) throw new Error('EPERM');
+      link(t, p);
+    };
+    expect(await setupDeps(s.opts)).toBeNull();
+    expect(s.run).toHaveBeenCalledTimes(1);
+    // the broken cache stays in place (marked), the next generation is built and linked
+    expect(s.m.files.has(join(cacheDir(s.root, key), '.hm-broken'))).toBe(true);
+    expect(s.run.mock.calls[0]![2].cwd).toBe(cacheDir(s.root, `${key}.1`));
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(`${key}.1`);
+  });
+
+  it('falls back to a local install when the rebuild of a broken cache fails', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    s.m.files.set(join(cacheDir(s.root, key), '.hm-ready'), key);
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules'));
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
+    s.m.fs.link = () => {
+      throw new Error('EPERM');
+    };
+    s.run.mockRejectedValue(new Error('kaputt'));
+    expect(await setupDeps(s.opts)).not.toBeNull();
+    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('Cache-Aufbau fehlgeschlagen'));
   });
 });
 
@@ -218,11 +253,22 @@ describe('runAgentInstall (HIVE-82)', () => {
   it('is a no-op for a plain install with an unchanged lockfile', async () => {
     const s = setup();
     s.m.dirs.add(join(s.dir, 'node_modules'));
+    s.m.dirs.add(join(s.dir, 'node_modules', '.bin'));
+    s.m.files.set(join(s.dir, 'node_modules', '.modules.yaml'), 'y');
     s.m.files.set(join(s.dir, 'node_modules', '.hm-lock-hash'), sha('LOCK'));
     const r = await runAgentInstall(ao(s, 'pnpm install --filter @ab/shared...'));
     expect(r.code).toBe(0);
     expect(r.text).toMatch(/kein Install nötig/);
     expect(s.run).not.toHaveBeenCalled();
+  });
+
+  it('installs when node_modules lacks .bin or .modules.yaml despite a matching hash', async () => {
+    const s = setup();
+    s.m.dirs.add(join(s.dir, 'node_modules'));
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-lock-hash'), sha('LOCK'));
+    const r = await runAgentInstall(ao(s, 'pnpm install'));
+    expect(r.code).toBe(0);
+    expect(s.run).toHaveBeenCalledTimes(1);
   });
 
   it('runs pnpm add under the lock and unlinks cache junctions first', async () => {
@@ -257,5 +303,55 @@ describe('runAgentInstall (HIVE-82)', () => {
     expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/Zeitlimit/);
     s.run.mockRejectedValueOnce('kaputt');
     expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/kaputt/);
+  });
+});
+
+describe('missingDeps', () => {
+  it('lists direct dependencies that do not resolve, per workspace folder', () => {
+    const m = memFs();
+    const wt = resolve('/wt/HIVE-1');
+    m.files.set(join(wt, 'package.json'), JSON.stringify({ devDependencies: { turbo: '1' } }));
+    m.files.set(join(wt, 'packages/shared/package.json'), JSON.stringify({ dependencies: { zod: '3' }, devDependencies: { vitest: '2' } }));
+    m.files.set(join(wt, 'apps/broken/package.json'), '{not json');
+    m.files.set(join(wt, 'node_modules/turbo/package.json'), '{}');
+    m.files.set(join(wt, 'packages/shared/node_modules/vitest/package.json'), '{}');
+    expect(missingDeps(wt, ['', 'packages/shared', 'apps/broken', 'apps/none'], m.fs)).toEqual(['packages/shared:zod']);
+  });
+
+  it('relinks a worktree whose marker matches but whose packages are missing', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    s.m.files.set(join(cacheDir(s.root, key), '.hm-ready'), key);
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules'));
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-linked'), key);
+    s.m.files.set(join(s.dir, 'package.json'), JSON.stringify({ dependencies: { zod: '3' } }));
+    // after linking zod still does not resolve: the cache is rebuilt once, then a local install follows
+    expect(await setupDeps(s.opts)).toBeNull();
+    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('fehlende Pakete: .:zod'));
+  });
+
+  it('does not report "kein Install nötig" when a dependency is missing', async () => {
+    const s = setup();
+    s.m.dirs.add(join(s.dir, 'node_modules'));
+    s.m.dirs.add(join(s.dir, 'node_modules', '.bin'));
+    s.m.files.set(join(s.dir, 'node_modules', '.modules.yaml'), 'y');
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-lock-hash'), createHash('sha256').update('LOCK').digest('hex'));
+    s.m.files.set(join(s.dir, 'package.json'), JSON.stringify({ dependencies: { zod: '3' } }));
+    const r = await runAgentInstall({ dir: s.dir, git: s.g, command: 'pnpm install', run: s.run, fs: s.m.fs, platform: 'linux', note: s.note });
+    expect(r.code).toBe(0);
+    expect(s.run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cache generations', () => {
+  it('cleanup removes broken caches that nothing links to, even when they are new', async () => {
+    const m = memFs();
+    const root = resolve('/wt');
+    for (const [k, t] of [['a', 1], ['b', 2], ['c', 3]] as const) {
+      m.dirs.add(join(root, '_deps', k));
+      m.mt.set(join(root, '_deps', k), t);
+    }
+    m.files.set(join(root, '_deps', 'c', '.hm-broken'), 'x');
+    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['a', 'c']);
   });
 });

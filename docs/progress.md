@@ -10,6 +10,8 @@ Done M9-A:
 - verified with the real MCP SDK client (discovery, DCR, PKCE, browser login + consent, tool calls, project scope)
 - deps: @modelcontextprotocol/sdk 1.32.2 in server, zod 3.25.76 everywhere
 
+Docs view (HIVE-75): user docs updated (Inhalt/TOC, Suche, Doku neu aufbauen); the rebuild itself must be run once by a human against a live Neo4j, not done by the agent.
+
 Next: deploy (tag pre-release), Sven adds the connector in Claude; then M9 package J (updater + Entscheidungen bugs), then B (approvals, tags; WIP was on branch wip/freigabe-tags, now gone from the remote).
 Open issues:
 

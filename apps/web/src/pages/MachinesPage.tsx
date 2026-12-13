@@ -52,9 +52,9 @@ function AddMachine({ onDone }: { onDone: () => void }) {
       onSubmit={submit}
       noValidate
       aria-label="Rechner hinzufügen"
-      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5"
+      className="flex flex-col gap-4 rounded-lg border border-accent bg-accent-soft p-5"
     >
-      <p className="small m-0 text-ink-muted">
+      <p className="small m-0 text-ink">
         Öffne die Hivemind-App im Tray des Rechners, kopiere dort das Rechner-Token und füge es hier ein. Der Server
         speichert nur einen Hash davon.
       </p>
@@ -219,7 +219,7 @@ export function MachinesPage() {
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-6 py-8">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1">
-          <h1 className="title m-0">Rechner</h1>
+          <h1 className="display m-0">Rechner</h1>
           <p className="small m-0 mt-1 text-ink-muted">
             Die Hivemind-App baut von deinem Rechner aus eine verschlüsselte Verbindung zum Server auf. Dort arbeiten
             später die Entwickler-Agenten.

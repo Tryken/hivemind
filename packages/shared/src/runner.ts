@@ -126,6 +126,8 @@ export const AGENT_CLI_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
   // pnpm never waits for a TTY answer (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY)
   CI: 'true',
+  // no claude.ai connectors in agent runs (see strictMcpConfig)
+  ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
   BASH_DEFAULT_TIMEOUT_MS: '600000',
   BASH_MAX_TIMEOUT_MS: '600000',
 };
@@ -402,6 +404,7 @@ const ORCHESTRATOR_TOOLS = [
   'stop_agent',
   'search_docs',
   'expand_doc',
+  'doc_toc',
 ];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
@@ -578,20 +581,28 @@ export class RunManager {
     if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
     this.lastUsagePoll = now;
     try {
-      const windows = await this.fetchUsage();
+      const { windows, note } = await this.fetchUsage();
       if (!Object.keys(windows).length) {
         this.deps.log?.('Usage-Abfrage: keine Fenster in der Antwort');
+        // always tell the server why, so the reason is visible without the app log
+        await this.deps.request('usage.report', { windows: {}, note: note ?? 'Nutzung nicht abrufbar: Antwort ohne Fenster' });
         return null;
       }
       await this.deps.request('usage.report', { windows });
       return windows;
     } catch (e) {
-      this.deps.log?.(`Usage-Abfrage fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
+      const msg = clip(e instanceof Error ? e.message : String(e), 200);
+      this.deps.log?.(`Usage-Abfrage fehlgeschlagen: ${msg}`);
+      try {
+        await this.deps.request('usage.report', { windows: {}, note: `Nutzung nicht abrufbar: ${msg}` });
+      } catch {
+        // the server is unreachable too; the log line above is all we can do
+      }
       return null;
     }
   }
 
-  private async fetchUsage(): Promise<RateWindows> {
+  private async fetchUsage(): Promise<{ windows: RateWindows; note: string | null }> {
     const sdk = await this.deps.sdk();
     // keeps the input open, no turn is ever started
     const idle = { [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<never>>(() => undefined) }) };
@@ -602,7 +613,18 @@ export class RunManager {
     try {
       const fn = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
       if (typeof fn !== 'function') throw new Error('SDK bietet keine usage-Abfrage');
-      return windowsFromUsage(await fn.call(q, { skipBehaviors: true }));
+      const usage = await fn.call(q, { skipBehaviors: true });
+      const u = (usage ?? {}) as { rate_limits_available?: unknown; subscription_type?: unknown };
+      const windows = windowsFromUsage(usage);
+      // HIVE-87: this query runs without the central token (no token env) = the local Claude login; never log a token
+      this.deps.log?.(`Usage-Abfrage: Login=lokal, rate_limits_available=${String(u.rate_limits_available)}, subscription_type=${String(u.subscription_type ?? 'unbekannt')}`);
+      const note =
+        u.rate_limits_available === false && !Object.keys(windows).length
+          ? 'Nutzung nicht abrufbar: Token ohne Profilrecht, `claude login` auf einem Rechner ausführen'
+          : Object.keys(windows).length
+            ? null
+            : `Nutzung nicht abrufbar: keine Fenster (rate_limits_available=${String(u.rate_limits_available)}, Abo=${String(u.subscription_type ?? 'unbekannt')})`;
+      return { windows, note };
     } finally {
       q.close?.();
     }
@@ -628,7 +650,10 @@ export class RunManager {
     await this.deps.request('agents.file', { runId: p.runId, ...file }, 10_000).catch(() => undefined);
     if (file.status === 'invalid') throw new Error(file.error ?? 'agents.yaml ist ungültig');
     const merged = resolveAgentConfig(file.config, p.projectConfig);
-    const config = merged[p.role];
+    const base = merged[p.role];
+    // HIVE-90: one-time approvals of the ticket are not part of the merge inputs, add them back
+    const once = (p.onceCommands ?? []).filter((c) => !base.commands.includes(c));
+    const config = once.length ? { ...base, commands: [...base.commands, ...once] } : base;
     return {
       ...p,
       config,
@@ -775,6 +800,8 @@ export class RunManager {
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           disallowedTools: disallowedToolsFor(p.role, codegraph.ok),
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
+          // only our servers: the claude.ai connectors of the login (GitHub, Docs, …) cost ~22k tokens per turn
+          strictMcpConfig: true,
           canUseTool: async (name: string, raw: Record<string, unknown>) => {
             // pnpm asks for a TTY without CI=true; the env sets it, so a leading "CI=true " is dropped
             const input = name === 'Bash' && typeof raw.command === 'string' ? withoutCiPrefix(raw) : raw;
@@ -999,6 +1026,12 @@ export class RunManager {
         'Load one entry from search_docs: its text and direct neighbours (features, tickets, code symbols, decisions).',
         { id: s },
         (a) => call('docs.expand', a),
+      ),
+      sdk.tool(
+        'doc_toc',
+        'Table of contents of the project docs as topic tree (topic, subtopic, entry) with entry counts; depth 1-4 (default 2).',
+        { depth: z.number().int().min(1).max(4).optional() },
+        (a) => call('docs.toc', a),
       ),
     ];
   }

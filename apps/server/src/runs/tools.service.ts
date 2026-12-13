@@ -62,7 +62,7 @@ const ORCHESTRATOR_TOOLS = new Set<string>([
 /** HIVE-39: only the consultant may split tickets */
 const CONSULTANT_TOOLS = new Set<string>(['board.split_ticket']);
 /** read-only doc tools: allowed for every role (the orchestrator gets no record_decision) */
-const DOC_READ_TOOLS = new Set<string>(['docs.search', 'docs.expand']);
+const DOC_READ_TOOLS = new Set<string>(['docs.search', 'docs.expand', 'docs.toc']);
 /** Checklist lines (`- [ ] …` / `- [x] …`) of a ticket description. */
 export const acceptanceCriteria = (description: string): string[] =>
   description
@@ -118,7 +118,8 @@ export class AgentToolsService implements OnModuleInit {
     const parsed = BoardToolSchemas[method].safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
     if (method === 'usage.report') {
-      await this.queue.reportWindows((parsed.data as { windows: RateWindows }).windows);
+      const d = parsed.data as { windows: RateWindows; note?: string | null };
+      await this.queue.reportWindows(d.windows, d.note ?? null);
       return { ok: true };
     }
     const input = parsed.data as { runId: string };
@@ -318,6 +319,7 @@ export class AgentToolsService implements OnModuleInit {
         const { query, limit } = input as { query: string; limit?: number };
         return await this.docs.search(projectId, query, limit);
       }
+      if (method === 'docs.toc') return await this.docs.toc(projectId, (input as { depth?: number }).depth);
       const r = await this.docs.expand(projectId, (input as { id: string }).id);
       if (!r) throw new NotFoundException('Eintrag nicht gefunden');
       return r;
@@ -367,6 +369,8 @@ export class AgentToolsService implements OnModuleInit {
         if (!r) throw new NotFoundException('Eintrag nicht gefunden');
         return r;
       }
+      case 'docs.toc':
+        return this.docs.toc(run.projectId, (input as { depth?: number }).depth);
       case 'docs.index':
         return this.docs.index(run.projectId, (input as { files: { path: string; content: string }[] }).files);
       case 'docs.record_decision': {

@@ -98,10 +98,24 @@ describe('docs view endpoints', () => {
     expect((await app.inject({ method: 'GET', url: '/api/projects/NOPE/docs', cookies })).statusCode).toBe(404);
   });
 
-  it('search is a stub: empty hits, stub flag, validated query', async () => {
-    const res = await get('/search?q=auth');
-    expect(res.json()).toEqual({ hits: [], stub: true });
+  it('search uses the graph (F-21): hits with path, validated query', async () => {
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockResolvedValue();
+    const hit = { id: 'doc:a', kind: 'DocSection', title: 'Auth', summary: 's', score: 0.9, path: ['Dokumentation', 'api'] };
+    const spy = vi.spyOn(svc, 'search').mockResolvedValue([hit] as never);
+    expect((await get('/search?q=auth')).json()).toEqual({ hits: [hit], stub: false });
+    expect(spy).toHaveBeenCalledWith(expect.any(String), 'auth');
     expect((await get('/search')).statusCode).toBe(400);
+  });
+
+  it('serves the toc with a validated depth and 404 for unknown projects', async () => {
+    const svc = app.get(DocsService);
+    vi.spyOn(svc, 'ensureReady').mockResolvedValue();
+    const spy = vi.spyOn(svc, 'toc').mockResolvedValue({ depth: 3, total: 0, topics: [] } as never);
+    expect((await get('/toc?depth=3')).json()).toMatchObject({ depth: 3, topics: [] });
+    expect(spy).toHaveBeenCalledWith(expect.any(String), 3);
+    expect((await get('/toc?depth=x')).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/projects/NOPE/docs/toc', cookies })).statusCode).toBe(404);
   });
 
   it('lists decisions via the repository', async () => {
@@ -138,6 +152,7 @@ describe('docs view endpoints', () => {
   it('expands a node and answers 404 for unknown ids', async () => {
     const svc = app.get(DocsService);
     vi.spyOn(svc, 'expand').mockResolvedValueOnce({
+      topicPath: [],
       node: { id: 'n1', kind: 'Decision', title: 'T', summary: 's', text: 'txt', path: '' },
       related: [{ id: 'n2', kind: 'Ticket', title: 'CBS-1', summary: '', relation: 'BELONGS_TO', direction: 'out' }],
     });

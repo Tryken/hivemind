@@ -47,7 +47,7 @@ describe('DocGraphRepository', () => {
   it('creates constraints and indexes', async () => {
     const g = new FakeGraph();
     await new DocGraphRepository(g).ensureSchema();
-    expect(g.statements.filter((s) => s.includes('CONSTRAINT')).length).toBe(5);
+    expect(g.statements.filter((s) => s.includes('CONSTRAINT')).length).toBe(7);
     expect(g.statements.some((s) => s.includes('INDEX') && s.includes('projectId'))).toBe(true);
   });
   it('every statement the service issues passes the guard', async () => {
@@ -104,7 +104,7 @@ describe('search_docs / expand_doc', () => {
     expect(ex!.related[0]!.direction).toBe('in');
     const exDec = await svc.expand('p', d.id);
     expect(exDec!.node.text.length).toBeLessThanOrEqual(1500);
-    expect(exDec!.related.map((r) => r.relation).sort()).toEqual(['AFFECTS', 'BELONGS_TO', 'REFERS_TO_CODE']);
+    expect(exDec!.related.map((r) => r.relation).sort()).toEqual(['AFFECTS', 'BELONGS_TO', 'PART_OF', 'REFERS_TO_CODE']);
   });
   it('returns nothing for unrelated queries', async () => {
     const { svc } = setup();

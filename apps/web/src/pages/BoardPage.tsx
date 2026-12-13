@@ -85,6 +85,7 @@ export function TicketCard({
   onMove?: (columnId: string) => void;
 }) {
   const state = runState(run);
+  const selectedKey = useParams().ticketKey; // draft: .ab-card.is-selected
   const qc = useQueryClient();
   const open = openBlockers(ticket.blockedBy);
   // HIVE-57: context menu (right click or ⋯) at a fixed screen position
@@ -114,7 +115,9 @@ export function TicketCard({
           ? 'rotate-[1.5deg] scale-[1.03] border-control-border shadow-drag'
           : state === 'waiting'
             ? 'border-wait shadow-card hover:-translate-y-px hover:shadow-hover'
-            : 'border-line shadow-card hover:-translate-y-px hover:border-control-border hover:shadow-hover'
+            : selectedKey === ticket.key
+              ? 'border-accent shadow-card hover:-translate-y-px hover:shadow-hover'
+              : 'border-line shadow-card hover:-translate-y-px hover:border-control-border hover:shadow-hover'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
