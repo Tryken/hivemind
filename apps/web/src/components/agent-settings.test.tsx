@@ -6,13 +6,13 @@ import { AgentSettingsCard } from './AgentSettingsCard';
 
 const role = (over: Partial<AgentRoleSettings> = {}): AgentRoleSettings => ({
   enabled: true,
+  runLocation: 'local',
   triggerColumn: null,
   maxTurns: 40,
   maxTokensPerTicket: 0,
   ...over,
 });
 const settings = (): AgentSettings => ({
-  runLocation: 'local',
   columns: ['Backlog', 'Bereit', 'Review'],
   roles: {
     orchestrator: role(),
@@ -28,7 +28,7 @@ describe('AgentSettingsCard', () => {
   it('saves switch, column, location and limits', async () => {
     const calls = mockApi({
       'GET /projects/CBS/agent-settings': settings,
-      'PATCH /projects/CBS/agent-settings': () => ({ ...settings(), runLocation: 'server' }),
+      'PATCH /projects/CBS/agent-settings': settings,
     });
     mount();
     fireEvent.click(await screen.findByLabelText('Reviewer aktiv'));
@@ -38,7 +38,9 @@ describe('AgentSettingsCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agenten speichern' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
     const body = calls.find((c) => c.method === 'PATCH')!.body as AgentSettings;
-    expect(body.runLocation).toBe('server');
+    expect(body.roles.consultant.runLocation).toBe('server');
+    expect(body.roles.orchestrator.runLocation).toBe('local');
+    expect(screen.queryByLabelText('Läuft auf Entwickler')).toBeNull();
     expect(body.roles.reviewer.enabled).toBe(false);
     expect(body.roles.designer.triggerColumn).toBe('Review');
     expect(body.roles.developer.maxTurns).toBe(60);

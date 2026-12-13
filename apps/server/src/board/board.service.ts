@@ -31,6 +31,7 @@ import {
   resolveAgentConfig,
   StoredAgentsFileSchema,
   SETTINGS_ROLES,
+  roleRunsOnServer,
   type AgentSettings,
   type SettingsRole,
   type UpdateAgentSettings,
@@ -369,12 +370,12 @@ export class BoardService implements OnModuleInit {
     const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, p.id)).orderBy(asc(boardColumns.position));
     const one = (role: SettingsRole) => ({
       enabled: c[role].enabled !== false,
+      runLocation: roleRunsOnServer(p.runLocation, p.agentConfig, role) ? ('server' as const) : ('local' as const),
       triggerColumn: role === 'orchestrator' ? null : (cols.find((col) => col.triggerRole === role)?.name ?? null),
       maxTurns: c[role].maxTurns,
       maxTokensPerTicket: c[role].maxTokensPerTicket,
     });
     return {
-      runLocation: p.runLocation === 'server' ? 'server' : 'local',
       columns: cols.map((col) => col.name),
       roles: {
         orchestrator: one('orchestrator'),
@@ -388,7 +389,10 @@ export class BoardService implements OnModuleInit {
 
   async updateAgentSettings(key: string, input: UpdateAgentSettings): Promise<AgentSettings> {
     const p = await this.projectByKey(key);
-    if (input.runLocation === 'server') {
+    const wantsServer = SETTINGS_ROLES.filter((r) => input.roles[r]?.runLocation === 'server');
+    if (wantsServer.length) {
+      if (wantsServer.some((r) => r !== 'orchestrator' && r !== 'consultant'))
+        throw new BadRequestException('Nur Orchestrator und Consultant laufen auf dem Server');
       const [s] = await this.db.select({ enc: serverSettings.claudeTokenEnc }).from(serverSettings);
       if (!s?.enc) throw new BadRequestException('Server-Runner braucht zuerst einen hinterlegten Claude-Token');
     }
@@ -412,7 +416,7 @@ export class BoardService implements OnModuleInit {
     }
     await this.db
       .update(projects)
-      .set({ agentConfig: next, ...(input.runLocation ? { runLocation: input.runLocation } : {}) })
+      .set({ agentConfig: next })
       .where(eq(projects.id, p.id));
     return this.agentSettings(key);
   }

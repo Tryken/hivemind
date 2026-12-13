@@ -27,7 +27,7 @@ function AgentSettingsForm({ projectKey, initial }: { projectKey: string; initia
   const save = async () => {
     setBusy(true);
     setError(undefined);
-    const body: UpdateAgentSettings = { runLocation: draft.runLocation, roles: draft.roles };
+    const body: UpdateAgentSettings = { roles: draft.roles };
     try {
       const saved = await boardApi.updateAgentSettings(projectKey, body);
       qc.setQueryData(['agent-settings', projectKey], saved);
@@ -79,11 +79,11 @@ function AgentSettingsForm({ projectKey, initial }: { projectKey: string; initia
                 </Field>
               )}
               {(role === 'orchestrator' || role === 'consultant') && (
-                <Field label="Läuft auf" hint="Gilt für Orchestrator und Consultant.">
+                <Field label="Läuft auf">
                   <select
                     aria-label={`Läuft auf ${label}`}
-                    value={draft.runLocation}
-                    onChange={(e) => setDraft((d) => ({ ...d, runLocation: e.target.value === 'server' ? 'server' : 'local' }))}
+                    value={r.runLocation}
+                    onChange={(e) => patch(role, { runLocation: e.target.value === 'server' ? 'server' : 'local' })}
                     className={selectClass}
                   >
                     <option value="local">Rechner des Projekts</option>

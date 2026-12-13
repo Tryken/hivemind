@@ -5,6 +5,7 @@ import {
   onceCommands,
   RunnableRoleSchema,
   RunStartSchema,
+  roleRunsOnServer,
   ticketBranch,
   type BoardEvent,
   type DailyBudgetAction,
@@ -319,7 +320,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       return `${this.limitKind === 'weekly' ? 'Wochenlimit' : '5h-Limit'}, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
     if (this.budgetPausedUntil() !== null) return `Wochenbudget (${this.budgetValue} %) erreicht`;
     if (this.dailyPausedUntil() !== null) return 'Tagesbudget erreicht, weiter ab 00:00';
-    const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'designer';
+    const onServer = roleRunsOnServer(project.runLocation, project.agentConfig, run.role);
     if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
     if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
     if (run.role === 'orchestrator') return 'startet gleich';
@@ -384,7 +385,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [project] = await this.db.select().from(projects).where(eq(projects.id, run.projectId));
       if (!project) continue;
       // F-16: orchestrator and consultant of a "server" project run here; developers always run locally
-      const onServer = project.runLocation === 'server' && run.role !== 'developer' && run.role !== 'reviewer' && run.role !== 'designer';
+      const onServer = roleRunsOnServer(project.runLocation, project.agentConfig, run.role);
       if (!onServer) {
         if (!project.machineId || !project.repoPath) continue;
         if (!this.machines.hub.isOnline(project.machineId)) continue;

@@ -183,7 +183,11 @@ describe('run activity', () => {
 
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { triggerColumn: 'Gibt es nicht' } } })).statusCode).toBe(400);
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { orchestrator: { triggerColumn: target } } })).statusCode).toBe(400);
-    expect((await req('PATCH', '/projects/HM/agent-settings', { runLocation: 'server' })).statusCode).toBe(400);
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { consultant: { runLocation: 'server' } } })).statusCode).toBe(400);
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { runLocation: 'server' } } })).statusCode).toBe(400);
+    const loc = await req('PATCH', '/projects/HM/agent-settings', { roles: { consultant: { runLocation: 'local' } } });
+    expect(loc.json().roles.consultant.runLocation).toBe('local');
+    expect(loc.json().roles.orchestrator.runLocation).toBe('local');
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { maxTurns: 0 } } })).statusCode).toBe(400);
   });
 
