@@ -47,8 +47,49 @@ export const RoleConfigSchema = z.object({
   commands: z.array(z.string()).default([]),
   /** Deprecated: developers never merge or push to the base branch (only the reviewer does). Forced to false. */
   autoMerge: z.boolean().default(false),
+  /** HIVE-91: false = the role starts no runs in this project (missing = active) */
+  enabled: z.boolean().optional(),
 });
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;
+
+/** HIVE-91: what the settings page edits per role. `triggerColumn` is the column name whose entry starts the role. */
+export const AgentRoleSettingsSchema = z.object({
+  enabled: z.boolean(),
+  triggerColumn: z.string().min(1).nullable(),
+  maxTurns: z.number().int().min(1).max(500),
+  maxTokensPerTicket: z.number().int().min(0),
+});
+export type AgentRoleSettings = z.infer<typeof AgentRoleSettingsSchema>;
+export const SETTINGS_ROLES = ['orchestrator', 'consultant', 'developer', 'reviewer', 'designer'] as const;
+export type SettingsRole = (typeof SETTINGS_ROLES)[number];
+
+export const AgentSettingsSchema = z.object({
+  /** where orchestrator and consultant run (project-wide, developers always run locally) */
+  runLocation: z.enum(['local', 'server']),
+  columns: z.array(z.string()),
+  roles: z.object({
+    orchestrator: AgentRoleSettingsSchema,
+    consultant: AgentRoleSettingsSchema,
+    developer: AgentRoleSettingsSchema,
+    reviewer: AgentRoleSettingsSchema,
+    designer: AgentRoleSettingsSchema,
+  }),
+});
+export type AgentSettings = z.infer<typeof AgentSettingsSchema>;
+
+export const UpdateAgentSettingsSchema = z.object({
+  runLocation: z.enum(['local', 'server']).optional(),
+  roles: z
+    .object({
+      orchestrator: AgentRoleSettingsSchema.partial(),
+      consultant: AgentRoleSettingsSchema.partial(),
+      developer: AgentRoleSettingsSchema.partial(),
+      reviewer: AgentRoleSettingsSchema.partial(),
+      designer: AgentRoleSettingsSchema.partial(),
+    })
+    .partial(),
+});
+export type UpdateAgentSettings = z.infer<typeof UpdateAgentSettingsSchema>;
 
 export const AgentConfigSchema = z.object({
   orchestrator: RoleConfigSchema,

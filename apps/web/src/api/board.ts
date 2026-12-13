@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  AgentSettings,
+  UpdateAgentSettings,
   Attachment,
   Board,
   Column,
@@ -65,6 +67,9 @@ export const boardApi = {
   restoreTicket: (ticketKey: string) => api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST' }),
   globalSettings: () => api<GlobalSettings>('/settings'),
   updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
+  agentSettings: (projectKey: string) => api<AgentSettings>(`/projects/${projectKey}/agent-settings`),
+  updateAgentSettings: (projectKey: string, input: UpdateAgentSettings) =>
+    api<AgentSettings>(`/projects/${projectKey}/agent-settings`, { method: 'PATCH', body: input }),
   modelSettings: (projectKey: string) => api<ModelSettings>(`/projects/${projectKey}/model-settings`),
   updateModelSettings: (projectKey: string, input: ModelSettings) =>
     api<ModelSettings>(`/projects/${projectKey}/model-settings`, { method: 'PATCH', body: input }),
@@ -245,7 +250,10 @@ export const useNotifications = () => useQuery({ queryKey: keys.notifications, q
 export const useProjectSettings = (projectKey: string) =>
   useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });
 
-export const useModelSettings = (projectKey: string) =>
+export const useAgentSettings = (projectKey: string) =>
+  useQuery({ queryKey: ['agent-settings', projectKey] as const, queryFn: () => boardApi.agentSettings(projectKey) });
+
+export const useModelSettings =(projectKey: string) =>
   useQuery({ queryKey: ['model-settings', projectKey] as const, queryFn: () => boardApi.modelSettings(projectKey) });
 
 export const useGlobalSettings = () => useQuery({ queryKey: keys.globalSettings, queryFn: boardApi.globalSettings });

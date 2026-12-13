@@ -30,6 +30,10 @@ import {
   mergeAgentConfig,
   resolveAgentConfig,
   StoredAgentsFileSchema,
+  SETTINGS_ROLES,
+  type AgentSettings,
+  type SettingsRole,
+  type UpdateAgentSettings,
   type AgentsFileState,
   type AgentRole,
   type Answers,
@@ -356,6 +360,61 @@ export class BoardService implements OnModuleInit {
       next[role] = { ...stored[role], model: input[role].model, modelTiers: input[role].modelTiers ?? [] };
     await this.db.update(projects).set({ agentConfig: next }).where(eq(projects.id, p.id));
     return this.modelSettings(key);
+  }
+
+  /** HIVE-91: per role switch, trigger column and limits as the settings page edits them. */
+  async agentSettings(key: string): Promise<AgentSettings> {
+    const p = await this.projectByKey(key);
+    const c = mergeAgentConfig(DEFAULT_AGENT_CONFIG, p.agentConfig);
+    const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, p.id)).orderBy(asc(boardColumns.position));
+    const one = (role: SettingsRole) => ({
+      enabled: c[role].enabled !== false,
+      triggerColumn: role === 'orchestrator' ? null : (cols.find((col) => col.triggerRole === role)?.name ?? null),
+      maxTurns: c[role].maxTurns,
+      maxTokensPerTicket: c[role].maxTokensPerTicket,
+    });
+    return {
+      runLocation: p.runLocation === 'server' ? 'server' : 'local',
+      columns: cols.map((col) => col.name),
+      roles: {
+        orchestrator: one('orchestrator'),
+        consultant: one('consultant'),
+        developer: one('developer'),
+        reviewer: one('reviewer'),
+        designer: one('designer'),
+      },
+    };
+  }
+
+  async updateAgentSettings(key: string, input: UpdateAgentSettings): Promise<AgentSettings> {
+    const p = await this.projectByKey(key);
+    if (input.runLocation === 'server') {
+      const [s] = await this.db.select({ enc: serverSettings.claudeTokenEnc }).from(serverSettings);
+      if (!s?.enc) throw new BadRequestException('Server-Runner braucht zuerst einen hinterlegten Claude-Token');
+    }
+    const cols = await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, p.id));
+    const stored = (p.agentConfig ?? {}) as Record<string, Record<string, unknown>>;
+    const next: Record<string, Record<string, unknown>> = { ...stored };
+    for (const role of SETTINGS_ROLES) {
+      const patch = input.roles[role];
+      if (!patch) continue;
+      const { triggerColumn, ...config } = patch;
+      if (Object.keys(config).length) next[role] = { ...stored[role], ...config };
+      if (triggerColumn === undefined) continue;
+      if (role === 'orchestrator') throw new BadRequestException('Der Orchestrator startet nicht über eine Spalte');
+      const target = triggerColumn === null ? null : cols.find((col) => col.name === triggerColumn);
+      if (triggerColumn !== null && !target) throw new BadRequestException(`Spalte „${triggerColumn}“ gibt es nicht`);
+      await this.db
+        .update(boardColumns)
+        .set({ triggerRole: null })
+        .where(and(eq(boardColumns.projectId, p.id), eq(boardColumns.triggerRole, role)));
+      if (target) await this.db.update(boardColumns).set({ triggerRole: role }).where(eq(boardColumns.id, target.id));
+    }
+    await this.db
+      .update(projects)
+      .set({ agentConfig: next, ...(input.runLocation ? { runLocation: input.runLocation } : {}) })
+      .where(eq(projects.id, p.id));
+    return this.agentSettings(key);
   }
 
   async updateProject(key: string, input: UpdateProjectInput): Promise<Project> {

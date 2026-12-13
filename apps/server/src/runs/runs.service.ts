@@ -101,6 +101,9 @@ export class RunsService {
         );
       if (await this.board.hasOpenDependencies(ticket)) return null;
     }
+    const config = await this.configFor(ticket.projectId);
+    // HIVE-91: a role switched off in the project settings starts nothing
+    if (config[role].enabled === false) return null;
     const [open] = await this.db
       .select({ id: agentRuns.id })
       .from(agentRuns)
@@ -113,7 +116,6 @@ export class RunsService {
       .where(and(eq(agentRuns.ticketId, ticketId), eq(agentRuns.status, 'waiting')))
       .returning();
     for (const r of answered) this.publish(r);
-    const config = await this.configFor(ticket.projectId);
     const [row] = await this.db
       .insert(agentRuns)
       .values({ ticketId, projectId: ticket.projectId, role, model: pickModel(config, role, ticket.storyPoints), status: 'queued' })
@@ -178,6 +180,7 @@ export class RunsService {
       );
     if (queued) return null;
     const config = await this.configFor(projectId);
+    if (config.orchestrator.enabled === false) return null;
     const [row] = await this.db
       .insert(agentRuns)
       .values({ projectId, role: 'orchestrator', model: config.orchestrator.model, status: 'queued' })

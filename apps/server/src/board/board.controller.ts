@@ -7,6 +7,7 @@ import {
   CreateTicketInputSchema,
   AgentOverrideInputSchema,
   ModelSettingsSchema,
+  UpdateAgentSettingsSchema,
   MoveTicketInputSchema,
   SetDependencyInputSchema,
   UpdateColumnInputSchema,
@@ -77,6 +78,16 @@ export class BoardController {
   @Patch('projects/:key/model-settings')
   updateModelSettings(@Param('key') key: string, @Body() body: unknown) {
     return this.board.updateModelSettings(key, parseBody(ModelSettingsSchema, body));
+  }
+
+  @Get('projects/:key/agent-settings')
+  agentSettings(@Param('key') key: string) {
+    return this.board.agentSettings(key);
+  }
+
+  @Patch('projects/:key/agent-settings')
+  updateAgentSettings(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.updateAgentSettings(key, parseBody(UpdateAgentSettingsSchema, body));
   }
 
   @Patch('projects/:key')
