@@ -1,8 +1,6 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
-  AskUserInputSchema,
-  RequestPermissionInputSchema,
   RunStartSchema,
   budgetStopLimit,
   budgetUsage,
@@ -15,7 +13,7 @@ import {
   type RunUsage,
 } from './agents';
 import { decide, pushTargetFor } from './permissions';
-import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
+import { AGENT_TEST_ENV, echoCommand, isInstallCommand, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
   describeToolResult,
   describeToolUse,
@@ -26,7 +24,6 @@ import {
   clip,
   SUMMARY_MAX,
   RATE_WINDOW_KEYS,
-  ReportProgressInputSchema,
   type RateWindows,
   type RunActivity,
   type RunProgress,
@@ -100,6 +97,18 @@ export interface SdkLike {
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
 
+/** Drops a leading `CI=true ` / `CI=1 ` (the agent env already sets CI) so permissions and rewrites see the command. */
+export function withoutCiPrefix(input: Record<string, unknown>): Record<string, unknown> {
+  const command = String(input.command);
+  const stripped = command.replace(/^\s*CI=(?:true|1)\s+/, '');
+  return stripped === command ? input : { ...input, command: stripped };
+}
+
+/** PreToolUse hook: route every Bash call through canUseTool, whatever the project's allow rules say. */
+export const askBeforeBash = async (): Promise<Record<string, unknown>> => ({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+});
+
 /** What the SDK hands a custom spawner (subset of its SpawnOptions). */
 export interface SpawnOptionsLike {
   command: string;
@@ -115,6 +124,8 @@ export interface SpawnOptionsLike {
  */
 export const AGENT_CLI_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+  // pnpm never waits for a TTY answer (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY)
+  CI: 'true',
   BASH_DEFAULT_TIMEOUT_MS: '600000',
   BASH_MAX_TIMEOUT_MS: '600000',
 };
@@ -129,6 +140,13 @@ export interface RunnerDeps {
   spawnProcess?: (options: SpawnOptionsLike, runId: string) => unknown;
   /** HIVE-54: kill every process the run left behind */
   cleanupProcesses?: (runId: string) => Promise<void>;
+  /** HIVE-82: runs an agent's `pnpm install/add` under the app's install lock (local app only); returns what the agent sees */
+  agentInstall?: (
+    cwd: string,
+    command: string,
+    note: (text: string) => void,
+    signal: AbortSignal,
+  ) => Promise<{ code: number; text: string }>;
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
@@ -708,6 +726,32 @@ export class RunManager {
         pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
         baseBranch: p.baseBranch,
       };
+      const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
+        const verdict = decide(ctx, name, input);
+        if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
+        // HIVE-40: tests, lint, build and install answer with summary + failures only
+        if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+        // A background command wakes the agent after its turn ended; by then the SDK has closed the
+        // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
+        if (input.run_in_background) {
+          const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
+          recorder.denied(name, input, message);
+          return { behavior: 'deny', message };
+        }
+        // HIVE-82: agent installs run in the app, under the install lock (never several at once)
+        if (this.deps.agentInstall && isInstallCommand(input.command)) {
+          const r = await this.deps
+            .agentInstall(cwd, input.command, (t) => recorder.system(t), entry.abort.signal)
+            .catch((e: unknown) => ({ code: 1, text: `Install fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` }));
+          return { behavior: 'allow', updatedInput: { ...input, command: echoCommand(r.text, r.code) } };
+        }
+        // HIVE-54: turbo one package at a time
+        const command = serializeTurbo(input.command);
+        // HIVE-40: tests, lint, build and install answer with summary + failures only
+        const script = this.deps.filterScript?.();
+        if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+        return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
+      };
       const messages = sdk.query({
         prompt: depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt,
         options: {
@@ -720,29 +764,19 @@ export class RunManager {
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           disallowedTools: disallowedToolsFor(p.role, codegraph.ok),
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
-          canUseTool: async (name: string, input: Record<string, unknown>) => {
-            const verdict = decide(ctx, name, input);
-            if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
-            // HIVE-40: tests, lint, build and install answer with summary + failures only
-            if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
-            // A background command wakes the agent after its turn ended; by then the SDK has closed the
-            // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
-            if (input.run_in_background) {
-              const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
-              recorder.denied(name, input, message);
-              return { behavior: 'deny', message };
-            }
-            // HIVE-54: turbo one package at a time
-            const command = serializeTurbo(input.command);
-            // HIVE-40: tests, lint, build and install answer with summary + failures only
-            const script = this.deps.filterScript?.();
-            if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
-            return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
+          canUseTool: async (name: string, raw: Record<string, unknown>) => {
+            // pnpm asks for a TTY without CI=true; the env sets it, so a leading "CI=true " is dropped
+            const input = name === 'Bash' && typeof raw.command === 'string' ? withoutCiPrefix(raw) : raw;
+            const r = await checkTool(name, input);
+            return input !== raw && r.behavior === 'allow' && !('updatedInput' in r) ? { ...r, updatedInput: input } : r;
           },
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
           abortController: entry.abort,
           settingSources: ['project'],
+          // Project settings may allow commands (e.g. "Bash(pnpm *)"); an allow rule skips canUseTool, and with it
+          // decide(), the output filter, serializeTurbo and the install lock. "ask" sends every Bash call there.
+          hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [askBeforeBash] }] },
           // HIVE-54: few test workers per command
           env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
@@ -1028,7 +1062,7 @@ export class RunManager {
       ),
       sdk.tool(
         'split_ticket',
-        'Consultant only: split this ticket (estimated 13 points or more) into 2-10 sub-tickets. Each has title, description, points (1, 2, 3, 5, 8, 13) and optional dependsOn (0-based indexes of sub-tickets in this list that must be done first). Not possible if the ticket already has sub-tickets or is a sub-ticket itself.',
+        'Split this ticket (13+ points) into 2-10 sub-tickets; dependsOn = 0-based indexes of sub-tickets in this list.',
         {
           tickets: z.array(
             z.object({
@@ -1070,25 +1104,25 @@ export class RunManager {
       ),
       sdk.tool(
         'report_progress',
-        'Report progress: percent (0-100, estimated), doing (one sentence), next (one sentence, what is still missing).',
-        ReportProgressInputSchema.shape,
+        'Report progress: percent 0-100, doing, next (one sentence each).',
+        { percent: z.number(), doing: s, next: s },
         (a) => call('board.report_progress', a),
       ),
       sdk.tool(
         'search_docs',
-        'Search project docs, decisions and features (vector search). Returns up to 8 entry points with id and summary; use expand_doc for details.',
+        'Search project docs and decisions. Returns up to 8 hits with id and summary.',
         { query: s, limit: z.number().optional() },
         (a) => call('docs.search', a),
       ),
       sdk.tool(
         'expand_doc',
-        'Load one entry from search_docs: its text and direct neighbours (affected features, tickets, code symbols, superseded decisions).',
+        'Load one search_docs entry with its text and neighbours.',
         { id: s },
         (a) => call('docs.expand', a),
       ),
       sdk.tool(
         'record_decision',
-        'Developer, after finishing a ticket: record a decision (what and why) linked to the ticket, code symbols and affected features. fundamental=true also writes it into the project document.',
+        'Record a decision (what and why) linked to the ticket. fundamental=true also writes it into the project document.',
         {
           title: s,
           summary: s,
@@ -1102,7 +1136,23 @@ export class RunManager {
       sdk.tool(
         'ask_user',
         'Ask the user structured questions. The run ends after this call; you continue in a new run with the answers.',
-        AskUserInputSchema.shape,
+        // HIVE-80: lean schema for the model (no length limits); the server still validates with AskUserInputSchema
+        {
+          title: s,
+          questions: z.array(
+            z.object({
+              id: s,
+              type: z.enum(['single', 'multi', 'select', 'text']),
+              label: s,
+              options: z
+                .array(z.object({ value: s, label: s, description: s.optional() }))
+                .optional(),
+              recommended: s.optional(),
+              placeholder: s.optional(),
+              allowOther: z.boolean().optional(),
+            }),
+          ),
+        },
         async (a) => {
           const r = await call('board.ask_user', a);
           if (!r.isError) {
@@ -1114,8 +1164,8 @@ export class RunManager {
       ),
       sdk.tool(
         'request_permission',
-        'Developer: ask the human to allow a blocked command (e.g. "pnpm add zod"). Not possible for chained or redirected commands or git push. The run ends after this call; you continue in a new run with the answer.',
-        RequestPermissionInputSchema.shape,
+        'Ask the human to allow a blocked command. The run ends after this call.',
+        { command: s, reason: s },
         async (a) => {
           const r = await call('board.request_permission', a);
           if (!r.isError) {
@@ -1168,4 +1218,4 @@ function errorOf(m: Record<string, unknown>): string {
   const errs = m.errors as string[] | undefined;
   return errs?.length ? errs.join('; ') : String(m.result ?? m.subtype);
 }
-export { FILTER_SCRIPT } from './output-filter';
+export { FILTER_SCRIPT, isPlainInstall } from './output-filter';

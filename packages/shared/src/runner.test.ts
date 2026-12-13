@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_AGENT_CONFIG, type AgentsFileState, type RunStart } from './agents';
+import {
+  AskUserInputSchema,
+  DEFAULT_AGENT_CONFIG,
+  RequestPermissionInputSchema,
+  type AgentsFileState,
+  type RunStart,
+} from './agents';
+import { ReportProgressInputSchema } from './activity';
 import {
   boardToolNames,
   boardToolNamesFor,
@@ -118,6 +125,23 @@ describe('HIVE-69 tool filtering', () => {
     expect(dev).not.toContain('mcp__codegraph__codegraph_explore');
     expect(disallowedToolsFor('consultant', false)).not.toContain('mcp__board__split_ticket');
     expect(disallowedToolsFor('orchestrator', true)).toEqual([]);
+  });
+
+  it('HIVE-80: offers each role only its board tools', () => {
+    expect(boardToolNamesFor('reviewer')).not.toContain('mcp__board__record_decision');
+    expect(boardToolNamesFor('consultant')).toContain('mcp__board__split_ticket');
+    expect(boardToolNamesFor('consultant')).not.toContain('mcp__board__attach_file');
+    expect(boardToolNamesFor('developer')).toContain('mcp__board__record_decision');
+    for (const role of ['reviewer', 'consultant', 'developer']) {
+      const off = disallowedToolsFor(role, true);
+      for (const t of boardToolNamesFor(role)) expect(off).not.toContain(t);
+    }
+  });
+
+  it('HIVE-80: server schemas still enforce the limits the lean tool schemas dropped', () => {
+    expect(AskUserInputSchema.safeParse({ title: 'x'.repeat(201), questions: [] }).success).toBe(false);
+    expect(RequestPermissionInputSchema.safeParse({ command: '', reason: 'r' }).success).toBe(false);
+    expect(ReportProgressInputSchema.safeParse({ percent: 150, doing: 'a', next: 'b' }).success).toBe(false);
   });
 
   it('formats the SDK context usage and survives odd input', () => {
@@ -656,6 +680,10 @@ describe('RunManager codegraph fallback', () => {
       expect(test.updatedInput?.command).toBe(`node 'C:/hm/filter.cjs' ${Buffer.from('pnpm --filter @ab/shared test src/a.test.ts').toString('base64')}`);
       expect((await can('Bash', { command: 'git status' })).updatedInput).toBeUndefined();
       expect((await can('Bash', { command: 'pnpm test; rm -rf /' })).behavior).toBe('deny');
+      // project allow rules ("Bash(pnpm *)") must not skip canUseTool: the hook asks for every Bash call
+      const pre = (options.hooks as { PreToolUse: { matcher: string; hooks: (() => Promise<unknown>)[] }[] }).PreToolUse[0]!;
+      expect(pre.matcher).toBe('Bash');
+      expect(await pre.hooks[0]!()).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } });
       yield { type: 'result', subtype: 'success', usage: {} };
     });
     (s.deps as { filterScript?: () => string }).filterScript = () => 'C:\\hm\\filter.cjs';
@@ -669,6 +697,9 @@ describe('RunManager codegraph fallback', () => {
       // without a filter script: serialized, not wrapped
       expect((await can('Bash', { command: 'pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
       expect((await can('Bash', { command: 'pnpm lint' })).updatedInput).toBeUndefined();
+      // a leading CI=true is dropped (the env sets it) so permissions and rewrites see the plain command
+      expect((await can('Bash', { command: 'CI=true pnpm lint' })).updatedInput?.command).toBe('pnpm lint');
+      expect((await can('Bash', { command: 'CI=1 pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
       expect((await can('Bash', { command: 'pnpm lint', run_in_background: true })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
       yield { type: 'result', subtype: 'success', usage: {} };

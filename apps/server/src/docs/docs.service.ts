@@ -89,7 +89,7 @@ export class DocsService implements OnModuleInit {
 
   /** Entry points: top-k by vector similarity, summaries only, with their topic path. */
   async search(projectId: string, query: string, limit: number = DOC_LIMITS.defaultK): Promise<DocHit[]> {
-    const q = this.embedder.embed(query);
+    const q = await this.embedder.embed(query, 'query');
     const rows = await this.repo.embedded(projectId);
     const top = rows
       .map((r) => ({ r, score: cosine(q, r.embedding) }))
@@ -142,7 +142,7 @@ export class DocsService implements OnModuleInit {
           summary,
           text: s.text,
           path,
-          embedding: this.embedder.embed(`${s.title}\n${s.text}`),
+          embedding: await this.embedder.embed(`${s.title}\n${s.text}`),
         });
         if (s.parentId) await this.repo.link(projectId, s.id, 'BELONGS_TO', s.parentId);
         await this.repo.link(projectId, s.id, 'PART_OF', s.parentId ?? sub);
@@ -162,14 +162,14 @@ export class DocsService implements OnModuleInit {
       title: doc.title,
       summary: doc.summary,
       text: doc.text,
-      embedding: this.embedder.embed(`${doc.title}\n${doc.text}`),
+      embedding: await this.embedder.embed(`${doc.title}\n${doc.text}`),
     });
     // HIVE-71: mechanical topic from the affected paths, unclear → „Allgemein“
     const topic = topicOfPaths(input.affectedFiles);
     await this.repo.link(projectId, id, 'PART_OF', await this.ensureSubtopic(projectId, topic, 'Tickets'));
     for (const name of doc.featureIds) {
       const fid = `feat:${slug(name)}`;
-      await this.repo.upsertNode(projectId, { kind: 'Feature', id: fid, title: name, summary: name, embedding: this.embedder.embed(name) });
+      await this.repo.upsertNode(projectId, { kind: 'Feature', id: fid, title: name, summary: name, embedding: await this.embedder.embed(name) });
       await this.repo.link(projectId, id, 'AFFECTS', fid);
     }
     for (const path of input.affectedFiles.slice(0, 50)) {
@@ -190,7 +190,7 @@ export class DocsService implements OnModuleInit {
       title: input.title,
       summary: input.summary,
       text: input.summary,
-      embedding: this.embedder.embed(text),
+      embedding: await this.embedder.embed(text),
     });
     const topic = topicOfPaths(input.symbols.map((s) => s.path));
     await this.repo.link(projectId, id, 'PART_OF', await this.ensureSubtopic(projectId, topic, 'Entscheidungen'));
@@ -207,7 +207,7 @@ export class DocsService implements OnModuleInit {
         id: fid,
         title: name,
         summary: name,
-        embedding: this.embedder.embed(name),
+        embedding: await this.embedder.embed(name),
       });
       await this.repo.link(projectId, id, 'AFFECTS', fid);
     }

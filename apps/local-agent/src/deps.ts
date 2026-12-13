@@ -37,6 +37,25 @@ export class ExecTimeout extends Error {
 let installQueue: Promise<unknown> = Promise.resolve();
 let installsWaiting = 0;
 
+/**
+ * HIVE-68/82: runs `fn` once every earlier install is done. Waiting time is not part of fn's own time limit
+ * (callers start their timeout inside fn).
+ */
+export async function withInstallLock<T>(fn: () => Promise<T>, note: (text: string) => void = () => undefined): Promise<T> {
+  const previous = installQueue;
+  if (installsWaiting > 0) note('wartet auf anderen Install');
+  installsWaiting++;
+  let release: () => void = () => undefined;
+  installQueue = new Promise<void>((r) => (release = r));
+  try {
+    await previous;
+    return await fn();
+  } finally {
+    installsWaiting--;
+    release();
+  }
+}
+
 /** file access for the lockfile and the stored hash; injectable for tests */
 export interface HashIo {
   read: (path: string) => string | null;
@@ -59,7 +78,7 @@ const fileIo: HashIo = {
 
 /* v8 ignore start -- thin OS adapter; installDeps is tested with a fake Exec */
 // on abort or timeout the whole process tree dies (pnpm.cmd runs through a shell on Windows)
-const exec: Exec = (cmd, args, { signal, timeoutMs, onStall, ...opts }) =>
+export const exec: Exec = (cmd, args, { signal, timeoutMs, onStall, ...opts }) =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Lauf abgebrochen'));
     let timedOut = false;
@@ -157,22 +176,18 @@ export async function installDeps(
       timeoutMs,
       onStall: (line) => note(`pnpm hängt bei: ${line}`),
     });
-  // one install at a time per machine (parallel installs crawl on the shared store)
-  const previous = installQueue;
-  if (installsWaiting > 0) note('wartet auf anderen Install');
-  installsWaiting++;
-  let release: () => void = () => undefined;
-  installQueue = new Promise<void>((r) => (release = r));
   try {
-    await previous;
-    note('Import-Methode: hardlink');
-    try {
-      await attempt('hardlink');
-    } catch (e) {
-      if (signal?.aborted || e instanceof ExecTimeout) throw e;
-      note('Import-Methode hardlink fehlgeschlagen, zweiter Versuch mit copy (Dateisystem ohne Hardlinks?)');
-      await attempt('copy');
-    }
+    // one install at a time per machine (parallel installs crawl on the shared store)
+    await withInstallLock(async () => {
+      note('Import-Methode: hardlink');
+      try {
+        await attempt('hardlink');
+      } catch (e) {
+        if (signal?.aborted || e instanceof ExecTimeout) throw e;
+        note('Import-Methode hardlink fehlgeschlagen, zweiter Versuch mit copy (Dateisystem ohne Hardlinks?)');
+        await attempt('copy');
+      }
+    }, note);
   } catch (e) {
     if (signal?.aborted) return 'pnpm install abgebrochen, der Lauf wurde gestoppt';
     if (e instanceof ExecTimeout) {
@@ -180,9 +195,6 @@ export async function installDeps(
       return `pnpm install nach ${Math.round(timeoutMs / 60_000)} Minuten abgebrochen (Zeitlimit), der Lauf geht ohne Install weiter`;
     }
     return `pnpm install im Arbeitsordner fehlgeschlagen, der Lauf geht ohne Install weiter: ${e instanceof Error ? e.message : String(e)}`;
-  } finally {
-    installsWaiting--;
-    release();
   }
   try {
     io.write(hashPath, hash);
