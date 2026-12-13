@@ -217,7 +217,7 @@ export function TicketPanel({
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: 40, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-      className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[560px] flex-col border-l border-line bg-surface-raised shadow-panel"
+      className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[520px] flex-col border-l border-line bg-surface-raised shadow-panel"
     >
       <header className="flex items-center gap-2 border-b border-line px-4 py-[10px]">
         <span className="mono text-ink-muted">{ticketKey}</span>
@@ -267,7 +267,7 @@ export function TicketPanel({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
           />
-          <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 text-[13px]">
+          <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 small">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>
             <dt className="text-ink-muted">Typ</dt>
@@ -513,7 +513,7 @@ export function TicketPanel({
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 rows={3}
-                placeholder="Kommentar schreiben, Markdown geht auch"
+                placeholder="Kommentar schreiben, @Agent erwähnen …"
                 aria-label="Kommentar"
               />
               <Button
