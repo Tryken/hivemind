@@ -523,6 +523,17 @@ describe('QueueService edge cases', () => {
       expect((await q.state()).pausedReason).toBeNull(); // unknown never drives the budget
     });
 
+    it('keeps the known reset time when the unknown report has none, and ignores an unknown week alone (HIVE-79)', async () => {
+      const { q, runs } = make(async () => ({}), { id: 'r' }, 70);
+      stub(runs);
+      await q.reportWindows({ seven_day: { utilization: null, resetsAt: null } });
+      expect((await q.state()).pausedReason).toBeNull();
+      expect((await q.state()).daily).toBeNull();
+      await q.reportWindows(week(40, 8));
+      await q.reportWindows({ seven_day: { utilization: null, resetsAt: null } });
+      expect((await q.state()).windows.seven_day).toEqual({ utilization: 40, resetsAt: 8 });
+    });
+
     it('pauses agents once the weekly budget is reached, notifies once and lets nothing start', async () => {
       const { q, runs, notifications } = make(async () => ({}), { id: 'r' }, 70);
       stub(runs);
