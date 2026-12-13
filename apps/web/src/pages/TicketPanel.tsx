@@ -25,12 +25,21 @@ import {
 import { hasOlderComments, nextColumn } from '../board/logic';
 import { MoveMenuButton } from '../components/MoveMenu';
 import { AgentRuns } from '../components/AgentRuns';
+import { TokenMeter } from '../components/TokenMeter';
+
 import { TagEditor } from '../components/TagEditor';
 import { QuestionForm }from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
+
+const ROLE_LABEL: Record<string, string> = {
+  consultant: 'Berater',
+  developer: 'Entwickler',
+  reviewer: 'Reviewer',
+  designer: 'Designer',
+};
 
 const PRIORITIES = [
   [1, 'Dringend'],
@@ -272,17 +281,31 @@ export function TicketPanel({
             {(
               [
                 ['Status', column?.name ?? '–'],
-                ['Agent', '–'],
-                ['Branch', '–'],
+                [
+                  'Agent',
+                  detail.data.usage?.agentRole
+                    ? `${ROLE_LABEL[detail.data.usage.agentRole] ?? detail.data.usage.agentRole}${detail.data.usage.agentStatus ? ` (${detail.data.usage.agentStatus})` : ''}`
+                    : 'Noch kein Lauf',
+                ],
+                ['Branch', detail.data.usage?.branch ?? 'Noch kein Branch'],
                 ['Rechner', '–'],
               ] as const
             ).map(([label, value]) => (
               <div key={label} className="flex flex-col gap-1">
                 <span className="caption text-ink-muted">{label}</span>
-                <span className={label === 'Branch' ? 'mono' : 'small'}>{value}</span>
+                <span className={label === 'Branch' && detail.data.usage?.branch ? 'mono break-all' : 'small'}>{value}</span>
               </div>
             ))}
           </div>
+          {detail.data.usage ? (
+            <TokenMeter used={detail.data.usage.tokensUsed} limit={detail.data.usage.tokenBudget} label="Tokens des Tickets" />
+          ) : detail.isFetching ? (
+            <Skeleton className="h-8 w-full" />
+          ) : (
+            <p role="alert" className="small m-0 text-error">
+              Verbrauch nicht verfügbar
+            </p>
+          )}
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 small">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>

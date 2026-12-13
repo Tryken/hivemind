@@ -66,7 +66,7 @@ async function mockApi(page: Page, opts: { signedIn: boolean; mfa?: boolean }) {
       return json({ consultant: role, developer: role, reviewer: role, designer: role });
     }
     if (path === '/settings')return json({ archiveAfterDays: 14 });
-    if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null });
+    if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
