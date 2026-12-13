@@ -517,9 +517,9 @@ describe('QueueService edge cases', () => {
       stub(runs);
       await q.reportWindows(week(40));
       await q.reportWindows({ seven_day: { utilization: null, resetsAt: 9 } });
-      expect((await q.state()).windows.seven_day).toEqual({ utilization: 40, resetsAt: 9 });
+      expect((await q.state()).windows?.seven_day).toEqual({ utilization: 40, resetsAt: 9 });
       await q.reportWindows({ five_hour: { utilization: null, resetsAt: 5 } });
-      expect((await q.state()).windows.five_hour).toEqual({ utilization: null, resetsAt: 5 });
+      expect((await q.state()).windows?.five_hour).toEqual({ utilization: null, resetsAt: 5 });
       expect((await q.state()).pausedReason).toBeNull(); // unknown never drives the budget
     });
 
@@ -531,7 +531,7 @@ describe('QueueService edge cases', () => {
       expect((await q.state()).daily).toBeNull();
       await q.reportWindows(week(40, 8));
       await q.reportWindows({ seven_day: { utilization: null, resetsAt: null } });
-      expect((await q.state()).windows.seven_day).toEqual({ utilization: 40, resetsAt: 8 });
+      expect((await q.state()).windows?.seven_day).toEqual({ utilization: 40, resetsAt: 8 });
     });
 
     it('pauses agents once the weekly budget is reached, notifies once and lets nothing start', async () => {
