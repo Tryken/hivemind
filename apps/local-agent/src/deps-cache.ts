@@ -1,0 +1,365 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { mkdir, rename, rm as rmPromise } from 'node:fs/promises';
+import { dirname, join, parse, relative, resolve } from 'node:path';
+import { isPlainInstall } from '@ab/shared/runner';
+import { exec, ExecTimeout, HASH_FILE, INSTALL_TIMEOUT_MS, installDeps, withInstallLock, type Exec } from './deps';
+import type { Git } from './git';
+
+/** HIVE-82: warm install cache per lockfile state, linked into worktrees as junctions. */
+
+export const DEPS_DIR = '_deps';
+const READY = '.hm-ready';
+/** HIVE-82: building a cache is a one-time full install; slow disks need longer than a per-run install */
+export const CACHE_TIMEOUT_MS = 20 * 60_000;
+export const LINKED_MARKER = join('node_modules', '.hm-linked');
+
+/** SHA-256 over lockfile + pnpm version + Node major */
+export const cacheKey = (lock: string, pnpmVersion: string, nodeMajor: string): string =>
+  createHash('sha256').update(`${lock}\0${pnpmVersion}\0${nodeMajor}`).digest('hex');
+
+export const cacheDir = (worktreeRoot: string, key: string): string => join(worktreeRoot, DEPS_DIR, key);
+
+/** file system access, injectable for tests */
+export interface Fs {
+  exists: (p: string) => boolean;
+  read: (p: string) => string | null;
+  write: (p: string, data: string) => void;
+  mkdir: (p: string) => void;
+  /** may be async: big folders are deleted without blocking the app's main thread */
+  rm: (p: string) => void | Promise<void>;
+  copy: (from: string, to: string) => void;
+  list: (p: string) => string[];
+  isDir: (p: string) => boolean;
+  /** target of a symlink/junction, null when not a link */
+  linkTarget: (p: string) => string | null;
+  link: (target: string, path: string) => void;
+  mtime: (p: string) => number;
+}
+
+/* v8 ignore start -- thin OS adapter */
+const RM_RETRY = { recursive: true, force: true, maxRetries: 10, retryDelay: 300 } as const;
+
+/**
+ * Windows: a virus scanner or indexer often still holds files in a big node_modules, so a plain rmSync fails with
+ * ENOTEMPTY/EBUSY/EPERM. Move the folder out of the way first (same drive, instant) and delete it in the
+ * background; if the move fails, delete in place with retries.
+ */
+async function removeDir(p: string): Promise<void> {
+  if (!existsSync(p)) return;
+  const trash = join(parse(resolve(p)).root, '.hm-trash', randomUUID());
+  try {
+    await mkdir(dirname(trash), { recursive: true });
+    await rename(p, trash);
+  } catch {
+    await rmPromise(p, RM_RETRY);
+    return;
+  }
+  void rmPromise(trash, RM_RETRY).catch(() => undefined);
+}
+
+export const realFs: Fs = {
+  exists: existsSync,
+  read: (p) => {
+    try {
+      return readFileSync(p, 'utf8');
+    } catch {
+      return null;
+    }
+  },
+  write: (p, d) => {
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, d);
+  },
+  mkdir: (p) => void mkdirSync(p, { recursive: true }),
+  rm: (p) => removeDir(p),
+  copy: (a, b) => {
+    mkdirSync(dirname(b), { recursive: true });
+    cpSync(a, b);
+  },
+  list: (p) => {
+    try {
+      return readdirSync(p);
+    } catch {
+      return [];
+    }
+  },
+  isDir: (p) => {
+    try {
+      return statSync(p).isDirectory();
+    } catch {
+      return false;
+    }
+  },
+  linkTarget: (p) => {
+    try {
+      return lstatSync(p).isSymbolicLink() ? resolve(dirname(p), readlinkSync(p)) : null;
+    } catch {
+      return null;
+    }
+  },
+  link: (target, p) => symlinkSync(target, p, 'junction'),
+  mtime: (p) => {
+    try {
+      return statSync(p).mtimeMs;
+    } catch {
+      return 0;
+    }
+  },
+};
+/* v8 ignore stop */
+
+/** directories (relative, '' = root) that have a package.json, from the tracked files */
+export async function workspaceDirs(dir: string, run: Git): Promise<string[]> {
+  const out = await run(dir, ['ls-files', '-z', '--', 'package.json', '**/package.json']);
+  return out
+    .split('\0')
+    .filter(Boolean)
+    .filter((f) => !f.includes('node_modules'))
+    .map((f) => dirname(f).replace(/\\/g, '/'))
+    .map((d) => (d === '.' ? '' : d));
+}
+
+/**
+ * Links every node_modules of the cache into the worktree. Each workspace node_modules becomes a real folder
+ * whose entries are junctions into the cache; links to workspace packages (@ab/*) are pointed at the
+ * WORKTREE's copy so the ticket's own sources are what tests and builds see.
+ */
+export async function linkModules(cache: string, wt: string, dirs: string[], fs: Fs = realFs): Promise<void> {
+  const cacheRoot = resolve(cache);
+  for (const d of dirs) {
+    const src = join(cache, d, 'node_modules');
+    if (!fs.exists(src)) continue;
+    const dst = join(wt, d, 'node_modules');
+    await fs.rm(dst);
+    fs.mkdir(dst);
+    const place = (from: string, to: string) => {
+      for (const name of fs.list(from)) {
+        const f = join(from, name);
+        const t = join(to, name);
+        const target = fs.linkTarget(f);
+        if (target && !target.includes(`${join(cacheRoot, 'node_modules')}`) && !isInsideNm(target)) {
+          // workspace package: point into the worktree
+          fs.link(join(wt, relative(cacheRoot, target)), t);
+        } else if (name.startsWith('@') && fs.isDir(f) && !target) {
+          fs.mkdir(t);
+          place(f, t);
+        } else if (fs.isDir(f)) fs.link(f, t);
+        else fs.copy(f, t);
+      }
+    };
+    place(src, dst);
+  }
+}
+
+const isInsideNm = (p: string) => p.split(/[\\/]/).includes('node_modules');
+
+/** Removes the linked node_modules again (links only, never the cache content). */
+export async function unlinkModules(wt: string, dirs: string[], fs: Fs = realFs): Promise<void> {
+  for (const d of dirs) await fs.rm(join(wt, d, 'node_modules'));
+}
+
+export interface SetupOptions {
+  dir: string;
+  git: Git;
+  /** lockfile content of the current origin/<base>; null when unknown */
+  baseLock: string | null;
+  pnpmVersion: string;
+  nodeMajor: string;
+  run?: Exec;
+  fs?: Fs;
+  platform?: NodeJS.Platform;
+  note?: (text: string) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/** one install per key, parallel runs with the same hash wait for it */
+const building = new Map<string, Promise<string | null>>();
+
+/** Builds the cache folder for `key` from the tracked files of `dir`. Returns an error text or null. */
+export function buildCache(o: SetupOptions, key: string): Promise<string | null> {
+  const root = dirname(o.dir);
+  const cache = cacheDir(root, key);
+  const fs = o.fs ?? realFs;
+  const existing = building.get(key);
+  if (existing) {
+    o.note?.('wartet auf Cache-Aufbau eines anderen Laufs');
+    return existing;
+  }
+  const job = (async () => {
+    if (fs.exists(join(cache, READY))) return null;
+    const started = Date.now();
+    await fs.rm(cache);
+    const files = (await o.git(o.dir, ['ls-files', '-z'])).split('\0').filter(Boolean);
+    for (const [i, f] of files.entries()) {
+      if (fs.exists(join(o.dir, f))) fs.copy(join(o.dir, f), join(cache, f));
+      // keep the app's main thread responsive (timers, heartbeats) on slow disks
+      if (i % 50 === 49) await new Promise((r) => setImmediate(r));
+    }
+    const problem = await installDeps(
+      cache,
+      o.run,
+      fs.exists,
+      o.platform,
+      o.note,
+      { read: fs.read, write: fs.write },
+      o.signal,
+      o.timeoutMs ?? CACHE_TIMEOUT_MS,
+    );
+    if (problem) {
+      await fs.rm(cache);
+      return problem;
+    }
+    fs.write(join(cache, READY), key);
+    o.note?.(`Cache aufgebaut in ${Math.round((Date.now() - started) / 1000)}s`);
+    return null;
+  })().finally(() => building.delete(key));
+  building.set(key, job);
+  return job;
+}
+
+/**
+ * HIVE-82: dependencies for a worktree. Cache hit → junctions. No cache for this lockfile → build it once (keyed by
+ * the lockfile, so a ticket's own lockfile gets its own cache), then link. Cache build fails → plain local install.
+ * Never throws; returns a problem text like installDeps.
+ */
+export async function setupDeps(o: SetupOptions): Promise<string | null> {
+  const fs = o.fs ?? realFs;
+  const note = o.note ?? (() => undefined);
+  const lockPath = join(o.dir, 'pnpm-lock.yaml');
+  const lock = fs.read(lockPath);
+  if (lock === null) return null;
+  const key = cacheKey(lock, o.pnpmVersion, o.nodeMajor);
+  const short = key.slice(0, 8);
+  const marker = join(o.dir, LINKED_MARKER);
+  const local = () =>
+    installDeps(o.dir, o.run, fs.exists, o.platform, note, { read: fs.read, write: fs.write }, o.signal, o.timeoutMs);
+  try {
+    if (fs.read(marker)?.trim() === key) return null; // already linked for this lockfile
+    const dirs = await workspaceDirs(o.dir, o.git);
+    if (fs.exists(marker)) await unlinkModules(o.dir, dirs, fs); // stale links: never install through them
+    const root = dirname(o.dir);
+    const cache = cacheDir(root, key);
+    const hit = fs.exists(join(cache, READY));
+    // any lockfile gets its own cache (a branch behind origin/<base> has an older lockfile, not a broken one)
+    if (!hit) {
+      const problem = await buildCache(o, key);
+      if (problem) {
+        note(`Cache-Aufbau fehlgeschlagen: ${problem}`);
+        return await local();
+      }
+    } else note(`Abhängigkeiten: Cache-Treffer (${short})`);
+    await linkModules(cache, o.dir, dirs, fs);
+    fs.write(marker, key);
+    const hashFile = join(cache, 'node_modules', '.hm-lock-hash');
+    const stored = fs.read(hashFile);
+    if (stored) fs.write(join(o.dir, 'node_modules', '.hm-lock-hash'), stored);
+    return null;
+  } catch (e) {
+    note(`Cache nicht nutzbar (${e instanceof Error ? e.message : String(e)}), lokale Installation`);
+    try {
+      await unlinkModules(o.dir, await workspaceDirs(o.dir, o.git), fs);
+    } catch {
+      // fall through to the local install
+    }
+    return local();
+  }
+}
+
+export interface AgentInstallOptions {
+  dir: string;
+  git: Git;
+  command: string;
+  run?: Exec;
+  fs?: Fs;
+  platform?: NodeJS.Platform;
+  note?: (text: string) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/**
+ * HIVE-82: an agent's own `pnpm install/add` runs under the install lock. Plain install with an unchanged
+ * lockfile is a no-op. Otherwise linked node_modules are removed first (never install through a junction into the
+ * shared cache) and the command runs locally. The lock wait does not count towards the time limit.
+ */
+export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: number; text: string }> {
+  const fs = o.fs ?? realFs;
+  const note = o.note ?? (() => undefined);
+  const lock = fs.read(join(o.dir, 'pnpm-lock.yaml'));
+  const sha = createHash('sha256')
+    .update(lock ?? '')
+    .digest('hex');
+  if (
+    lock !== null &&
+    isPlainInstall(o.command) &&
+    fs.exists(join(o.dir, 'node_modules')) &&
+    fs.read(join(o.dir, HASH_FILE))?.trim() === sha
+  ) {
+    const text = 'Abhängigkeiten sind bereits installiert, Lockfile unverändert (kein Install nötig)';
+    note(text);
+    return { code: 0, text };
+  }
+  const run = o.run ?? exec;
+  try {
+    return await withInstallLock(async () => {
+      if (fs.exists(join(o.dir, LINKED_MARKER))) await unlinkModules(o.dir, await workspaceDirs(o.dir, o.git), fs);
+      note(`Install des Agenten läuft: ${o.command}`);
+      await run(o.command, [], {
+        cwd: o.dir,
+        shell: true,
+        env: { ...process.env, CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
+        signal: o.signal,
+        timeoutMs: o.timeoutMs ?? INSTALL_TIMEOUT_MS,
+        onStall: (line) => note(`pnpm hängt bei: ${line}`),
+      });
+      return { code: 0, text: `✓ ${o.command} ok` };
+    }, note);
+  } catch (e) {
+    if (e instanceof ExecTimeout) return { code: 1, text: `✗ ${o.command}: Zeitlimit erreicht` };
+    return { code: 1, text: `✗ ${o.command} fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** Keeps caches that a worktree links to plus the two newest; deletes the rest. Returns deleted keys. */
+export async function cleanupCaches(root: string, fs: Fs = realFs): Promise<string[]> {
+  const base = join(root, DEPS_DIR);
+  const keys = fs.list(base);
+  const used = new Set<string>();
+  for (const w of fs.list(root)) {
+    if (w === DEPS_DIR) continue;
+    const k = fs.read(join(root, w, LINKED_MARKER))?.trim();
+    if (k) used.add(k);
+  }
+  const newest = [...keys].sort((a, b) => fs.mtime(join(base, b)) - fs.mtime(join(base, a))).slice(0, 2);
+  const removed: string[] = [];
+  for (const k of keys) {
+    if (used.has(k) || newest.includes(k) || building.has(k)) continue;
+    await fs.rm(join(base, k));
+    removed.push(k);
+  }
+  return removed;
+}
+
+/** HIVE-82: warms the cache for the base worktree's lockfile (after a fetch). Never throws. */
+export async function prewarm(o: SetupOptions): Promise<void> {
+  const fs = o.fs ?? realFs;
+  const lock = fs.read(join(o.dir, 'pnpm-lock.yaml'));
+  if (lock === null) return;
+  const key = cacheKey(lock, o.pnpmVersion, o.nodeMajor);
+  if (fs.exists(join(cacheDir(dirname(o.dir), key), READY))) return;
+  await buildCache(o, key).catch(() => undefined);
+  await cleanupCaches(dirname(o.dir), fs);
+}

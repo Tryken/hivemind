@@ -108,6 +108,14 @@ Damit der Install schnell bleibt:
 - Lege `.hivemind-worktrees` und den pnpm-Store auf dasselbe Laufwerk, und zwar auf ein NTFS-Laufwerk (Hardlinks gehen nicht auf exFAT/FAT32 oder Netzlaufwerken).
 - Nimm bei Bedarf `.hivemind-worktrees` und den Store vom Virenscan aus (Windows-Sicherheit, Ausschlüsse). Die App ändert das nicht selbst.
 
+### Install-Cache (schnelle Arbeitsordner)
+
+Die App baut pro Lockfile-Stand einmal einen Install-Cache unter `.hivemind-worktrees/<Repo>/_deps/<Hash>` (Hash aus `pnpm-lock.yaml`, pnpm-Version und Node-Hauptversion). Neue Arbeitsordner bekommen ihre `node_modules` als Junctions auf diesen Cache, das dauert Sekunden statt Minuten. Verweise auf Workspace-Pakete zeigen dabei auf den Arbeitsordner, Änderungen am eigenen Code werden also gesehen.
+
+Im Lauf-Protokoll steht "Abhängigkeiten: Cache-Treffer (…)" oder "Cache aufgebaut in Xs". Jeder Stand des Lockfiles bekommt einen eigenen Cache, auch ein Ticket-Branch, der hinter `origin/dev` liegt oder eigene Pakete mitbringt. Der Aufbau eines Caches ist ein einmaliger voller Install und darf bis zu 20 Minuten dauern. Schlägt er fehl, installiert die App wie früher lokal im Arbeitsordner. Fügt ein Agent während des Laufs selbst Pakete hinzu, löst die App vorher die Verlinkung und schreibt nie in den Cache. Zwei Läufe mit gleichem Hash lösen nur einen Install aus. Nach jedem Abgleich von `origin/dev` für den Basis-Ordner wärmt die App den Cache im Hintergrund vor. Aufgeräumt wird auf die Caches, die ein Arbeitsordner nutzt, plus die zwei neuesten.
+
+Ruft ein Agent selbst `pnpm install`, `pnpm i` oder `pnpm add` auf, führt die App den Befehl aus, und zwar hinter derselben Install-Sperre. Es läuft nie mehr als eine Installation gleichzeitig. Die Wartezeit auf die Sperre zählt nicht ins Zeitlimit. Ein normales `pnpm install` bei unverändertem Lockfile ist ein No-op, der Agent sieht nur einen Hinweis. Bei `pnpm add` entfernt die App vorher die Junctions, damit nie in den geteilten Cache geschrieben wird. Scheitert beim Reviewer die volle Installation, prüft er gezielt die betroffenen Pakete (`pnpm install --filter <Paket>...`, `pnpm --filter <Paket> verify`). Er merged nur, wenn diese Prüfungen grün sind, und nennt die Pakete im Review-Kommentar.
+
 Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivemind`, ohne Administrator-Abfrage und ohne Verzeichniswahl (Ein-Klick-Installer). Updates laufen dadurch still durch.
 
 Hast du eine ältere Version in einem geschützten Ordner (z. B. `C:\Program Files`) installiert, bleibt sie unverändert. Beim Start erscheint einmalig der Hinweis "Bitte einmal neu installieren". Führe dann den aktuellen Installer einmal aus und entferne die alte Installation unter "Apps".

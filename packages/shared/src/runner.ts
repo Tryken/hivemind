@@ -13,7 +13,7 @@ import {
   type RunUsage,
 } from './agents';
 import { decide, pushTargetFor } from './permissions';
-import { AGENT_TEST_ENV, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
+import { AGENT_TEST_ENV, echoCommand, isInstallCommand, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
   describeToolResult,
   describeToolUse,
@@ -126,6 +126,13 @@ export interface RunnerDeps {
   spawnProcess?: (options: SpawnOptionsLike, runId: string) => unknown;
   /** HIVE-54: kill every process the run left behind */
   cleanupProcesses?: (runId: string) => Promise<void>;
+  /** HIVE-82: runs an agent's `pnpm install/add` under the app's install lock (local app only); returns what the agent sees */
+  agentInstall?: (
+    cwd: string,
+    command: string,
+    note: (text: string) => void,
+    signal: AbortSignal,
+  ) => Promise<{ code: number; text: string }>;
   /** machine → server request through the tunnel */
   request: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** `note` reports slow setup steps (e.g. installing dependencies) into the run log */
@@ -728,6 +735,13 @@ export class RunManager {
               recorder.denied(name, input, message);
               return { behavior: 'deny', message };
             }
+            // HIVE-82: agent installs run in the app, under the install lock (never several at once)
+            if (this.deps.agentInstall && isInstallCommand(input.command)) {
+              const r = await this.deps
+                .agentInstall(cwd, input.command, (t) => recorder.system(t), entry.abort.signal)
+                .catch((e: unknown) => ({ code: 1, text: `Install fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` }));
+              return { behavior: 'allow', updatedInput: { ...input, command: echoCommand(r.text, r.code) } };
+            }
             // HIVE-54: turbo one package at a time
             const command = serializeTurbo(input.command);
             // HIVE-40: tests, lint, build and install answer with summary + failures only
@@ -1174,4 +1188,4 @@ function errorOf(m: Record<string, unknown>): string {
   const errs = m.errors as string[] | undefined;
   return errs?.length ? errs.join('; ') : String(m.result ?? m.subtype);
 }
-export { FILTER_SCRIPT } from './output-filter';
+export { FILTER_SCRIPT, isPlainInstall } from './output-filter';
