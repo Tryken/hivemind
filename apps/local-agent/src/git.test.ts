@@ -29,7 +29,8 @@ describe('cleanupMergedWorktree', () => {
   });
 });
 
-describe('git worktrees', () => {
+// Real git processes: give them headroom when the whole suite runs in parallel.
+describe('git worktrees', { timeout: 30_000 }, () => {
   it('creates a branch worktree from base, then reuses it; reuses existing branches', async () => {
     const root = mkdtempSync(join(tmpdir(), 'hm-git-'));
     const repo = join(root, 'hm');
