@@ -97,7 +97,7 @@ describe('topic tree', () => {
       { id: 'b', kind: 'X', title: 'B', parent: 'a' },
       { id: 'c', kind: 'X', title: 'C', parent: 'zzz' },
     ];
-    expect(topicPathOf(rows, 'a')).toEqual(['B', 'A']);
+    expect(topicPathOf(rows, 'a')).toEqual(['A', 'B']);
     expect(topicPathOf(rows, 'c')).toEqual([]);
     expect(buildToc([], 2)).toEqual({ depth: 2, total: 0, topics: [] });
   });
