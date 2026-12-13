@@ -412,7 +412,10 @@ export function ServerSettingsPage() {
       <Link to="/" className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink">
         <ArrowLeft size={14} /> Zurück zu den Projekten
       </Link>
-      <h1 className="title m-0">Server-Einstellungen</h1>
+      <div>
+        <div className="small text-ink-muted">Hivemind</div>
+        <h1 className="display m-0">Server-Einstellungen</h1>
+      </div>
       {me.isPending ? (
         <Skeleton className="h-8 w-2/3" />
       ) : admin ? (
