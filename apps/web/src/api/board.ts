@@ -20,6 +20,7 @@ import type {
 } from '@ab/shared';
 import { api, ApiError } from './client';
 import { appendPage, applyMove, prependComments, upsertTicket } from '../board/logic';
+import { markLocalMove } from '../board/localMoves';
 import { toast } from '../ui/toast';
 
 export const keys = {
@@ -149,6 +150,7 @@ export function useMoveTicket(projectKey: string) {
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: keys.board(projectKey) });
       const previous = qc.getQueryData<Board>(keys.board(projectKey));
+      markLocalMove(v.ticket.id);
       if (previous) qc.setQueryData(keys.board(projectKey), applyMove(previous, v.ticket.id, v.columnId, v.position));
       return { previous };
     },

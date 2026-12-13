@@ -24,6 +24,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
+import { isLocalMove } from '../board/localMoves';
 import { useMutation } from '@tanstack/react-query';
 import { Archive, BookOpen, Lock, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
 import {
@@ -216,7 +217,7 @@ function SortableCard({
   const reduced = useReducedMotion();
   return (
     <motion.div
-      layout={reduced ? false : 'position'}
+      layout={reduced || isLocalMove(ticket.id) ? false : 'position'}
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={isDragging ? 'opacity-30' : ''}
