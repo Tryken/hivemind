@@ -680,6 +680,10 @@ describe('RunManager codegraph fallback', () => {
       expect(test.updatedInput?.command).toBe(`node 'C:/hm/filter.cjs' ${Buffer.from('pnpm --filter @ab/shared test src/a.test.ts').toString('base64')}`);
       expect((await can('Bash', { command: 'git status' })).updatedInput).toBeUndefined();
       expect((await can('Bash', { command: 'pnpm test; rm -rf /' })).behavior).toBe('deny');
+      // project allow rules ("Bash(pnpm *)") must not skip canUseTool: the hook asks for every Bash call
+      const pre = (options.hooks as { PreToolUse: { matcher: string; hooks: (() => Promise<unknown>)[] }[] }).PreToolUse[0]!;
+      expect(pre.matcher).toBe('Bash');
+      expect(await pre.hooks[0]!()).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } });
       yield { type: 'result', subtype: 'success', usage: {} };
     });
     (s.deps as { filterScript?: () => string }).filterScript = () => 'C:\\hm\\filter.cjs';
