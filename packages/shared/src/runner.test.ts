@@ -733,6 +733,8 @@ describe('RunManager codegraph fallback', () => {
       // project allow rules ("Bash(pnpm *)") must not skip canUseTool: the hook asks for every Bash call
       const pre = (options.hooks as { PreToolUse: { matcher: string; hooks: (() => Promise<unknown>)[] }[] }).PreToolUse[0]!;
       expect(pre.matcher).toBe('Bash');
+      // only our MCP servers, never the claude.ai connectors of the login
+      expect(options.strictMcpConfig).toBe(true);
       expect(await pre.hooks[0]!()).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } });
       yield { type: 'result', subtype: 'success', usage: {} };
     });

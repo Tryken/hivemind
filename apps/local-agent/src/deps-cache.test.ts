@@ -136,7 +136,39 @@ describe('setupDeps', () => {
     s.m.files.set(join(cacheDir(s.root, key), 'node_modules', 'x'), '');
     s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
     await setupDeps(s.opts);
-    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('Cache nicht nutzbar (EPERM)'));
+    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('beschädigt (EPERM), wird neu aufgebaut'));
+    expect(s.run).toHaveBeenCalled();
+  });
+
+  it('rebuilds a cache that cannot be linked and links the new one', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    s.m.files.set(join(cacheDir(s.root, key), '.hm-ready'), key);
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules'));
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
+    const link = s.m.fs.link;
+    let calls = 0;
+    s.m.fs.link = (t, p) => {
+      if (calls++ === 0) throw new Error('EPERM');
+      link(t, p);
+    };
+    expect(await setupDeps(s.opts)).toBeNull();
+    expect(s.run).toHaveBeenCalledTimes(1);
+    expect(s.m.files.get(join(s.dir, 'node_modules', '.hm-linked'))).toBe(key);
+  });
+
+  it('falls back to a local install when the rebuild of a broken cache fails', async () => {
+    const s = setup();
+    const key = cacheKey('LOCK', ...KEY_ARGS);
+    s.m.files.set(join(cacheDir(s.root, key), '.hm-ready'), key);
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules'));
+    s.m.dirs.add(join(cacheDir(s.root, key), 'node_modules', 'd'));
+    s.m.fs.link = () => {
+      throw new Error('EPERM');
+    };
+    s.run.mockRejectedValue(new Error('kaputt'));
+    expect(await setupDeps(s.opts)).not.toBeNull();
+    expect(s.note).toHaveBeenCalledWith(expect.stringContaining('Cache-Aufbau fehlgeschlagen'));
   });
 });
 
@@ -218,11 +250,22 @@ describe('runAgentInstall (HIVE-82)', () => {
   it('is a no-op for a plain install with an unchanged lockfile', async () => {
     const s = setup();
     s.m.dirs.add(join(s.dir, 'node_modules'));
+    s.m.dirs.add(join(s.dir, 'node_modules', '.bin'));
+    s.m.files.set(join(s.dir, 'node_modules', '.modules.yaml'), 'y');
     s.m.files.set(join(s.dir, 'node_modules', '.hm-lock-hash'), sha('LOCK'));
     const r = await runAgentInstall(ao(s, 'pnpm install --filter @ab/shared...'));
     expect(r.code).toBe(0);
     expect(r.text).toMatch(/kein Install nötig/);
     expect(s.run).not.toHaveBeenCalled();
+  });
+
+  it('installs when node_modules lacks .bin or .modules.yaml despite a matching hash', async () => {
+    const s = setup();
+    s.m.dirs.add(join(s.dir, 'node_modules'));
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-lock-hash'), sha('LOCK'));
+    const r = await runAgentInstall(ao(s, 'pnpm install'));
+    expect(r.code).toBe(0);
+    expect(s.run).toHaveBeenCalledTimes(1);
   });
 
   it('runs pnpm add under the lock and unlinks cache junctions first', async () => {
