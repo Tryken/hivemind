@@ -75,7 +75,8 @@ export type RunActivityEvent = z.infer<typeof RunActivityEventSchema>;
 
 /** HIVE-65: usage of one Claude rate window; `utilization` in percent, `resetsAt` epoch ms */
 export const RateWindowSchema = z.object({
-  utilization: z.number().min(0).max(1000),
+  /** null = unknown (HIVE-79) */
+  utilization: z.number().min(0).max(1000).nullable(),
   resetsAt: z.number().int().nullable(),
 });
 export type RateWindow = z.infer<typeof RateWindowSchema>;

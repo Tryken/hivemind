@@ -123,6 +123,7 @@ describe('server runner (F-16)', () => {
       expect((await can('Bash', { command: 'ls' })).behavior).toBe('deny');
       expect(Object.keys(tools).sort()).toEqual([
         'create_tickets',
+        'doc_toc',
         'expand_doc',
         'get_ticket',
         'list_attachments',

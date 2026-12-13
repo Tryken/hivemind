@@ -512,6 +512,28 @@ describe('QueueService edge cases', () => {
       expect((await q.state()).pausedReason).toBeNull(); // no budget, no pause
     });
 
+    it('keeps a known utilization when a later report has an unknown one (HIVE-79)', async () => {
+      const { q, runs } = make(async () => ({}), { id: 'r' }, 70);
+      stub(runs);
+      await q.reportWindows(week(40));
+      await q.reportWindows({ seven_day: { utilization: null, resetsAt: 9 } });
+      expect((await q.state()).windows?.seven_day).toEqual({ utilization: 40, resetsAt: 9 });
+      await q.reportWindows({ five_hour: { utilization: null, resetsAt: 5 } });
+      expect((await q.state()).windows?.five_hour).toEqual({ utilization: null, resetsAt: 5 });
+      expect((await q.state()).pausedReason).toBeNull(); // unknown never drives the budget
+    });
+
+    it('keeps the known reset time when the unknown report has none, and ignores an unknown week alone (HIVE-79)', async () => {
+      const { q, runs } = make(async () => ({}), { id: 'r' }, 70);
+      stub(runs);
+      await q.reportWindows({ seven_day: { utilization: null, resetsAt: null } });
+      expect((await q.state()).pausedReason).toBeNull();
+      expect((await q.state()).daily).toBeNull();
+      await q.reportWindows(week(40, 8));
+      await q.reportWindows({ seven_day: { utilization: null, resetsAt: null } });
+      expect((await q.state()).windows?.seven_day).toEqual({ utilization: 40, resetsAt: 8 });
+    });
+
     it('pauses agents once the weekly budget is reached, notifies once and lets nothing start', async () => {
       const { q, runs, notifications } = make(async () => ({}), { id: 'r' }, 70);
       stub(runs);
@@ -676,5 +698,38 @@ describe('QueueService edge cases', () => {
     q.onModuleDestroy();
     expect(unsub).toHaveBeenCalled();
     q.onModuleDestroy(); // idempotent
+  });
+
+  describe('HIVE-81 watchdog', () => {
+    it('logs requeued runs and never throws when the requeue fails', async () => {
+      const { q, runs } = make(async () => ({}));
+      const requeue = vi.fn(async () => [{ id: 'r1' }]);
+      (runs as unknown as { requeueStalledWaiting: unknown }).requeueStalledWaiting = requeue;
+      const log = (q as unknown as { log: { warn: (m: string) => void; error: (m: string) => void } }).log;
+      const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+      const error = vi.spyOn(log, 'error').mockImplementation(() => undefined);
+      await q.watchdog();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('r1'));
+      requeue.mockRejectedValueOnce(new Error('db down'));
+      await expect(q.watchdog()).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('db down'));
+    });
+
+    it('runs the watchdog and a tick every 10 seconds', async () => {
+      vi.useFakeTimers();
+      try {
+        const { q, runs } = make(async () => ({}));
+        const requeue = vi.fn(async () => []);
+        (runs as unknown as { requeueStalledWaiting: unknown }).requeueStalledWaiting = requeue;
+        const tick = vi.spyOn(q, 'tick').mockResolvedValue(undefined);
+        q.onModuleInit();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(requeue).toHaveBeenCalledTimes(1);
+        expect(tick).toHaveBeenCalledTimes(1);
+        q.onModuleDestroy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

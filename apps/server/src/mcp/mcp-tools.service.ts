@@ -510,6 +510,16 @@ export class McpToolsService {
       return node;
     }, true);
     tool(
+      'doc_toc',
+      'Inhaltsverzeichnis der Projektdoku als Themenbaum (Thema, Unterthema, Eintrag) mit Anzahl Einträge; depth 1-4 (Standard 2).',
+      { project: projectArg, depth: z.number().int().min(1).max(4).optional() },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        return this.docs.toc(p.id, a.depth);
+      },
+      true,
+    );
+    tool(
       'rebuild_docs',
       'Baut die Projekt-Doku im Wissensgraph neu auf: alle Tickets in „Fertig“ und im Archiv plus Repo-Doku (liest der Rechner des Projekts; ist er offline, bleibt der Lauf wartend). Läuft schon ein Aufbau, liefert der Aufruf dessen Fortschritt.',
       { project: projectArg },

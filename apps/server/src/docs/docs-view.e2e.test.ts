@@ -138,6 +138,7 @@ describe('docs view endpoints', () => {
   it('expands a node and answers 404 for unknown ids', async () => {
     const svc = app.get(DocsService);
     vi.spyOn(svc, 'expand').mockResolvedValueOnce({
+      topicPath: [],
       node: { id: 'n1', kind: 'Decision', title: 'T', summary: 's', text: 'txt', path: '' },
       related: [{ id: 'n2', kind: 'Ticket', title: 'CBS-1', summary: '', relation: 'BELONGS_TO', direction: 'out' }],
     });

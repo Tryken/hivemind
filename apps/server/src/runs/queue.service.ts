@@ -88,7 +88,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.unsubscribe = this.events.subscribe((e) => void this.onEvent(e));
-    this.timer = setInterval(() => void this.tick(), 10_000);
+    this.timer = setInterval(() => void this.watchdog().then(() => this.tick()), 10_000);
     this.timer.unref?.();
   }
 
@@ -153,7 +153,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
    */
   private liveWeek() {
     const week = this.windows.seven_day;
-    return week && (week.resetsAt === null || week.resetsAt > this.now()) ? week : undefined; // stale: the week has turned over
+    // stale: the week has turned over; HIVE-79: unknown utilization (null) cannot drive the budget
+    return week && week.utilization !== null && (week.resetsAt === null || week.resetsAt > this.now())
+      ? { utilization: week.utilization, resetsAt: week.resetsAt }
+      : undefined;
   }
 
   private async rollDay(): Promise<void> {
@@ -235,7 +238,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
   async reportWindows(next: RateWindows): Promise<void> {
-    const merged = { ...this.windows, ...next };
+    const merged: RateWindows = { ...this.windows };
+    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
+      // HIVE-79: an unknown value never overwrites a known one
+      merged[k] = w.utilization === null && merged[k]?.utilization != null ? { utilization: merged[k]!.utilization, resetsAt: w.resetsAt ?? merged[k]!.resetsAt } : w;
+    }
     if (JSON.stringify(merged) === JSON.stringify(this.windows)) return;
     this.windows = merged;
     await this.weeklyBudget();
@@ -247,7 +254,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   /** epoch ms until which the weekly budget holds agents back; null when off or not reached. */
   private budgetPausedUntil(): number | null {
     const week = this.windows.seven_day;
-    if (this.budgetValue === null || !week || week.utilization < this.budgetValue) return null;
+    if (this.budgetValue === null || !week || week.utilization === null || week.utilization < this.budgetValue) return null;
     if (week.resetsAt !== null && week.resetsAt <= this.now()) return null; // stale: the week has turned over
     return week.resetsAt ?? this.now() + 60_000;
   }
@@ -318,6 +325,16 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     this.pausedForUpdate = false;
     await this.publishState();
     await this.tick();
+  }
+
+  /** HIVE-81: re-queues runs stuck on `waiting` without an open question (never throws). */
+  async watchdog(): Promise<void> {
+    try {
+      const requeued = await this.runs.requeueStalledWaiting();
+      for (const r of requeued) this.log.warn(`Lauf ${r.id} stand auf „wartet“ ohne Rückfrage, neu eingereiht`);
+    } catch (err) {
+      this.log.error(`Watchdog fehlgeschlagen: ${(err as Error).message}`);
+    }
   }
 
   /** Runs one scheduling pass; concurrent calls are folded into one follow-up pass. */

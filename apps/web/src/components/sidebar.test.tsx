@@ -54,6 +54,19 @@ describe('Sidebar', () => {
     expect(screen.getByRole('progressbar', { name: '5h-Fenster' }).getAttribute('aria-valuenow')).toBe('42');
   });
 
+  it('shows a dash instead of 0 percent for an unknown utilization (HIVE-79)', async () => {
+    api(() => ({
+      pausedUntil: null,
+      running: 1,
+      queued: 0,
+      windows: { five_hour: { utilization: null, resetsAt: null }, seven_day: { utilization: 7, resetsAt: null } },
+    }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('5h-Fenster –')).toBeTruthy();
+    expect(screen.getByText('Woche 7 %')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: '5h-Fenster' }).getAttribute('aria-valuenow')).toBeNull();
+  });
+
   it('keeps the limit text when a window is reached and explains the weekly budget', async () => {
     api(() => ({
       pausedUntil: '2026-01-06T08:00:00.000Z',
