@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import Markdown from 'react-markdown';
+import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { attachmentUrl, parseAttachmentRef } from '@ab/shared';
 
@@ -77,6 +77,9 @@ export function RichMarkdown({ source, projectKey, transform }: Props) {
       <Markdown
         remarkPlugins={[remarkGfm]}
         skipHtml
+        urlTransform={(url) =>
+          url.startsWith('attachment:') || url.startsWith('/api/attachments/') ? url : defaultUrlTransform(url)
+        }
         components={{
           a: ({ href, children }) =>
             href?.startsWith('/p/') ? (
@@ -90,10 +93,10 @@ export function RichMarkdown({ source, projectKey, transform }: Props) {
             const url = resolveImage(src);
             if (!url) return <span>{alt ? `[Bild: ${alt}]` : '[Bild]'}</span>;
             return (
-              <figure className="m-0">
+              <span className="block">
                 <img src={url} alt={alt ?? ''} loading="lazy" className="max-w-full rounded-md border border-line" />
-                {alt && <figcaption className="small text-ink-muted">{alt}</figcaption>}
-              </figure>
+                {alt && <span className="small block text-ink-muted">{alt}</span>}
+              </span>
             );
           },
           pre: ({ children }) => {
