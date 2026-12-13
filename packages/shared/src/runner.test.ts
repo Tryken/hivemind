@@ -673,6 +673,9 @@ describe('RunManager codegraph fallback', () => {
       // without a filter script: serialized, not wrapped
       expect((await can('Bash', { command: 'pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
       expect((await can('Bash', { command: 'pnpm lint' })).updatedInput).toBeUndefined();
+      // a leading CI=true is dropped (the env sets it) so permissions and rewrites see the plain command
+      expect((await can('Bash', { command: 'CI=true pnpm lint' })).updatedInput?.command).toBe('pnpm lint');
+      expect((await can('Bash', { command: 'CI=1 pnpm test' })).updatedInput?.command).toBe('pnpm test --concurrency=1');
       expect((await can('Bash', { command: 'pnpm lint', run_in_background: true })).behavior).toBe('deny');
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('allow');
       yield { type: 'result', subtype: 'success', usage: {} };

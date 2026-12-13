@@ -100,6 +100,13 @@ export interface SdkLike {
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
 
+/** Drops a leading `CI=true ` / `CI=1 ` (the agent env already sets CI) so permissions and rewrites see the command. */
+export function withoutCiPrefix(input: Record<string, unknown>): Record<string, unknown> {
+  const command = String(input.command);
+  const stripped = command.replace(/^\s*CI=(?:true|1)\s+/, '');
+  return stripped === command ? input : { ...input, command: stripped };
+}
+
 /** PreToolUse hook: route every Bash call through canUseTool, whatever the project's allow rules say. */
 export const askBeforeBash = async (): Promise<Record<string, unknown>> => ({
   hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
@@ -120,6 +127,8 @@ export interface SpawnOptionsLike {
  */
 export const AGENT_CLI_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+  // pnpm never waits for a TTY answer (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY)
+  CI: 'true',
   BASH_DEFAULT_TIMEOUT_MS: '600000',
   BASH_MAX_TIMEOUT_MS: '600000',
 };
@@ -719,6 +728,32 @@ export class RunManager {
         pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
         baseBranch: p.baseBranch,
       };
+      const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
+        const verdict = decide(ctx, name, input);
+        if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
+        // HIVE-40: tests, lint, build and install answer with summary + failures only
+        if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
+        // A background command wakes the agent after its turn ended; by then the SDK has closed the
+        // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
+        if (input.run_in_background) {
+          const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
+          recorder.denied(name, input, message);
+          return { behavior: 'deny', message };
+        }
+        // HIVE-82: agent installs run in the app, under the install lock (never several at once)
+        if (this.deps.agentInstall && isInstallCommand(input.command)) {
+          const r = await this.deps
+            .agentInstall(cwd, input.command, (t) => recorder.system(t), entry.abort.signal)
+            .catch((e: unknown) => ({ code: 1, text: `Install fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` }));
+          return { behavior: 'allow', updatedInput: { ...input, command: echoCommand(r.text, r.code) } };
+        }
+        // HIVE-54: turbo one package at a time
+        const command = serializeTurbo(input.command);
+        // HIVE-40: tests, lint, build and install answer with summary + failures only
+        const script = this.deps.filterScript?.();
+        if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+        return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
+      };
       const messages = sdk.query({
         prompt: depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt,
         options: {
@@ -731,31 +766,11 @@ export class RunManager {
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
           disallowedTools: disallowedToolsFor(p.role, codegraph.ok),
           mcpServers: { board: server, ...(codegraph.ok ? { [CODEGRAPH_SERVER]: codegraph.server } : {}) },
-          canUseTool: async (name: string, input: Record<string, unknown>) => {
-            const verdict = decide(ctx, name, input);
-            if (verdict.behavior === 'deny') recorder.denied(name, input, verdict.message);
-            // HIVE-40: tests, lint, build and install answer with summary + failures only
-            if (name !== 'Bash' || verdict.behavior !== 'allow' || typeof input.command !== 'string') return verdict;
-            // A background command wakes the agent after its turn ended; by then the SDK has closed the
-            // input stream and every later tool call fails with "Stream closed" (HIVE-29/57, 12.12.).
-            if (input.run_in_background) {
-              const message = 'Hintergrund-Befehle sind nicht erlaubt. Führe den Befehl normal aus und warte auf das Ergebnis.';
-              recorder.denied(name, input, message);
-              return { behavior: 'deny', message };
-            }
-            // HIVE-82: agent installs run in the app, under the install lock (never several at once)
-            if (this.deps.agentInstall && isInstallCommand(input.command)) {
-              const r = await this.deps
-                .agentInstall(cwd, input.command, (t) => recorder.system(t), entry.abort.signal)
-                .catch((e: unknown) => ({ code: 1, text: `Install fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` }));
-              return { behavior: 'allow', updatedInput: { ...input, command: echoCommand(r.text, r.code) } };
-            }
-            // HIVE-54: turbo one package at a time
-            const command = serializeTurbo(input.command);
-            // HIVE-40: tests, lint, build and install answer with summary + failures only
-            const script = this.deps.filterScript?.();
-            if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
-            return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
+          canUseTool: async (name: string, raw: Record<string, unknown>) => {
+            // pnpm asks for a TTY without CI=true; the env sets it, so a leading "CI=true " is dropped
+            const input = name === 'Bash' && typeof raw.command === 'string' ? withoutCiPrefix(raw) : raw;
+            const r = await checkTool(name, input);
+            return input !== raw && r.behavior === 'allow' && !('updatedInput' in r) ? { ...r, updatedInput: input } : r;
           },
           permissionMode: 'default',
           maxTurns: p.config.maxTurns,
