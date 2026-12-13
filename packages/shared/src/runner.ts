@@ -100,6 +100,11 @@ export interface SdkLike {
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
 
+/** PreToolUse hook: route every Bash call through canUseTool, whatever the project's allow rules say. */
+export const askBeforeBash = async (): Promise<Record<string, unknown>> => ({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+});
+
 /** What the SDK hands a custom spawner (subset of its SpawnOptions). */
 export interface SpawnOptionsLike {
   command: string;
@@ -756,6 +761,9 @@ export class RunManager {
           maxTurns: p.config.maxTurns,
           abortController: entry.abort,
           settingSources: ['project'],
+          // Project settings may allow commands (e.g. "Bash(pnpm *)"); an allow rule skips canUseTool, and with it
+          // decide(), the output filter, serializeTurbo and the install lock. "ask" sends every Bash call there.
+          hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [askBeforeBash] }] },
           // HIVE-54: few test workers per command
           env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
