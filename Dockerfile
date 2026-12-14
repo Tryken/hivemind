@@ -39,7 +39,14 @@ COPY --from=build /repo/apps/server/drizzle drizzle
 COPY --from=build /repo/apps/web/dist web
 ARG APP_VERSION=0.0.0
 ENV APP_VERSION=${APP_VERSION}
-USER node
+# The data volume is root-owned when Docker creates it: the entrypoint hands /app/data to `node` and then
+# drops root (setpriv is part of util-linux). Without it the server cannot write attachments or design files.
+# own name: the official node image already ships /usr/local/bin/docker-entrypoint.sh
+COPY docker-entrypoint.sh /usr/local/bin/hivemind-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/hivemind-entrypoint.sh \
+ && chmod +x /usr/local/bin/hivemind-entrypoint.sh \
+ && mkdir -p /app/data && chown node:node /app/data
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+ENTRYPOINT ["/usr/local/bin/hivemind-entrypoint.sh"]
 CMD ["node", "dist/main.js"]

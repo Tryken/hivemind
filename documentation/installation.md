@@ -120,6 +120,18 @@ Der Windows-Installer installiert pro Nutzer nach `%LOCALAPPDATA%\Programs\Hivem
 
 Hast du eine ältere Version in einem geschützten Ordner (z. B. `C:\Program Files`) installiert, bleibt sie unverändert. Beim Start erscheint einmalig der Hinweis "Bitte einmal neu installieren". Führe dann den aktuellen Installer einmal aus und entferne die alte Installation unter "Apps".
 
+## Datenordner und Rechte
+
+Der Server läuft als Benutzer `node` und schreibt Anhänge, Design-Entwürfe, Screenshots und Server-Läufe nach `/app/data` (Volume `attachments`). Docker legt ein neues Volume mit dem Besitzer `root` an, dort darf `node` nichts schreiben. Das Image enthält deshalb `docker-entrypoint.sh`: Beim Start setzt es den Besitzer des Ordners auf `node` und gibt die Root-Rechte danach sofort ab. Ein Volume aus einer älteren Version bekommt die Rechte damit beim ersten Start mit dem neuen Image.
+
+Mit einem älteren Image holst du das einmal von Hand nach, ohne neu zu deployen:
+
+```powershell
+docker exec -u 0 <server-container> chown -R node:node /app/data
+```
+
+Hakt es, schreibt der Server beim Start „Datenordner nicht beschreibbar“ ins Log. Anhänge scheitern dann mit einer Fehlermeldung, und die Design-Seite nennt den Grund, warum der Abgleich nichts ablegen konnte.
+
 ## Backup
 
 Anhänge liegen im Volume `attachments` (`/app/data`), sichere es mit.

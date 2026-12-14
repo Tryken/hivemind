@@ -62,7 +62,7 @@ export class DocsController {
   @Get('nodes/:id')
   async detail(@Param('key') key: string, @Param('id') id: string): Promise<DocDetail> {
     const p = await this.board.projectSettings(key);
-    const res = await this.view.expand(p.id, id);
+    const res = await this.view.expand(p.id, id, { full: true });
     if (!res) throw new NotFoundException('Eintrag nicht gefunden');
     const { node, related } = res;
     return {

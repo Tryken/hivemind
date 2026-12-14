@@ -27,7 +27,7 @@ export const useProjectDoc = (project: string) =>
   useQuery({ queryKey: docsKeys.doc(project), queryFn: () => docsApi.doc(project) });
 
 export const useToc = (project: string) =>
-  useQuery({ queryKey: ['docs', project, 'toc'] as const, queryFn: () => api<TocResult>(`${base(project)}/toc?depth=4`) });
+  useQuery({ queryKey: ['docs', project, 'toc'] as const, queryFn: () => api<TocResult>(`${base(project)}/toc?depth=8`) });
 
 export const useDecisions = (project: string) =>
   useQuery({ queryKey: docsKeys.decisions(project), queryFn: () => docsApi.decisions(project) });

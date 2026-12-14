@@ -115,6 +115,9 @@ describe('docs view endpoints', () => {
     expect((await get('/toc?depth=3')).json()).toMatchObject({ depth: 3, topics: [] });
     expect(spy).toHaveBeenCalledWith(expect.any(String), 3);
     expect((await get('/toc?depth=x')).statusCode).toBe(400);
+    await get('/toc?depth=8');
+    expect(spy).toHaveBeenLastCalledWith(expect.any(String), 8);
+    expect((await get('/toc?depth=9')).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/api/projects/NOPE/docs/toc', cookies })).statusCode).toBe(404);
   });
 
@@ -157,6 +160,8 @@ describe('docs view endpoints', () => {
       related: [{ id: 'n2', kind: 'Ticket', title: 'CBS-1', summary: '', relation: 'BELONGS_TO', direction: 'out' }],
     });
     const ok = (await get('/nodes/n1')).json();
+    // the page asks for the whole text, not the capped agent excerpt
+    expect(vi.mocked(svc.expand)).toHaveBeenCalledWith(expect.any(String), 'n1', { full: true });
     expect(ok.node.text).toBe('txt');
     expect(ok.related[0].relation).toBe('BELONGS_TO');
     vi.spyOn(svc, 'expand').mockResolvedValueOnce(null);

@@ -2,6 +2,8 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
   OnModuleInit,
   PayloadTooLargeException,
@@ -46,6 +48,14 @@ export function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/** Readable reason for a failed write below the data folder; the usual cause is a root-owned Docker volume. */
+export function writeFailure(e: unknown, dir: string): string {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  if (code === 'EACCES' || code === 'EPERM')
+    return `Der Server darf nicht in seinen Datenordner schreiben (${code}, ${dir}). Der Ordner muss dem Benutzer node gehören.`;
+  return e instanceof Error ? e.message : String(e);
+}
+
 /** Joins `rel` under `root`; throws when the result would leave `root` (defence in depth after the path whitelist). */
 export function insideRoot(root: string, rel: string): string {
   if (!isSafeDesignPath(rel)) throw new BadRequestException('Ungültiger Design-Pfad');
@@ -76,6 +86,10 @@ export async function inlineStyles(html: string, dir: string, root: string): Pro
 
 @Injectable()
 export class DesignService implements OnModuleInit {
+  private readonly log = new Logger(DesignService.name);
+  /** Last sync failure per project. Kept in memory too: the folder it would be written to may be the very thing that fails. */
+  private readonly syncErrors = new Map<string, string>();
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -87,6 +101,38 @@ export class DesignService implements OnModuleInit {
     this.machines.registerHandler('design.sync', (machineId, params) => this.sync(machineId, params));
     this.machines.registerHandler('design.repos', (machineId) => this.repos(machineId));
     this.machines.registerHandler('design.manifest', (machineId, params) => this.manifest(machineId, params));
+    void this.probeDataDir();
+  }
+
+  /** Says loudly at start when the data folder is not writable (attachments, design drafts and server runs would all fail). */
+  async probeDataDir(): Promise<boolean> {
+    const dir = resolve(this.config.dataDir);
+    const probe = join(dir, '.write-test');
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(probe, '');
+      await rm(probe, { force: true });
+      return true;
+    } catch (e) {
+      this.log.error(`Datenordner nicht beschreibbar: ${writeFailure(e, dir)} Anhänge, Design-Entwürfe und Server-Läufe schlagen fehl.`);
+      return false;
+    }
+  }
+
+  private async recordError(projectId: string, root: string, message: string): Promise<void> {
+    this.syncErrors.set(projectId, message);
+    await mkdir(root, { recursive: true })
+      .then(() => writeFile(join(root, SYNC_ERROR), message))
+      .catch(() => undefined); // best effort: the memory copy above is what counts
+  }
+
+  private async clearError(projectId: string, root: string): Promise<void> {
+    this.syncErrors.delete(projectId);
+    await rm(join(root, SYNC_ERROR), { force: true }).catch(() => undefined);
+  }
+
+  private async errorOf(projectId: string, root: string): Promise<string | null> {
+    return this.syncErrors.get(projectId) ?? (await readFile(join(root, SYNC_ERROR), 'utf8').catch(() => null));
   }
 
   /** The project of this machine whose repo path matches (HIVE-105: tolerant to Windows spelling). */
@@ -132,7 +178,7 @@ export class DesignService implements OnModuleInit {
     return {
       fileCount: (await this.listFiles(root)).length,
       syncedAt: await readFile(join(root, SYNCED), 'utf8').catch(() => null),
-      syncError: await readFile(join(root, SYNC_ERROR), 'utf8').catch(() => null),
+      syncError: await this.errorOf(p.id, root),
     };
   }
 
@@ -156,20 +202,27 @@ export class DesignService implements OnModuleInit {
     if (total > DESIGN_MAX_SYNC_BYTES) throw new PayloadTooLargeException('Sync-Paket zu groß');
     // validate every target before the first write
     const targets = decoded.map((f) => ({ full: insideRoot(root, f.path), data: f.data }));
-    for (const t of targets) {
-      await mkdir(dirname(t.full), { recursive: true });
-      await writeFile(t.full, t.data);
-    }
-    const keep = new Set(present);
     let removed = 0;
-    for (const existing of await this.listFiles(root)) {
-      if (keep.has(existing)) continue;
-      await rm(insideRoot(root, existing), { force: true });
-      removed++;
+    try {
+      for (const t of targets) {
+        await mkdir(dirname(t.full), { recursive: true });
+        await writeFile(t.full, t.data);
+      }
+      const keep = new Set(present);
+      for (const existing of await this.listFiles(root)) {
+        if (keep.has(existing)) continue;
+        await rm(insideRoot(root, existing), { force: true });
+        removed++;
+      }
+      await mkdir(root, { recursive: true });
+      await writeFile(join(root, SYNCED), new Date().toISOString());
+    } catch (e) {
+      // the app only logs this; the design page shows it, so a failing server disk is not silent any more
+      const message = writeFailure(e, this.config.dataDir);
+      await this.recordError(project.id, root, message);
+      throw new InternalServerErrorException(message);
     }
-    await mkdir(root, { recursive: true });
-    await writeFile(join(root, SYNCED), new Date().toISOString());
-    await rm(join(root, SYNC_ERROR), { force: true });
+    await this.clearError(project.id, root);
     return { written: targets.length, removed };
   }
 
@@ -178,8 +231,7 @@ export class DesignService implements OnModuleInit {
     const p = await this.board.projectByKey(projectKey);
     const root = this.root(p.id);
     const fail = async (error: string) => {
-      await mkdir(root, { recursive: true });
-      await writeFile(join(root, SYNC_ERROR), error);
+      await this.recordError(p.id, root, error);
       return { ok: false, error };
     };
     if (!p.machineId || !p.repoPath) return fail('Dem Projekt ist kein Rechner mit Ordner zugeordnet');
@@ -189,10 +241,10 @@ export class DesignService implements OnModuleInit {
       await this.machines.hub.call(p.machineId, 'design.collect', { repoPath: p.repoPath, baseBranch, force: true }, 120_000);
       await mkdir(root, { recursive: true });
       await writeFile(join(root, SYNCED), new Date().toISOString());
-      await rm(join(root, SYNC_ERROR), { force: true });
+      await this.clearError(p.id, root);
       return { ok: true, error: null };
     } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e));
+      return fail(writeFailure(e, this.config.dataDir));
     }
   }
 
@@ -226,7 +278,7 @@ export class DesignService implements OnModuleInit {
         screenshots: await this.shots(p.id, p.key, id),
       });
     }
-    const syncError = await readFile(join(root, SYNC_ERROR), 'utf8').catch(() => null);
+    const syncError = await this.errorOf(p.id, root);
     return { drafts, syncedAt, fileCount: files.length, syncError };
   }
 

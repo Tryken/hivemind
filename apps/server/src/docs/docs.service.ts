@@ -31,6 +31,25 @@ export interface ExpandResult {
   related: (Omit<Neighbour, 'text' | 'path'> & { path?: string })[];
 }
 
+/** Neighbours shown in the web view (agents keep `DOC_LIMITS.neighbours`; a section file can have dozens of subsections). */
+const WEB_NEIGHBOURS = 200;
+/** The web view reads a whole page, so the TOC may go as deep as markdown headings (h1..h6 below topic and subtopic). */
+export const TOC_MAX_DEPTH = 8;
+
+/**
+ * A child section is linked twice (BELONGS_TO heading tree and PART_OF topic tree); the web list shows it once.
+ * BELONGS_TO wins because it names the real relation.
+ */
+export function dedupeRelated<T extends { id: string; direction: string; relation: string }>(rows: T[]): T[] {
+  const seen = new Map<string, T>();
+  for (const r of rows) {
+    const key = `${r.id}|${r.direction}`;
+    const old = seen.get(key);
+    if (!old || (old.relation === 'PART_OF' && r.relation === 'BELONGS_TO')) seen.set(key, r);
+  }
+  return [...seen.values()];
+}
+
 /** F-21/F-22: search_docs, expand_doc, record_decision. Every call is scoped to one project. */
 @Injectable()
 export class DocsService implements OnModuleInit {
@@ -84,7 +103,7 @@ export class DocsService implements OnModuleInit {
 
   /** HIVE-71: table of contents, topic tree cut at `depth` (1 = topics only). */
   async toc(projectId: string, depth = 2): Promise<TocResult> {
-    return buildToc(await this.repo.partOf(projectId), Math.min(4, Math.max(1, depth)));
+    return buildToc(await this.repo.partOf(projectId), Math.min(TOC_MAX_DEPTH, Math.max(1, depth)));
   }
 
   /** Entry points: top-k by vector similarity, summaries only, with their topic path. */
@@ -107,14 +126,23 @@ export class DocsService implements OnModuleInit {
     }));
   }
 
-  /** One level deeper: the node's text (capped) and its direct neighbours. */
-  async expand(projectId: string, id: string): Promise<ExpandResult | null> {
+  /**
+   * One level deeper: the node's text and its direct neighbours. Agents get a capped text (token budget); the
+   * web view (`full`) gets the whole text and every neighbour once.
+   */
+  async expand(projectId: string, id: string, opts: { full?: boolean } = {}): Promise<ExpandResult | null> {
     const node = await this.repo.node(projectId, id);
     if (!node) return null;
-    const related = await this.repo.neighbours(projectId, id, DOC_LIMITS.neighbours);
+    const full = opts.full === true;
+    const found = await this.repo.neighbours(projectId, id, full ? WEB_NEIGHBOURS : DOC_LIMITS.neighbours);
+    const related = full ? dedupeRelated(found) : found;
     return {
       topicPath: topicPathOf(await this.repo.partOf(projectId), id),
-      node: { ...node, text: clip(node.text, DOC_LIMITS.textChars), summary: clip(node.summary, DOC_LIMITS.summaryChars) },
+      node: {
+        ...node,
+        text: full ? node.text : clip(node.text, DOC_LIMITS.textChars),
+        summary: clip(node.summary, DOC_LIMITS.summaryChars),
+      },
       related: related.map(({ text: _t, ...r }) => ({ ...r, summary: clip(r.summary, DOC_LIMITS.summaryChars) })),
     };
   }

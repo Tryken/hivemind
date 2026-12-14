@@ -70,7 +70,8 @@ export class DocsViewService {
     return this.docs.toc(projectId, depth);
   }
 
-  expand(projectId: string, id: string) {
-    return this.docs.expand(projectId, id);
+  /** `full`: the web page reads the whole section, not the capped agent excerpt. */
+  expand(projectId: string, id: string, opts?: { full?: boolean }) {
+    return this.docs.expand(projectId, id, opts);
   }
 }
