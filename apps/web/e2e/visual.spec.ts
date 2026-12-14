@@ -65,7 +65,14 @@ async function mockApi(page: Page, opts: { signedIn: boolean; mfa?: boolean }) {
       const role = { model: 'sonnet', modelTiers: [] };
       return json({ consultant: role, developer: role, reviewer: role, designer: role });
     }
-    if (path === '/settings')return json({ archiveAfterDays: 14 });
+    if (path === '/projects/HIVE/agent-settings') {
+      const r = (triggerColumn: string | null, runLocation = 'local') => ({ enabled: true, runLocation, triggerColumn, maxTurns: 40, maxTokensPerTicket: 0 });
+      return json({
+        columns: columns.map((c) => c.name),
+        roles: { orchestrator: r(null, 'server'), consultant: r('Neu'), developer: r('Bereit'), reviewer: r('Review'), designer: r('Design') },
+      });
+    }
+    if (path === '/settings') return json({ archiveAfterDays: 14 });
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);
   });

@@ -122,6 +122,9 @@ export interface SpawnOptionsLike {
  * HIVE-78 (Claude Code docs, "Environment variables"): no auto-backgrounding of long commands, and a
  * 10 minute limit per Bash command (default and max).
  */
+/** Turns the Artifact tool (Claude Design canvases) on for designer runs; the SDK has it off by default. */
+export const DESIGNER_ENV: Record<string, string> = { CLAUDE_CODE_ARTIFACT: '1' };
+
 export const AGENT_CLI_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
   // pnpm never waits for a TTY answer (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY)
@@ -796,7 +799,9 @@ export class RunManager {
           cwd,
           model: p.config.model,
           systemPrompt: p.systemPrompt,
-          tools: p.config.tools,
+          // the designer drafts on a Claude Design canvas (Artifact tool, off by default in the SDK; needs the claude.ai login)
+          tools: p.role === 'designer' ? [...new Set([...p.config.tools, 'Artifact'])] : p.config.tools,
+          ...(p.role === 'designer' ? { settings: { enableArtifact: true } } : {}),
           allowedTools: orchestrator
             ? orchestratorToolNames
             : [...boardToolNamesFor(p.role), ...(codegraph.ok ? codegraphToolNames : [])],
@@ -818,7 +823,7 @@ export class RunManager {
           // decide(), the output filter, serializeTurbo and the install lock. "ask" sends every Bash call there.
           hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [askBeforeBash] }] },
           // HIVE-54: few test workers per command
-          env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV },
+          env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV, ...(p.role === 'designer' ? DESIGNER_ENV : {}) },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
           // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),

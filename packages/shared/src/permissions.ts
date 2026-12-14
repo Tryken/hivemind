@@ -122,6 +122,8 @@ export function builtinCommands(ctx: Pick<PermissionContext, 'role' | 'baseBranc
 
 export function decide(ctx: PermissionContext, tool: string, input: Record<string, unknown>): Decision {
   if (tool.startsWith('mcp__board__')) return allow;
+  // Claude Design artifacts (canvas on claude.ai, private to the user's account): only the designer
+  if (tool === 'Artifact') return ctx.role === 'designer' ? allow : deny('Nur der Designer darf Design-Artefakte anlegen');
   if (!ctx.tools.includes(tool)) return deny(`Werkzeug ${tool} ist für diese Rolle nicht freigegeben`);
   if (READ_TOOLS.has(tool)) {
     const p = pathOf(input);
