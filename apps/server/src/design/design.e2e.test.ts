@@ -7,7 +7,7 @@ import { machines } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 import { createTestApp, multipart, signIn } from '../test-utils';
 import { createHash } from 'node:crypto';
-import { inlineStyles, insideRoot, samePath } from './design.service';
+import { DesignService, inlineStyles, insideRoot, samePath } from './design.service';
 
 const file = (path: string, data: string, encoding: 'utf8' | 'base64' = 'utf8') => ({ path, data, encoding });
 const b64 = (s: string) => Buffer.from(s).toString('base64');
@@ -87,6 +87,24 @@ describe('design', () => {
     await expect(manifest(other, { repoPath: 'D:/repo' })).rejects.toThrow('Kein Projekt');
     expect(samePath('/home/x/', '/home/x')).toBe(true);
     expect(samePath('/home/X', '/home/x')).toBe(false); // case only folds for drive-letter paths
+  });
+
+  it('HIVE-105: shows file count and the reason of a failed manual sync until a sync succeeds', async () => {
+    const post = () => app.inject({ method: 'POST', url: '/api/projects/DSG/design/sync', cookies });
+    expect((await post()).json()).toEqual({ ok: false, error: 'Der Rechner des Projekts ist offline' });
+    expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 0, syncError: 'Der Rechner des Projekts ist offline' });
+    await sync(machineId, base);
+    expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 5, syncError: null });
+  });
+
+  it('HIVE-105: lists the repos of the machine and reports the sync state for the connector', async () => {
+    const svc = app.get(DesignService);
+    const r = await svc.repos(machineId);
+    expect(r.repos.map((x) => x.repoPath)).toContain('D:/repo');
+    expect(r.repos.every((x) => typeof x.baseBranch === 'string' && x.baseBranch.length > 0)).toBe(true);
+    expect((await svc.repos(other)).repos).toEqual([]);
+    await sync(machineId, base);
+    expect(await svc.status('DSG')).toMatchObject({ fileCount: 5, syncError: null });
   });
 
   it('rejects traversal, bad extensions, bad shapes, foreign machines and oversize', async () => {

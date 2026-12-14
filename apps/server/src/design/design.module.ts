@@ -8,5 +8,6 @@ import { DesignService } from './design.service';
   imports: [BoardModule, MachinesModule],
   controllers: [DesignController],
   providers: [DesignService],
+  exports: [DesignService],
 })
 export class DesignModule {}

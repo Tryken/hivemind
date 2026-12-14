@@ -66,6 +66,18 @@ describe('DesignPage', () => {
     expect(await screen.findByText('Noch keine Entwürfe')).toBeTruthy();
   });
 
+  it('HIVE-105: shows file count, last sync time and error; button triggers a sync', async () => {
+    const calls = mockApi({
+      'GET /projects/CBS/design': () => ({ syncedAt: null, fileCount: 12, syncError: 'Der Rechner des Projekts ist offline', drafts: [] }),
+      'POST /projects/CBS/design/sync': () => ({ ok: false, error: 'x' }),
+    });
+    open();
+    expect(await screen.findByText(/12 Dateien, noch nicht abgeglichen/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('offline');
+    await userEvent.click(screen.getByRole('button', { name: 'Jetzt abgleichen' }));
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+  });
+
   it('shows an error with retry', async () => {
     let fail = true;
     mockApi({ 'GET /projects/CBS/design': () => (fail ? status(500, 'Kaputt') : { syncedAt: null, drafts: [] }) });

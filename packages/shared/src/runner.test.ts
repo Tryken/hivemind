@@ -312,6 +312,37 @@ describe('RunManager', () => {
     });
   });
 
+  it('designer runs get the Artifact tool for Claude Design canvases, others do not', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const { mgr, finished } = setup(async function* ({ options }) {
+      seen.push(options);
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      expect((await can('Artifact', { action: 'publish' })).behavior).toBe('allow');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    mgr.start(start({ role: 'designer', config: DEFAULT_AGENT_CONFIG.designer }));
+    expect(await finished).toMatchObject({ status: 'done' });
+    const o = seen[0]!;
+    expect(o.tools).toContain('Artifact');
+    expect(o.settings).toEqual({ enableArtifact: true });
+    expect((o.env as Record<string, string>).CLAUDE_CODE_ARTIFACT).toBe('1');
+  });
+
+  it('a developer gets neither the Artifact tool nor the switch', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const { mgr, finished } = setup(async function* ({ options }) {
+      seen.push(options);
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      expect((await can('Artifact', { action: 'publish' })).behavior).toBe('deny');
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    mgr.start(start({ role: 'developer', config: DEFAULT_AGENT_CONFIG.developer }));
+    expect(await finished).toMatchObject({ status: 'done' });
+    expect(seen[0]!.tools).not.toContain('Artifact');
+    expect(seen[0]!.settings).toBeUndefined();
+    expect((seen[0]!.env as Record<string, string>).CLAUDE_CODE_ARTIFACT).toBeUndefined();
+  });
+
   it('reviewer pushes only the base branch, cleans up after a done run', async () => {
     const { mgr, finished, deps } = setup(async function* ({ options }) {
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;

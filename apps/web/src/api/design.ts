@@ -13,6 +13,14 @@ const base = (project: string) => `/projects/${encodeURIComponent(project)}/desi
 export const useDesignList = (project: string) =>
   useQuery({ queryKey: designKeys.list(project), queryFn: () => api<DesignList>(base(project)) });
 
+export const useDesignSyncNow = (project: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ ok: boolean; error: string | null }>(`${base(project)}/sync`, { method: 'POST' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: designKeys.list(project) }),
+  });
+};
+
 export const useDesignTokens = (project: string, enabled: boolean) =>
   useQuery({ queryKey: designKeys.tokens(project), queryFn: () => api<DesignTokens>(`${base(project)}/tokens`), enabled });
 
