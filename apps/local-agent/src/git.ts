@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Checkpoint } from '@ab/shared';
 import { osKill } from './reaper';
@@ -22,6 +22,56 @@ export const git: Git = (cwd, args, signal) =>
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 /* v8 ignore stop */
+
+/** File access for {@link clearStaleLocks} (injectable for tests). */
+export interface LockFs {
+  list: (dir: string) => string[];
+  mtime: (file: string) => number | null;
+  remove: (file: string) => void;
+}
+/* v8 ignore start -- thin OS adapter */
+const realLockFs: LockFs = {
+  list: (dir) => {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  },
+  mtime: (file) => {
+    try {
+      return statSync(file).mtimeMs;
+    } catch {
+      return null;
+    }
+  },
+  remove: (file) => unlinkSync(file),
+};
+/* v8 ignore stop */
+
+/** A lock older than this was left by a crashed git process (index operations take seconds). */
+export const STALE_LOCK_MS = 2 * 60_000;
+
+/**
+ * Removes `index.lock` files that a crashed or killed git process left in the repo and its worktrees
+ * (`.git/index.lock`, `.git/worktrees/<name>/index.lock`). Fresh locks of a running git stay. Returns the removed files.
+ */
+export function clearStaleLocks(repoPath: string, now = Date.now(), fs: LockFs = realLockFs): string[] {
+  const gitDir = join(repoPath, '.git');
+  const candidates = [join(gitDir, 'index.lock'), ...fs.list(join(gitDir, 'worktrees')).map((w) => join(gitDir, 'worktrees', w, 'index.lock'))];
+  const removed: string[] = [];
+  for (const f of candidates) {
+    const m = fs.mtime(f);
+    if (m === null || now - m < STALE_LOCK_MS) continue;
+    try {
+      fs.remove(f);
+      removed.push(f);
+    } catch {
+      // still held by a running process: leave it
+    }
+  }
+  return removed;
+}
 
 /** Binds the signal to every git call of one setup step. */
 const bound = (run: Git, signal?: AbortSignal): Git =>
@@ -67,6 +117,7 @@ export async function ensureWorktree(
 ): Promise<string> {
   const run = bound(runGit, signal);
   const dir = worktreePath(repoPath, branch);
+  for (const f of clearStaleLocks(repoPath)) await warn(`Verwaiste Git-Sperre entfernt: ${f}`);
   // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
   if (exists(dir)) {
     const head = await run(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '');
@@ -128,6 +179,7 @@ export async function ensureBaseWorktree(
 ): Promise<string> {
   const run = bound(runGit, signal);
   const dir = baseWorktreePath(repoPath);
+  for (const f of clearStaleLocks(repoPath)) await note(`Verwaiste Git-Sperre entfernt: ${f}`);
   const fetched = await fetchBase(repoPath, base, run);
   if (fetched) await note(fetched);
   const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]).then(

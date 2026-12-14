@@ -195,3 +195,29 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     await expect(git(tmpdir(), ['rev-parse', '--verify', 'does-not-exist-xyz'])).rejects.toThrow();
   });
 });
+
+describe('clearStaleLocks', () => {
+  it('removes only old index.lock files of the repo and its worktrees', async () => {
+    const { clearStaleLocks, STALE_LOCK_MS } = await import('./git');
+    const { join } = await import('node:path');
+    const repo = join('/r', 'repo');
+    const now = 1_000_000_000;
+    const ages: Record<string, number> = {
+      [join(repo, '.git', 'index.lock')]: now - STALE_LOCK_MS - 1,
+      [join(repo, '.git', 'worktrees', '_base', 'index.lock')]: now - STALE_LOCK_MS - 5,
+      [join(repo, '.git', 'worktrees', 'HIVE-1', 'index.lock')]: now - 1000,
+      [join(repo, '.git', 'worktrees', 'HIVE-2', 'index.lock')]: now - STALE_LOCK_MS - 9,
+    };
+    const removed: string[] = [];
+    const fs = {
+      list: (d: string) => (d === join(repo, '.git', 'worktrees') ? ['_base', 'HIVE-1', 'HIVE-2', 'HIVE-3'] : []),
+      mtime: (f: string) => ages[f] ?? null,
+      remove: (f: string) => {
+        if (f.includes('HIVE-2')) throw new Error('EBUSY');
+        removed.push(f);
+      },
+    };
+    expect(clearStaleLocks(repo, now, fs)).toEqual([join(repo, '.git', 'index.lock'), join(repo, '.git', 'worktrees', '_base', 'index.lock')]);
+    expect(removed).toHaveLength(2);
+  });
+});
