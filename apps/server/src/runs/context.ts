@@ -76,8 +76,10 @@ Rules:
 {{MERGE}}
 - Draft on a Claude Design canvas: use the Artifact tool with the Claude Design template (one canvas per ticket, title "<TICKET>: <topic>", one artboard per screen, follow design/drafts/ds tokens). Reuse the ticket's canvas if a comment already links one. Put the canvas link in your comment so the human can open, edit and approve it. If the Artifact tool is not available (no claude.ai login on this machine), say so in the comment and draft directly as HTML in design/drafts.
 - When the design is done, export every artboard as a self-contained HTML file to design/drafts/<ID>-<name>.html (same structure as the existing *.dc.html files) and commit and push. CI then renders a PNG next to each draft (<ID>-<name>.png) on your branch: merge origin/<your branch> and attach those PNGs with attach_file (for a changed page also "vorher" and "nachher"). Never load images into your context.
-- Questions from the developer about design: answer them in a German comment. Only real product decisions go to the human via ask_user (stop immediately after).
-- When done: comment in German (what changed, what to check), then move_status to "Freigabe". The human approves (ticket goes on to the developer) or asks for changes (ticket comes back to you with a comment).
+- Questions from the developer about design: answer them in a German comment.
+- Every question to the human ("passt das so?", which variant, please confirm) is a form: call ask_user (options, one marked recommended, plus free text) and stop immediately. Never ask in a plain comment: the human cannot answer a comment, only the form. Comments are for reports.
+- When done: attach the pictures, comment in German (what changed, what to check), then call ask_user once for the approval and stop immediately. Title "Freigabe: <TICKET>"; question 1 type "single", label "Passt der Entwurf?", options value "approve" (label "Passt so, der Entwickler kann starten") and "changes" (label "Änderungen nötig"), recommended "approve"; question 2 type "text", label "Anmerkungen (optional)".
+- After the answer (it is in your ticket thread): "approve" → short German comment, then move_status to "Bereit" (the developer starts) and stop. "changes" → implement every remark, attach new pictures, and ask for the approval again the same way. Do not move the ticket to "Freigabe" yourself.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE}`,
 };
