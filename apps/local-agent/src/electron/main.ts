@@ -98,20 +98,34 @@ function syncDesignNow(repo: string, force = false) {
 }
 
 /** HIVE-105: no watcher on the user's checkout; the source is always origin/<base> (`_base`), compared on connect, after merges and hourly. */
-function syncAllDesigns() {
+async function syncAllDesigns() {
+  // the server knows every project of this machine; that also covers repos the app has not seen in a run yet
+  let fromServer: string[] = [];
+  try {
+    const r = (await tunnel?.request('design.repos', {}, 30_000)) as { repos?: { repoPath: string; baseBranch?: string }[] } | undefined;
+    for (const x of r?.repos ?? []) {
+      if (typeof x.repoPath !== 'string' || !x.repoPath) continue;
+      fromServer.push(x.repoPath);
+      rememberRepo({ repoPath: x.repoPath, baseBranch: x.baseBranch }); // remembers and syncs
+    }
+  } catch (e) {
+    console.warn('Projektliste vom Server nicht erhalten:', e);
+    fromServer = [];
+  }
   for (const repo of knownRepos) {
+    if (fromServer.includes(repo)) continue;
     void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
   }
 }
 const DESIGN_SYNC_INTERVAL_MS = 60 * 60_000;
-setInterval(syncAllDesigns, DESIGN_SYNC_INTERVAL_MS).unref();
+setInterval(() => void syncAllDesigns(), DESIGN_SYNC_INTERVAL_MS).unref();
 
 function setState(next: ConnectionState) {
   const wasOnline = state === 'online';
   state = next;
   if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
   if (next === 'online' && !wasOnline) {
-    setTimeout(syncAllDesigns, 500);
+    setTimeout(() => void syncAllDesigns(), 500);
     reconcileRuns();
   }
   refreshTray();

@@ -85,6 +85,7 @@ export class DesignService implements OnModuleInit {
 
   onModuleInit(): void {
     this.machines.registerHandler('design.sync', (machineId, params) => this.sync(machineId, params));
+    this.machines.registerHandler('design.repos', (machineId) => this.repos(machineId));
     this.machines.registerHandler('design.manifest', (machineId, params) => this.manifest(machineId, params));
   }
 
@@ -106,6 +107,33 @@ export class DesignService implements OnModuleInit {
       files[path] = createHash('sha256').update(await readFile(insideRoot(root, path))).digest('hex');
     }
     return { files };
+  }
+
+  /** HIVE-105, tunnel `design.repos`: every project of this machine with its repo path and base branch, so the app syncs them all on connect. */
+  async repos(machineId: string): Promise<{ repos: { repoPath: string; baseBranch: string }[] }> {
+    const rows = await this.db
+      .select({ repoPath: projects.repoPath, agentConfig: projects.agentConfig })
+      .from(projects)
+      .where(eq(projects.machineId, machineId));
+    return {
+      repos: rows
+        .filter((r): r is typeof r & { repoPath: string } => !!r.repoPath)
+        .map((r) => ({
+          repoPath: r.repoPath,
+          baseBranch: mergeAgentConfig(DEFAULT_AGENT_CONFIG, (r.agentConfig ?? {}) as never).baseBranch,
+        })),
+    };
+  }
+
+  /** HIVE-105: sync state of a project's design area (for the connector). */
+  async status(projectKey: string): Promise<{ fileCount: number; syncedAt: string | null; syncError: string | null }> {
+    const p = await this.board.projectByKey(projectKey);
+    const root = this.root(p.id);
+    return {
+      fileCount: (await this.listFiles(root)).length,
+      syncedAt: await readFile(join(root, SYNCED), 'utf8').catch(() => null),
+      syncError: await readFile(join(root, SYNC_ERROR), 'utf8').catch(() => null),
+    };
   }
 
   private root = (projectId: string) => resolve(this.config.dataDir, 'design', projectId);

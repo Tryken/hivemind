@@ -7,7 +7,7 @@ import { machines } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 import { createTestApp, multipart, signIn } from '../test-utils';
 import { createHash } from 'node:crypto';
-import { inlineStyles, insideRoot, samePath } from './design.service';
+import { DesignService, inlineStyles, insideRoot, samePath } from './design.service';
 
 const file = (path: string, data: string, encoding: 'utf8' | 'base64' = 'utf8') => ({ path, data, encoding });
 const b64 = (s: string) => Buffer.from(s).toString('base64');
@@ -95,6 +95,16 @@ describe('design', () => {
     expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 0, syncError: 'Der Rechner des Projekts ist offline' });
     await sync(machineId, base);
     expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 5, syncError: null });
+  });
+
+  it('HIVE-105: lists the repos of the machine and reports the sync state for the connector', async () => {
+    const svc = app.get(DesignService);
+    const r = await svc.repos(machineId);
+    expect(r.repos.map((x) => x.repoPath)).toContain('D:/repo');
+    expect(r.repos.every((x) => typeof x.baseBranch === 'string' && x.baseBranch.length > 0)).toBe(true);
+    expect((await svc.repos(other)).repos).toEqual([]);
+    await sync(machineId, base);
+    expect(await svc.status('DSG')).toMatchObject({ fileCount: 5, syncError: null });
   });
 
   it('rejects traversal, bad extensions, bad shapes, foreign machines and oversize', async () => {

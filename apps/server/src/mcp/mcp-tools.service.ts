@@ -30,6 +30,7 @@ import { DocsService } from '../docs/docs.service';
 import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { UpdateService } from '../update/update.service';
 import { TokenService } from '../runner/token.service';
+import { DesignService } from '../design/design.service';
 import { CONFIG, type AppConfig } from '../config';
 
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
@@ -54,6 +55,7 @@ export class McpToolsService {
     private readonly rebuilder: DocsRebuildService,
     private readonly updates: UpdateService,
     private readonly claudeToken: TokenService,
+    private readonly design: DesignService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -280,6 +282,8 @@ export class McpToolsService {
           runLocation: p.runLocation,
           machine: machine ? { name: machine.name, online: machine.online, appVersion: machine.appVersion } : null,
           projectDoc: p.projectDoc,
+          // HIVE-105: state of the design area (file count, last sync, reason of a failure)
+          design: await this.design.status(p.key),
         };
       },
       true,
