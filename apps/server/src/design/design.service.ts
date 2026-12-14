@@ -33,6 +33,7 @@ import { projects } from '../db/schema';
 import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { safeFileName } from '../board/attachments.service';
+import { writeFailure } from '../fs-error';
 
 const IMAGE_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 const extOf = (p: string): string => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
@@ -48,13 +49,7 @@ export function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-/** Readable reason for a failed write below the data folder; the usual cause is a root-owned Docker volume. */
-export function writeFailure(e: unknown, dir: string): string {
-  const code = (e as NodeJS.ErrnoException | null)?.code;
-  if (code === 'EACCES' || code === 'EPERM')
-    return `Der Server darf nicht in seinen Datenordner schreiben (${code}, ${dir}). Der Ordner muss dem Benutzer node gehören.`;
-  return e instanceof Error ? e.message : String(e);
-}
+export { writeFailure }; // kept here for the existing imports; it lives in ../fs-error so attachments can use it without a cycle
 
 /** Joins `rel` under `root`; throws when the result would leave `root` (defence in depth after the path whitelist). */
 export function insideRoot(root: string, rel: string): string {

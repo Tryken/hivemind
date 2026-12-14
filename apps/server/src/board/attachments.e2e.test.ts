@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CONFIG } from '../config';
+import { CONFIG, type AppConfig } from '../config';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Attachment, TicketDetail } from '@ab/shared';
@@ -49,6 +50,24 @@ describe('attachments', () => {
     const file = await app.inject({ method: 'GET', url: `/api/attachments/${a.id}`, cookies });
     expect(file.headers['content-type']).toBe('application/octet-stream');
     expect(file.headers['content-disposition']).toMatch(/^attachment/);
+  });
+
+  it('says why an attachment could not be stored instead of a bare server error, and recovers afterwards', async () => {
+    const cfg = app.get<AppConfig>(CONFIG);
+    const healthy = cfg.dataDir;
+    const blocker = join(healthy, 'blocker');
+    await writeFile(blocker, 'x'); // a file where a folder is needed: the write below it fails
+    cfg.dataDir = join(blocker, 'data');
+    try {
+      const res = await upload('shot.png', 'image/png');
+      expect(res.statusCode).toBe(500);
+      expect(res.json<{ message: string }>().message).toMatch(/^Anhang konnte nicht gespeichert werden: /);
+      const detail = (await app.inject({ method: 'GET', url: '/api/tickets/CBS-1', cookies })).json<TicketDetail>();
+      expect(detail.attachments).toEqual([]); // no row for a file that was never written
+    } finally {
+      cfg.dataDir = healthy;
+    }
+    expect((await upload('shot.png', 'image/png')).statusCode).toBe(201);
   });
 
   it('rejects requests without a file, unknown ids and anonymous downloads', async () => {
