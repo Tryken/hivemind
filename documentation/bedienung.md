@@ -253,3 +253,12 @@ Im Projekt (Board-Kopfzeile, Link **Design**) zeigt Hivemind die Entwürfe aus d
 ## Darstellung
 
 Oben rechts zwischen Dunkel, Hell und System umschalten. Die Wahl gilt pro Browser.
+
+## Installieren (Handy)
+
+Hivemind lässt sich als App auf den Home-Bildschirm legen und startet dann im Vollbild. Öffne dazu die Adresse deines Servers im Browser und melde dich an.
+
+- **iPhone (Safari):** Tippe auf Teilen, dann auf „Zum Home-Bildschirm“ und auf Hinzufügen.
+- **Android (Chrome):** Öffne das Menü mit den drei Punkten und tippe auf „App installieren“ oder „Zum Startbildschirm hinzufügen“.
+
+Die App lädt nur ihre Oberfläche vorab. Tickets und Live-Daten kommen immer frisch vom Server, offline siehst du sie also nicht.

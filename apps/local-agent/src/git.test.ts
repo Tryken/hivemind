@@ -220,4 +220,27 @@ describe('clearStaleLocks', () => {
     expect(clearStaleLocks(repo, now, fs)).toEqual([join(repo, '.git', 'index.lock'), join(repo, '.git', 'worktrees', '_base', 'index.lock')]);
     expect(removed).toHaveLength(2);
   });
+
+  it('retries once after removing a stale lock that git names, never a fresh one', async () => {
+    const { withStaleLockRetry, STALE_LOCK_MS } = await import('./git');
+    const now = 1_000_000_000;
+    const lock = 'E:/r/.git/worktrees/_base/HEAD.lock';
+    const err = new Error(`fatal: Unable to create '${lock}': File exists. Another git process seems to be running`);
+    const note = vi.fn();
+    const removed: string[] = [];
+    const fs = (age: number | null) => ({ list: () => [], mtime: () => (age === null ? null : now - age), remove: (f: string) => void removed.push(f) });
+    let calls = 0;
+    const step = async () => {
+      if (calls++ === 0) throw err;
+      return 'ok';
+    };
+    expect(await withStaleLockRetry(step, note, () => now, fs(STALE_LOCK_MS + 1))).toBe('ok');
+    expect(removed).toEqual([lock]);
+    expect(note).toHaveBeenCalledWith(expect.stringContaining('HEAD.lock'));
+    calls = 0;
+    await expect(withStaleLockRetry(step, note, () => now, fs(1000))).rejects.toThrow('File exists');
+    calls = 0;
+    await expect(withStaleLockRetry(step, note, () => now, fs(null))).rejects.toThrow('File exists');
+    await expect(withStaleLockRetry(async () => Promise.reject(new Error('anders')), note)).rejects.toThrow('anders');
+  });
 });

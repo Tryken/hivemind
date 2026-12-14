@@ -33,7 +33,15 @@ export async function createApp(config: AppConfig, db: Db): Promise<NestFastifyA
 
 /** Production: the server also delivers the built web app, with SPA fallback for client routes. */
 async function serveWeb(app: NestFastifyApplication, root: string) {
-  await app.register(fastifyStatic, { root, wildcard: true });
+  await app.register(fastifyStatic, {
+    root,
+    wildcard: true,
+    setHeaders: (res, path) => {
+      if (path.endsWith('.webmanifest')) res.setHeader('Content-Type', 'application/manifest+json');
+      // The service worker and the manifest must always be revalidated so deploys reach installed apps.
+      if (path.endsWith('sw.js') || path.endsWith('.webmanifest')) res.setHeader('Cache-Control', 'no-cache');
+    },
+  });
   app.useGlobalFilters(new SpaFallbackFilter());
 }
 

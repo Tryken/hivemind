@@ -27,6 +27,16 @@ describe('health and web delivery', () => {
     expect((await app.inject({ method: 'GET', url: '/projects/cozy' })).body).toContain('Hivemind');
   });
 
+  it('serves the manifest with its MIME type and the service worker without long-term cache', async () => {
+    writeFileSync(join(dist, 'manifest.webmanifest'), '{}');
+    writeFileSync(join(dist, 'sw.js'), '// sw');
+    const manifest = await app.inject({ method: 'GET', url: '/manifest.webmanifest' });
+    expect(manifest.headers['content-type']).toContain('application/manifest+json');
+    expect(manifest.headers['cache-control']).toBe('no-cache');
+    const sw = await app.inject({ method: 'GET', url: '/sw.js' });
+    expect(sw.headers['cache-control']).toBe('no-cache');
+  });
+
   it('keeps unknown api routes as 404 json', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/nope' });
     expect(res.statusCode).toBe(404);
