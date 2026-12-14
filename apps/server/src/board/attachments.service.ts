@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { Inject, Injectable, InternalServerErrorException, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { DB, type Db } from '../db/db';
 import { attachments, tickets } from '../db/schema';
 import { CONFIG, type AppConfig } from '../config';
 import { EventsService } from '../events/events.service';
+import { writeFailure } from '../fs-error';
 import { BoardService, toAttachment } from './board.service';
 
 /** Types a browser may render inline; everything else downloads (SVG/HTML could run script). */
@@ -42,8 +43,13 @@ export class AttachmentsService {
     const { ticket } = await this.board.ticketByKey(ticketKey);
     const name = safeFileName(file.fileName);
     const rel = join(ticket.id, `${randomUUID()}-${name}`);
-    await mkdir(join(this.root(), ticket.id), { recursive: true });
-    await writeFile(join(this.root(), rel), file.data);
+    try {
+      await mkdir(join(this.root(), ticket.id), { recursive: true });
+      await writeFile(join(this.root(), rel), file.data);
+    } catch (e) {
+      // the agent (attach_file) and the browser both get the reason instead of a bare "Internal server error"
+      throw new InternalServerErrorException(`Anhang konnte nicht gespeichert werden: ${writeFailure(e, this.root())}`);
+    }
     const [row] = await this.db
       .insert(attachments)
       .values({
