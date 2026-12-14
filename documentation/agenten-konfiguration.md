@@ -42,7 +42,8 @@ Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und
 - Gibt es in `design/drafts` keinen passenden Entwurf oder muss er angepasst werden, schiebt der Consultant das Ticket in die Spalte „Design“. Gibt es einen passenden Entwurf, geht es direkt nach „Bereit“.
 - Der Designer legt Entwurf sowie die Bilder „vorher“ und „nachher“ ins Ticket und stellt dir die Freigabe als Formular: „Passt der Entwurf?“ mit **Passt so** oder **Änderungen nötig** und einem Feld für Anmerkungen. Das Ticket steht dann in „Rückfrage / Freigabe“. Mit **Passt so** geht es nach „Bereit“ und der Entwickler startet; mit **Änderungen nötig** setzt der Designer deine Anmerkungen um und fragt erneut. Auch jede andere Frage des Designers kommt als Formular, nie als bloßer Kommentar.
 - Der Entwickler hängt nach dem Merge der CI-Referenzen die Screenshots an das Ticket. Der Reviewer prüft, dass sie dort hängen.
-- Bilder landen nie im Modellkontext. Agenten hängen sie nur per `attach_file` an. Nur wenn du ausdrücklich verlangst, dass ein Agent ein Bild ansieht, tut er das.
+- Bilder landen nie im Modellkontext. Agenten hängen sie nur per `attach_file` an. `Read` auf png, jpg, jpeg, webp und gif wird verweigert. Die Sperre hebst du pro Ticket auf: setze den Tag `bild-ansehen` oder schreib als Kommentar „schau dir das Bild an“ (Groß- und Kleinschreibung egal). Nur du als Mensch kannst das; Agenten ändern keine Tags. `attach_file` ist von der Sperre ausgenommen und liefert nur Anhang-ID und Namen zurück, nie Bilddaten.
+- Entwickler und Designer erzeugen Screenshots der App mit `pnpm --filter @ab/web shot <seite>` (siehe Entwicklung) und hängen die Datei aus `.shots/` an, ohne sie anzusehen.
 
 ## Sicherheit
 

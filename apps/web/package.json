@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "perf:test": "playwright test",
     "e2e": "playwright test -c playwright.visual.config.ts",
+    "shot": "node --experimental-strip-types scripts/shot.ts",
     "e2e:design": "node --experimental-strip-types e2e/design-export.ts",
     "e2e:update": "playwright test -c playwright.visual.config.ts --update-snapshots"
   },

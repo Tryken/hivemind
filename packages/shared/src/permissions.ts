@@ -19,6 +19,8 @@ export interface PermissionContext {
   pushTarget?: string;
   /** base branch; pushing to it is reserved for the reviewer */
   baseBranch?: string;
+  /** HIVE-113: the human allowed this run to look at images (tag `bild-ansehen` or comment) */
+  viewImages?: boolean;
   /** path module to use; tests pass posix or win32 */
   path?: { isAbsolute: typeof isAbsolute; relative: typeof relative; resolve: typeof resolve; sep: string };
 }
@@ -27,6 +29,7 @@ export type Decision = { behavior: 'allow' } | { behavior: 'deny'; message: stri
 
 const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const IMAGE_FILE = /\.(png|jpe?g|webp|gif)$/i;
 /** Folders agents never touch: dependencies, git internals, Unity caches. */
 const BLOCKED_DIRS = ['node_modules', '.git', 'Library', 'Temp', 'Logs', 'obj'];
 
@@ -127,6 +130,9 @@ export function decide(ctx: PermissionContext, tool: string, input: Record<strin
   if (!ctx.tools.includes(tool)) return deny(`Werkzeug ${tool} ist für diese Rolle nicht freigegeben`);
   if (READ_TOOLS.has(tool)) {
     const p = pathOf(input);
+    // HIVE-113: images only go into the context when the human asked for it (tag or comment)
+    if (tool === 'Read' && p && !ctx.viewImages && IMAGE_FILE.test(p))
+      return deny('Bilder werden nicht gelesen. Hänge sie mit attach_file an das Ticket an.');
     return p ? checkPath(ctx, p, false) : allow; // no path = search in root
   }
   if (WRITE_TOOLS.has(tool)) {

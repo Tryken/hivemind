@@ -12,7 +12,7 @@ import {
   type RunStart,
   type RunUsage,
 } from './agents';
-import { decide, pushTargetFor } from './permissions';
+import { checkPath, decide, pushTargetFor } from './permissions';
 import { AGENT_TEST_ENV, echoCommand, isInstallCommand, isNoisy, serializeTurbo, wrapCommand } from './output-filter';
 import {
   describeToolResult,
@@ -766,6 +766,7 @@ export class RunManager {
         commands: p.config.commands,
         pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
         baseBranch: p.baseBranch,
+        viewImages: p.viewImages,
       };
       const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
         const verdict = decide(ctx, name, input);
@@ -1130,10 +1131,8 @@ export class RunManager {
         async (a) => {
           const path = String(a.path);
           const full = isAbsolute(path) ? path : join(cwd, path);
-          if (
-            decide({ root: cwd, role: p.role, tools: ['Read'], commands: [] }, 'Read', { file_path: full }).behavior ===
-            'deny'
-          )
+          // checkPath directly: the image lock of decide() must not apply to attach_file
+          if (checkPath({ root: cwd, role: p.role, tools: [], commands: [] }, full, false).behavior === 'deny')
             return {
               content: [{ type: 'text' as const, text: 'Fehler: Datei liegt außerhalb des Projekts' }],
               isError: true,

@@ -19,6 +19,16 @@ describe('agent permissions', () => {
     expect(decide({ ...dev, tools: ['WebFetch'] }, 'WebFetch', {}).behavior).toBe('deny');
   });
 
+  it('denies Read on images unless viewImages is set; attach_file checks the path directly', () => {
+    for (const f of ['shot.png', '.shots/a.JPG', 'x.jpeg', 'x.webp', 'x.gif'])
+      expect(decide(dev, 'Read', { file_path: f })).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/attach_file/) });
+    expect(decide({ ...dev, viewImages: true }, 'Read', { file_path: '.shots/a.png' })).toEqual(ok);
+    expect(decide(dev, 'Read', { file_path: 'notes.png.md' })).toEqual(ok);
+    expect(decide(dev, 'Grep', { path: 'a.png' })).toEqual(ok);
+    expect(checkPath(dev, '.shots/a.png', false)).toEqual(ok);
+    expect(checkPath(dev, '/etc/a.png', false).behavior).toBe('deny');
+  });
+
   it('reads only inside the project and outside blocked folders', () => {
     expect(decide(dev, 'Read', { file_path: 'src/a.ts' })).toEqual(ok);
     expect(decide(dev, 'Read', { file_path: '/work/hm/src/a.ts' })).toEqual(ok);

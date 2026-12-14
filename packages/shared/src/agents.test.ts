@@ -14,6 +14,7 @@ import {
   isPersistentGrantable,
   narrowLegacyCommands,
   onceCommands,
+  wantsImages,
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   configSources,
@@ -108,6 +109,14 @@ describe('HIVE-63 narrow approvals', () => {
       expect(isPersistentGrantable(c)).toBe(false);
     for (const c of ['pnpm --filter @ab/local-agent add yaml', 'git checkout main', 'pnpm add zod', 'node script.js'])
       expect(isPersistentGrantable(c)).toBe(true);
+  });
+
+  it('allows images by tag or human comment only (HIVE-113)', () => {
+    expect(wantsImages(['bild-ansehen'], [])).toBe(true);
+    expect(wantsImages([{ name: 'bild-ansehen' }], [])).toBe(true);
+    expect(wantsImages(['ui'], [{ authorRole: 'human', body: 'Bitte SCHAU DIR DAS BILD AN.' }])).toBe(true);
+    expect(wantsImages(['ui'], [{ authorRole: 'developer', body: 'schau dir das Bild an' }])).toBe(false);
+    expect(wantsImages(undefined, [{ authorRole: 'human' }])).toBe(false);
   });
 
   it('collects once-approvals of a ticket', () => {

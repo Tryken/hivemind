@@ -158,6 +158,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
       'pnpm test:cov',
       'pnpm db:generate',
       'pnpm exec playwright',
+      'pnpm --filter @ab/web shot',
       'pnpm verify',
     ],
     autoMerge: false,
@@ -192,7 +193,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash'],
     maxTurns: 40,
     maxTokensPerTicket: 0,
-    commands: ['pnpm lint', 'pnpm typecheck', 'pnpm --filter', 'git status', 'git diff', 'git add', 'git commit', 'git log'],
+    commands: ['pnpm lint', 'pnpm typecheck', 'pnpm --filter', 'pnpm --filter @ab/web shot', 'git status', 'git diff', 'git add', 'git commit', 'git log'],
     autoMerge: false,
   },
   baseBranch: 'dev',
@@ -369,6 +370,8 @@ export const RunStartSchema = z.object({
   projectConfig: AgentConfigOverrideSchema.optional(),
   /** HIVE-90: "Nur dieses Mal" commands of this ticket; they survive the agents.yaml merge of `config` */
   onceCommands: z.array(z.string()).optional(),
+  /** HIVE-113: the human allowed this run to read images (tag `bild-ansehen` or comment "schau dir das Bild an") */
+  viewImages: z.boolean().optional(),
   /** HIVE-38: system prompt without project rules, `{{BASE}}` not yet replaced (rebuilt after the merge) */
   systemPromptTemplate: z.string().optional(),
 });
@@ -613,6 +616,17 @@ export function narrowLegacyCommands(
 }
 
 /** Commands approved with "Nur dieses Mal" on a ticket; the next run of that ticket may use them. */
+/** HIVE-113: ticket tag that lets a run read images */
+export const VIEW_IMAGES_TAG = 'bild-ansehen';
+/** HIVE-113: images may be read when the human set the tag or wrote "schau dir das Bild an" (case-insensitive) */
+export function wantsImages(
+  tags: ReadonlyArray<string | { name?: string }> | undefined,
+  comments: ReadonlyArray<{ authorRole?: string; body?: string }>,
+): boolean {
+  if ((tags ?? []).some((t) => (typeof t === 'string' ? t : t.name) === VIEW_IMAGES_TAG)) return true;
+  return comments.some((c) => c.authorRole === 'human' && /schau dir das bild an/i.test(c.body ?? ''));
+}
+
 export function onceCommands(
   comments: ReadonlyArray<{ question?: { permission?: { command: string } } | null; answers?: Record<string, unknown> | null }>,
   runId?: string,

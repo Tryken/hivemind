@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import {
   AgentConfigOverrideSchema,
   onceCommands,
+  wantsImages,
   RunnableRoleSchema,
   RunStartSchema,
   roleRunsOnServer,
@@ -532,6 +533,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         commands: [...config[role].commands, ...once],
       },
       onceCommands: once,
+      viewImages: wantsImages(detail.ticket.tags, detail.comments),
       baseBranch: config.baseBranch,
       branch,
       repoPath,

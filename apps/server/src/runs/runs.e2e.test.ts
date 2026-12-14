@@ -134,7 +134,7 @@ describe('agent runs, queue and board tools', () => {
 
     await finish(id, 'done');
     await until(() => machine.starts.length === 2, 'developer start');
-    expect(machine.starts[1]).toMatchObject({ role: 'developer', ticketKey: 'HM-1' });
+    expect(machine.starts[1]).toMatchObject({ role: 'developer', ticketKey: 'HM-1', viewImages: false });
     const r = await runs('HM-1');
     expect(r.map((x) => [x.role, x.status])).toEqual([
       ['developer', 'running'],
