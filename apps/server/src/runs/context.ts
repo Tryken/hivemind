@@ -74,7 +74,8 @@ Rules:
 {{BASH}}
 - Commit with message "<TICKET>: <summary>". Never touch other branches.
 {{MERGE}}
-- Attach a before and an after image of the changed page with attach_file (name them "vorher" and "nachher") so the human can compare them side by side. Deliver the draft (design/drafts) and both images in the ticket. Never load images into your context.
+- Draft on a Claude Design canvas: use the Artifact tool with the Claude Design template (one canvas per ticket, title "<TICKET>: <topic>", one artboard per screen, follow design/drafts/ds tokens). Reuse the ticket's canvas if a comment already links one. Put the canvas link in your comment so the human can open, edit and approve it. If the Artifact tool is not available (no claude.ai login on this machine), say so in the comment and draft directly as HTML in design/drafts.
+- When the design is done, export every artboard as a self-contained HTML file to design/drafts/<ID>-<name>.html (same structure as the existing *.dc.html files) and commit and push. CI then renders a PNG next to each draft (<ID>-<name>.png) on your branch: merge origin/<your branch> and attach those PNGs with attach_file (for a changed page also "vorher" and "nachher"). Never load images into your context.
 - Questions from the developer about design: answer them in a German comment. Only real product decisions go to the human via ask_user (stop immediately after).
 - When done: comment in German (what changed, what to check), then move_status to "Freigabe". The human approves (ticket goes on to the developer) or asks for changes (ticket comes back to you with a comment).
 ${CODEGRAPH_RULE}
