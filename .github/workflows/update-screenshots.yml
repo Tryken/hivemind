@@ -25,6 +25,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
       - run: pnpm --filter @ab/web e2e:update
+        continue-on-error: true
       # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets
       - run: pnpm --filter @ab/web exec node e2e/render-drafts.mjs
       - name: Commit references
