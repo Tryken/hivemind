@@ -55,6 +55,9 @@ nav.bar svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.
 .item svg{width:20px;height:20px;stroke:var(--ink-muted);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .avatar{width:20px;height:20px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-text);font-size:11px;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
 .sticky{position:sticky;top:0}
+.scroll{min-height:0}
+.scroll>*,.phone>*{flex-shrink:0}
+.phone>.scroll{flex-shrink:1}
 </style>
 </head>
 <body>
