@@ -1,0 +1,2 @@
+# Shell scripts run inside the Linux image: always LF, also on Windows checkouts (core.autocrlf=true).
+*.sh text eol=lf

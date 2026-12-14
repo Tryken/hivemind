@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DocGraphRepository, assertScoped } from './doc-graph.repository';
-import { DocsService } from './docs.service';
+import { DocsService, TOC_MAX_DEPTH, dedupeRelated } from './docs.service';
 import { HashEmbedder, cosine } from './embedder';
 import { FakeGraph } from './fake-graph';
 import { splitMarkdown } from './markdown';
@@ -109,6 +109,55 @@ describe('search_docs / expand_doc', () => {
   it('returns nothing for unrelated queries', async () => {
     const { svc } = setup();
     expect(await svc.search('p', 'zzz')).toEqual([]);
+  });
+});
+
+describe('expand for the web view (full)', () => {
+  const intro = 'Zeile mit Inhalt der API\n'.repeat(120); // far above the 1500 characters agents get
+  const subs = Array.from({ length: 15 }, (_, i) => `## Teil ${i}\nTabelle ${i}\n`).join('');
+  const id = 'doc:documentation/api.md#api';
+
+  it('returns the whole text and every subsection once; agents keep the capped text and limit', async () => {
+    const { svc } = setup();
+    await svc.index('p', [{ path: 'documentation/api.md', content: `# API\n${intro}${subs}` }]);
+
+    const agent = await svc.expand('p', id);
+    expect(agent!.node.text.length).toBeLessThanOrEqual(1500);
+    expect(agent!.related.length).toBeLessThanOrEqual(20); // 15 subsections x 2 edges would be 30
+
+    const web = await svc.expand('p', id, { full: true });
+    expect(web!.node.text).toBe(intro.trim());
+    const children = web!.related.filter((r) => r.direction === 'in');
+    expect(children).toHaveLength(15);
+    expect(children.every((r) => r.relation === 'BELONGS_TO')).toBe(true);
+    expect(new Set(web!.related.map((r) => `${r.id}|${r.direction}`)).size).toBe(web!.related.length);
+  });
+
+  it('dedupeRelated prefers BELONGS_TO and keeps different directions apart', () => {
+    const rows = [
+      { id: 'a', direction: 'in', relation: 'PART_OF' },
+      { id: 'a', direction: 'in', relation: 'BELONGS_TO' },
+      { id: 'b', direction: 'in', relation: 'BELONGS_TO' },
+      { id: 'b', direction: 'in', relation: 'PART_OF' },
+      { id: 'b', direction: 'out', relation: 'AFFECTS' },
+    ];
+    expect(dedupeRelated(rows)).toEqual([
+      { id: 'a', direction: 'in', relation: 'BELONGS_TO' },
+      { id: 'b', direction: 'in', relation: 'BELONGS_TO' },
+      { id: 'b', direction: 'out', relation: 'AFFECTS' },
+    ]);
+  });
+
+  it('the toc reaches heading level 6 for the web (depth 8) and clamps further', async () => {
+    const { svc } = setup();
+    await svc.index('p', [{ path: 'documentation/x.md', content: '# A\na\n## B\nb\n### C\nc\n#### D\nd\n##### E\ne\n###### F\nf\n' }]);
+    const deepest = (n: { children: unknown[] }): number =>
+      1 + Math.max(0, ...(n.children as { children: unknown[] }[]).map(deepest));
+    const four = await svc.toc('p', 4);
+    const eight = await svc.toc('p', 99);
+    expect(eight.depth).toBe(TOC_MAX_DEPTH);
+    expect(deepest(four.topics[0]!)).toBe(4);
+    expect(deepest(eight.topics[0]!)).toBe(8); // topic, subtopic, then six heading levels
   });
 });
 

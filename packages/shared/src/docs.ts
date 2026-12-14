@@ -108,12 +108,13 @@ export const TopicNodeSchema: z.ZodType<TopicNode> = z.lazy(() =>
   }),
 );
 
-export const TocQuerySchema = z.object({ depth: z.coerce.number().int().min(1).max(4).default(2) });
+/** Web only: 8 = topic, subtopic and six heading levels. The agent tool `docs.toc` stays at 4. */
+export const TocQuerySchema = z.object({ depth: z.coerce.number().int().min(1).max(8).default(2) });
 export type TocQuery = z.infer<typeof TocQuerySchema>;
 
 /** TOC response: topic tree cut at `depth` (1 = topics only). */
 export const TocResultSchema = z.object({
-  depth: z.number().int().min(1).max(4),
+  depth: z.number().int().min(1).max(8),
   /** Total number of entries in the project. */
   total: z.number().int().min(0),
   topics: z.array(TopicNodeSchema),

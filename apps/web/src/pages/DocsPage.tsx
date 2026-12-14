@@ -145,7 +145,7 @@ function TicketDocsSection({ project }: { project: string }) {
   );
 }
 
-function Detail({ project, id }: { project: string; id: string }) {
+function Detail({ project, id, onSelect }: { project: string; id: string; onSelect: (id: string) => void }) {
   const q = useDocDetail(project, id);
   if (q.isPending) return <Loading label="Details laden" />;
   if (q.isError) return <ErrorState message={message(q.error)} onRetry={() => void q.refetch()} />;
@@ -155,10 +155,16 @@ function Detail({ project, id }: { project: string; id: string }) {
       <h3 className="heading m-0">{node.title}</h3>
       <SafeMarkdown source={node.text || node.summary} project={project} />
       {related.length > 0 && (
-        <ul aria-label="Verknüpft" className="small m-0 list-none p-0 text-ink-muted">
+        <ul aria-label="Verknüpft" className="small m-0 flex list-none flex-col gap-1 p-0">
           {related.map((r) => (
-            <li key={`${r.relation}:${r.id}`}>
-              {r.direction === 'out' ? '→' : '←'} {r.relation} · {r.title}
+            <li key={`${r.relation}:${r.direction}:${r.id}`}>
+              <button
+                type="button"
+                onClick={() => onSelect(r.id)}
+                className="small bg-transparent p-0 text-left text-accent hover:underline"
+              >
+                {r.direction === 'out' ? '→' : '←'} {r.relation} · {r.title}
+              </button>
             </li>
           ))}
         </ul>
@@ -177,7 +183,7 @@ function TocItem({
   onSelect: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  if (node.type === 'entry' || node.children.length === 0) {
+  if (node.children.length === 0) {
     return (
       <li>
         <button
@@ -188,6 +194,42 @@ function TocItem({
         >
           {node.title}
         </button>
+      </li>
+    );
+  }
+  // a section with subsections (e.g. "API" with Login, Board, …): the chevron folds, the title opens its own text
+  if (node.type === 'entry') {
+    return (
+      <li>
+        <div className="flex items-center">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${node.title} ${open ? 'einklappen' : 'aufklappen'}`}
+            onClick={() => setOpen(!open)}
+            className="flex items-center bg-transparent px-1 py-1 hover:bg-surface-hover"
+          >
+            <ChevronRight size={14} className={`transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelect(node.id)}
+            aria-current={selected === node.id ? 'true' : undefined}
+            className="small flex-1 bg-transparent px-1 py-1 text-left hover:bg-surface-hover"
+          >
+            {node.title}
+          </button>
+          <span className="caption pr-2 text-ink-muted" aria-label={`${node.count} Einträge`}>
+            {node.count}
+          </span>
+        </div>
+        {open && (
+          <ul className="m-0 ml-3 list-none border-l border-line p-0">
+            {node.children.map((c) => (
+              <TocItem key={c.id} node={c} selected={selected} onSelect={onSelect} />
+            ))}
+          </ul>
+        )}
       </li>
     );
   }
@@ -323,7 +365,7 @@ export function DocsPage() {
         <div className="flex min-w-0 flex-col gap-4">
           {selected && (
             <Section title="Eintrag" icon={<BookOpen size={16} />}>
-              <Detail project={projectKey} id={selected} />
+              <Detail project={projectKey} id={selected} onSelect={setSelected} />
             </Section>
           )}
           <ProjectDocSection project={projectKey} />

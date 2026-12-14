@@ -89,6 +89,67 @@ describe('DocsPage', () => {
     expect((await screen.findByLabelText('Themenpfad')).textContent).toBe('Architektur › Graph');
   });
 
+  it('a section with subsections folds open and can still be read; linked entries are clickable', async () => {
+    const calls = mockApi({
+      'GET /projects/CBS/docs/toc.*': () => ({
+        depth: 8,
+        total: 2,
+        topics: [
+          {
+            id: 't1',
+            type: 'topic',
+            title: 'Dokumentation',
+            count: 2,
+            children: [
+              {
+                id: 's1',
+                type: 'subtopic',
+                title: 'api',
+                count: 2,
+                children: [
+                  {
+                    id: 'e1',
+                    type: 'entry',
+                    entryKind: 'DocSection',
+                    title: 'API',
+                    count: 2,
+                    children: [{ id: 'e2', type: 'entry', entryKind: 'DocSection', title: 'Login', count: 1, children: [] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      'GET /projects/CBS/docs': () => ({ projectDoc: 'x' }),
+      'GET /projects/CBS/docs/tickets': () => ({ state: 'empty', items: [] }),
+      'GET /projects/CBS/docs/decisions': () => ({ state: 'empty', items: [] }),
+      'GET /projects/CBS/docs/nodes/e1': () => ({
+        node: { id: 'e1', kind: 'DocSection', title: 'API', summary: 's', text: 'Einleitung zur API', path: '' },
+        related: [{ id: 'e2', kind: 'DocSection', title: 'Login', summary: '', relation: 'BELONGS_TO', direction: 'in' }],
+      }),
+      'GET /projects/CBS/docs/nodes/e2': () => ({
+        node: { id: 'e2', kind: 'DocSection', title: 'Login', summary: 's', text: 'Tabelle der Login-Endpunkte', path: '' },
+        related: [],
+      }),
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: /Dokumentation/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^api\b/ }));
+    const fold = screen.getByRole('button', { name: 'API aufklappen' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Login' })).toBeNull();
+    await userEvent.click(fold);
+    expect(screen.getByRole('button', { name: 'API einklappen' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy(); // subsection reachable in the toc
+
+    await userEvent.click(screen.getByRole('button', { name: 'API' })); // the title opens the section's own text
+    expect(await screen.findByText('Einleitung zur API')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /BELONGS_TO · Login/ })); // linked entry opens too
+    expect(await screen.findByText('Tabelle der Login-Endpunkte')).toBeTruthy();
+    expect(calls.some((c) => c.path === '/projects/CBS/docs/toc?depth=8')).toBe(true);
+  });
+
   it('shows toc empty and error states', async () => {
     mockApi({
       'GET /projects/CBS/docs/toc.*': () => status(500, 'Toc kaputt'),

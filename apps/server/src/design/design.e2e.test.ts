@@ -1,13 +1,16 @@
-import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join, resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { DesignList } from '@ab/shared';
+import { CONFIG, type AppConfig } from '../config';
 import { DB, type Db } from '../db/db';
 import { machines } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 import { createTestApp, multipart, signIn } from '../test-utils';
 import { createHash } from 'node:crypto';
-import { DesignService, inlineStyles, insideRoot, samePath } from './design.service';
+import { DesignService, inlineStyles, insideRoot, samePath, writeFailure } from './design.service';
 
 const file = (path: string, data: string, encoding: 'utf8' | 'base64' = 'utf8') => ({ path, data, encoding });
 const b64 = (s: string) => Buffer.from(s).toString('base64');
@@ -105,6 +108,37 @@ describe('design', () => {
     expect((await svc.repos(other)).repos).toEqual([]);
     await sync(machineId, base);
     expect(await svc.status('DSG')).toMatchObject({ fileCount: 5, syncError: null });
+  });
+
+  it('a server that cannot write says so: the sync fails loudly, the page shows the reason, the next success clears it', async () => {
+    const cfg = app.get<AppConfig>(CONFIG);
+    const svc = app.get(DesignService);
+    const healthy = cfg.dataDir;
+    const blocker = join(healthy, 'blocker');
+    await writeFile(blocker, 'x'); // a file where a folder is needed: every write below it fails
+    cfg.dataDir = join(blocker, 'data');
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(sync(machineId, base)).rejects.toThrow();
+      expect(await svc.probeDataDir()).toBe(false);
+      expect(log.mock.calls.some((c) => String(c[0]).includes('Datenordner nicht beschreibbar'))).toBe(true);
+      expect((await get('')).json<DesignList>()).toMatchObject({ syncedAt: null, fileCount: 0, syncError: expect.any(String) });
+      expect((await svc.status('DSG')).syncError).toBeTruthy();
+    } finally {
+      log.mockRestore();
+      cfg.dataDir = healthy;
+    }
+    expect(await svc.probeDataDir()).toBe(true);
+    await sync(machineId, base);
+    expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 5, syncError: null });
+  });
+
+  it('writeFailure names the folder for permission errors and passes other errors through', () => {
+    expect(writeFailure(Object.assign(new Error('x'), { code: 'EACCES' }), '/app/data')).toContain('/app/data');
+    expect(writeFailure(Object.assign(new Error('x'), { code: 'EPERM' }), '/d')).toContain('EPERM');
+    expect(writeFailure(new Error('boom'), '/d')).toBe('boom');
+    expect(writeFailure('text', '/d')).toBe('text');
+    expect(writeFailure(null, '/d')).toBe('null');
   });
 
   it('rejects traversal, bad extensions, bad shapes, foreign machines and oversize', async () => {

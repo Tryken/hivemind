@@ -85,7 +85,8 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 | `GET /projects/:key/docs` | `{ projectDoc }` |
 | `GET /projects/:key/docs/decisions` | `{ state: 'ok' \| 'empty' \| 'unavailable', items }`, Einträge mit `ticketKey` und `symbols`. `unavailable`, wenn Neo4j nicht erreichbar ist (Status 200, Ursache im Server-Log) |
 | `GET /projects/:key/docs/search?q=` | `{ hits, stub }`. **Platzhalter:** `hits` ist leer und `stub` true, bis F-21 angebunden ist |
-| `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt |
+| `GET /projects/:key/docs/toc?depth=` | Themenbaum, `depth` 1 bis 8 (Standard 2; die Seite nutzt 8: Thema, Unterthema, sechs Überschriftenebenen). Die Agenten-Werkzeuge `doc_toc` und `docs.toc` bleiben bei höchstens 4 |
+| `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt. Der Text kommt ungekürzt, jeder verknüpfte Eintrag einmal (bis 200). `expand_doc` für Agenten liefert dagegen höchstens 1500 Zeichen und 20 Nachbarn |
 
 Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.read_ticket` (Werkzeug `get_ticket`, `full` für den ganzen Verlauf), `board.edit_ticket` (Werkzeug `update_ticket`, Felder wie `PATCH /tickets/:key`, nur eigenes Projekt), `board.create_tickets`, `board.start_agent`, `board.stop_agent`. Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
 
@@ -118,7 +119,8 @@ MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optio
 
 | Aufruf | Zweck |
 |---|---|
-| `GET /projects/:key/design` | `{ drafts: [{ id, name, path, previewUrl, screenshots }], syncedAt }` |
+| `GET /projects/:key/design` | `{ drafts: [{ id, name, path, previewUrl, screenshots }], syncedAt, fileCount, syncError }`; `syncError` nennt auch Schreibfehler des Servers |
+| `POST /projects/:key/design/sync` | „Jetzt abgleichen“: der Server fragt die App per `design.collect`, `{ ok, error }` |
 | `GET /projects/:key/design/draft?path=` | `{ html }` eines Entwurfs, lokale Stylesheets eingebettet |
 | `GET /projects/:key/design/file?path=` | Vorschaubild (png, jpg, webp) |
 | `GET /projects/:key/design/tokens` | `{ json, css }`, nur lesbar |
