@@ -14,7 +14,12 @@ export const git: Git = (cwd, args, signal) =>
     const child = execFile('git', args, { cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
       signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) reject(new Error('Lauf abgebrochen'));
-      else if (err) reject(new Error((stderr || err.message).trim().split('\n').slice(-3).join(' ')));
+      else if (err) {
+        const lines = (stderr || err.message).trim().split('\n');
+        // keep the line naming a lock file (it is not among the last three), so the caller can clear it
+        const lock = lines.find((l) => /Unable to create '.*\.lock'/.test(l));
+        reject(new Error([...(lock ? [lock] : []), ...lines.slice(-3)].join(' ')));
+      }
       else resolve(stdout);
     });
     // HIVE-54: whole tree on Windows (git may have started ssh or credential helpers)
@@ -49,6 +54,28 @@ const realLockFs: LockFs = {
 };
 /* v8 ignore stop */
 
+/**
+ * Runs `step`; when git refuses because of a lock file (`Unable to create '<path>.lock': File exists`) that is older
+ * than {@link STALE_LOCK_MS}, removes it, notes that and tries once more.
+ */
+export async function withStaleLockRetry<T>(
+  step: () => Promise<T>,
+  note: (msg: string) => void | Promise<void>,
+  now: () => number = Date.now,
+  fs: LockFs = realLockFs,
+): Promise<T> {
+  try {
+    return await step();
+  } catch (e) {
+    const lock = /Unable to create '([^']+\.lock)'/.exec((e as Error).message)?.[1];
+    const m = lock ? fs.mtime(lock) : null;
+    if (!lock || m === null || now() - m < STALE_LOCK_MS) throw e;
+    fs.remove(lock);
+    await note(`Verwaiste Git-Sperre entfernt: ${lock}`);
+    return step();
+  }
+}
+
 /** A lock older than this was left by a crashed git process (index operations take seconds). */
 export const STALE_LOCK_MS = 2 * 60_000;
 
@@ -58,7 +85,9 @@ export const STALE_LOCK_MS = 2 * 60_000;
  */
 export function clearStaleLocks(repoPath: string, now = Date.now(), fs: LockFs = realLockFs): string[] {
   const gitDir = join(repoPath, '.git');
-  const candidates = [join(gitDir, 'index.lock'), ...fs.list(join(gitDir, 'worktrees')).map((w) => join(gitDir, 'worktrees', w, 'index.lock'))];
+  const names = ['index.lock', 'HEAD.lock', 'config.lock', 'packed-refs.lock', 'shallow.lock'];
+  const dirs = [gitDir, ...fs.list(join(gitDir, 'worktrees')).map((w) => join(gitDir, 'worktrees', w))];
+  const candidates = dirs.flatMap((d) => names.map((n) => join(d, n)));
   const removed: string[] = [];
   for (const f of candidates) {
     const m = fs.mtime(f);
@@ -187,8 +216,10 @@ export async function ensureBaseWorktree(
     () => false,
   );
   const target = hasRemote ? `origin/${base}` : base;
-  if (exists(dir)) await run(dir, ['checkout', '--detach', '--force', target]);
-  else await run(repoPath, ['worktree', 'add', '--detach', dir, target]);
+  await withStaleLockRetry(
+    () => (exists(dir) ? run(dir, ['checkout', '--detach', '--force', target]) : run(repoPath, ['worktree', 'add', '--detach', dir, target])),
+    note,
+  );
   return dir;
 }
 
