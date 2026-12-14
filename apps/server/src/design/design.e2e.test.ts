@@ -89,6 +89,14 @@ describe('design', () => {
     expect(samePath('/home/X', '/home/x')).toBe(false); // case only folds for drive-letter paths
   });
 
+  it('HIVE-105: shows file count and the reason of a failed manual sync until a sync succeeds', async () => {
+    const post = () => app.inject({ method: 'POST', url: '/api/projects/DSG/design/sync', cookies });
+    expect((await post()).json()).toEqual({ ok: false, error: 'Der Rechner des Projekts ist offline' });
+    expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 0, syncError: 'Der Rechner des Projekts ist offline' });
+    await sync(machineId, base);
+    expect((await get('')).json<DesignList>()).toMatchObject({ fileCount: 5, syncError: null });
+  });
+
   it('rejects traversal, bad extensions, bad shapes, foreign machines and oversize', async () => {
     const bad = (path: string) => sync(machineId, { ...base, files: [file(path, 'x')] });
     for (const p of ['../x.html', 'a/../../x.html', '/etc/x.html', 'a\\b.html', 'x.exe', 'x', '.env.html', 'a//b.html', 'x.html.'])

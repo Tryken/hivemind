@@ -13,6 +13,11 @@ export class DesignController {
     return this.design.list(key);
   }
 
+  @Post('sync')
+  syncNow(@Param('key') key: string) {
+    return this.design.syncNow(key);
+  }
+
   @Get('tokens')
   tokens(@Param('key') key: string) {
     return this.design.tokens(key);

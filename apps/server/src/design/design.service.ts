@@ -16,6 +16,8 @@ import {
   DESIGN_MAX_SHOT_BYTES,
   DESIGN_MAX_SYNC_BYTES,
   DESIGN_SHOT_TYPES,
+  DEFAULT_AGENT_CONFIG,
+  mergeAgentConfig,
   DesignSyncSchema,
   isSafeDesignPath,
   parseDraftName,
@@ -33,6 +35,7 @@ import { safeFileName } from '../board/attachments.service';
 const IMAGE_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 const extOf = (p: string): string => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
 const SYNCED = '.synced';
+const SYNC_ERROR = '.sync-error';
 
 /** HIVE-105: Windows paths compare without case, slash direction or a trailing separator. */
 export function samePath(a: string, b: string): boolean {
@@ -138,7 +141,31 @@ export class DesignService implements OnModuleInit {
     }
     await mkdir(root, { recursive: true });
     await writeFile(join(root, SYNCED), new Date().toISOString());
+    await rm(join(root, SYNC_ERROR), { force: true });
     return { written: targets.length, removed };
+  }
+
+  /** HIVE-105 „Jetzt abgleichen“: asks the project's app to run the design sync (force); the reason of a failure stays visible. */
+  async syncNow(projectKey: string): Promise<{ ok: boolean; error: string | null }> {
+    const p = await this.board.projectByKey(projectKey);
+    const root = this.root(p.id);
+    const fail = async (error: string) => {
+      await mkdir(root, { recursive: true });
+      await writeFile(join(root, SYNC_ERROR), error);
+      return { ok: false, error };
+    };
+    if (!p.machineId || !p.repoPath) return fail('Dem Projekt ist kein Rechner mit Ordner zugeordnet');
+    if (!this.machines.hub.isOnline(p.machineId)) return fail('Der Rechner des Projekts ist offline');
+    const baseBranch = mergeAgentConfig(DEFAULT_AGENT_CONFIG, (p.agentConfig ?? {}) as never).baseBranch;
+    try {
+      await this.machines.hub.call(p.machineId, 'design.collect', { repoPath: p.repoPath, baseBranch, force: true }, 120_000);
+      await mkdir(root, { recursive: true });
+      await writeFile(join(root, SYNCED), new Date().toISOString());
+      await rm(join(root, SYNC_ERROR), { force: true });
+      return { ok: true, error: null };
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
   }
 
   private async listFiles(root: string, rel = ''): Promise<string[]> {
@@ -171,7 +198,8 @@ export class DesignService implements OnModuleInit {
         screenshots: await this.shots(p.id, p.key, id),
       });
     }
-    return { drafts, syncedAt };
+    const syncError = await readFile(join(root, SYNC_ERROR), 'utf8').catch(() => null);
+    return { drafts, syncedAt, fileCount: files.length, syncError };
   }
 
   private async shots(projectId: string, key: string, draftId: string) {

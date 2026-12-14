@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { ImagePlus, Palette } from 'lucide-react';
 import type { DesignDraft } from '@ab/shared';
 import { ApiError } from '../api/client';
-import { useDesignList, useDesignTokens, useDraftHtml, useUploadScreenshot } from '../api/design';
+import { useDesignList, useDesignSyncNow,useDesignTokens, useDraftHtml, useUploadScreenshot } from '../api/design';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
@@ -120,6 +120,31 @@ function Tokens({ project }: { project: string }) {
   );
 }
 
+/** HIVE-105: how many files the server holds, when it was last compared, or why that failed; plus a manual trigger. */
+function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: number; syncError: string | null }) {
+  const sync = useDesignSyncNow(p.project);
+  const time = p.syncedAt
+    ? new Date(p.syncedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    : null;
+  const error = sync.isError ? message(sync.error) : p.syncError;
+  return (
+    <div className="flex items-center gap-3 border-b border-line px-4 py-2">
+      <p className="small m-0 text-ink-muted">
+        {p.fileCount} {p.fileCount === 1 ? 'Datei' : 'Dateien'}
+        {time ? `, letzter Abgleich ${time}` : ', noch nicht abgeglichen'}
+      </p>
+      {error && (
+        <p role="alert" className="small m-0 text-error">
+          {error}
+        </p>
+      )}
+      <Button className="ml-auto" disabled={sync.isPending} onClick={() => sync.mutate()}>
+        {sync.isPending ? 'Gleiche ab…' : 'Jetzt abgleichen'}
+      </Button>
+    </div>
+  );
+}
+
 export function DesignPage() {
   const { projectKey = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -133,18 +158,26 @@ export function DesignPage() {
       </div>
     );
   if (list.isError) return <ErrorState message={message(list.error)} onRetry={() => void list.refetch()} />;
-  const { drafts, syncedAt } = list.data;
+  const { drafts, syncedAt, fileCount, syncError } = list.data;
+  const status = (
+    <SyncStatus project={projectKey} syncedAt={syncedAt} fileCount={fileCount ?? 0} syncError={syncError ?? null} />
+  );
   if (drafts.length === 0)
     return (
-      <EmptyState
-        icon={<Palette size={18} />}
-        title="Noch keine Entwürfe"
-        description="Sobald die Hivemind-App den Ordner design/ deines Repos synchronisiert hat, erscheinen die Entwürfe hier."
-      />
+      <div className="flex min-h-0 flex-1 flex-col">
+        {status}
+        <EmptyState
+          icon={<Palette size={18} />}
+          title="Noch keine Entwürfe"
+          description="Sobald die Hivemind-App den Ordner design/ deines Repos abgeglichen hat, erscheinen die Entwürfe hier."
+        />
+      </div>
     );
   const selected = drafts.find((d) => d.id === params.get('d')) ?? drafts[0]!;
 
   return (
+    <div className="flex min-h-0 flex-1 flex-col">
+    {status}
     <div className="flex min-h-0 flex-1 gap-4 p-4">
       <nav aria-label="Entwürfe" className="flex w-[280px] shrink-0 flex-col gap-3 overflow-auto">
         {drafts.map((d) => (
@@ -164,9 +197,6 @@ export function DesignPage() {
             </span>
           </button>
         ))}
-        {syncedAt && (
-          <p className="small m-0 text-ink-muted">Synchronisiert {new Date(syncedAt).toLocaleString('de-DE')}</p>
-        )}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-auto">
         <h2 className="heading m-0">
@@ -183,6 +213,7 @@ export function DesignPage() {
           </div>
         </details>
       </div>
+    </div>
     </div>
   );
 }

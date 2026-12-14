@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { existsSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncDesign } from '../design-sync';
 import { hostname, platform } from 'node:os';
 import WebSocket from 'ws';
@@ -71,8 +71,6 @@ const designStore: HashStore = {
   load: async (key) => readAllHashes()[key] ?? {},
   save: async (key, hashes) => writeFileSync(docHashFile(), JSON.stringify({ ...readAllHashes(), [key]: hashes })),
 };
-const designWatchers = new Map<string, { close: () => void }>();
-const designTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** HIVE-94: base branch per repo (seen in run.start / docs.collect); design/ is read from origin/<base>. */
 const basesFile = () => join(app.getPath('userData'), 'known-bases.json');
@@ -99,28 +97,14 @@ function syncDesignNow(repo: string, force = false) {
   });
 }
 
-function watchDesign(repo: string) {
-  if (designWatchers.has(repo) || !existsSync(join(repo, 'design'))) return;
-  try {
-    const w = watch(join(repo, 'design'), { recursive: true }, () => {
-      clearTimeout(designTimers.get(repo));
-      designTimers.set(
-        repo,
-        setTimeout(() => void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e)), 1500),
-      );
-    });
-    designWatchers.set(repo, w);
-  } catch (e) {
-    console.warn('design/ wird nicht beobachtet:', e);
-  }
-}
-
+/** HIVE-105: no watcher on the user's checkout; the source is always origin/<base> (`_base`), compared on connect, after merges and hourly. */
 function syncAllDesigns() {
   for (const repo of knownRepos) {
-    watchDesign(repo);
     void syncDesignNow(repo).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
   }
 }
+const DESIGN_SYNC_INTERVAL_MS = 60 * 60_000;
+setInterval(syncAllDesigns, DESIGN_SYNC_INTERVAL_MS).unref();
 
 function setState(next: ConnectionState) {
   const wasOnline = state === 'online';
@@ -339,7 +323,6 @@ function rememberRepo(params: unknown) {
     knownRepos = [...knownRepos, p].slice(-20);
     writeFileSync(reposFile(), JSON.stringify(knownRepos));
   }
-  watchDesign(p);
   void syncDesignNow(p).catch((e) => console.warn('Design-Sync fehlgeschlagen:', e));
 }
 

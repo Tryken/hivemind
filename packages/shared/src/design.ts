@@ -59,6 +59,9 @@ export type DesignDraft = z.infer<typeof DesignDraftSchema>;
 export const DesignListSchema = z.object({
   drafts: z.array(DesignDraftSchema),
   syncedAt: z.string().nullable(),
+  /** HIVE-105: files the server holds / reason of the last failed sync */
+  fileCount: z.number().int().nonnegative(),
+  syncError: z.string().nullable(),
 });
 export type DesignList = z.infer<typeof DesignListSchema>;
 
