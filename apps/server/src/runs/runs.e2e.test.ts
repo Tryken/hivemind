@@ -156,7 +156,7 @@ describe('agent runs, queue and board tools', () => {
           dataBase64: png,
         })
       ).result,
-    ).toMatchObject({ fileName: 'shot.png' });
+    ).toEqual({ id: expect.any(String), fileName: 'shot.png' }); // HIVE-113: never bytes back
     const ask = await machine.call('board.ask_user', {
       runId: id,
       title: 'Wie summieren?',
@@ -277,9 +277,12 @@ describe('agent runs, queue and board tools', () => {
     const kinds = ((await req('GET', '/notifications')).json() as Notification[]).map((n) => n.kind);
     expect(kinds).toContain('limit');
 
+    // HIVE-113: a human comment "schau dir das Bild an" lets the next start of this ticket read images
+    expect((await req('POST', '/tickets/HM-2/comments', { body: 'Bitte Schau dir das Bild an.' })).statusCode).toBeLessThan(300);
     (queue as unknown as { now: () => number }).now = () => resetsAt + 1;
     await queue.tick();
     await until(() => machine.starts.length === 7, 'resumed');
+    expect(machine.starts[6]).toMatchObject({ ticketKey: 'HM-2', viewImages: true });
     expect((await runs('HM-2'))[0]!.live?.progress).toMatchObject({ percent: 40 });
     expect((await queue.state()).pausedUntil).toBeNull();
     // limited without reset time: default pause of an hour

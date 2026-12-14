@@ -368,8 +368,12 @@ describe('RunManager', () => {
   it('developer works in a worktree, uses board tools and ends waiting after ask_user', async () => {
     const { mgr, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect((await tools.comment!.handler({ body: 'hallo' })).content[0]!.text).toBe('{"ok":true}');
+      // HIVE-113: png in the project is attached although Read on it is denied (viewImages unset)
+      const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
+      expect((await can('Read', { file_path: 'shots/a.png' })).behavior).toBe('deny');
       const shot = await tools.attach_file!.handler({ path: 'shots/a.png' });
       expect(shot.isError).toBeUndefined();
+      expect(JSON.stringify(shot)).not.toContain(Buffer.from('png').toString('base64'));
       expect((await tools.attach_file!.handler({ path: '/etc/passwd' })).isError).toBe(true);
       await tools.ask_user!.handler({ title: 'Frage', questions: [] });
       yield { type: 'assistant', message: { usage: { input_tokens: 2, output_tokens: 2 } } };
