@@ -9,8 +9,8 @@ import {
 import { createReadStream, type ReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import {
   DESIGN_MAX_FILE_BYTES,
   DESIGN_MAX_SHOT_BYTES,
@@ -33,6 +33,15 @@ import { safeFileName } from '../board/attachments.service';
 const IMAGE_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 const extOf = (p: string): string => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
 const SYNCED = '.synced';
+
+/** HIVE-105: Windows paths compare without case, slash direction or a trailing separator. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => {
+    const s = p.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    return /^[a-z]:/i.test(s) ? s.toLowerCase() : s;
+  };
+  return norm(a) === norm(b);
+}
 
 /** Joins `rel` under `root`; throws when the result would leave `root` (defence in depth after the path whitelist). */
 export function insideRoot(root: string, rel: string): string {
@@ -73,6 +82,27 @@ export class DesignService implements OnModuleInit {
 
   onModuleInit(): void {
     this.machines.registerHandler('design.sync', (machineId, params) => this.sync(machineId, params));
+    this.machines.registerHandler('design.manifest', (machineId, params) => this.manifest(machineId, params));
+  }
+
+  /** The project of this machine whose repo path matches (HIVE-105: tolerant to Windows spelling). */
+  private async projectFor(machineId: string, repoPath: string): Promise<{ id: string }> {
+    const rows = await this.db.select({ id: projects.id, repoPath: projects.repoPath }).from(projects).where(eq(projects.machineId, machineId));
+    const hit = rows.find((r) => r.repoPath && samePath(r.repoPath, repoPath));
+    if (!hit) throw new NotFoundException('Kein Projekt für diesen Rechner und Ordner');
+    return { id: hit.id };
+  }
+
+  /** HIVE-105, tunnel `design.manifest`: what the server really has (path → sha256), so the app sends exactly the gap. */
+  async manifest(machineId: string, params: unknown): Promise<{ files: Record<string, string> }> {
+    const repoPath = (params as { repoPath?: unknown } | null)?.repoPath;
+    if (typeof repoPath !== 'string' || !repoPath) throw new BadRequestException('repoPath fehlt');
+    const root = this.root((await this.projectFor(machineId, repoPath)).id);
+    const files: Record<string, string> = {};
+    for (const path of await this.listFiles(root)) {
+      files[path] = createHash('sha256').update(await readFile(insideRoot(root, path))).digest('hex');
+    }
+    return { files };
   }
 
   private root = (projectId: string) => resolve(this.config.dataDir, 'design', projectId);
@@ -83,11 +113,7 @@ export class DesignService implements OnModuleInit {
     const parsed = DesignSyncSchema.safeParse(params);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
     const { repoPath, files, present } = parsed.data;
-    const [project] = await this.db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(eq(projects.machineId, machineId), eq(projects.repoPath, repoPath)));
-    if (!project) throw new NotFoundException('Kein Projekt für diesen Rechner und Ordner');
+    const project = await this.projectFor(machineId, repoPath);
 
     const root = this.root(project.id);
     const decoded = files.map((f) => ({ path: f.path, data: Buffer.from(f.data, f.encoding) }));

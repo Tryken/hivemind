@@ -6,7 +6,8 @@ import { DB, type Db } from '../db/db';
 import { machines } from '../db/schema';
 import { MachinesService } from '../machines/machines.service';
 import { createTestApp, multipart, signIn } from '../test-utils';
-import { inlineStyles, insideRoot } from './design.service';
+import { createHash } from 'node:crypto';
+import { inlineStyles, insideRoot, samePath } from './design.service';
 
 const file = (path: string, data: string, encoding: 'utf8' | 'base64' = 'utf8') => ({ path, data, encoding });
 const b64 = (s: string) => Buffer.from(s).toString('base64');
@@ -72,6 +73,20 @@ describe('design', () => {
     });
     expect((await get('')).json<DesignList>().drafts.map((d) => d.id)).toEqual(['P-02']);
     expect((await get('/tokens')).json()).toEqual({ json: null, css: ':root{--a:1}' });
+  });
+
+  it('HIVE-105: matches Windows path spellings and reports a manifest of what it really has', async () => {
+    const manifest = (id: string, params: unknown) => app.get(MachinesService).handleRequest(id, 'design.manifest', params);
+    expect(await manifest(machineId, { repoPath: 'd:\\Repo\\' })).toEqual({ files: {} });
+    expect(await sync(machineId, { ...base, repoPath: 'D:\\repo' })).toEqual({ written: 5, removed: 0 });
+    const m = (await manifest(machineId, { repoPath: 'D:/repo' })) as { files: Record<string, string> };
+    expect(Object.keys(m.files).sort()).toEqual(['P-02-board.html', 'P-02-board.png', 'Start.html', 'tokens.css', 'tokens.json']);
+    expect(m.files['tokens.css']).toBe(createHash('sha256').update(':root{--a:1}').digest('hex'));
+    await expect(manifest(machineId, {})).rejects.toThrow('repoPath fehlt');
+    await expect(manifest(machineId, null)).rejects.toThrow('repoPath fehlt');
+    await expect(manifest(other, { repoPath: 'D:/repo' })).rejects.toThrow('Kein Projekt');
+    expect(samePath('/home/x/', '/home/x')).toBe(true);
+    expect(samePath('/home/X', '/home/x')).toBe(false); // case only folds for drive-letter paths
   });
 
   it('rejects traversal, bad extensions, bad shapes, foreign machines and oversize', async () => {

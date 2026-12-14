@@ -50,7 +50,7 @@ export async function readDesign(repoPath: string): Promise<Found[]> {
 }
 
 /**
- * Delta sync: only files whose hash changed go over the tunnel, in packages below the server limit;
+ * Delta sync against what the server has (HIVE-105): only missing or changed files go over the tunnel, in packages below the server limit;
  * every package names all present paths so the server can drop what vanished. Stored hashes are only
  * updated after the server accepted everything.
  */
@@ -66,7 +66,16 @@ export async function syncDesign(opts: {
   const source = opts.base && opts.baseWorktree ? await opts.baseWorktree(opts.repoPath, opts.base) : opts.repoPath;
   const files = await readDesign(source);
   const key = `${opts.repoPath}#design`;
-  const known = opts.force ? {} : await opts.store.load(key);
+  // HIVE-105: the server's manifest is the truth (it may have lost or never received files); the local store is
+  // only the fallback for servers without `design.manifest`
+  let known: Record<string, string>;
+  try {
+    const m = (await opts.request('design.manifest', { repoPath: opts.repoPath })) as { files?: Record<string, string> } | null;
+    if (!m || typeof m.files !== 'object' || m.files === null) throw new Error('kein Manifest');
+    known = m.files;
+  } catch {
+    known = opts.force ? {} : await opts.store.load(key);
+  }
   const changed = files.filter((f) => known[f.path] !== f.hash);
   const next = Object.fromEntries(files.map((f) => [f.path, f.hash]));
   // a vanished file is also a change: the server must hear about it
