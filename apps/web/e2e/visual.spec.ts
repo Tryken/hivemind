@@ -101,6 +101,23 @@ test.describe('Handy', () => {
     await shot(page, 'handy-posteingang');
   });
 
+  test('Posteingang: Antwort und Fertig', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    const posts: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+    });
+    await page.goto('/posteingang');
+    await expect(page.getByRole('region', { name: 'Rückfragen' })).toBeVisible();
+    await page.getByRole('button', { name: 'Beantworten' }).click();
+    await page.getByLabel('Antwort?').fill('Ja');
+    await shot(page, 'handy-posteingang-antwort');
+    await page.getByRole('button', { name: 'Antworten' }).click();
+    await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
+  });
+
   test('Mehr-Blatt', async ({ page }) => {
     await mockApi(page, { signedIn: true });
     await page.goto('/p/HIVE');

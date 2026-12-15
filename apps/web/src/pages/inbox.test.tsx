@@ -27,6 +27,31 @@ describe('InboxPage', () => {
     expect(await screen.findByText('Kaputt')).toBeTruthy();
   });
 
+  it('answers a question inline and sends the answers', async () => {
+    const comment = {
+      id: 'c1',
+      ticketId: '1',
+      authorRole: 'consultant',
+      authorName: 'Consultant',
+      body: 'Frage',
+      question: { title: 'Welche?', returnColumnId: 'b', questions: [{ id: 'a', type: 'text', label: 'Antwort?' }] },
+      answers: null,
+      createdAt: at,
+    };
+    const m = mockApi({
+      'GET /inbox': () => ({ items: [{ ...base, kind: 'question', ticketKey: 'HIVE-1', title: 'Frage', commentId: 'c1' }] }),
+      'GET /tickets/:key': () => ({ ticket: { key: 'HIVE-1' }, comments: [comment], attachments: [], children: [], parentKey: null }),
+      'POST /tickets/:key/comments/:id/answers': () => ({}),
+    });
+    renderAt(<InboxPage />, '/posteingang');
+    fireEvent.click(await screen.findByRole('button', { name: 'Beantworten' }));
+    fireEvent.change(await screen.findByLabelText('Antwort?'), { target: { value: 'Ja' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Antworten' }));
+    await waitFor(() =>
+      expect(m.some((c) => c.method === 'POST' && c.path === '/tickets/HIVE-1/comments/c1/answers' && JSON.stringify(c.body) === '{"answers":{"a":"Ja"}}')).toBe(true),
+    );
+  });
+
   it('groups items into sections with counters and finishes a testing ticket inline', async () => {
     const m = mockApi({
       'GET /inbox': () => ({

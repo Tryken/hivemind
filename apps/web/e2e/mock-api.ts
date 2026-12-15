@@ -96,6 +96,26 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/settings') return json({ archiveAfterDays: 14 });
+    if (path === '/tickets/HIVE-1' && route.request().method() === 'GET' && route.request().headers()['referer']?.includes('/posteingang'))
+      return json({
+        ticket: tickets[0],
+        comments: [
+          {
+            id: 'c1',
+            ticketId: '1',
+            authorRole: 'consultant',
+            authorName: 'Consultant',
+            body: 'Frage',
+            question: { title: 'Login prüfen', returnColumnId: 'c1', questions: [{ id: 'a', type: 'text', label: 'Antwort?' }] },
+            answers: null,
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        attachments: [],
+        children: [],
+        parentKey: null,
+      });
+    if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);
   });
