@@ -40,7 +40,7 @@ Alles liegt in einem Monorepo (pnpm, Turborepo): `apps/web`, `apps/server`, `app
 | ------------ | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | Consultant   | Ticket in „Neu“    | Story verfeinern, Storypoints schätzen, betroffene Dateien nennen, bei Unklarheit Rückfrage-Formular |
 | Entwickler   | Ticket in „Bereit“ | Im eigenen Git-Branch umsetzen, testen, Screenshots anhängen, Entscheidungen festhalten              |
-| Orchestrator | Chat               | Tickets anlegen, starten, stoppen, Doku lesen; sieht nur Zusammenfassungen                           |
+| Orchestrator | Chat               | Tickets anlegen, verschieben, kommentieren, starten, stoppen, Rückfragen beantworten (nie Freigaben), Board steuern (wie der Connector, ohne Löschen und Updates), Doku lesen |
 
 Eine Warteschlange pro Projekt achtet auf die Zahl paralleler Agenten und auf das Fünf-Stunden-Limit des Claude-Abos. Ist es erreicht, pausiert sie und läuft nach dem Zurücksetzen von selbst weiter.
 

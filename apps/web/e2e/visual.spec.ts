@@ -27,6 +27,29 @@ test('Board', async ({ page }) => {
   await shot(page, 'board');
 });
 
+for (const theme of ['dark', 'light'] as const) {
+  test(`Scrollbalken folgen dem Theme: ${theme} (HIVE-146)`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('ab-theme', t), theme);
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Board gestalten')).toBeVisible();
+    const styles = await page.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        theme: document.documentElement.dataset.theme,
+        scheme: cs.colorScheme,
+        width: cs.scrollbarWidth,
+        color: cs.scrollbarColor,
+      };
+    });
+    expect(styles.theme).toBe(theme);
+    expect(styles.scheme).toBe(theme);
+    expect(styles.width).toBe('thin');
+    expect(styles.color).toMatch(/transparent|rgba\(0, 0, 0, 0\)/);
+    expect(styles.color).not.toMatch(/^rgb\(255, 255, 255\)/);
+  });
+}
+
 test.describe('Handy-Board (HIVE-100)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -135,6 +158,15 @@ test.describe('GitHub-Einstellungen (HIVE-139)', () => {
         await shot(page, `github-${v.name}-handy`);
       });
     }
+
+    // HIVE-141: Token läuft in 9 Tagen ab
+    test('server Ablauf-Warnung Handy', async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-12-15T10:00:00Z'));
+      await mockApi(page, { signedIn: true, admin: true, tokenExpiresAt: '2026-12-24T12:00:00.000Z' });
+      await page.goto('/settings/server');
+      await expect(page.getByText('läuft am 24.12.2026 ab (noch 9 Tage)')).toBeVisible();
+      await shot(page, 'github-server-ablauf-handy');
+    });
   });
 });
 
@@ -299,6 +331,58 @@ test.describe('Rückfrage im Ticket-Panel (HIVE-144)', () => {
       expect(s.count).toBe(1);
       await shot(page, 'rueckfrage-verlauf-handy');
     });
+  });
+});
+
+test.describe('CI-Anzeige (HIVE-132)', () => {
+  const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
+    await mockApi(page, { signedIn: true, ci });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await page.getByRole('tab', { name: 'Lauf' }).click();
+    await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
+  };
+
+  test('Board mit CI-Symbolen', async ({ page }) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Login prüfen')).toBeVisible();
+    await shot(page, 'ci-board');
+  });
+
+  for (const v of ['normal', 'leer', 'nicht-verbunden'] as const) {
+    test(`Builds ${v} Desktop`, async ({ page }) => {
+      await open(page, v);
+      await shot(page, `ci-builds-${v}`);
+    });
+  }
+
+  test('Builds mit reduzierter Bewegung', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, 'normal');
+    await shot(page, 'ci-builds-reduced-motion');
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Board mit CI-Symbolen', async ({ page }) => {
+      await mockApi(page, { signedIn: true, ci: 'normal' });
+      await page.goto('/p/HIVE');
+      await expect(page.getByText('Login prüfen')).toBeVisible();
+      await shot(page, 'ci-board-handy');
+    });
+
+    test('Builds Handy', async ({ page }) => {
+      await open(page, 'normal');
+      await shot(page, 'ci-builds-handy');
+    });
+  });
+
+  test('Posteingang: CI rot bei Bereit zum Testen', async ({ page }) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/posteingang');
+    await expect(page.getByText('Tokens ergänzen')).toBeVisible();
+    await shot(page, 'ci-posteingang');
   });
 });
 
