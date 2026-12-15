@@ -5,6 +5,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
+import type { z } from 'zod';
+import { ORCHESTRATOR_OPS } from '@ab/shared';
 import { AgentToolsService } from './tools.service';
 
 function setup(role: string, projectId = 'p1') {
@@ -63,6 +65,57 @@ describe('ci tools (HIVE-138)', () => {
     expect(ci.status).toHaveBeenCalledWith({ role: 'orchestrator', ticketKey: null, projectId: 'p1' }, 'x');
   });
 });
+
+describe('orchestrator ops access table (HIVE-148)', () => {
+  const ops = Object.keys(ORCHESTRATOR_OPS);
+
+  it('lets the orchestrator call every op, in its own project, with the args of the call', async () => {
+    const { svc } = setup('orchestrator');
+    const fn = vi.fn().mockResolvedValue({ ok: 1 });
+    svc.registerOrchestratorOps(fn);
+    for (const op of ops) {
+      const shape = ORCHESTRATOR_OPS[op as keyof typeof ORCHESTRATOR_OPS][1];
+      const args = Object.fromEntries(
+        Object.entries(shape)
+          .filter(([, s]) => !(s as z.ZodType).isOptional())
+          .map(([k, s]) => [k, sample(s as z.ZodType)]),
+      );
+      expect(await svc.handle('m', `orch.${op}`, { runId: 'r1', ...args })).toEqual({ ok: 1 });
+      expect(fn).toHaveBeenLastCalledWith('p1', op, expect.objectContaining({ runId: 'r1' }));
+    }
+  });
+
+  it('forbids every op for developer, reviewer, designer and consultant', async () => {
+    for (const role of ['developer', 'reviewer', 'designer', 'consultant']) {
+      const { svc } = setup(role);
+      const fn = vi.fn();
+      svc.registerOrchestratorOps(fn);
+      for (const op of ops) {
+        const shape = ORCHESTRATOR_OPS[op as keyof typeof ORCHESTRATOR_OPS][1];
+        const args = Object.fromEntries(
+          Object.entries(shape)
+            .filter(([, s]) => !(s as z.ZodType).isOptional())
+            .map(([k, s]) => [k, sample(s as z.ZodType)]),
+        );
+        await expect(svc.handle('m', `orch.${op}`, { runId: 'r1', ...args })).rejects.toThrow(ForbiddenException);
+      }
+      expect(fn).not.toHaveBeenCalled();
+    }
+  });
+
+  it('has no way to delete, update or change settings, and fails clearly before registration', async () => {
+    const { svc } = setup('orchestrator');
+    for (const m of ['board.delete_ticket', 'board.delete_column', 'server.update', 'app.update', 'orch.delete_ticket', 'orch.update_server'])
+      await expect(svc.handle('m', m, { runId: 'r1', ticket: 'HM-1' })).rejects.toThrow(NotFoundException);
+    await expect(svc.handle('m', 'orch.queue_state', { runId: 'r1' })).rejects.toThrow(ServiceUnavailableException);
+  });
+});
+
+/** minimal valid value for a required op parameter */
+function sample(s: z.ZodType): unknown {
+  for (const v of ['HM-1', 'Bereit', 1, true, {}, [], 'today_off']) if (s.safeParse(v).success) return v;
+  return 'x';
+}
 
 describe('usage.report (HIVE-87)', () => {
   function usageSetup() {

@@ -93,7 +93,7 @@ describe('GithubCiService.status', () => {
             { id: 3, name: 'x', status: 'completed', conclusion: 'failure' },
             { id: 4, name: 'y', status: 'completed', conclusion: 'failure' },
             { id: 5, name: 'z', status: 'completed', conclusion: 'failure' },
-            { id: 6, name: 'w', status: 'completed', conclusion: 'failure' },
+            { id: 6, name: 'w', status: 'completed', conclusion: 'failure', run_started_at: '2026-01-01T00:00:00Z' },
             { id: 7, name: 'v', conclusion: 'failure' },
           ],
         });
@@ -116,6 +116,7 @@ describe('GithubCiService.status', () => {
     expect(out.runs[3]!.failedStep).toBeUndefined();
     expect(out.runs[4]!.failedStep).toBe('build');
     expect(out.runs[5]!.failedStep).toBeUndefined();
+    expect(out.runs[5]!.startedAt).toBe('2026-01-01T00:00:00Z');
     expect(JSON.stringify(out)).not.toContain('SECRET');
   });
 

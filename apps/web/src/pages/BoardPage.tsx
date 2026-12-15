@@ -72,6 +72,7 @@ import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
 import { WaitReasonLine } from '../components/WaitReason';
 import { useProjectWaitReasons } from '../api/waitReasons';
+import { CardCi } from '../components/Ci';
 
 export function TicketCard({
   ticket,
@@ -130,6 +131,7 @@ export function TicketCard({
         <span className="inline-flex items-center gap-2">
           <TicketTypeBadge type={ticket.type ?? 'story'} />
           <span className="mono text-ink-muted">{ticket.key}</span>
+          {projectKey && <CardCi projectKey={projectKey} ticketKey={ticket.key} />}
         </span>
         <span className="inline-flex items-center gap-1">
           {ticket.storyPoints != null && <StoryPoints value={ticket.storyPoints} />}
@@ -619,7 +621,7 @@ export function BoardPage() {
   };
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-3 px-4 pt-4">
           <h1 className="title m-0">{data.project.name}</h1>

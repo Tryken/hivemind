@@ -774,8 +774,52 @@ export const SplitTicketInputSchema = z.object({
 });
 export type SplitTicketInput = z.infer<typeof SplitTicketInputSchema>;
 
+// ---------- HIVE-148: orchestrator tools shared with the MCP connector (same names, same server logic) ----------
+const opTicket = z.string().max(40);
+const opColumn = z.string().min(1).max(40);
+const opAgents = z.number().int().min(1).max(8);
+/**
+ * Name → short description (model-facing, kept lean for tokens) and parameters without `runId`/`project`
+ * (the project is always the run's own). The server runs them with the MCP tool code (`McpToolsService`).
+ * Never in here: delete_ticket, delete_column, update_server, update_app, server_settings (they stay with the user).
+ */
+export const ORCHESTRATOR_OPS = {
+  move_ticket: ['Move a ticket to a column by name; columns with an agent start it.', { ticket: opTicket, column: opColumn, position: z.number().int().min(0).optional() }],
+  comment_ticket: ['Comment on a ticket (as Orchestrator).', { ticket: opTicket, text: z.string().trim().min(1).max(20_000) }],
+  list_open_questions: ['Open agent questions of this project with their options.', {}],
+  answer_question: ['Answer the open question of a ticket: answers = question id → value (list for multi). Permission and budget questions only the user answers.', { ticket: opTicket, answers: AnswersSchema }],
+  list_runs: ['Running and waiting agent runs: ticket, role, step, tokens, wait reason.', {}],
+  get_run_activity: ['Log of the last run of a ticket; detail=true adds diffs and outputs.', { ticket: opTicket, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() }],
+  queue_state: ['Queue: running and waiting agents, pauses, 5h/week usage, daily budget.', {}],
+  get_board: ['Columns with their tickets and agent state; optional tag filter.', { tags: z.array(z.string().max(24)).max(10).optional() }],
+  get_project: ['Project state: paused, agent limits, run location, machine, project doc.', {}],
+  search_tickets: ['Search tickets by text, also archived.', { query: z.string().trim().min(1).max(200), scope: z.enum(['all', 'active', 'archived']).optional() }],
+  list_machines: ['Connected machines: name, online, app version.', {}],
+  machine_info: ['Ask one machine (by name): version, system, app settings.', { machine: z.string().min(1).max(80) }],
+  versions: ['Server and machine versions, update available.', {}],
+  list_notifications: ['Notifications, newest first.', { unreadOnly: z.boolean().optional() }],
+  set_parallel_agents: ['Max (count 1-8) and optional min parallel agents of the project.', { count: opAgents, min: opAgents.optional() }],
+  set_agent_override: ['Override the agent count until end of day; no count lifts it.', { count: opAgents.optional() }],
+  pause_project: ['Pause the project (no new agents) or resume it.', { paused: z.boolean() }],
+  pause_all: ['Stop all agents with WIP commit and pause the project (for deploys).', {}],
+  resume_all: ['Resume after pause_all and re-queue the stopped runs.', {}],
+  create_column: ['New column at the end of the board.', { name: z.string().trim().min(1).max(40) }],
+  update_column: ['Rename/move a column, set queuePriority (0-1000) or agentLimit (1-8, null = project limit).', { column: opColumn, name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional(), queuePriority: z.number().int().min(0).max(1000).optional(), agentLimit: opAgents.nullable().optional() }],
+  set_daily_budget: ['Daily budget: today_off, raise (percent), reset, disable, enable.', { action: z.enum(['today_off', 'raise', 'reset', 'disable', 'enable']), percent: z.number().min(0.5).max(100).optional() }],
+  rebuild_docs: ['Rebuild the project docs graph.', {}],
+} as const satisfies Record<string, readonly [string, z.ZodRawShape]>;
+export type OrchestratorOp = keyof typeof ORCHESTRATOR_OPS;
+export const orchestratorOpMethod = (op: string): string => `orch.${op}`;
+const orchestratorOpSchemas = Object.fromEntries(
+  Object.entries(ORCHESTRATOR_OPS).map(([name, [, shape]]) => [
+    orchestratorOpMethod(name),
+    z.object({ runId: z.string(), ...shape }),
+  ]),
+) as unknown as Record<`orch.${OrchestratorOp}`, z.ZodType>;
+
 // ---------- board tools (F-12), machine → server requests ----------
 export const BoardToolSchemas = {
+  ...orchestratorOpSchemas,
   'board.split_ticket': SplitTicketInputSchema.extend({ runId: z.string() }),
   'board.get_ticket': z.object({ runId: z.string() }),
   'board.comment': z.object({

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>CI-Anzeige im Board (HIVE-132)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.board,.panel{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+/* CI-Symbol auf der Karte: Form + Farbe, nie nur Farbe */
+.ci{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:var(--radius-pill);flex:none}
+.ci svg{width:14px;height:14px}
+.ci.run{color:var(--run);background:var(--run-soft)}
+.ci.run svg{animation:spin 1.2s linear infinite}
+.ci.ok{color:var(--done);background:var(--done-soft)}
+.ci.bad{color:var(--error);background:var(--error-soft)}
+.ci.none{color:var(--ink-faint);background:var(--surface-sunken)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tip{align-self:flex-end;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-card);font-size:12px;color:var(--ink);max-width:100%;overflow-wrap:anywhere}
+.tip small{display:block;color:var(--ink-muted)}
+/* Detail */
+.h{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:0}
+.sec{display:flex;flex-direction:column;gap:var(--space-3)}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}
+.live{font-size:12px;color:var(--ink-muted);display:inline-flex;align-items:center;gap:var(--space-1)}
+.live i{width:8px;height:8px;border-radius:var(--radius-pill);background:var(--run);animation:pulse 1.4s ease-in-out infinite}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.run{display:flex;gap:var(--space-3);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);min-width:0}
+.run.bad{border-color:var(--error)}
+.run>div{min-width:0;flex-grow:1;display:flex;flex-direction:column;gap:var(--space-1)}
+.run b{font-size:13px;overflow-wrap:anywhere}
+.run small{font-size:12px;color:var(--ink-muted);overflow-wrap:anywhere}
+.run .fail{color:var(--error);font-weight:600}
+.run a{color:var(--accent-text);font-size:12px;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.run .ci{margin-top:1px}
+/* Zustände */
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk,.live i,.ci.run svg{animation:none}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px dashed var(--line);border-radius:var(--radius-lg);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.state a{color:var(--accent-text)}
+.state.err{border-style:solid;border-color:var(--error);background:var(--error-soft)}
+.state.err b{color:var(--error)}
+/* Posteingang */
+.inbox{display:flex;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);align-items:flex-start;min-width:0;flex-wrap:wrap}
+.inbox>div{min-width:0;flex:1 1 12ch;display:flex;flex-direction:column;gap:var(--space-1)}
+.inbox small{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.inbox .btn{width:100%}
+.push{padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);background:var(--surface-raised);border:1px solid var(--line);font-size:13px}
+.push small{display:block;color:var(--ink-muted);font-size:12px}
+</style>
+</head>
+<body>
+<!-- HIVE-132: CI-Stand. Symbole: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="c-run" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/></symbol>
+    <symbol id="c-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="c-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="c-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M7 12h10"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Karte: Symbol rechts neben dem Schlüssel, Tooltip mit Zeitpunkt (Fokus und Hover)</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-121</span><span class="ci run" role="img" aria-label="CI läuft"><svg><use href="#c-run"/></svg></span></div><span class="title">Rechnungs-Export als CSV</span>
+        <span class="tip">CI läuft seit 14:02<small>Workflow „CI“, Schritt Tests</small></span></div>
+      <div class="card"><div class="top"><span class="key">HIVE-122</span><span class="ci ok" role="img" aria-label="CI grün"><svg><use href="#c-ok"/></svg></span></div><span class="title">Suche im Board</span>
+        <span class="tip">CI grün, 13:48<small>vor 21 Min, Dauer 3 Min 12 s</small></span></div>
+      <div class="card"><div class="top"><span class="key">HIVE-123</span><span class="ci bad" role="img" aria-label="CI rot"><svg><use href="#c-bad"/></svg></span></div><span class="title">Tooltip-Fokus korrigieren</span>
+        <span class="tip">CI rot, 13:31<small>Schritt „Typecheck“ fehlgeschlagen</small></span></div>
+      <div class="card"><div class="top"><span class="key">HIVE-125</span><span class="ci none" role="img" aria-label="Keine CI"><svg><use href="#c-none"/></svg></span></div><span class="title">Passwort-Regeln anzeigen</span>
+        <span class="tip">Noch kein Lauf<small>Branch wurde nicht gepusht</small></span></div>
+      <div class="card"><div class="top"><span class="key">HIVE-126</span></div><span class="title">Ohne GitHub-Anbindung: kein Symbol</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Detail: Abschnitt „Builds“</p>
+    <div class="panel">
+      <div class="sec">
+        <div class="sh"><h3 class="h">Builds</h3><span class="live"><i></i>Aktualisiert alle 30 s</span></div>
+        <div class="acts"><button class="btn pri">CI starten</button><button class="btn">Screenshots neu erzeugen</button></div>
+        <div class="run"><span class="ci run"><svg><use href="#c-run"/></svg></span><div><b>CI</b><small>läuft seit 14:02, bisher 2 Min</small></div><a href="#">GitHub</a></div>
+        <div class="run bad"><span class="ci bad"><svg><use href="#c-bad"/></svg></span><div><b>CI</b><small>rot, 13:31, Dauer 1 Min 40 s</small><small class="fail">Fehlgeschlagen: Typecheck</small></div><a href="#">GitHub</a></div>
+        <div class="run"><span class="ci ok"><svg><use href="#c-ok"/></svg></span><div><b>Update screenshots</b><small>grün, 12:55, Dauer 4 Min 05 s</small></div><a href="#">GitHub</a></div>
+        <div class="run"><span class="ci ok"><svg><use href="#c-ok"/></svg></span><div><b>CI</b><small>grün, 12:40, Dauer 3 Min 12 s</small></div><a href="#">GitHub</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Zustände des Abschnitts</p>
+    <div class="panel">
+      <p class="cap" style="margin:0">Laden</p>
+      <div class="sec" aria-busy="true"><div class="sk" style="width:35%;height:14px"></div><div class="sk" style="width:100%;height:44px"></div><div class="sk" style="width:100%;height:56px"></div><div class="sk" style="width:100%;height:56px"></div></div>
+      <p class="cap" style="margin:0">Leer</p>
+      <div class="state"><b>Noch keine Builds</b><span>Für diesen Branch gab es noch keinen Lauf.</span><button class="btn pri">CI starten</button></div>
+      <p class="cap" style="margin:0">Fehler</p>
+      <div class="state err" role="alert"><b>Builds nicht verfügbar</b><span>GitHub antwortet nicht oder das Limit ist erreicht. Letzter Stand von 13:50.</span><button class="btn">Erneut laden</button></div>
+      <p class="cap" style="margin:0">Ohne GitHub-Anbindung (Karte zeigt nichts)</p>
+      <div class="state"><b>GitHub ist nicht verbunden</b><span>Verbinde das Projekt, um den Build-Stand zu sehen.</span><a href="#">Zu den Einstellungen</a></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Posteingang und Push: „Bereit zum Testen“ mit roter CI</p>
+    <div class="board">
+      <div class="inbox"><span class="ci bad"><svg><use href="#c-bad"/></svg></span><div><b style="font-size:14px">HIVE-123 bereit zum Testen, CI rot</b><small>Schritt „Typecheck“ ist fehlgeschlagen. Das Ticket baut nicht.</small></div><button class="btn pri">Builds ansehen</button></div>
+      <div class="push"><b>CI rot</b><small>HIVE-123: Typecheck fehlgeschlagen (optional, Schalter in den Push-Einstellungen)</small></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

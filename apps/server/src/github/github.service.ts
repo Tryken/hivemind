@@ -39,7 +39,15 @@ export const toGithubAccount = (r: Row): GithubAccount => ({
   tokenTail: r.tokenTail,
   checkStatus: r.checkStatus as GithubAccount['checkStatus'],
   checkedAt: r.checkedAt?.toISOString() ?? null,
+  tokenExpiresAt: r.tokenExpiresAt?.toISOString() ?? null,
 });
+
+/** HIVE-141: `github-authentication-token-expiration` (e.g. `2027-06-30 12:00:00 UTC`) to a Date; null if absent or invalid. */
+export const parseTokenExpiry = (header: string | null): Date | null => {
+  if (!header) return null;
+  const d = new Date(header.trim());
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 /** HIVE-136: GitHub accounts of the server. The token is stored encrypted and never returned or logged. */
 @Injectable()
@@ -70,6 +78,7 @@ export class GithubService {
         login,
         tokenEnc: encrypt(input.token, this.config.appSecret),
         tokenTail: input.token.slice(-4),
+        tokenExpiresAt: parseTokenExpiry(user.headers.get('github-authentication-token-expiration')),
       })
       .returning();
     return toGithubAccount(row!);
@@ -100,8 +109,9 @@ export class GithubService {
     }
     try {
       const result = await this.probe(token, row.login);
-      const account = await this.mark(id, result.ok ? 'ok' : 'failed', result.login);
-      return { ...result, account };
+      const { expiresAt, ...rest } = result;
+      const account = await this.mark(id, result.ok ? 'ok' : 'failed', result.login, expiresAt);
+      return { ...rest, account };
     } catch (e) {
       await this.mark(id, 'failed');
       if (e instanceof GithubError) throw new BadGatewayException(e.message);
@@ -188,7 +198,7 @@ export class GithubService {
     return out;
   }
 
-  private async probe(token: string, fallbackLogin: string): Promise<Omit<GithubTokenCheck, 'account'>> {
+  private async probe(token: string, fallbackLogin: string): Promise<Omit<GithubTokenCheck, 'account'> & { expiresAt: Date | null }> {
     const user = await this.client.get('/user', token);
     const login = (user.body as { login?: unknown } | null)?.login;
     if (user.status !== 200 || typeof login !== 'string') throw new GithubError('GitHub konnte den Token nicht prüfen');
@@ -219,7 +229,8 @@ export class GithubService {
       : list.length === 0
         ? `Angemeldet als ${login}, aber der Token erreicht kein Repository. Gib ihm Zugriff auf mindestens ein Repository`
         : `Angemeldet als ${login}, ${repoText}. Alle nötigen Rechte sind vorhanden`;
-    return { ok, login, repoCount: list.length, missing, message };
+    const expiresAt = parseTokenExpiry(user.headers.get('github-authentication-token-expiration'));
+    return { ok, login, repoCount: list.length, missing, message, expiresAt };
   }
 
   private async call<T>(fn: () => Promise<T>): Promise<T> {
@@ -231,10 +242,15 @@ export class GithubService {
     }
   }
 
-  private async mark(id: string, status: 'ok' | 'failed', login?: string): Promise<GithubAccount> {
+  private async mark(id: string, status: 'ok' | 'failed', login?: string, expiresAt?: Date | null): Promise<GithubAccount> {
     const [row] = await this.db
       .update(githubAccounts)
-      .set({ checkStatus: status, checkedAt: new Date(), ...(login ? { login } : {}) })
+      .set({
+        checkStatus: status,
+        checkedAt: new Date(),
+        ...(login ? { login } : {}),
+        ...(expiresAt !== undefined ? { tokenExpiresAt: expiresAt } : {}),
+      })
       .where(eq(githubAccounts.id, id))
       .returning();
     return toGithubAccount(row!);

@@ -1,10 +1,13 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
+import { AgentToolsService } from '../runs/tools.service';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AnswersSchema,
+  BUDGET_QUESTION_ID,
   CONNECTOR_AUTHOR,
+  ORCHESTRATOR_OPS,
   DailyBudgetActionSchema,
   PrioritySchema,
   RunnableRoleSchema,
@@ -34,6 +37,9 @@ import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { CONFIG, type AppConfig } from '../config';
 
+/** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
+type Who = McpPrincipal & { orchestrator?: boolean };
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
 const projectArg = z.string().min(1).max(20).describe('Projekt-Key, z. B. HIVE');
@@ -41,7 +47,7 @@ const ticketArg = z.string().min(3).max(30).describe('Ticket-Key, z. B. HIVE-12'
 
 /** M9-A: the Hivemind board as MCP tools, restricted to the projects the user allowed in the consent. */
 @Injectable()
-export class McpToolsService {
+export class McpToolsService implements OnModuleInit {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly board: BoardService,
@@ -59,10 +65,29 @@ export class McpToolsService {
     private readonly design: DesignService,
     private readonly ci: GithubCiService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly agentTools: AgentToolsService,
   ) {}
 
+  onModuleInit(): void {
+    this.agentTools.registerOrchestratorOps((projectId, name, args) => this.orchestratorOp(projectId, name, args));
+  }
+
+  /**
+   * HIVE-148: runs one connector tool for the orchestrator of a project: same code as the MCP tool, principal
+   * limited to this project. Only tools of ORCHESTRATOR_OPS (no delete, no update, no settings).
+   */
+  async orchestratorOp(projectId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+    if (!Object.hasOwn(ORCHESTRATOR_OPS, name)) throw new NotFoundException(`Unbekanntes Werkzeug ${name}`);
+    const who: Who = { grantId: 'orchestrator', userId: NIL_UUID, projectIds: [projectId], orchestrator: true };
+    const handlers = new Map<string, (a: never) => Promise<unknown>>();
+    this.server(who, handlers);
+    const { runId: _r, ...rest } = args;
+    const project = await this.board.projectById(projectId);
+    return handlers.get(name)!({ project: project.key, ...rest } as never);
+  }
+
   /** A fresh server per request (stateless transport); every tool checks the principal's project list. */
-  server(who: McpPrincipal): McpServer {
+  server(who: Who, collect?: Map<string, (a: never) => Promise<unknown>>): McpServer {
     const s = new McpServer({ name: 'hivemind', version: '1.0.0' });
     const tool = <T extends z.ZodRawShape>(
       name: string,
@@ -70,12 +95,14 @@ export class McpToolsService {
       shape: T,
       run: (a: z.objectOutputType<T, z.ZodTypeAny>) => Promise<unknown>,
       readOnly = false,
-    ) =>
-      s.registerTool(
+    ) => {
+      collect?.set(name, run as never);
+      return s.registerTool(
         name,
         { description, inputSchema: shape, annotations: { readOnlyHint: readOnly, destructiveHint: false } },
         (async (a: z.objectOutputType<T, z.ZodTypeAny>) => text(await run(a))) as never,
       );
+    };
 
     tool('list_projects', 'Alle Projekte mit Anzahl offener Tickets und offener Rückfragen.', {}, () => this.listProjects(who), true);
     // HIVE-138: same access rule as for agents (GithubCiService.checkCiAccess), here as orchestrator: any branch
@@ -170,7 +197,8 @@ export class McpToolsService {
     );
     tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
       await this.ticket(who, a.ticket);
-      const c = await this.board.addComment(a.ticket, { role: 'human', name: CONNECTOR_AUTHOR }, a.text);
+      const author = who.orchestrator ? { role: 'orchestrator' as const, name: 'Orchestrator' } : { role: 'human' as const, name: CONNECTOR_AUTHOR };
+      const c = await this.board.addComment(a.ticket, author, a.text);
       return { id: c.id };
     });
     tool(
@@ -696,11 +724,14 @@ export class McpToolsService {
     });
   }
 
-  private async answer(who: McpPrincipal, key: string, answers: z.infer<typeof AnswersSchema>) {
+  private async answer(who: Who, key: string, answers: z.infer<typeof AnswersSchema>) {
     const { ticket } = await this.ticket(who, key);
     const open = await this.openQuestionOf(ticket.id);
     if (!open) throw new NotFoundException(`${key} hat keine offene Rückfrage`);
-    await this.board.answerQuestion(key, open.id, who.userId, answers);
+    // HIVE-148: approvals (shell commands) and budget decisions are the user's; the orchestrator never gives them
+    if (who.orchestrator && (open.question.permission || open.question.questions[0]?.id === BUDGET_QUESTION_ID))
+      throw new ForbiddenException('Freigaben und Budget-Entscheidungen trifft nur der Nutzer, nicht der Orchestrator');
+    await this.board.answerQuestion(key, open.id, who.userId, answers, who.orchestrator ? 'Orchestrator' : undefined);
     return { answered: true };
   }
 
