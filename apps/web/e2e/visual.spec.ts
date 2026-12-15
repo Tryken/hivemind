@@ -27,6 +27,29 @@ test('Board', async ({ page }) => {
   await shot(page, 'board');
 });
 
+for (const theme of ['dark', 'light'] as const) {
+  test(`Scrollbalken folgen dem Theme: ${theme} (HIVE-146)`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('ab-theme', t), theme);
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Board gestalten')).toBeVisible();
+    const styles = await page.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        theme: document.documentElement.dataset.theme,
+        scheme: cs.colorScheme,
+        width: cs.scrollbarWidth,
+        color: cs.scrollbarColor,
+      };
+    });
+    expect(styles.theme).toBe(theme);
+    expect(styles.scheme).toBe(theme);
+    expect(styles.width).toBe('thin');
+    expect(styles.color).toMatch(/transparent|rgba\(0, 0, 0, 0\)/);
+    expect(styles.color).not.toMatch(/^rgb\(255, 255, 255\)/);
+  });
+}
+
 test.describe('Handy-Board (HIVE-100)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
