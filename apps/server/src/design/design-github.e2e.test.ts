@@ -98,6 +98,28 @@ describe('GithubRepoReader (gefälschter GitHub-Client)', () => {
   });
 });
 
+describe('GithubRepoReader.link (Verknüpfung und Token)', () => {
+  const dbOf = (...rows: unknown[][]) => {
+    const q = vi.fn();
+    for (const r of rows) q.mockReturnValueOnce({ from: () => ({ where: async () => r }) });
+    return { select: q } as never;
+  };
+  const snap = (db: never) =>
+    new GithubRepoReader(db, { appSecret: 'secret' } as never, { get: vi.fn() } as never).snapshot('p', 'dev', 'design/', designAccept);
+
+  it('meldet fehlendes Projekt, Repository, Konto und unlesbaren Token klar', async () => {
+    await expect(snap(dbOf([]))).rejects.toThrow('Kein GitHub-Repository');
+    await expect(snap(dbOf([{ githubAccountId: null, githubRepo: 'o/r' }]))).rejects.toThrow('Kein GitHub-Repository');
+    await expect(snap(dbOf([{ githubAccountId: 'a', githubRepo: null }]))).rejects.toThrow('Kein GitHub-Repository');
+    await expect(snap(dbOf([{ githubAccountId: 'a', githubRepo: 'o/r' }], []))).rejects.toThrow('Kein GitHub-Zugang');
+    await expect(snap(dbOf([{ githubAccountId: 'a', githubRepo: 'o/r' }], [{ tokenEnc: 'kaputt' }]))).rejects.toThrow('nicht lesbar');
+  });
+
+  it('behandelt eine fehlende Größe als 0', () => {
+    expect(pickFiles([blob('a.html', 1, { size: undefined })], 'design/', designAccept, 10, 10)[0]?.size).toBe(0);
+  });
+});
+
 describe('design aus GitHub', () => {
   let app: NestFastifyApplication;
   let cookies: Record<string, string>;
