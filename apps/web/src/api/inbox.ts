@@ -1,11 +1,13 @@
-import { useQuery } from '@tanstack/react-query';
-import type { InboxItem } from '@ab/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Inbox, InboxItem } from '@ab/shared';
 import { api } from './client';
+import { boardApi } from './board';
 
 export const inboxKey = ['inbox'] as const;
 
 export const inboxApi = {
-  list: () => api<InboxItem[]>('/inbox'),
+  /** `GET /inbox` answers `{ items }` (HIVE-116). */
+  list: async (): Promise<InboxItem[]> => (await api<Inbox>('/inbox')).items,
 };
 
 /** Cross-project inbox (F-45). */
@@ -13,3 +15,13 @@ export const useInbox = () => useQuery({ queryKey: inboxKey, queryFn: inboxApi.l
 
 /** Number shown next to the nav entry. */
 export const useInboxCount = (): number | undefined => useInbox().data?.length;
+
+/** Inline "Fertig": moves a testing ticket into the done column of its project. */
+export function useFinishTesting() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketKey, doneColumnId }: { ticketKey: string; doneColumnId: string }) =>
+      boardApi.moveTicket(ticketKey, doneColumnId, 0),
+    onSuccess: () => qc.invalidateQueries({ queryKey: inboxKey }),
+  });
+}

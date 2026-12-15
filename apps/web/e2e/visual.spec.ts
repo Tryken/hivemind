@@ -93,6 +93,13 @@ test.describe('Handy', () => {
     await shot(page, 'handy-navigation');
   });
 
+  test('Posteingang', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/posteingang');
+    await expect(page.getByRole('region', { name: 'Rückfragen' })).toBeVisible();
+    await shot(page, 'handy-posteingang');
+  });
+
   test('Mehr-Blatt', async ({ page }) => {
     await mockApi(page, { signedIn: true });
     await page.goto('/p/HIVE');

@@ -1,24 +1,37 @@
 import { Link } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import type { InboxItem, InboxItemKind } from '@ab/shared';
-import { useInbox } from '../api/inbox';
+import { useFinishTesting, useInbox } from '../api/inbox';
 import { ApiError } from '../api/client';
 import { EmptyState, ErrorState, Skeleton } from '../ui/components';
 
-const SECTIONS: { id: InboxItemKind; label: string; action: string; tone: string }[] = [
-  { id: 'question', label: 'Rückfragen', action: 'Beantworten', tone: 'wait' },
-  { id: 'approval', label: 'Freigaben', action: 'Ansehen', tone: 'accent' },
-  { id: 'testing', label: 'Bereit zum Testen', action: 'Öffnen', tone: 'done' },
+const SECTIONS: { id: string; kinds: InboxItemKind[]; label: string; action: string; tone: string }[] = [
+  { id: 'question', kinds: ['question'], label: 'Rückfragen', action: 'Beantworten', tone: 'wait' },
+  { id: 'approval', kinds: ['approval', 'permission'], label: 'Freigaben', action: 'Freigeben', tone: 'accent' },
+  { id: 'testing', kinds: ['testing'], label: 'Bereit zum Testen', action: 'Öffnen', tone: 'done' },
 ];
 
 function Card({ item, action, wait }: { item: InboxItem; action: string; wait: boolean }) {
+  const finish = useFinishTesting();
+  const doneColumnId = item.kind === 'testing' ? item.doneColumnId : null;
   return (
     <li
       className={`flex min-h-[44px] flex-col gap-2 rounded-lg border bg-surface px-4 py-3 shadow-card ${wait ? 'border-wait' : 'border-line'}`}
     >
       <span className="mono caption text-ink-muted">{item.ticketKey}</span>
       <span className="font-semibold">{item.title}</span>
-      {item.kind !== 'question' && <span className="small text-ink-muted">{item.columnName}</span>}
+      {(item.kind === 'approval' || item.kind === 'testing') && <span className="small text-ink-muted">{item.columnName}</span>}
+      {doneColumnId && (
+        <button
+          type="button"
+          disabled={finish.isPending}
+          onClick={() => finish.mutate({ ticketKey: item.ticketKey, doneColumnId })}
+          className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 font-semibold text-on-accent transition duration-fast motion-reduce:transition-none disabled:opacity-50"
+        >
+          Fertig
+        </button>
+      )}
+      {finish.isError && <span className="small text-error">Verschieben fehlgeschlagen</span>}
       <Link
         to={`/p/${item.projectKey}/t/${item.ticketKey}`}
         className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-line px-4 font-semibold text-ink no-underline transition duration-fast hover:bg-surface-hover motion-reduce:transition-none"
@@ -56,7 +69,7 @@ export function InboxPage() {
         <EmptyState icon={<Inbox size={24} />} title="Nichts zu tun" description="Keine Rückfragen, Freigaben oder Tickets zum Testen." />
       ) : (
         SECTIONS.map((s) => {
-          const items = q.data.filter((i) => i.kind === s.id);
+          const items = q.data.filter((i) => s.kinds.includes(i.kind));
           if (!items.length) return null;
           return (
             <section key={s.id} aria-label={s.label} className="flex flex-col gap-3">

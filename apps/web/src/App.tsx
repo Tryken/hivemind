@@ -96,7 +96,7 @@ function RequireAuth() {
 
 /** HIVE-117: on phones the inbox is the start page; desktop keeps the project list. */
 const PHONE_QUERY = '(max-width: 767px)';
-function Home() {
+export function Home() {
   const phone = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(PHONE_QUERY).matches;
   return phone ? <Navigate to="/posteingang" replace /> : <ProjectsPage />;
 }

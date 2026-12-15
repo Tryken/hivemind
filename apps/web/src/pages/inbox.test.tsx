@@ -1,0 +1,51 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { mockApi, renderAt, status } from '../test-utils';
+import { InboxPage } from './InboxPage';
+
+const at = '2026-01-01T00:00:00.000Z';
+const base = { projectKey: 'HIVE', createdAt: at };
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('InboxPage', () => {
+  it('shows a skeleton while loading', () => {
+    mockApi({ 'GET /inbox': () => new Promise(() => undefined) as never });
+    renderAt(<InboxPage />, '/posteingang');
+    expect(screen.getByLabelText('Posteingang lädt')).toBeTruthy();
+  });
+
+  it('shows the empty state', async () => {
+    mockApi({ 'GET /inbox': () => ({ items: [] }) });
+    renderAt(<InboxPage />, '/posteingang');
+    expect(await screen.findByText('Nichts zu tun')).toBeTruthy();
+  });
+
+  it('shows the error state with retry', async () => {
+    mockApi({ 'GET /inbox': () => status(500, 'Kaputt') });
+    renderAt(<InboxPage />, '/posteingang');
+    expect(await screen.findByText('Kaputt')).toBeTruthy();
+  });
+
+  it('groups items into sections with counters and finishes a testing ticket inline', async () => {
+    const m = mockApi({
+      'GET /inbox': () => ({
+        items: [
+          { ...base, kind: 'question', ticketKey: 'HIVE-1', title: 'Frage', commentId: 'c1' },
+          { ...base, kind: 'permission', ticketKey: 'HIVE-2', title: 'Recht', commentId: 'c2' },
+          { ...base, kind: 'approval', ticketKey: 'HIVE-3', title: 'Plan', columnId: 'w', columnName: 'Freigabe' },
+          { ...base, kind: 'testing', ticketKey: 'HIVE-4', title: 'Test', columnId: 't', columnName: 'Bereit zum Testen', doneColumnId: 'd' },
+        ],
+      }),
+      'POST /tickets/:key/move': () => ({}),
+    });
+    renderAt(<InboxPage />, '/posteingang');
+    expect(await screen.findByRole('region', { name: 'Rückfragen' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Freigaben' }).textContent).toContain('2');
+    expect(screen.getByRole('link', { name: 'Beantworten' }).getAttribute('href')).toBe('/p/HIVE/t/HIVE-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Fertig' }));
+    await waitFor(() =>
+      expect(m.some((c) => c.method === 'POST' && c.path === '/tickets/HIVE-4/move' && JSON.stringify(c.body) === '{"columnId":"d","position":0}')).toBe(true),
+    );
+  });
+});
