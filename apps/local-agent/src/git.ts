@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Checkpoint } from '@ab/shared';
+import { removeAllModules } from './deps-cache';
 import { osKill } from './reaper';
 
 /** Runs git without a shell; resolves stdout, rejects with git's message. */
@@ -178,11 +179,15 @@ export async function cleanupMergedWorktree(
   branch: string,
   base: string,
   run: Git = git,
+  detach: (dir: string) => Promise<void> = removeAllModules,
 ): Promise<boolean> {
   try {
     await run(repoPath, ['fetch', 'origin', base]);
     await run(repoPath, ['merge-base', '--is-ancestor', branch, `origin/${base}`]);
-    await run(repoPath, ['worktree', 'remove', '--force', worktreePath(repoPath, branch)]);
+    const dir = worktreePath(repoPath, branch);
+    // node_modules are junctions into the dependency cache; git would follow them and empty the cache
+    await detach(dir);
+    await run(repoPath, ['worktree', 'remove', '--force', dir]);
     await run(repoPath, ['branch', '-D', branch]);
     return true;
   } catch {

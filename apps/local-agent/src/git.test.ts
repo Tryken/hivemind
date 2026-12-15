@@ -27,6 +27,24 @@ describe('cleanupMergedWorktree', () => {
     expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', notMerged)).toBe(false);
     expect(calls.some((c) => c[1] === 'worktree' || c[1] === 'branch')).toBe(false);
   });
+
+  it('takes node_modules out before git removes the worktree (junctions into the dependency cache)', async () => {
+    const order: string[] = [];
+    const run = async (_cwd: string, args: string[]) => (order.push(args[0]!), '');
+    const detach = async (dir: string) => void order.push(`detach ${dir}`);
+    expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', run, detach)).toBe(true);
+    expect(order).toEqual(['fetch', 'merge-base', `detach ${worktreePath('/r/hm', 'HM-1-x')}`, 'worktree', 'branch']);
+  });
+
+  it('keeps the worktree when node_modules cannot be detached', async () => {
+    const order: string[] = [];
+    const run = async (_cwd: string, args: string[]) => (order.push(args[0]!), '');
+    const detach = async () => {
+      throw new Error('EBUSY');
+    };
+    expect(await cleanupMergedWorktree('/r/hm', 'HM-1-x', 'dev', run, detach)).toBe(false);
+    expect(order).toEqual(['fetch', 'merge-base']);
+  });
 });
 
 // Real git processes: give them headroom when the whole suite runs in parallel.

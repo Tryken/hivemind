@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ExecTimeout } from './deps';
-import { missingDeps, runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, setupDeps, type Fs } from './deps-cache';
+import { missingDeps, runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, removeAllModules, setupDeps, type Fs } from './deps-cache';
 
 /** in-memory file system: files map path → content, dirs set, links map path → target */
 function memFs() {
@@ -210,6 +210,29 @@ describe('linkModules', () => {
     expect(m.links.get(join(wt, 'apps/web/node_modules/@ab/shared'))).toBe(join(wt, 'packages/shared'));
     expect(m.links.get(join(wt, 'apps/web/node_modules/@types/node'))).toBe(join(cache, 'apps/web/node_modules/@types/node'));
     expect(m.files.get(join(wt, 'apps/web/node_modules/.modules.yaml'))).toBe('y');
+  });
+});
+
+describe('removeAllModules', () => {
+  it('removes node_modules of root, apps/* and packages/* and leaves sources alone', async () => {
+    const m = memFs();
+    const wt = resolve('/w');
+    for (const d of ['', 'apps/web', 'apps/server', 'packages/shared']) {
+      m.dirs.add(join(wt, d, 'node_modules'));
+      m.links.set(join(wt, d, 'node_modules', 'zod'), resolve('/c/zod'));
+    }
+    m.files.set(join(wt, 'apps/web/src/main.ts'), 'x');
+    m.files.set(join(wt, 'packages/shared/package.json'), '{}');
+    await removeAllModules(wt, m.fs);
+    expect([...m.dirs].filter((d) => d.endsWith('node_modules'))).toEqual([]);
+    expect(m.links.size).toBe(0);
+    expect(m.files.has(join(wt, 'apps/web/src/main.ts'))).toBe(true);
+    expect(m.files.has(join(wt, 'packages/shared/package.json'))).toBe(true);
+  });
+
+  it('does nothing for a worktree without apps, packages or node_modules', async () => {
+    const m = memFs();
+    await expect(removeAllModules(resolve('/empty'), m.fs)).resolves.toBeUndefined();
   });
 });
 
