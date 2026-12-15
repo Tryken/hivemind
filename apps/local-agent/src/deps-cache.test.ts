@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { ExecTimeout } from './deps';
-import { missingDeps, runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, removeAllModules, setupDeps, type Fs } from './deps-cache';
+import { storeProblem, missingDeps, runAgentInstall, buildCache, CACHE_TIMEOUT_MS, cacheDir, cacheKey, cleanupCaches, linkModules, prewarm, removeAllModules, setupDeps, type Fs } from './deps-cache';
 
 /** in-memory file system: files map path → content, dirs set, links map path → target */
 function memFs() {
@@ -358,6 +360,81 @@ describe('runAgentInstall (HIVE-82)', () => {
     expect(t).toMatch(/Netz.*Laufwerk.*Cache wurde nicht verändert/s);
     s.run.mockRejectedValueOnce('kaputt');
     expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/kaputt/);
+  });
+});
+
+describe('HIVE-149', () => {
+  const hashTree = (dir: string): string => {
+    const h = createHash('sha256');
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const p = join(d, e.name);
+        h.update(p.slice(dir.length));
+        if (e.isDirectory()) walk(p);
+        else h.update(readFileSync(p));
+      }
+    };
+    walk(dir);
+    return h.digest('hex');
+  };
+
+  it('pnpm add finishes fast and leaves the shared _deps byte-identical (real fs)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'hm149-'));
+    try {
+      const cache = join(root, '_deps', 'k');
+      mkdirSync(join(cache, 'node_modules', 'x'), { recursive: true });
+      writeFileSync(join(cache, 'node_modules', 'x', 'package.json'), '{"name":"x"}');
+      const dir = join(root, 'HIVE-1');
+      mkdirSync(join(dir, 'node_modules'), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', '.hm-linked'), 'k');
+      const before = hashTree(join(root, '_deps'));
+      const run = vi.fn(async (_c: string, _a: string[], o: { cwd: string }) => {
+        mkdirSync(join(o.cwd, 'node_modules', 'yaml'), { recursive: true });
+        writeFileSync(join(o.cwd, 'node_modules', 'yaml', 'package.json'), '{"name":"yaml"}');
+      });
+      const t0 = Date.now();
+      const r = await runAgentInstall({ dir, git: git([]), command: 'pnpm add yaml@^2.9.1', run, platform: 'linux' });
+      expect(r.code).toBe(0);
+      expect(Date.now() - t0).toBeLessThan(60_000);
+      expect(existsSync(join(dir, 'node_modules', 'yaml', 'package.json'))).toBe(true);
+      expect(hashTree(join(root, '_deps'))).toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('a changed lockfile builds a new cache generation and keeps the old one intact', async () => {
+    const s = setup('LOCK', 'LOCK');
+    expect(await setupDeps(s.opts)).toBeNull();
+    const oldCache = cacheDir(s.root, cacheKey('LOCK', ...KEY_ARGS));
+    expect(s.m.files.has(join(oldCache, '.hm-ready'))).toBe(true);
+    const oldFiles = [...s.m.files.keys()].filter((f) => f.startsWith(oldCache)).sort();
+    s.m.files.set(join(s.dir, 'pnpm-lock.yaml'), 'LOCK2');
+    expect(await setupDeps({ ...s.opts, baseLock: 'LOCK2' })).toBeNull();
+    const newCache = cacheDir(s.root, cacheKey('LOCK2', ...KEY_ARGS));
+    expect(newCache).not.toBe(oldCache);
+    expect(s.m.files.has(join(newCache, '.hm-ready'))).toBe(true);
+    expect([...s.m.files.keys()].filter((f) => f.startsWith(oldCache)).sort()).toEqual(oldFiles);
+  });
+
+  it('storeProblem flags a store on another volume', () => {
+    expect(storeProblem(null, '/wt')).toBeNull();
+    expect(storeProblem(resolve('/a/store'), resolve('/wt/x'))).toBeNull();
+    if (process.platform === 'win32') {
+      expect(storeProblem('C:\\store', 'E:\\wt\\HIVE-1')).toMatch(/anderen Laufwerk/);
+      expect(storeProblem('e:\\store', 'E:\\wt')).toBeNull();
+    }
+  });
+
+  it('names the measured cause on timeout and warns up front', async () => {
+    const s = setup();
+    s.run.mockRejectedValueOnce(new ExecTimeout('t', ['resolved 68']));
+    const store = process.platform === 'win32' ? 'C:\\s' : null;
+    const r = await runAgentInstall({ dir: s.dir, git: s.g, command: 'pnpm add x', run: s.run, fs: s.m.fs, platform: 'linux', note: s.note, storePath: async () => store });
+    if (store) {
+      expect(r.text).toMatch(/Gemessene Ursache: pnpm-Store/);
+      expect(s.note).toHaveBeenCalledWith(expect.stringMatching(/^Warnung: pnpm-Store/));
+    } else expect(r.text).not.toMatch(/Gemessene Ursache/);
   });
 });
 

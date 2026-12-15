@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   cpSync,
@@ -349,7 +350,26 @@ export interface AgentInstallOptions {
   note?: (text: string) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** HIVE-149: resolves `pnpm store path`; null = unknown. Default: ask pnpm (skipped when `run` is injected). */
+  storePath?: () => Promise<string | null>;
 }
+
+/** HIVE-149: a store on another volume than the worktree makes pnpm copy instead of hardlink. Returns a finding or null. */
+export function storeProblem(store: string | null, dir: string): string | null {
+  if (!store) return null;
+  const vol = (p: string) => parse(resolve(p)).root.toLowerCase();
+  if (vol(store) === vol(dir)) return null;
+  return `pnpm-Store (${store}) liegt auf einem anderen Laufwerk als der Arbeitsordner (${dir}): pnpm kopiert statt zu verlinken`;
+}
+
+/* v8 ignore start -- thin OS adapter */
+const pnpmStorePath = (cwd: string): Promise<string | null> =>
+  new Promise((res) => {
+    execFile('pnpm store path', { cwd, shell: true, timeout: 15_000, windowsHide: true }, (err, out) =>
+      res(err ? null : out.trim().split(/\r?\n/).pop() || null),
+    );
+  });
+/* v8 ignore stop */
 
 /**
  * HIVE-82: an agent's own `pnpm install/add` runs under the install lock. Plain install with an unchanged
@@ -376,9 +396,12 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
     return { code: 0, text };
   }
   const run = o.run ?? exec;
+  let finding: string | null = null;
   try {
     return await withInstallLock(async () => {
       if (fs.exists(join(o.dir, LINKED_MARKER))) await unlinkModules(o.dir, await workspaceDirs(o.dir, o.git), fs);
+      finding = storeProblem(await (o.storePath ?? (o.run ? async () => null : () => pnpmStorePath(o.dir)))(), o.dir);
+      if (finding) note(`Warnung: ${finding}`);
       note(`Install des Agenten läuft: ${o.command}`);
       await run(o.command, [], {
         cwd: o.dir,
@@ -397,7 +420,9 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
       return {
         code: 1,
         text:
-          `✗ ${o.command}: Zeitlimit erreicht.${last} Mögliche Ursachen: Netz oder Registry nicht erreichbar, ` +
+          `✗ ${o.command}: Zeitlimit erreicht.${last} ` +
+          (finding ? `Gemessene Ursache: ${finding}. ` : '') +
+          `Mögliche Ursachen: Netz oder Registry nicht erreichbar, ` +
           'pnpm-Store auf einem anderen Laufwerk als der Arbeitsordner (Kopieren statt Hardlinks, langsam), ' +
           'Virenscanner oder voller Speicher. Der gemeinsame Cache wurde nicht verändert; ein erneuter Versuch ' +
           'mit demselben Befehl hilft ohne Behebung nicht.',
