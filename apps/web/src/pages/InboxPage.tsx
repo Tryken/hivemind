@@ -6,6 +6,7 @@ import type { Answers, InboxItem, InboxItemKind, StoredQuestion } from '@ab/shar
 import { inboxKey, useFinishTesting, useInbox } from '../api/inbox';
 import { useTicket } from '../api/board';
 import { useAnswer } from '../api/runs';
+import { useProjectCi } from '../api/ci';
 import { useStuckTickets } from '../api/waitReasons';
 import { WaitReasonAction, WaitReasonLine } from '../components/WaitReason';
 import { QuestionForm } from '../components/QuestionForm';
@@ -48,6 +49,9 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
   const [open, setOpen] = useState(false);
   const commentId = item.kind === 'question' || item.kind === 'permission' ? item.commentId : null;
   const doneColumnId = item.kind === 'testing' ? item.doneColumnId : null;
+  // HIVE-132: a ticket waiting for a test with a red CI gets a hint (shared, cached project query)
+  const ci = useProjectCi(item.kind === 'testing' ? item.projectKey : '');
+  const ciRed = item.kind === 'testing' && ci.data?.tickets[item.ticketKey]?.state === 'failure';
   return (
     <li
       className={`flex min-h-[44px] flex-col gap-2 rounded-lg border bg-surface px-4 py-3 shadow-card ${wait ? 'border-wait' : 'border-line'}`}
@@ -55,6 +59,11 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
       <span className="mono caption text-ink-muted">{item.ticketKey}</span>
       <span className="font-semibold">{item.title}</span>
       {(item.kind === 'approval' || item.kind === 'testing') && <span className="small text-ink-muted">{item.columnName}</span>}
+      {ciRed && (
+        <span role="status" className="small font-semibold text-danger">
+          CI rot: Der Build des Branches ist fehlgeschlagen
+        </span>
+      )}
       {doneColumnId && (
         <button
           type="button"

@@ -1,8 +1,9 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { GithubAccountInputSchema, GithubProjectLinkSchema, GithubRepoQuerySchema } from '@ab/shared';
+import { GithubAccountInputSchema, GithubProjectLinkSchema, GithubRepoQuerySchema, TicketCiRunInputSchema } from '@ab/shared';
 import { AdminGuard } from '../auth/admin.guard';
 import { parseBody } from '../common/zod';
 import { GithubService } from './github.service';
+import { TicketCiService } from './ticket-ci.service';
 
 /** HIVE-136: server-wide GitHub accounts; settings rights (admin) required. Responses never contain the token. */
 @Controller('github/accounts')
@@ -37,6 +38,28 @@ export class GithubController {
   @Delete(':id')
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.github.remove(id);
+  }
+}
+
+/** HIVE-132: CI of ticket branches for the board (read: every user; cached on the server). */
+@Controller()
+export class TicketCiController {
+  constructor(private readonly ci: TicketCiService) {}
+
+  @Get('projects/:key/ci')
+  project(@Param('key') key: string) {
+    return this.ci.forProject(key);
+  }
+
+  @Get('tickets/:key/ci')
+  ticket(@Param('key') key: string) {
+    return this.ci.forTicket(key);
+  }
+
+  @Post('tickets/:key/ci/run')
+  @HttpCode(200)
+  run(@Param('key') key: string, @Body() body: unknown) {
+    return this.ci.start(key, parseBody(TicketCiRunInputSchema, body));
   }
 }
 
