@@ -1,7 +1,7 @@
 # Progress (≤30 lines, overwrite each session)
 
 Milestone: M9 agent flow v2 done; mobile + UX package (HIVE-98..122) merged and released. Next: GitHub connection (HIVE-123).
-Last session (2026-12-15): released v0.1.0-dev.48 to .51; server and Windows app update themselves (dev.50 verified, dev.51 tagged).
+Last session (2026-12-15): released v0.1.0-dev.48 to .51; server and Windows app update themselves (dev.51 verified on server and app).
 
 - dev.48: root cause of the broken dependency cache fixed (`git worktree remove` followed NTFS junctions and emptied the shared cache; `removeAllModules` runs first, see decisions.md).
 - dev.50: HIVE-121 (phone header: theme toggle as icons, search icon only, "Strg K" hidden below `sm`) and HIVE-122 (app start cleans merged worktrees, old dep caches, `.hm-trash`).
@@ -26,3 +26,4 @@ Open issues:
 - Server has no Claude token (claudeTokenSet false): Orchestrator/Consultant run on the project machine.
 - e2e visual mock returns [] for /usage, so reference images show "undefined laufen" in the sidebar footer.
 - Remote URL of the local clone embeds a GitHub token; move it to a credential helper.
+- App update to dev.51 stalled (temp download stuck at 227 KB, forced update_app returned 502); restarting the app from the tray fixed it. Cause unknown; a black window showed once on restart.
