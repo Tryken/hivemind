@@ -299,6 +299,15 @@ Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit
 
 Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 
+## Releases
+
+Nur für Admins, Punkt **Releases** in der Navigation. Die Seite zeigt „Seit dev.N sind M Tickets fertig“ mit dem Änderungsprotokoll aus den Tickets, die seit dem letzten Release nach „Fertig“ gelaufen sind (gruppiert in Neu und Fehlerbehebungen mit Key, Titel und Punkten; Umbrella-Tickets zählen nur über ihre Teil-Tickets). Darunter stehen die Versionen mit Datum und Protokoll.
+
+- **Dev-Release erstellen** zeigt eine Vorschau des Protokolls und startet nach Bestätigung den Release-Workflow `bump=dev`. Das Protokoll wird in den Release-Text geschrieben; die App zeigt es im Update-Fenster.
+- Der Knopf ist deaktiviert, solange CI auf `dev` nicht grün ist (rot, läuft noch oder unbekannt). Der Grund steht darunter. Er ist auch gesperrt, solange ein Release läuft.
+- Während des Release zeigt die Seite die Schritte Gebaut, Veröffentlicht und Server aktualisiert. Bauen und Selbstaktualisierung dauern 15 bis 25 Minuten.
+- Der Server nutzt nur den GitHub-Account des Projekts (Projekteinstellungen › GitHub). Der Token verlässt den Server nie.
+
 ## Design-Entwürfe
 
 Im Projekt (Board-Kopfzeile, Link **Design**) zeigt Hivemind die Entwürfe aus dem Ordner `design/` deines Repos.

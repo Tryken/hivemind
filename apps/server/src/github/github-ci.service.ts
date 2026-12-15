@@ -87,7 +87,13 @@ export class GithubCiService {
   }
 
   /** Starts a workflow by `workflow_dispatch`, or re-runs the failed jobs of the newest failed run ("Läufe wiederholen"). */
-  async run(actor: CiActor, name: string, branch: string, explicit = false): Promise<{ started: string; branch: string }> {
+  async run(
+    actor: CiActor,
+    name: string,
+    branch: string,
+    explicit = false,
+    inputs?: Record<string, string>,
+  ): Promise<{ started: string; branch: string }> {
     checkCiAccess(actor, branch, { name, explicit });
     const { token, repo } = await this.link(actor.projectId);
     this.log.log(`Start: ${actor.role} · ${actor.ticketKey ?? 'ohne Ticket'} · ${name} · ${branch}`);
@@ -97,11 +103,19 @@ export class GithubCiService {
     const flows = (list.body as { workflows?: Array<{ id?: number; name?: string }> } | null)?.workflows ?? [];
     const flow = flows.find((w) => typeof w.name === 'string' && same(w.name, name));
     if (!flow) throw new NotFoundException(`Workflow „${name}“ gibt es in ${repo} nicht`);
-    const res = await this.call(() => this.client.post(`/repos/${repo}/actions/workflows/${flow.id}/dispatches`, token, { ref: branch }));
+    const res = await this.call(() => this.client.post(`/repos/${repo}/actions/workflows/${flow.id}/dispatches`, token, { ref: branch, ...(inputs ? { inputs } : {}) }));
     if (res.status === 403) throw new ForbiddenException(CI_NO_ACTIONS_RIGHT);
     if (res.status === 422) throw new BadGatewayException(`„${name}“ lässt sich auf ${branch} nicht starten (Branch oder Trigger fehlt)`);
     this.expect(res, 'Der Workflow konnte nicht gestartet werden', 204);
     return { started: name, branch };
+  }
+
+  /** HIVE-128: read-only GET against the linked repository (`/repos/<repo>` is prepended); body of a 200 answer. */
+  async read(projectId: string, path: string): Promise<unknown> {
+    const { token, repo } = await this.link(projectId);
+    const res = await this.call(() => this.client.get(`/repos/${repo}${path}`, token));
+    this.expect(res, 'GitHub konnte nicht gelesen werden');
+    return res.body;
   }
 
   private async rerun(actor: CiActor, repo: string, token: string, branch: string) {
