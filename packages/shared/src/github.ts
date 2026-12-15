@@ -24,6 +24,21 @@ export const GithubAccountInputSchema = z.object({
 });
 export type GithubAccountInput = z.infer<typeof GithubAccountInputSchema>;
 
+/** HIVE-136: result of "Token prüfen" */
+export const GithubTokenCheckSchema = z.object({
+  ok: z.boolean(),
+  login: z.string(),
+  repoCount: z.number().int(),
+  missing: z.array(z.string()),
+  message: z.string(),
+  account: GithubAccountSchema,
+});
+export type GithubTokenCheck = z.infer<typeof GithubTokenCheckSchema>;
+
+/** HIVE-136: result of removing an account */
+export const GithubAccountRemovedSchema = z.object({ detachedProjects: z.number().int() });
+export type GithubAccountRemoved = z.infer<typeof GithubAccountRemovedSchema>;
+
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 /** Project assignment: which account/repo/base branch a project uses. */

@@ -8,6 +8,7 @@ import { MachinesModule } from './machines/machines.module';
 import { DesignModule } from './design/design.module';
 import { RunsModule } from './runs/runs.module';
 import { UpdateModule } from './update/update.module';
+import { GithubModule } from './github/github.module';
 import { McpModule } from './mcp/mcp.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PushModule } from './push/push.module';
@@ -48,6 +49,7 @@ export class AppModule {
         RunsModule,
         UpdateModule,
         McpModule,
+        GithubModule,
       ],
       controllers: [HealthController],
       providers: [HealthService],
