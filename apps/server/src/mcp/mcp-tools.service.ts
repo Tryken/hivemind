@@ -94,8 +94,9 @@ export class McpToolsService {
         name: z.string().min(1).max(100),
         branch: z.string().min(1).max(200),
         explicit: z.boolean().optional(),
+        inputs: z.record(z.string()).optional().describe('workflow_dispatch-Eingaben als flaches Objekt aus Text, z. B. {"bump":"patch"}'),
       },
-      async (a) => this.ci.run(await this.ciActor(who, a.project), a.name, a.branch, a.explicit),
+      async (a) => this.ci.run(await this.ciActor(who, a.project), a.name, a.branch, a.explicit, a.inputs),
     );
     tool(
       'get_board',

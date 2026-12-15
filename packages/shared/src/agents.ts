@@ -854,7 +854,8 @@ export const BoardToolSchemas = {
     branch: z.string().trim().min(1).max(200),
     /** orchestrator only: the user explicitly asked for this (release workflow) */
     explicit: z.boolean().optional(),
-  }),
+    // HIVE-142: strict, so the tunnel refuses `inputs` (only the Hivemind connector may pass them)
+  }).strict(),
   ...DocToolSchemas,
 } as const;
 export type BoardToolMethod = keyof typeof BoardToolSchemas;

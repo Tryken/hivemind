@@ -176,6 +176,27 @@ describe('GithubCiService.run', () => {
     expect(client.post).toHaveBeenCalledTimes(1);
   });
 
+  it('passes inputs for the orchestrator only, logs them and explains a 422 in German', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { svc, client } = setup();
+    client.get.mockResolvedValue(res(200, { workflows: [{ id: 1, name: 'Release' }] }));
+    client.post.mockResolvedValue(res(204));
+    await svc.run(orch, 'Release', 'dev', true, { bump: 'patch' });
+    expect(client.post).toHaveBeenCalledWith('/repos/o/r/actions/workflows/1/dispatches', TOKEN, { ref: 'dev', inputs: { bump: 'patch' } });
+    expect(log.mock.calls[0]![0]).toBe('Start: orchestrator · ohne Ticket · Release · dev · Eingaben bump=patch');
+    client.post.mockResolvedValueOnce(res(422, { message: 'Unexpected inputs provided: ["x"]' }));
+    const err = await svc.run(orch, 'Release', 'dev', true, { x: '1' }).catch((e: Error) => e);
+    expect((err as Error).message).toContain('Der Workflow kennt diese Eingabe nicht');
+    expect((err as Error).message).not.toContain('Unexpected');
+    await expect(svc.run(dev, 'CI', 'HIVE-12', false, { a: 'b' })).rejects.toThrow('nur der Orchestrator');
+    await expect(svc.run(orch, 'Läufe wiederholen', 'x', false, { a: 'b' })).rejects.toThrow('keine Eingaben');
+    await expect(svc.run(orch, 'CI', 'x', false, { 'a b': 'c' })).rejects.toThrow('Eingaben:');
+    await expect(svc.run(orch, 'CI', 'x', false, { a: 'c'.repeat(201) })).rejects.toThrow('Eingaben:');
+    await expect(svc.run(orch, 'CI', 'x', false, { a: 1 as unknown as string })).rejects.toThrow('Eingaben:');
+    const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`k${i}`, 'v']));
+    await expect(svc.run(orch, 'CI', 'x', false, many)).rejects.toThrow('Eingaben:');
+  });
+
   it('re-runs the failed jobs of the newest failed run (orchestrator)', async () => {
     const { svc, client } = setup();
     client.get.mockResolvedValue(res(200, { workflow_runs: [{ id: 1, conclusion: 'success' }, { id: 2, conclusion: 'failure' }] }));
