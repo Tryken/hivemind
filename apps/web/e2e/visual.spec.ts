@@ -75,6 +75,32 @@ test('Einstellungen', async ({ page }) => {
   await shot(page, 'settings');
 });
 
+test.describe('Einstellungen Abschnitte (HIVE-111)', () => {
+  for (const section of ['allgemein', 'agenten']) {
+    test(`${section} Desktop`, async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto(`/p/HIVE/settings/${section}`);
+      await expect(page).toHaveURL(new RegExp(`/settings/${section}$`));
+      await expect(page.getByRole('heading').first()).toBeVisible();
+      await shot(page, `settings-${section}`);
+    });
+  }
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    for (const section of ['allgemein', 'agenten']) {
+      test(`${section} Handy`, async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto(`/p/HIVE/settings/${section}`);
+        await expect(page).toHaveURL(new RegExp(`/settings/${section}$`));
+        await expect(page.getByRole('heading').first()).toBeVisible();
+        await shot(page, `settings-${section}-handy`);
+      });
+    }
+  });
+});
+
 test('Rechner', async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/machines');
