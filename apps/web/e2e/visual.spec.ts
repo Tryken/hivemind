@@ -302,6 +302,53 @@ test.describe('Rückfrage im Ticket-Panel (HIVE-144)', () => {
   });
 });
 
+test.describe('Abnahme (HIVE-125)', () => {
+  const views = [
+    { name: 'Desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'Handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const v of views) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+
+      test('Ticket-Detail mit Checkliste', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true });
+        await page.goto('/p/HIVE/t/HIVE-3');
+        await expect(page.getByRole('region', { name: 'Abnahme' })).toBeVisible();
+        await expect(page.getByText('Dunkles Theme passt')).toBeVisible();
+        await shot(page, `abnahme-detail-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true });
+        await page.goto('/posteingang');
+        await expect(page.getByRole('region', { name: 'Abnahme' })).toBeVisible();
+        await shot(page, `abnahme-posteingang-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang leer', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, state: 'leer' });
+        await page.goto('/posteingang');
+        await expect(page.getByRole('region', { name: 'Abnahme' })).toHaveCount(0);
+        await shot(page, `abnahme-leer-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, state: 'fehler' });
+        await page.goto('/posteingang');
+        await expect(page.getByRole('alert').first()).toBeVisible();
+        await shot(page, `abnahme-fehler-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang Skeleton', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, state: 'laden' });
+        await page.goto('/posteingang');
+        await shot(page, `abnahme-skeleton-${v.name.toLowerCase()}`);
+      });
+    });
+  }
+});
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');

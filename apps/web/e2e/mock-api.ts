@@ -48,7 +48,17 @@ export interface MockOptions {
   state?: 'leer' | 'fehler' | 'laden';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
+  /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
+  abnahme?: boolean;
 }
+
+const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
+const abnahmeTicket = {
+  ...ticket(3, 'c4', 'Tokens ergänzen'),
+  description: '## Ziel\nTokens.\n\n## Akzeptanzkriterien\n- [ ] Tokens sind sichtbar\n- [ ] Dunkles Theme passt\n- [ ] Doku ist aktualisiert\n',
+  acceptance: { 'Tokens sind sichtbar': 'checked' },
+  blockedBy: [],
+};
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
@@ -84,7 +94,12 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
     if (path === '/projects') return json([project]);
-    if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
+    if (path === '/projects/HIVE/board') {
+      if (opts.abnahme) return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
+      return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
+    }
+    if (opts.abnahme && path === '/tickets/HIVE-3' && route.request().method() === 'GET')
+      return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
     if (path === '/projects/HIVE/settings')
       return json({
         ...project,

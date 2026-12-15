@@ -1307,7 +1307,7 @@ export class BoardService implements OnModuleInit {
    * with the finding as comment. Images are attachments of the bug ticket (uploaded afterwards), never part of the text.
    */
   async reportBug(key: string, userId: string, input: ReportBugInput): Promise<ReportBugResult> {
-    const { ticket, project } = await this.ticketByKey(key);
+    const { project } = await this.ticketByKey(key);
     if (input.returnToDev) {
       const cols = await this.columnsOf(project.id);
       const dev = cols.find((c) => c.name.trim().toLowerCase() === 'bereit');

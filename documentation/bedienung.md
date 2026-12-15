@@ -79,7 +79,7 @@ Jedes neue Projekt bekommt die Spalten:
 
 ### Abnahme in „Bereit zum Testen“
 
-Im Ticket (und im Posteingang) siehst du dort den Abschnitt „Abnahme“. Er zeigt die Punkte unter „Akzeptanzkriterien“ als Checkliste. Die Haken speichert Hivemind pro Ticket. Einen Punkt kannst du auch bewusst überspringen.
+Im Ticket (und im Posteingang) siehst du dort den Abschnitt „Abnahme“. Er zeigt die Punkte unter „Akzeptanzkriterien“ als Checkliste. Die Haken speichert Hivemind pro Ticket. Einen Punkt kannst du auch bewusst überspringen. Die Haken hängen am Text des Kriteriums: Änderst du den Wortlaut eines Kriteriums, gilt der Punkt als neu und der alte Haken entfällt.
 
 - **Bestanden:** Schiebt das Ticket nach „Fertig“. Der Knopf ist gesperrt, bis alle Punkte gehakt oder übersprungen sind. Hängt noch ein offener Fehler am Ticket, fragt Hivemind vorher nach („Trotzdem bestanden“).
 - **Fehler melden:** Beschreibe, was passiert und was du erwartest. Optional hängst du ein Bild an oder nimmst es mit der Kamera auf. Hivemind legt ein Bug-Ticket an, das das Ursprungsticket blockiert. Mit dem Schalter „Zurück an die Entwicklung“ entsteht kein neues Ticket: Das Ursprungsticket geht mit deinem Befund als Kommentar nach „Bereit“.
