@@ -72,6 +72,7 @@ describe('GitHub repository list and project link', () => {
     stub(() => reply(500, {}));
     expect((await call('GET', `/github/accounts/${id}/repos`)).statusCode).toBe(502);
     expect((await call('GET', `/github/accounts/00000000-0000-4000-8000-000000000000/repos`)).statusCode).toBe(404);
+    expect((await call('GET', `/github/accounts/${id}/repos?q=${'x'.repeat(101)}`)).statusCode).toBe(400);
     await app.close();
   });
 

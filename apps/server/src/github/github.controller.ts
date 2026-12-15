@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { GithubAccountInputSchema, GithubProjectLinkSchema, GithubRepoQuerySchema } from '@ab/shared';
 import { AdminGuard } from '../auth/admin.guard';
 import { parseBody } from '../common/zod';
@@ -23,7 +23,9 @@ export class GithubController {
   /** HIVE-137: searchable, paged repositories of the account */
   @Get(':id/repos')
   repos(@Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
-    return this.github.repos(id, parseBody(GithubRepoQuerySchema, query));
+    const parsed = GithubRepoQuerySchema.safeParse(query);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => i.message));
+    return this.github.repos(id, parsed.data);
   }
 
   @Post(':id/check')
