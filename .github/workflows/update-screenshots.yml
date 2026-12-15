@@ -44,3 +44,6 @@ jobs:
           done
           echo "Push nach 3 Versuchen fehlgeschlagen" >&2
           exit 1
+      # HIVE-150: Referenzen sind committet (nichts geht verloren); ein echter Testfehler macht den Lauf rot
+      - name: Verify tests
+        run: pnpm --filter @ab/web e2e
