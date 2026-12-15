@@ -77,7 +77,8 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - Storypoints (1, 2, 3, 5, 8, 13) und Priorität (Dringend, Hoch, Mittel, Niedrig) wählen.
 - **Tags:** Tag eintippen und Enter drücken, das Feld schlägt bereits genutzte Tags des Projekts vor. Mit dem × am Chip entfernst du einen Tag. Tags sind klein geschrieben, bis 24 Zeichen lang (Buchstaben, Ziffern, Leerzeichen, `_`, `.`, `-`), höchstens 10 pro Ticket. „Rückfrage“ und „Freigabe“ sind reserviert und nicht entfernbar.
 - **Beschreibung** ist Markdown, inklusive Checklisten (`- [ ]`), Code und Tabellen. „Bearbeiten“ öffnet den Editor.
-- **Anhänge:** „Datei anhängen“ lädt eine Datei hoch (bis 20 MB). Bilder werden als Vorschau gezeigt.
+- **Aufbau des Tickets:** Unter dem Titel steht eine offene Rückfrage oder Freigabe als fixierte Karte „Offene Rückfrage“, bis du antwortest. Darunter folgen die Reiter „Verlauf“, „Lauf“ und „Anhänge“. Spalte, Typ, Punkte, Priorität, Tags und Abhängigkeiten stecken in der einklappbaren Zeile „Eigenschaften“.
+- **Anhänge:** „Datei anhängen“ lädt eine Datei hoch (bis 20 MB). Bilder erscheinen als Galerie mit großer Vorschau; ein Klick öffnet die Großansicht. Dort wechselst du mit den Pfeiltasten, Esc schließt sie. Bilder mit „vorher“ und „nachher“ im Namen stehen auch im Verlauf nebeneinander unter dem letzten Agenten-Kommentar. Hat der Agent kein Formular gestellt, antwortest du neben den Bildern mit „Passt“ oder „Änderungen“ (mit Textfeld). Die Antwort landet als Kommentar im Verlauf. Bilder gehen nie an einen Agenten, außer das Ticket nennt sie per `attachment:`-Verweis.
 - **Verlauf:** Kommentare von dir und später von den Agenten, ebenfalls Markdown.
 - Esc oder das X schließt das Panel.
 
