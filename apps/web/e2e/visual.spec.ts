@@ -338,7 +338,7 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
     await page.goto('/p/HIVE/t/HIVE-1');
-    await page.getByRole('tab', { name: 'Lauf' }).click();
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
   };
 
