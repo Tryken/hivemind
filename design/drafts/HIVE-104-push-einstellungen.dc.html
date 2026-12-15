@@ -3,168 +3,178 @@
 <head>
 <meta charset="utf-8">
 <title>HIVE-104: Push-Benachrichtigungen</title>
-<script src="./support.js"></script>
 <link rel="stylesheet" href="ds/agentenboard/tokens.css">
 <link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
-<script src="ds/agentenboard/components/bundle.js"></script>
-</head>
-<body>
-<x-dc>
-<helmet>
 <style>
-body{margin:0}
-a{color:var(--accent-text)}a:hover{color:var(--ink)}
-.card{display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-5);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface)}
-.row{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-3) 0;border-top:1px solid var(--line)}
-.row:first-of-type{border-top:0}
-.row-text{flex:1 1 200px;min-width:0}
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans)}
+.page{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8);background:var(--bg);color:var(--ink);min-height:1400px}
+h1{margin:0;font-size:28px;font-weight:600}
+.cap{color:var(--ink-muted);font-size:12px}
+.wrap{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:flex-start}
 .board{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
-.label{color:var(--ink-muted)}
+.card{display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-5);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface)}
+.card.err{border-color:var(--error)}
+.h{font-size:16px;font-weight:600}
+.bs{font-size:14px;font-weight:600}
+.sm{font-size:13px;color:var(--ink-muted)}
+.lead{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.grow{flex:1 1 200px;min-width:0}
+.list{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.tabs{display:flex;gap:var(--space-1);border-bottom:1px solid var(--line)}
+.tab{min-height:44px;display:flex;align-items:center;padding:0 var(--space-3);font-size:14px;color:var(--ink-muted);border-bottom:2px solid transparent}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:transparent;color:var(--ink);font:inherit;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2)}
+.btn.p{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.g{border-color:transparent}
+.badge{display:inline-flex;align-items:center;gap:var(--space-1);padding:2px var(--space-2);border-radius:var(--radius-pill);font-size:12px;font-weight:600}
+.badge.ok{background:var(--done-soft);color:var(--done)}
+.badge.bad{background:var(--error-soft);color:var(--error)}
+.sw{flex:none;width:44px;height:26px;border-radius:var(--radius-pill);background:var(--accent);position:relative;box-sizing:border-box}
+.sw::after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:var(--radius-pill);background:var(--on-accent)}
+.sw.off{background:var(--surface-sunken);border:1px solid var(--control-border)}
+.sw.off::after{right:auto;left:3px;top:2px;background:var(--control-border)}
+.scrim{padding:var(--space-6);border-radius:var(--radius-lg);background:var(--scrim)}
+.dlg{display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-5);border-radius:var(--radius-lg);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-pop)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:var(--space-2);text-align:center}
+.ico{width:48px;height:48px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-text);display:flex;align-items:center;justify-content:center}
+.ico svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end}
+.skel{height:20px;border-radius:var(--radius-md);background:var(--surface-sunken)}
+.skel.s{width:60%}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
-</helmet>
-<div data-theme="{{theme}}" style="display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8);background:var(--bg);color:var(--ink);font-family:var(--font-sans);min-height:1400px;">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4z"/><path d="M10 21h4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.5-2.5 2-2.5 4M12 17h.01"/></symbol>
+  </defs>
+</svg>
+<div class="page" data-theme="dark">
 
   <div>
-    <div class="small label">HIVE-104 · Einstellungen → Benachrichtigungen</div>
-    <h1 class="display" style="margin:0;">Push-Benachrichtigungen</h1>
+    <div class="cap">HIVE-104 · Einstellungen → Benachrichtigungen</div>
+    <h1>Push-Benachrichtigungen</h1>
   </div>
 
-  <!-- Artboard 1: Normalzustand -->
-  <div style="display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:flex-start;">
+  <div class="wrap">
+    <!-- 1 Aktiv -->
     <section class="board" style="flex:1 1 560px;" aria-label="Benachrichtigungen, aktiv">
-      <div class="small label">1 · Aktiv auf diesem Gerät</div>
-      <x-import component-from-global-scope="AgentenBoard.Tabs" items="{{tabs}}" value="push"></x-import>
+      <div class="cap">1 · Aktiv auf diesem Gerät</div>
+      <div class="tabs"><span class="tab">Allgemein</span><span class="tab">Agenten</span><span class="tab on">Benachrichtigungen</span></div>
 
       <div class="card">
-        <div style="display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;">
-          <div class="row-text">
-            <div class="heading">Push auf diesem Gerät</div>
-            <div class="small label">Nachrichten kommen auch, wenn Hivemind geschlossen ist.</div>
+        <div class="lead">
+          <div class="grow">
+            <div class="h">Push auf diesem Gerät</div>
+            <div class="sm">Nachrichten kommen auch, wenn Hivemind geschlossen ist.</div>
           </div>
-          <x-import component-from-global-scope="AgentenBoard.Badge" tone="success" icon="check">Aktiv</x-import>
-          <x-import component-from-global-scope="AgentenBoard.Button" variant="secondary" size="sm">Auf diesem Gerät abmelden</x-import>
+          <span class="badge ok">✓ Aktiv</span>
+          <button class="btn">Auf diesem Gerät abmelden</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="heading">Was soll dich benachrichtigen?</div>
-        <div style="display:flex;flex-direction:column;">
-          <sc-for list="{{kinds}}" as="k" hint-placeholder-count="5">
-            <div class="row">
-              <div class="row-text">
-                <div class="body-strong">{{k.title}}</div>
-                <div class="small label">{{k.desc}}</div>
-              </div>
-              <x-import component-from-global-scope="AgentenBoard.Switch" label="{{k.title}}" default-checked="{{yes}}"></x-import>
-            </div>
-          </sc-for>
+        <div class="h">Was soll dich benachrichtigen?</div>
+        <div class="list">
+          <div class="row"><div class="grow"><div class="bs">Neue Rückfrage</div><div class="sm">Ein Agent braucht eine Antwort von dir.</div></div><span class="sw" role="switch" aria-checked="true" aria-label="Neue Rückfrage"></span></div>
+          <div class="row"><div class="grow"><div class="bs">Neue Freigabe</div><div class="sm">Ein Entwurf oder Plan wartet auf dein Ja.</div></div><span class="sw" role="switch" aria-checked="true" aria-label="Neue Freigabe"></span></div>
+          <div class="row"><div class="grow"><div class="bs">Bereit zum Testen</div><div class="sm">Ein Ticket ist in der Spalte „Bereit zum Testen“.</div></div><span class="sw" role="switch" aria-checked="true" aria-label="Bereit zum Testen"></span></div>
+          <div class="row"><div class="grow"><div class="bs">Fehler</div><div class="sm">Ein Lauf ist fehlgeschlagen.</div></div><span class="sw off" role="switch" aria-checked="false" aria-label="Fehler"></span></div>
+          <div class="row"><div class="grow"><div class="bs">Limit erreicht</div><div class="sm">Die Warteschlange pausiert. Höchstens eine Nachricht pro Fenster.</div></div><span class="sw" role="switch" aria-checked="true" aria-label="Limit erreicht"></span></div>
         </div>
-        <p class="small label" style="margin:0;">Gilt für alle deine Geräte. Neue Arten sind standardmäßig an.</p>
+        <p class="sm" style="margin:0;">Gilt für alle deine Geräte. Neue Arten sind standardmäßig an.</p>
       </div>
 
       <div class="card">
-        <div class="heading">Geräte</div>
-        <sc-for list="{{devices}}" as="d" hint-placeholder-count="2">
-          <div class="row">
-            <div class="row-text">
-              <div class="body-strong">{{d.name}}</div>
-              <div class="small label">{{d.meta}}</div>
-            </div>
-            <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost" size="sm">Entfernen</x-import>
-          </div>
-        </sc-for>
+        <div class="h">Geräte</div>
+        <div class="list">
+          <div class="row"><div class="grow"><div class="bs">iPhone von Sven (dieses Gerät)</div><div class="sm">Angemeldet seit 12.12.2026</div></div><button class="btn g">Entfernen</button></div>
+          <div class="row"><div class="grow"><div class="bs">Firefox auf Werkstatt-PC</div><div class="sm">Angemeldet seit 03.12.2026</div></div><button class="btn g">Entfernen</button></div>
+        </div>
       </div>
     </section>
 
-    <!-- Artboard 2: Erlaubnis-Dialog -->
-    <section class="board" style="flex:0 1 400px;" aria-label="Erlaubnis-Dialog">
-      <div class="small label">2 · Erlaubnis-Dialog (nach Tipp, nie automatisch)</div>
-      <div style="position:relative;padding:var(--space-6);border-radius:var(--radius-lg);background:var(--scrim);">
-        <div role="dialog" aria-label="Benachrichtigungen erlauben" style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-5);border-radius:var(--radius-lg);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-pop);">
-          <x-import component-from-global-scope="AgentenBoard.EmptyState" icon="message" title="Benachrichtigungen erlauben?" description="Du bekommst eine Nachricht, wenn ein Agent eine Rückfrage hat, etwas freigegeben werden muss, ein Ticket bereit zum Testen ist, ein Fehler auftritt oder das Limit erreicht ist."></x-import>
-          <p class="small label" style="margin:0;">Danach fragt dein Browser noch einmal. Du kannst jede Art später einzeln abschalten.</p>
-          <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end;">
-            <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost">Später</x-import>
-            <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="check">Erlauben</x-import>
+    <section class="board" style="flex:0 1 400px;">
+      <!-- 2 Dialog -->
+      <div class="cap">2 · Erlaubnis-Dialog (nach Tipp, nie automatisch)</div>
+      <div class="scrim">
+        <div class="dlg" role="dialog" aria-label="Benachrichtigungen erlauben">
+          <div class="empty">
+            <div class="ico"><svg><use href="#i-bell"/></svg></div>
+            <div class="h">Benachrichtigungen erlauben?</div>
+            <div class="sm">Du bekommst eine Nachricht, wenn ein Agent eine Rückfrage hat, etwas freigegeben werden muss, ein Ticket bereit zum Testen ist, ein Fehler auftritt oder das Limit erreicht ist.</div>
           </div>
+          <p class="sm" style="margin:0;">Danach fragt dein Browser noch einmal. Du kannst jede Art später einzeln abschalten.</p>
+          <div class="acts"><button class="btn g">Später</button><button class="btn p">✓ Erlauben</button></div>
         </div>
       </div>
 
-      <div class="small label" style="margin-top:var(--space-4);">3 · Erlaubnis verweigert</div>
-      <div class="card" style="border-color:var(--danger, var(--line));">
-        <div style="display:flex;gap:var(--space-3);align-items:flex-start;">
-          <x-import component-from-global-scope="AgentenBoard.Badge" tone="danger">Blockiert</x-import>
-          <div class="small" style="min-width:0;">Dein Browser blockiert Benachrichtigungen für Hivemind. Erlaube sie in den Website-Einstellungen und lade die Seite neu.</div>
+      <!-- 3 Blockiert -->
+      <div class="cap" style="margin-top:var(--space-4);">3 · Erlaubnis verweigert</div>
+      <div class="card err">
+        <div class="lead" style="align-items:flex-start;">
+          <span class="badge bad">Blockiert</span>
+          <div class="grow sm" style="color:var(--ink);">Dein Browser blockiert Benachrichtigungen für Hivemind. Erlaube sie in den Website-Einstellungen und lade die Seite neu.</div>
         </div>
       </div>
 
-      <div class="small label" style="margin-top:var(--space-4);">4 · iPhone, nicht installiert</div>
+      <!-- 4 iPhone -->
+      <div class="cap" style="margin-top:var(--space-4);">4 · iPhone, nicht installiert</div>
       <div class="card">
-        <div class="small">Auf dem iPhone (ab iOS 16.4) gehen Push-Nachrichten nur, wenn Hivemind als App auf dem Home-Bildschirm liegt. Tippe auf Teilen und dann auf „Zum Home-Bildschirm“.</div>
-        <x-import component-from-global-scope="AgentenBoard.Button" variant="secondary" size="sm">Anleitung öffnen</x-import>
+        <div style="font-size:14px;">Auf dem iPhone (ab iOS 16.4) gehen Push-Nachrichten nur, wenn Hivemind als App auf dem Home-Bildschirm liegt. Tippe auf Teilen und dann auf „Zum Home-Bildschirm“.</div>
+        <div><button class="btn">Anleitung öffnen</button></div>
       </div>
     </section>
   </div>
 
-  <!-- Artboards 5-7: Zustände -->
-  <div style="display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:flex-start;">
+  <div class="wrap">
+    <!-- 5 Laden -->
     <section class="board" style="flex:1 1 300px;" aria-label="Laden">
-      <div class="small label">5 · Laden</div>
+      <div class="cap">5 · Laden</div>
       <div class="card" aria-busy="true">
-        <x-import component-from-global-scope="AgentenBoard.Skeleton" variant="card"></x-import>
-        <x-import component-from-global-scope="AgentenBoard.Skeleton" variant="card"></x-import>
+        <div class="skel s"></div><div class="skel"></div><div class="skel"></div>
+        <div class="skel s"></div><div class="skel"></div>
       </div>
     </section>
+    <!-- 6 Leer -->
     <section class="board" style="flex:1 1 300px;" aria-label="Leer">
-      <div class="small label">6 · Leer (noch nicht aktiviert)</div>
+      <div class="cap">6 · Leer (noch nicht aktiviert)</div>
       <div class="card">
-        <x-import component-from-global-scope="AgentenBoard.EmptyState" icon="message" title="Push ist aus" description="Aktiviere Push, um bei Rückfragen und fertigen Tickets benachrichtigt zu werden." action="{{enableBtn}}"></x-import>
-        <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="check">Push aktivieren</x-import>
+        <div class="empty">
+          <div class="ico"><svg><use href="#i-bell"/></svg></div>
+          <div class="h">Push ist aus</div>
+          <div class="sm">Aktiviere Push, um bei Rückfragen und fertigen Tickets benachrichtigt zu werden.</div>
+        </div>
+        <button class="btn p">✓ Push aktivieren</button>
       </div>
     </section>
+    <!-- 7 Fehler -->
     <section class="board" style="flex:1 1 300px;" aria-label="Fehler">
-      <div class="small label">7 · Fehler</div>
+      <div class="cap">7 · Fehler</div>
       <div class="card">
-        <x-import component-from-global-scope="AgentenBoard.EmptyState" icon="help" title="Einstellungen nicht geladen" description="Der Server hat nicht geantwortet. Deine Auswahl ist unverändert."></x-import>
-        <x-import component-from-global-scope="AgentenBoard.Button" variant="secondary">Erneut versuchen</x-import>
+        <div class="empty">
+          <div class="ico"><svg><use href="#i-help"/></svg></div>
+          <div class="h">Einstellungen nicht geladen</div>
+          <div class="sm">Der Server hat nicht geantwortet. Deine Auswahl ist unverändert.</div>
+        </div>
+        <button class="btn">Erneut versuchen</button>
       </div>
     </section>
   </div>
 
-  <!-- Artboard 8: Nachricht auf dem Handy -->
+  <!-- 8 Nachricht -->
   <section class="board" style="max-width:400px;" aria-label="Push-Nachricht">
-    <div class="small label">8 · Nachricht auf dem Sperrbildschirm (Tipp öffnet das Ticket)</div>
+    <div class="cap">8 · Nachricht auf dem Sperrbildschirm (Tipp öffnet das Ticket)</div>
     <div class="card" style="gap:var(--space-1);">
-      <div class="small label">Hivemind · jetzt</div>
-      <div class="body-strong">HM-17: Consultant hat eine Rückfrage</div>
-      <div class="small label">Soll der Token pro Story oder pro Run erfasst werden?</div>
+      <div class="sm">Hivemind · jetzt</div>
+      <div class="bs">HM-17: Consultant hat eine Rückfrage</div>
+      <div class="sm">Soll der Token pro Story oder pro Run erfasst werden?</div>
     </div>
   </section>
 </div>
-</x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1500}}'>
-class Component extends DCLogic {
-  renderVals() {
-    return {
-      theme: this.props.theme ?? 'dark',
-      yes: true,
-      enableBtn: null,
-      tabs: [{ value: 'general', label: 'Allgemein' }, { value: 'agents', label: 'Agenten' }, { value: 'push', label: 'Benachrichtigungen' }],
-      kinds: [
-        { title: 'Neue Rückfrage', desc: 'Ein Agent braucht eine Antwort von dir.' },
-        { title: 'Neue Freigabe', desc: 'Ein Entwurf oder Plan wartet auf dein Ja.' },
-        { title: 'Bereit zum Testen', desc: 'Ein Ticket ist in der Spalte „Bereit zum Testen“.' },
-        { title: 'Fehler', desc: 'Ein Lauf ist fehlgeschlagen.' },
-        { title: 'Limit erreicht', desc: 'Die Warteschlange pausiert. Höchstens eine Nachricht pro Fenster.' }
-      ],
-      devices: [
-        { name: 'iPhone von Sven (dieses Gerät)', meta: 'Angemeldet seit 12.12.2026' },
-        { name: 'Firefox auf Werkstatt-PC', meta: 'Angemeldet seit 03.12.2026' }
-      ]
-    };
-  }
-}
-</script>
 </body>
 </html>
