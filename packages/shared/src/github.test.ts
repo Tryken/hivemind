@@ -23,9 +23,13 @@ describe('github contracts', () => {
       tokenTail: 'abcd',
       checkStatus: 'ok',
       checkedAt: null,
+      tokenExpiresAt: '2027-06-30T00:00:00.000Z',
       token: 'secret',
     });
     expect(parsed).not.toHaveProperty('token');
+    expect(parsed.tokenExpiresAt).toBe('2027-06-30T00:00:00.000Z');
+    const noExpiry = GithubAccountSchema.parse({ ...parsed, tokenExpiresAt: null });
+    expect(noExpiry.tokenExpiresAt).toBeNull();
   });
 
   it('validates repo format', () => {
