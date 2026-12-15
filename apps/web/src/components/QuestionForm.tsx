@@ -51,7 +51,7 @@ export function QuestionForm({
             question.options?.map((o) => (
               <label
                 key={o.value}
-                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${answers[question.id] === o.value ? 'border-accent bg-accent-soft' : 'border-line hover:bg-surface-hover'}`}
+                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 max-md:min-h-11 ${answers[question.id] === o.value ? 'border-accent bg-accent-soft' : 'border-line hover:bg-surface-hover'}`}
               >
                 <input
                   type="radio"
@@ -126,7 +126,13 @@ export function QuestionForm({
             : 'Nach dem Absenden arbeitet der Agent automatisch weiter.'}
         </span>
         {!answered && (
-          <Button type="submit" variant="primary" loading={busy} icon={<Send size={14} />}>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={busy}
+            icon={<Send size={14} />}
+            className="max-md:!h-11 max-md:!px-4"
+          >
             Antworten
           </Button>
         )}

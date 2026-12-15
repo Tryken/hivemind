@@ -5,6 +5,7 @@ export * from './board';
 export * from './design';
 export * from './docs';
 export * from './health';
+export * from './inbox';
 export * from './machines';
 export * from './oauth';
 export * from './prerequisites';

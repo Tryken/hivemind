@@ -10,9 +10,21 @@ Nach fünf falschen Passwörtern oder Codes ist die Anmeldung für 15 Minuten ge
 
 Links liegt die Seitenleiste (Hauptnavigation) mit Projekte, Board, Chat, Docs, Einstellungen, Agenten, Rechner, Server (nur Admin), Sicherheit und Abmelden. Board, Chat, Docs und Einstellungen gehören zu einem Projekt und sind ausgegraut, solange du kein Projekt geöffnet hast. Die aktuelle Seite ist hervorgehoben.
 
+Auf dem Handy (unter 768 Pixel Breite) gibt es keine Seitenleiste. Stattdessen liegt unten eine Leiste mit Posteingang, Board, Chat und Mehr. Der Posteingang führt vorerst zur Projektliste. Board und Chat sind ausgegraut, solange du kein Projekt geöffnet hast. „Mehr“ öffnet ein Blatt mit Agenten, Rechner, Dokumentation, Projekteinstellungen, Sicherheit, Server (nur Admin), Abmelden und dem Token-Verbrauch. Mit Escape oder einem Tipp daneben schließt du das Blatt.
+
 Unten zeigt die Seitenleiste zwei Zeilen mit Balken: „5h-Fenster 42 %, neu ab 14:30“ und „Woche 63 %, neu ab Di 09:00“. Ab 80 % färben sich Text und Balken in der Warnfarbe. Ist ein Limit erreicht, steht dort „Limit erreicht, weiter ab …“ und die Warteschlange pausiert bis zum Reset (beim Wochenlimit genauso wie beim 5h-Limit). Die Werte kommen von den Agenten-Läufen; im Leerlauf fragt die App alle 15 Minuten selbst nach, falls das Claude-SDK das anbietet. Die Abfrage läuft über den lokalen Claude-Login des Rechners, nicht über den zentralen Token. Hat dieser Login kein Profilrecht, erscheint „Nutzung nicht abrufbar: Token ohne Profilrecht, `claude login` auf einem Rechner ausführen“; der Hinweis verschwindet, sobald Werte ankommen, und steht auch im Connector-Werkzeug `queue_state` (`usageNote`). Solange noch kein Wert bekannt ist, siehst du stattdessen die Zahl laufender und wartender Läufe bzw. die Update-Pause. Darunter steht der Serverstatus. Ist das Wochenbudget (siehe unten) erreicht, erscheint dort „Wochenbudget erreicht“. Ist das Tagesbudget eingeschaltet, kommt eine dritte Zeile „Tagesbudget 4,5 von 10 %“ dazu; ist es aufgebraucht, steht dort „Tagesbudget erreicht, weiter ab 00:00“. Mit dem Pfeil-Button oben klappst du die Leiste ein; dann bleiben nur die Symbole, der Name erscheint als Tooltip. Die Wahl bleibt im Browser gespeichert. Auf schmalen Fenstern (unter 768 Pixel) startet die Leiste eingeklappt und legt sich beim Ausklappen über den Inhalt. Mit Escape oder einem Klick daneben schließt du sie wieder.
 
 Die Kopfzeile enthält nur noch die Suche (Strg K), die Benachrichtigungen und den Theme-Wechsel.
+
+## Posteingang
+
+Der Posteingang ist auf dem Handy die Startseite und sammelt alles, was auf dich wartet. Oben wählst du über den Projektwechsler das Projekt. Die Karten sind in drei Abschnitte mit Anzahl gruppiert:
+
+- **Rückfragen:** Agenten warten auf deine Antwort. „Beantworten“ öffnet das Ticket, die Antwort schickst du dort.
+- **Freigaben:** Entwürfe, die auf deine Freigabe warten. Mit „Ansehen“ prüfst du sie, mit „Freigeben“ gibst du sie frei.
+- **Bereit zum Testen:** Tickets in der Testspalte, bereit für deine Prüfung.
+
+Beim Laden siehst du Platzhalter, ohne offene Punkte einen Leerzustand und bei einem Fehler eine Meldung mit Wiederholen. Spezifikation: F-45.
 
 ## Projekte
 
@@ -46,8 +58,10 @@ Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Syst
 - **Filter:** Oben rechts filterst du das Board nach Alle, Story oder Bug. Passt kein Ticket, steht dort ein Hinweis, mit „Alle“ siehst du wieder alles.
 - **Bug-Vorlage:** Hat ein Bug noch keine Beschreibung, füllt das Ticket sie mit den Abschnitten „Schritte zum Nachstellen“, „Erwartet“ und „Tatsächlich“. Eine vorhandene Beschreibung bleibt unverändert. Der Entwickler-Agent schreibt bei Bugs zuerst einen Test, der den Fehler zeigt, und behebt ihn dann.
 - **Verschieben:** Karte ziehen und ablegen. Die Karte bewegt sich sofort, der Server bestätigt im Hintergrund. Klappt das nicht, springt sie zurück und eine Meldung erklärt warum.
+- **Ticket am Handy:** Unter Desktop-Breite öffnet sich das Ticket als Vollbild. Der Pfeil „Zurück zum Board“ oben links schließt es. „Weiter nach <Spalte>“, „Verschieben nach …“ und „Antworten“ auf eine Rückfrage sind dort mindestens 44 Pixel hoch. Ab Desktop-Breite bleibt es das Seitenpanel. Bei reduzierter Bewegung erscheint das Ticket ohne Animation.
 - **Per Knopf verschieben:** Im geöffneten Ticket schiebt „Weiter nach <Spalte>“ das Ticket in die Spalte rechts davon (Tastatur: Alt+→). In der letzten Spalte fehlt der Knopf. Das Menü „Verschieben nach …“ bietet alle anderen Spalten an. Dasselbe steht auf der Karte im Rechtsklick-Menü und hinter den drei Punkten. Das Ticket landet oben in der Zielspalte, ein Agent startet wie beim Ziehen, wenn die Zielspalte einen hat. Im Menü wählst du mit Pfeil hoch/runter und Enter, Esc schließt es.
 - **Spalten:** Doppelklick auf den Spaltennamen zum Umbenennen. Leere Spalten lassen sich dabei auch löschen. „Spalte hinzufügen“ steht rechts neben der letzten Spalte.
+- **Handy:** Auf schmalen Bildschirmen zeigt das Board genau eine Spalte. Oben stehen Tabs mit Spaltenname und Anzahl (inklusive noch nicht geladener Tickets), die Leiste scrollt waagerecht und die aktive Spalte bleibt sichtbar. Du wechselst per Tipp auf einen Tab oder indem du nach links oder rechts wischst. Karten ziehst du dort nicht, verschiebe sie über den Knopf im geöffneten Ticket. Bei Reduced Motion entfällt die Wechsel-Animation.
 - **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.
 - **Archiv:** Tickets, die länger als N Tage (Standard 14) in „Fertig“ liegen, archiviert der Server automatisch (stündliche Prüfung). Sie verschwinden vom Board. Tickets mit laufendem Agenten bleiben vorerst liegen. Über „Archiv“ oben rechts durchsuchst du sie, der Filter „Alle inklusive archiviert“ sucht zusätzlich im Board. „Wiederherstellen“ legt das Ticket oben in „Fertig“ zurück, die Frist beginnt neu.
@@ -267,6 +281,8 @@ Im Projekt (Board-Kopfzeile, Link **Design**) zeigt Hivemind die Entwürfe aus d
 Oben rechts zwischen Dunkel, Hell und System umschalten. Die Wahl gilt pro Browser.
 
 ## Installieren (Handy)
+
+Auf dem Handy öffnet die App mit dem Posteingang (siehe oben). Von dort kommst du zu Board und Ticket.
 
 Hivemind lässt sich als App auf den Home-Bildschirm legen und startet dann im Vollbild. Öffne dazu die Adresse deines Servers im Browser und melde dich an.
 

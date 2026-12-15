@@ -44,6 +44,7 @@ F-41 Instant feel: TanStack Query cache, WS events patch cache, prefetch ticket 
 F-42 Motion: cards glide (layout anim), panel spring-in, comments/notifications fade-up, pulsing working dot, skeletons first load only.
 F-43 Cmd palette Ctrl+K, keyboard shortcuts, focus rings, AA contrast.
 F-44 Responsive; PWA (home screen, push). Later optional Expo app reusing shared packages.
+F-45 Inbox (Posteingang): start page on phones, grouped by "Rückfragen" (open agent questions, answer inline), "Freigaben" (designs awaiting approval: view/approve), "Bereit zum Testen" (tickets in test column). Project switcher in header; sections show counts; skeleton, empty and error states.
 
 ## Build & delivery
 

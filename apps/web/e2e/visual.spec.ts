@@ -27,6 +27,47 @@ test('Board', async ({ page }) => {
   await shot(page, 'board');
 });
 
+test.describe('Handy-Board (HIVE-100)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Board', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await expect(page.getByRole('tab', { name: /Bereit/ })).toBeVisible();
+    await expect(page.getByText('Login prüfen')).toBeVisible();
+    await shot(page, 'board-handy');
+  });
+
+  test('Board zweite Spalte', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('tab', { name: /In Arbeit/ }).click();
+    await expect(page.getByText('Board gestalten')).toBeVisible();
+    await shot(page, 'board-handy-spalte-2');
+  });
+
+  test('Skeleton', async ({ page }) => {
+    await mockApi(page, { signedIn: true, state: 'laden' });
+    await page.goto('/p/HIVE');
+    await expect(page.getByLabel('Board lädt')).toBeVisible();
+    await shot(page, 'board-handy-laden');
+  });
+
+  test('Leer', async ({ page }) => {
+    await mockApi(page, { signedIn: true, state: 'leer' });
+    await page.goto('/p/HIVE');
+    await expect(page.getByRole('tab', { name: /Bereit/ })).toBeVisible();
+    await shot(page, 'board-handy-leer');
+  });
+
+  test('Fehler', async ({ page }) => {
+    await mockApi(page, { signedIn: true, state: 'fehler' });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Interner Fehler')).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'board-handy-fehler');
+  });
+});
+
 test('Einstellungen', async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/settings');
@@ -39,6 +80,26 @@ test('Rechner', async ({ page }) => {
   await page.goto('/machines');
   await expect(page.getByRole('heading').first()).toBeVisible();
   await shot(page, 'machines');
+});
+
+test.describe('Handy', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('Navigation unten', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Board gestalten')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByText('Posteingang')).toBeVisible();
+    await shot(page, 'handy-navigation');
+  });
+
+  test('Mehr-Blatt', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Mehr' }).click();
+    await expect(page.getByRole('dialog', { name: 'Mehr' })).toBeVisible();
+    await shot(page, 'handy-mehr');
+  });
 });
 
 test('Ticket-Detail',async ({ page }) => {
