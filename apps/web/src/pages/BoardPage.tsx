@@ -690,7 +690,7 @@ export function BoardPage() {
               }}
             </MobileBoard>
           ) : (
-            <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
+            <div className="flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden p-4">
               {data.columns.map((c) => (
                 <BoardColumn key={c.id} board={view} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
               ))}
