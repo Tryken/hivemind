@@ -12,7 +12,8 @@ import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
 import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git, queuedGit } from '../git';
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
-import { prewarm, runAgentInstall, setupDeps, type SetupOptions } from '../deps-cache';
+import { runHousekeeping } from '../housekeeping';
+import { prewarm,runAgentInstall, setupDeps, type SetupOptions } from '../deps-cache';
 import { claudeExecutable } from '../claude-path';
 import { clearClaudeToken, setClaudeToken, withClaudeToken } from '../claude-token';
 import { readFile } from 'node:fs/promises';
@@ -582,5 +583,11 @@ void app.whenReady().then(() => {
   applyAutostart();
   setupUpdater();
   void warnOldInstall();
+  // HIVE-122: merged worktrees, old dependency caches and .hm-trash
+  void runHousekeeping(
+    Object.fromEntries(Object.entries(knownBases).filter(([r]) => knownRepos.includes(r))),
+    new Set(runner.activeTickets),
+    { log: (m) => console.warn(m) },
+  ).catch(() => undefined);
   if (state === 'unconfigured' && !process.argv.includes('--hidden')) openSettings();
 });
