@@ -94,6 +94,7 @@ describe('GithubCiService.status', () => {
             { id: 4, name: 'y', status: 'completed', conclusion: 'failure' },
             { id: 5, name: 'z', status: 'completed', conclusion: 'failure' },
             { id: 6, name: 'w', status: 'completed', conclusion: 'failure' },
+            { id: 7, name: 'v', conclusion: 'failure' },
           ],
         });
       }
@@ -103,9 +104,11 @@ describe('GithubCiService.status', () => {
       if (path.includes('/runs/3/')) return res(500);
       if (path.includes('/runs/4/')) return res(200, { jobs: [{ name: 'ok', conclusion: 'success' }] });
       if (path.includes('/runs/5/')) return res(200, { jobs: [{ name: 'build', conclusion: 'failure' }] });
+      if (path.includes('/runs/7/')) return res(200, { jobs: [{ name: 'j', conclusion: 'failure', steps: [{ conclusion: 'failure' }] }] });
       return res(200, null);
     });
     const out = await svc.status(dev, 'HIVE-12-x');
+    expect(out.runs[6]).toMatchObject({ status: '', failedStep: 'j' });
     expect(client.get.mock.calls[0]).toEqual(['/repos/o/r/actions/runs?branch=HIVE-12-x&per_page=10', TOKEN]);
     expect(out.runs[0]).toEqual({ name: 'CI', status: 'completed', conclusion: 'failure', at: '2026-01-01T00:00:00Z', url: 'u1', failedStep: 'test: Lint' });
     expect(out.runs[1]).toEqual({ name: '', status: 'in_progress', conclusion: null, at: null, url: null });
