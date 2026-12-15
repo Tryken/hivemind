@@ -26,4 +26,5 @@ Open issues:
 - Server has no Claude token (claudeTokenSet false): Orchestrator/Consultant run on the project machine.
 - e2e visual mock returns [] for /usage, so reference images show "undefined laufen" in the sidebar footer.
 - Remote URL of the local clone embeds a GitHub token; move it to a credential helper.
+- Follow-up (HIVE-139): GitHub token expiry (header github-authentication-token-expiration) not shown; server needs column + migration first.
 - App update to dev.51 stalled (temp download stuck at 227 KB, forced update_app returned 502); restarting the app from the tray fixed it. Cause unknown; a black window showed once on restart.
