@@ -82,6 +82,7 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+// HIVE-110: Seitenleiste (Desktop und eingeklappt)
 test.describe('Seitenleiste', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
