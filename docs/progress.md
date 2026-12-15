@@ -1,7 +1,7 @@
 # Progress (≤30 lines, overwrite each session)
 
 Milestone: M9 agent flow v2 done; mobile + UX package (HIVE-98..122) released; GitHub connection (HIVE-123) merged.
-Last session (2026-12-15): released v0.1.0-dev.48 to .51 (verified); v0.1.0-dev.52 tagged on 705e11f (CI green), not yet verified on server and app.
+Last session (2026-12-15): released v0.1.0-dev.48 to .52 (dev.52 = tag on 705e11f, verified on server and app, migration 0024 ran at server start).
 
 - dev.48-51: dependency-cache root cause (NTFS junctions, `removeAllModules` first); HIVE-121 phone header; HIVE-122 app-start cleanup; HIVE-134 phone project list.
 - dev.52 = HIVE-123, six sub-tickets merged: 135 schema + additive `0024_github_accounts.sql`, 136 accounts API + "Token prüfen", 137 project binding + repo list,
@@ -14,7 +14,7 @@ Last session (2026-12-15): released v0.1.0-dev.48 to .51 (verified); v0.1.0-dev.
   128, 132, 133 are unblocked now. HIVE-106 (Artifact spike) stays in "In Arbeit": needs Sven's claude.ai login.
 
 Next (Sven):
-1. After dev.52 is live: add a GitHub account (Server settings), pick account + repository (Project settings > GitHub), press "Token prüfen".
+1. dev.52 is live: add a GitHub account (Server settings), pick account + repository (Project settings > GitHub), press "Token prüfen".
 2. Move wanted tickets from "Freigabe" to "Neu" (UI) or "Bereit"; recommended: HIVE-130, 124, 125, 126.
 
 Notes:
