@@ -51,7 +51,7 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
   const doneColumnId = item.kind === 'testing' ? item.doneColumnId : null;
   // HIVE-132: a ticket waiting for a test with a red CI gets a hint (shared, cached project query)
   const ci = useProjectCi(item.kind === 'testing' ? item.projectKey : '');
-  const ciRed = item.kind === 'testing' && ci.data?.tickets[item.ticketKey]?.state === 'failure';
+  const ciRed = item.kind === 'testing' && ci.data?.tickets?.[item.ticketKey]?.state === 'failure';
   return (
     <li
       className={`flex min-h-[44px] flex-col gap-2 rounded-lg border bg-surface px-4 py-3 shadow-card ${wait ? 'border-wait' : 'border-line'}`}

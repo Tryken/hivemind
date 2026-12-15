@@ -338,7 +338,7 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
     await page.goto('/p/HIVE/t/HIVE-1');
-    await page.getByRole('tab', { name: 'Lauf' }).click();
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
   };
 
@@ -427,7 +427,8 @@ test.describe('Releases (HIVE-128)', () => {
       test('Fehler', async ({ page }) => {
         await mockApi(page, { signedIn: true, admin: true, state: 'fehler' });
         await page.goto('/releases');
-        await expect(page.getByRole('alert')).toBeVisible();
+        // Der App-QueryClient wiederholt fehlgeschlagene Abfragen, wie beim Board-Fehlertest oben
+        await expect(page.getByRole('alert')).toBeVisible({ timeout: 30_000 });
         await shot(page, `releases-fehler-${s.name}`);
       });
 
