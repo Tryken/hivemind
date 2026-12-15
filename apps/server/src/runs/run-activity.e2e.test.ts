@@ -183,6 +183,8 @@ describe('run activity', () => {
 
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { triggerColumn: 'Gibt es nicht' } } })).statusCode).toBe(400);
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { orchestrator: { triggerColumn: target } } })).statusCode).toBe(400);
+    // HIVE-143: null for the orchestrator is a no-op
+    expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { orchestrator: { triggerColumn: null, maxTurns: 33 } } })).statusCode).toBe(200);
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { consultant: { runLocation: 'server' } } })).statusCode).toBe(400);
     expect((await req('PATCH', '/projects/HM/agent-settings', { roles: { developer: { runLocation: 'server' } } })).statusCode).toBe(400);
     const loc = await req('PATCH', '/projects/HM/agent-settings', { roles: { consultant: { runLocation: 'local' } } });
