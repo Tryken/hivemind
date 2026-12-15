@@ -4,6 +4,7 @@ export * from './auth';
 export * from './board';
 export * from './design';
 export * from './docs';
+export * from './github';
 export * from './health';
 export * from './inbox';
 export * from './machines';

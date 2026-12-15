@@ -77,9 +77,26 @@ export const serverSettings = pgTable('server_settings', {
   dailyState: text('daily_state'),
 });
 
+/** HIVE-135: GitHub accounts; the token is AES-GCM encrypted (`encrypt`), only its last 4 chars are stored in clear */
+export const githubAccounts = pgTable('github_accounts', {
+  id: id(),
+  label: text('label').notNull(),
+  login: text('login').notNull(),
+  tokenEnc: text('token_enc').notNull(),
+  tokenTail: text('token_tail').notNull(),
+  /** unchecked | ok | failed */
+  checkStatus: text('check_status').notNull().default('unchecked'),
+  checkedAt: timestamp('checked_at', { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
 /** F-01, F-02 */
 export const projects = pgTable('projects', {
   id: id(),
+  /** HIVE-135: GitHub link; account removal nulls it */
+  githubAccountId: uuid('github_account_id').references(() => githubAccounts.id, { onDelete: 'set null' }),
+  githubRepo: text('github_repo'),
+  githubBaseBranch: text('github_base_branch'),
   key: text('key').notNull().unique(), // ticket prefix, e.g. COZY
   name: text('name').notNull(),
   machineId: uuid('machine_id').references(() => machines.id, { onDelete: 'set null' }),
