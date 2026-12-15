@@ -75,6 +75,7 @@ test('Einstellungen', async ({ page }) => {
   await shot(page, 'settings');
 });
 
+// Je Abschnitt ein Desktop- und ein Handy-Bild; die CI erzeugt die Linux-Referenzen.
 test.describe('Einstellungen Abschnitte (HIVE-111)', () => {
   for (const section of ['allgemein', 'agenten']) {
     test(`${section} Desktop`, async ({ page }) => {
