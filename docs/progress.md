@@ -1,22 +1,25 @@
 # Progress (≤30 lines, overwrite each session)
 
-Milestone: M9 agent flow v2 done; mobile + UX package (HIVE-98..120) merged, waiting for Sven's test.
-Last session (2026-12-15): released v0.1.0-dev.48 and v0.1.0-dev.49; server and Windows app update themselves.
+Milestone: M9 agent flow v2 done; mobile + UX package (HIVE-98..122) merged and released. Next: GitHub connection (HIVE-123).
+Last session (2026-12-15): released v0.1.0-dev.48, .49 and .50; server and Windows app update themselves (both on dev.50, upToDate).
 
-- Root cause of the broken dependency cache (25+ rebuilds, 18-min installs): `git worktree remove` followed NTFS junctions and emptied the shared cache after every merge. Fixed in dev.48 (`removeAllModules` before the remove, see decisions.md).
-- Merged and in "Bereit zum Testen": HIVE-100 (phone board), 102 (inbox umbrella), 104 (web push, node:crypto instead of web-push), 111 (settings sections), 112 (ticket detail), 114 (git lock), 119, 120. Done: 99, 101, 110, 115..118.
-- HIVE-104: the review did not read the 100 % coverage of `apps/server/src/push/` on its own; it only passed the global gates.
-- HIVE-111: no danger zone (archive/delete) because the server has no API for it; leave-guard does not catch sidebar/back navigation.
-- New bugs waiting for approval in "Freigabe": HIVE-121 (phone header overlaps), HIVE-122 (old caches, worktrees, .hm-trash).
+- dev.48: root cause of the broken dependency cache fixed (`git worktree remove` followed NTFS junctions and emptied the shared cache; `removeAllModules` runs first, see decisions.md).
+- dev.50: HIVE-121 (phone header: theme toggle as icons, search icon only, "Strg K" hidden below `sm`) and HIVE-122 (app start cleans merged worktrees, old dep caches, `.hm-trash`).
+- In "Bereit zum Testen": HIVE-121. HIVE-106 (Artifact spike) stays in "In Arbeit": needs Sven's claude.ai login, setup-token is not enough.
+- Caveats: HIVE-104 review did not read the 100 % coverage of `apps/server/src/push/` itself (only global gates). HIVE-111 has no danger zone (no server API); leave-guard misses sidebar/back navigation.
+- Ideas filed in "Freigabe" (no agent until Sven moves them; UI tickets via "Neu" so consultant routes them to the designer):
+  HIVE-123 GitHub connection (token, ci_status, run_workflow; unblocks 128, 132, 133), HIVE-124 wait reason + stall detection,
+  HIVE-125 acceptance checklist, HIVE-126 quick create + undo, HIVE-127 usage page, HIVE-128 releases page, HIVE-129 machine health,
+  HIVE-130 screenshot tolerance bug, HIVE-131 backlog, HIVE-132 CI display on board, HIVE-133 design/docs read from GitHub.
 
 Next (Sven):
-1. Test the phone flow: inbox, board with one column, ticket detail fullscreen, bottom bar, PWA install, push.
-2. Approve HIVE-121 and HIVE-122 (move to "Bereit").
-3. HIVE-106 spike (Artifact tool) needs a local test with claude.ai login; setup-token is not enough.
+1. Test HIVE-121 on the phone (390 px and 360 px), then move it to "Fertig".
+2. Move wanted tickets from "Freigabe" to "Neu" (UI) or "Bereit"; recommended start: HIVE-123, then 124, 125, 126.
 
 Notes:
-- Releases are manual (repo variable disables auto dev release): push tag vX.Y.Z-dev.N or run "Release"; the server then updates itself.
+- Releases are manual (repo variable disables auto dev release): push tag vX.Y.Z-dev.N or run "Release"; server and app update themselves within 15-25 min.
 - Never delete worktree or cache trees with PowerShell `Remove-Item -Recurse` (follows junctions); use node `fs.rm`, `cmd rmdir` or git.
+- Screenshot CI rewrites a reference only if more than 1 % of pixels differ (HIVE-130): delete stale reference images on the branch to force regeneration.
 
 Open issues:
 - Server has no Claude token (claudeTokenSet false): Orchestrator/Consultant run on the project machine.
