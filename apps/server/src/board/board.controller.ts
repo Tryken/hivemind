@@ -55,6 +55,12 @@ export class BoardController {
     return this.archive.restore(key);
   }
 
+  /** HIVE-116: open questions, permissions and review tickets of all projects */
+  @Get('inbox')
+  inbox() {
+    return this.board.inbox();
+  }
+
   @Get('projects')
   listProjects() {
     return this.board.listProjects();
