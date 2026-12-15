@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeybo
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Archive,
+  Bell,
   ChevronDown,
   Palette,
   Bot,
@@ -433,6 +434,7 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
             return it.admin ? <AdminOnly key={it.label}>{el}</AdminOnly> : <Fragment key={it.label}>{el}</Fragment>;
           })}
           <span className="px-2 pt-1 text-[12px] font-medium uppercase text-ink-muted">Konto</span>
+          {item('Benachrichtigungen', <Bell size={18} className="shrink-0" />, '/settings/notifications', at('/settings/notifications'))}
           {item('Sicherheit', <ShieldCheck size={18} className="shrink-0" />, '/settings/security', at('/settings/security'))}
           <button type="button" onClick={onLogout} className={`${itemClass(false, false)} h-12 w-full`}>
             <LogOut size={18} className="shrink-0" />
@@ -611,6 +613,7 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
           <span className="flex-1" />
           <GroupHeading id="konto" label="Konto" compact={compact} open={!closed.konto} onToggle={() => toggleGroup('konto')} />
           <div id="nav-gruppe-konto" hidden={!compact && !!closed.konto} className="flex flex-col gap-1">
+            <NavItem label="Benachrichtigungen" icon={<Bell size={16} className="shrink-0" />} collapsed={compact} to="/settings/notifications" active={at('/settings/notifications')} />
             <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
             <button
               type="button"

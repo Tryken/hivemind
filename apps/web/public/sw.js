@@ -48,4 +48,42 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-if (typeof module !== 'undefined') module.exports = { isCacheable, CACHE };
+/** Reads the push payload (JSON from the server); falls back to a generic message. Only same-origin paths are opened. */
+function parsePush(data) {
+  let p = {};
+  try {
+    p = data ? data.json() : {};
+  } catch {
+    p = {};
+  }
+  const url = typeof p.url === 'string' && p.url.startsWith('/') && !p.url.startsWith('//') ? p.url : '/';
+  return { title: p.title || 'Hivemind', body: p.body || '', url, tag: p.tag || 'hivemind' };
+}
+
+self.addEventListener('push', (event) => {
+  const m = parsePush(event.data);
+  event.waitUntil(
+    self.registration.showNotification(m.title, {
+      body: m.body,
+      tag: m.tag,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      data: { url: m.url },
+    }),
+  );
+});
+
+// Tap opens the ticket: focus an open window and navigate it, else open a new one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list[0];
+      if (open && 'focus' in open) return open.focus().then((c) => (c && 'navigate' in c ? c.navigate(url) : undefined));
+      return self.clients.openWindow(url);
+    }),
+  );
+});
+
+if (typeof module !== 'undefined') module.exports = { isCacheable, CACHE, parsePush };

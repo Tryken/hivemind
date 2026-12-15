@@ -10,6 +10,7 @@ import { RunsModule } from './runs/runs.module';
 import { UpdateModule } from './update/update.module';
 import { McpModule } from './mcp/mcp.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { PushModule } from './push/push.module';
 import { CONFIG, type AppConfig } from './config';
 import { DB, type Db } from './db/db';
 
@@ -39,6 +40,7 @@ export class AppModule {
         CoreModule.register(config, db),
         AuthModule,
         EventsModule,
+        PushModule,
         NotificationsModule,
         BoardModule,
         MachinesModule,

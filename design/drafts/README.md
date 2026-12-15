@@ -16,6 +16,7 @@ Export der Entwürfe vom 10.12.2026. Jede `*.dc.html` ist eine Seite (Artboard) 
 | Usage.dc.html | Token-Verbrauch |
 | Overlays.dc.html | Benachrichtigungen und Befehlspalette |
 | Login.dc.html | Anmeldung |
+| HIVE-104-push-einstellungen.dc.html | Push: Schalter pro Art, Erlaubnis-Dialog, Zustände |
 
 `canvas.json` beschreibt die Anordnung auf der Zeichenfläche. `{{theme}}` in den Dateien ist `light` oder `dark`. `support.js` gehört zur Design-Umgebung und fehlt hier; zum Rendern (z. B. für Screenshot-Referenzen mit Playwright) `{{theme}}` ersetzen und die Seite ohne `support.js` laden.
 

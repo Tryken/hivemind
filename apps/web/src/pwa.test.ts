@@ -31,6 +31,25 @@ describe('manifest', () => {
   });
 });
 
+describe('service worker push payload', () => {
+  const mod = { exports: {} as { parsePush: (d: unknown) => { title: string; body: string; url: string; tag: string } } };
+  new Function('module', 'self', pub('sw.js'))(mod, { addEventListener: () => undefined });
+  const data = (v: unknown) => ({ json: () => v });
+
+  it('liest Titel, Text und Ticket-Adresse', () => {
+    const m = mod.exports.parsePush(data({ title: 'Neue Rückfrage', body: 'x', url: '/p/HIVE/t/HIVE-1', tag: 'q' }));
+    expect(m).toEqual({ title: 'Neue Rückfrage', body: 'x', url: '/p/HIVE/t/HIVE-1', tag: 'q' });
+  });
+
+  it('öffnet nur Pfade der eigenen App und fällt bei Fehlern zurück', () => {
+    expect(mod.exports.parsePush(data({ url: 'https://evil.test' })).url).toBe('/');
+    expect(mod.exports.parsePush(data({ url: '//evil.test' })).url).toBe('/');
+    const bad = { json: () => { throw new Error('kaputt'); } };
+    expect(mod.exports.parsePush(bad)).toEqual({ title: 'Hivemind', body: '', url: '/', tag: 'hivemind' });
+    expect(mod.exports.parsePush(undefined).title).toBe('Hivemind');
+  });
+});
+
 describe('service worker fetch filter', () => {
   const mod = { exports: {} as { isCacheable: (r: unknown, o: string) => boolean } };
   new Function('module', 'self', pub('sw.js'))(mod, { addEventListener: () => undefined });
