@@ -338,7 +338,7 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
     await page.goto('/p/HIVE/t/HIVE-1');
-    await page.getByRole('tab', { name: 'Lauf' }).click();
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
   };
 
@@ -384,6 +384,70 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await expect(page.getByText('Tokens ergänzen')).toBeVisible();
     await shot(page, 'ci-posteingang');
   });
+});
+
+// HIVE-128: Releases-Seite, Desktop und Handy
+test.describe('Releases (HIVE-128)', () => {
+  const sizes = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const s of sizes) {
+    test.describe(s.name, () => {
+      test.use({ viewport: s.viewport });
+
+      test('Liste', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true });
+        await page.goto('/releases');
+        await expect(page.getByText('v0.1.0-dev.6')).toBeVisible();
+        await shot(page, `releases-liste-${s.name}`);
+      });
+
+      test('Blockiert und laufend', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true, releases: 'laeuft' });
+        await page.goto('/releases');
+        await expect(page.getByRole('region', { name: 'Release-Status' })).toBeVisible();
+        await shot(page, `releases-laeuft-${s.name}`);
+      });
+
+      test('CI rot', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true, releases: 'blockiert' });
+        await page.goto('/releases');
+        await expect(page.getByText('CI auf dev ist rot: Typecheck')).toBeVisible();
+        await shot(page, `releases-blockiert-${s.name}`);
+      });
+
+      test('Leer', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true, state: 'leer' });
+        await page.goto('/releases');
+        await expect(page.getByText('Noch kein Release')).toBeVisible();
+        await shot(page, `releases-leer-${s.name}`);
+      });
+
+      test('Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true, state: 'fehler' });
+        await page.goto('/releases');
+        // Der App-QueryClient wiederholt fehlgeschlagene Abfragen, wie beim Board-Fehlertest oben
+        await expect(page.getByRole('alert')).toBeVisible({ timeout: 30_000 });
+        await shot(page, `releases-fehler-${s.name}`);
+      });
+
+      test('Skeleton', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true, state: 'laden' });
+        await page.goto('/releases');
+        await expect(page.locator('[aria-busy="true"]')).toBeVisible();
+        await shot(page, `releases-skeleton-${s.name}`);
+      });
+
+      test('Bestätigung', async ({ page }) => {
+        await mockApi(page, { signedIn: true, admin: true });
+        await page.goto('/releases');
+        await page.getByRole('button', { name: 'Dev-Release erstellen' }).click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await shot(page, `releases-bestaetigung-${s.name}`);
+      });
+    });
+  }
 });
 
 test('Ticket-Detail',async ({ page }) => {
