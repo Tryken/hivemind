@@ -187,6 +187,31 @@ describe('ProjectSettingsPage', () => {
     expect(await screen.findByLabelText('Tagesbudget (Tokens)')).toBeTruthy();
   });
 
+  it('warns about a budget of 0', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/budget', SECTION_ROUTE);
+    fireEvent.change(await screen.findByLabelText('Tagesbudget (Tokens)'), { target: { value: '0' } });
+    expect(await screen.findByText(/Ein Budget von 0/)).toBeTruthy();
+  });
+
+  it('closes the leave dialog with Escape and saves before switching', async () => {
+    const calls = mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
+      'PATCH /projects/CBS': (b) => ({ ...board().project, ...(b as object) }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/allgemein', SECTION_ROUTE);
+    fireEvent.change(await screen.findByLabelText('Projektname'), { target: { value: 'Neu' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Budget' }));
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Budget' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Speichern und wechseln' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(await screen.findByLabelText('Tagesbudget (Tokens)')).toBeTruthy();
+  });
+
   it('keeps the server option disabled without a token', async () => {
     mockApi({
       'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
