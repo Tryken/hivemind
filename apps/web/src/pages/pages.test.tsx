@@ -486,6 +486,19 @@ describe('App routing and auth', () => {
       expect(await screen.findByText('1 laufen, 2 wartend')).toBeTruthy();
     });
 
+    it('shows the project list at /projekte on a phone instead of redirecting to the inbox (HIVE-134)', async () => {
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        matches: /max-width:\s*767px/.test(q),
+        media: q,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      signedIn();
+      renderAt(<App />, '/projekte');
+      expect(await screen.findByText('Noch keine Projekte')).toBeTruthy();
+      expect(screen.queryByRole('heading', { name: 'Posteingang' })).toBeNull();
+    });
+
     it('marks the current project route and collapses with aria-expanded', async () => {
       localStorage.removeItem('hivemind.sidebarCollapsed');
       signedIn();

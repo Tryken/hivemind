@@ -40,6 +40,28 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('button', { name: /Seitenleiste/ })).toBeNull();
   });
 
+  it('leads to the project list from the phone bar without a project (HIVE-134)', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/posteingang');
+    // "/" redirects to the inbox on phones, so every project entry must target /projekte
+    expect(screen.getByRole('link', { name: 'Posteingang' }).getAttribute('href')).toBe('/posteingang');
+    expect(screen.getByRole('link', { name: 'Posteingang' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/projekte');
+    expect(screen.getByRole('link', { name: 'Chat' }).getAttribute('href')).toBe('/projekte');
+    fireEvent.click(screen.getByRole('button', { name: 'Mehr' }));
+    expect(screen.getByRole('link', { name: 'Projekte' }).getAttribute('href')).toBe('/projekte');
+  });
+
+  it('keeps Board and Chat on the project inside a project (HIVE-134)', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/p/HIVE/chat', '/p/:projectKey/chat');
+    expect(screen.getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/p/HIVE');
+    expect(screen.getByRole('link', { name: 'Chat' }).getAttribute('href')).toBe('/p/HIVE/chat');
+    expect(screen.getByRole('link', { name: 'Chat' }).getAttribute('aria-current')).toBe('page');
+  });
+
   it('shows the sidebar at 768 px and no bottom bar', async () => {
     stubWidth(768);
     api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
