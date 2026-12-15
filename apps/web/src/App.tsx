@@ -40,7 +40,7 @@ function Shell() {
   };
 
   return (
-    <div className="flex h-screen">
+    <div className="flex h-screen flex-col-reverse md:flex-row">
       <Sidebar onLogout={() => void logout()} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-line px-4 py-2">
