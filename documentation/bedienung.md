@@ -14,6 +14,16 @@ Unten zeigt die Seitenleiste zwei Zeilen mit Balken: „5h-Fenster 42 %, neu ab 
 
 Die Kopfzeile enthält nur noch die Suche (Strg K), die Benachrichtigungen und den Theme-Wechsel.
 
+## Posteingang
+
+Der Posteingang ist auf dem Handy die Startseite und sammelt alles, was auf dich wartet. Oben wählst du über den Projektwechsler das Projekt. Die Karten sind in drei Abschnitte mit Anzahl gruppiert:
+
+- **Rückfragen:** Agenten warten auf deine Antwort. „Beantworten“ öffnet das Ticket, die Antwort schickst du dort.
+- **Freigaben:** Entwürfe, die auf deine Freigabe warten. Mit „Ansehen“ prüfst du sie, mit „Freigeben“ gibst du sie frei.
+- **Bereit zum Testen:** Tickets in der Testspalte, bereit für deine Prüfung.
+
+Beim Laden siehst du Platzhalter, ohne offene Punkte einen Leerzustand und bei einem Fehler eine Meldung mit Wiederholen. Spezifikation: F-45.
+
 ## Projekte
 
 Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schritte, mit **Zurück** kommst du ohne Datenverlust zu früheren Schritten:
@@ -258,6 +268,8 @@ Im Projekt (Board-Kopfzeile, Link **Design**) zeigt Hivemind die Entwürfe aus d
 Oben rechts zwischen Dunkel, Hell und System umschalten. Die Wahl gilt pro Browser.
 
 ## Installieren (Handy)
+
+Auf dem Handy öffnet die App mit dem Posteingang (siehe oben). Von dort kommst du zu Board und Ticket.
 
 Hivemind lässt sich als App auf den Home-Bildschirm legen und startet dann im Vollbild. Öffne dazu die Adresse deines Servers im Browser und melde dich an.
 
