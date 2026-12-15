@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wartegrund und Stillstand (HIVE-124)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.board{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+/* Wartezeile: ein Satz, Symbol + Text, bricht um statt zu überlaufen */
+.why{display:flex;align-items:flex-start;gap:var(--space-2);font-size:12px;color:var(--ink-muted);min-width:0}
+.why svg{flex:none;width:14px;height:14px;margin-top:1px}
+.why span{min-width:0;overflow-wrap:anywhere}
+.why a{color:var(--accent-text);font-family:var(--font-mono);text-decoration:none}
+.why.wait{color:var(--wait)}
+.why.stuck{color:var(--error)}
+.why.stuck span{font-weight:600}
+.card.stuck{border-color:var(--error)}
+/* Detail-Abschnitt */
+.panel{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.reason{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface-raised)}
+.reason.wait{background:var(--wait-soft);border-color:var(--wait)}
+.reason.stuck{background:var(--error-soft);border-color:var(--error)}
+.reason.info{background:var(--run-soft);border-color:var(--run)}
+.rh{display:flex;gap:var(--space-2);align-items:flex-start;min-width:0}
+.rh svg{flex:none;width:18px;height:18px;margin-top:1px}
+.rh b{font-size:14px;display:block}
+.rh small{display:block;font-size:12px;color:var(--ink-muted);margin-top:2px;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.h{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:var(--space-2) 0 0}
+.line{height:1px;background:var(--line)}
+.type{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted);width:360px;padding:var(--space-4);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--surface)}
+.type code{font-family:var(--font-mono);color:var(--ink)}
+/* Posteingang */
+.inbox{display:flex;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);align-items:flex-start;min-width:0}
+.inbox .dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:var(--radius-pill);background:var(--error)}
+.inbox>div{min-width:0;flex-grow:1;display:flex;flex-direction:column;gap:var(--space-1)}
+.inbox small{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.inbox .btn{min-height:44px}
+/* Zustände */
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}.why *,.reason *{transition:none}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px dashed var(--line);border-radius:var(--radius-lg);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.state.err{border-style:solid;border-color:var(--error);background:var(--error-soft)}
+.state.err b{color:var(--error)}
+</style>
+</head>
+<body>
+<!-- HIVE-124: Wartegrund (ein Satz, ein Typ, optional Zeit oder Ticket) und Stillstand. Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf (Text bricht um). Symbole: Schloss = wartet auf Ticket, Uhr = Zeit/Limit, Rechner = offline, Warnung = hängt. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-pc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v5M12 18v.01"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Karte: Zeile unter dem Titel je Wartegrund</p>
+    <div class="board">
+      <div class="card"><span class="key">HIVE-121</span><span class="title">Rechnungs-Export als CSV</span>
+        <div class="why wait"><svg><use href="#i-lock"/></svg><span>wartet auf <a href="#">HIVE-12</a></span></div></div>
+      <div class="card"><span class="key">HIVE-122</span><span class="title">Suche im Board</span>
+        <div class="why"><svg><use href="#i-pc"/></svg><span>Rechner „Büro-PC“ offline</span></div></div>
+      <div class="card"><span class="key">HIVE-123</span><span class="title">Tooltip-Fokus korrigieren</span>
+        <div class="why"><svg><use href="#i-clock"/></svg><span>5h-Limit bis 17:30</span></div></div>
+      <div class="card"><span class="key">HIVE-125</span><span class="title">Passwort-Regeln anzeigen</span>
+        <div class="why"><svg><use href="#i-clock"/></svg><span>Tagesbudget erreicht, morgen 08:00</span></div></div>
+      <div class="card"><span class="key">HIVE-126</span><span class="title">Dark-Mode für Diagramme</span>
+        <div class="why"><svg><use href="#i-list"/></svg><span>Warteschlange, Platz 3</span></div></div>
+      <div class="card"><span class="key">HIVE-127</span><span class="title">Onboarding-Text kürzen</span>
+        <div class="why"><svg><use href="#i-warn"/></svg><span>Spalte hat keinen Agenten</span></div></div>
+      <div class="card"><span class="key">HIVE-128</span><span class="title">Rückgabe nach Review</span>
+        <div class="why wait"><svg><use href="#i-clock"/></svg><span>Entwickler hat abgegeben, Rückgabe nach Review offen</span></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Stillstand „hängt“ (Karte, > 15 Min ohne Lauf)</p>
+    <div class="board">
+      <div class="card stuck"><span class="key">HIVE-121</span><span class="title">Rechnungs-Export als CSV</span>
+        <div class="why stuck"><svg><use href="#i-warn"/></svg><span>hängt seit 42 Min, kein Lauf</span></div></div>
+      <p class="cap" style="margin:0">Posteingang</p>
+      <div class="inbox"><span class="dot"></span><div><b style="font-size:14px">HIVE-121 hängt</b><small>In Arbeit, seit 42 Min ohne Lauf</small></div><button class="btn pri">Neu starten</button></div>
+      <p class="cap" style="margin:0">Posteingang, 360 px mit langem Titel</p>
+      <div class="inbox" style="flex-wrap:wrap"><span class="dot"></span><div style="flex-basis:12ch"><b style="font-size:14px">HIVE-1042 hängt</b><small>Spalte Review, seit 1 Std 12 Min ohne Lauf: Sehr langer Ticketname, der umbrechen muss</small></div><button class="btn pri" style="width:100%">Neu starten</button></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Detail: Abschnitt oben mit Grund und Knopf</p>
+    <div class="panel">
+      <div class="reason wait"><div class="rh"><svg><use href="#i-lock"/></svg><div><b>Wartet auf HIVE-12</b><small>Abhängigkeit ist noch in „In Arbeit“.</small></div></div>
+        <div class="acts"><button class="btn">Trotzdem starten</button><button class="btn">HIVE-12 öffnen</button></div></div>
+      <div class="reason"><div class="rh"><svg><use href="#i-warn"/></svg><div><b>Spalte hat keinen Agenten</b><small>Für „Review“ ist kein Agent eingestellt.</small></div></div>
+        <div class="acts"><button class="btn pri">Agent starten</button></div></div>
+      <div class="reason info"><div class="rh"><svg><use href="#i-pc"/></svg><div><b>Rechner offline</b><small>„Büro-PC“ zuletzt gesehen vor 20 Min.</small></div></div>
+        <div class="acts"><button class="btn">Rechner ansehen</button></div></div>
+      <div class="reason"><div class="rh"><svg><use href="#i-clock"/></svg><div><b>5h-Limit bis 17:30</b><small>Danach startet der Agent automatisch. Warteschlange, Platz 3.</small></div></div></div>
+      <div class="reason stuck"><div class="rh"><svg><use href="#i-warn"/></svg><div><b>Hängt seit 42 Min</b><small>Kein Lauf, obwohl das Ticket in „In Arbeit“ liegt.</small></div></div>
+        <div class="acts"><button class="btn pri">Neu starten</button></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Zustände (Karte und Detail)</p>
+    <div class="board" aria-busy="true">
+      <p class="cap" style="margin:0">Laden (Skeleton, Zeile hält ihren Platz)</p>
+      <div class="card"><span class="key">HIVE-130</span><span class="title">Beispiel</span><div class="sk" style="width:55%;height:14px"></div></div>
+      <div class="panel" style="padding:0;border:0"><div class="reason"><div class="sk" style="width:50%;height:16px"></div><div class="sk" style="width:80%;height:12px"></div><div class="sk" style="width:40%;height:44px"></div></div></div>
+      <p class="cap" style="margin:0">Leer: kein Wartegrund, Zeile und Abschnitt entfallen</p>
+      <div class="card"><span class="key">HIVE-131</span><span class="title">Läuft gerade</span></div>
+      <div class="state"><b>Nichts blockiert dieses Ticket</b><span>Ein Agent arbeitet oder das Ticket ist bereit.</span></div>
+      <p class="cap" style="margin:0">Fehler</p>
+      <div class="state err" role="alert"><b>Wartegrund nicht verfügbar</b><span>Der Server konnte ihn nicht bestimmen.</span><button class="btn">Erneut laden</button></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · Typen (Server, packages/shared)</p>
+    <div class="type">
+      <code>dependency</code><span>wartet auf Ticket (verlinkt)</span>
+      <code>machine_offline</code><span>Rechner offline</span>
+      <code>limit_5h</code><span>5h-Limit bis Zeitpunkt</span>
+      <code>budget_daily</code><span>Tagesbudget erreicht</span>
+      <code>queued</code><span>Warteschlange, Platz n</span>
+      <code>no_agent</code><span>Spalte ohne Agent</span>
+      <code>handoff_pending</code><span>Rückgabe nach Review offen</span>
+      <code>stuck</code><span>hängt, ab 15 Min ohne Lauf (Knopf „Neu starten“)</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
