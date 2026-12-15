@@ -82,7 +82,40 @@ export async function mockApi(page: Page, opts: MockOptions) {
         roles: { orchestrator: r(null, 'server'), consultant: r('Neu'), developer: r('Bereit'), reviewer: r('Review'), designer: r('Design') },
       });
     }
+    if (path === '/inbox') {
+      const at = '2026-01-01T00:00:00.000Z';
+      return json({
+        items:
+          opts.state === 'leer'
+            ? []
+            : [
+                { kind: 'question', ticketKey: 'HIVE-1', projectKey: 'HIVE', title: 'Login prüfen', createdAt: at, commentId: 'c1' },
+                { kind: 'approval', ticketKey: 'HIVE-2', projectKey: 'HIVE', title: 'Board gestalten', createdAt: at, columnId: 'c2', columnName: 'Freigabe' },
+                { kind: 'testing', ticketKey: 'HIVE-3', projectKey: 'HIVE', title: 'Tokens ergänzen', createdAt: at, columnId: 'c3', columnName: 'Bereit zum Testen', doneColumnId: 'c4' },
+              ],
+      });
+    }
     if (path === '/settings') return json({ archiveAfterDays: 14 });
+    if (path === '/tickets/HIVE-1' && route.request().method() === 'GET' && route.request().headers()['referer']?.includes('/posteingang'))
+      return json({
+        ticket: tickets[0],
+        comments: [
+          {
+            id: 'c1',
+            ticketId: '1',
+            authorRole: 'consultant',
+            authorName: 'Consultant',
+            body: 'Frage',
+            question: { title: 'Login prüfen', returnColumnId: 'c1', questions: [{ id: 'a', type: 'text', label: 'Antwort?' }] },
+            answers: null,
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        attachments: [],
+        children: [],
+        parentKey: null,
+      });
+    if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);
   });

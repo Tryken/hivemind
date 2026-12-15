@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIVE-110: Seitenleiste Gruppen</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);font-size:14px}
+.wrap{padding:var(--space-8);display:flex;flex-direction:column;gap:var(--space-8)}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;margin:0 0 var(--space-2);color:var(--ink-muted);font-weight:600}
+p.note{margin:var(--space-2) 0 0;color:var(--ink-muted);font-size:12px;max-width:340px;line-height:1.5}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:flex-start}
+.board{display:flex;height:640px;border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;background:var(--bg)}
+.main{flex:1;min-width:200px;padding:var(--space-4);color:var(--ink-faint)}
+/* sidebar */
+.nav{width:256px;height:100%;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2);background:var(--surface);border-right:1px solid var(--line);overflow:visible;position:relative}
+.nav.col{width:56px;align-items:stretch}
+.top{display:flex;align-items:center;justify-content:space-between;padding:var(--space-1) var(--space-1) var(--space-2)}
+.col .top{flex-direction:column;gap:var(--space-2)}
+.brand{display:flex;align-items:center;gap:var(--space-2);font-weight:600}
+.logo{width:22px;height:22px;border-radius:var(--radius-sm);background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:12px}
+.tog{width:30px;height:30px;border-radius:var(--radius-md);border:0;background:none;color:var(--ink-muted);display:grid;place-items:center;font:inherit}
+.tog:hover{background:var(--surface-hover);color:var(--ink)}
+.grp{display:flex;flex-direction:column;gap:2px;margin-top:var(--space-2)}
+.gh{display:flex;align-items:center;gap:var(--space-1);width:100%;border:0;background:none;font:inherit;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-faint);padding:var(--space-1) var(--space-2);cursor:pointer;border-radius:var(--radius-sm);text-align:left}
+.gh:hover{color:var(--ink)}
+.gh .key{font-family:var(--font-mono);text-transform:none;letter-spacing:0;color:var(--accent-text);background:var(--accent-soft);border-radius:var(--radius-sm);padding:0 6px}
+.gh .sp{flex:1}
+.col .gh{display:none}
+.col .grp+.grp{border-top:1px solid var(--line);padding-top:var(--space-2)}
+.it{display:flex;align-items:center;gap:var(--space-2);height:32px;padding:0 var(--space-2);border-radius:var(--radius-md);color:var(--ink-muted);text-decoration:none;font-size:14px;position:relative}
+.it:hover{background:var(--surface-hover);color:var(--ink)}
+.it.act{background:var(--surface-hover);color:var(--ink);font-weight:500}
+.it.act::before{content:"";position:absolute;left:-8px;top:6px;bottom:6px;width:3px;border-radius:var(--radius-pill);background:var(--accent)}
+.it.focus{outline:2px solid var(--focus-ring);outline-offset:1px}
+.it.dis{opacity:.5}
+.it .ic{width:16px;text-align:center;flex:none}
+.it .lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .ch{font-size:11px;color:var(--ink-faint)}
+.col .it{justify-content:center;padding:0}
+.col .it .lb,.col .it .ch{display:none}
+.sub{display:flex;flex-direction:column;gap:2px;margin-left:var(--space-5);padding-left:var(--space-2);border-left:1px solid var(--line)}
+.sub .it{height:28px;font-size:13px}
+.sub .it.act::before{left:-9px;top:5px;bottom:5px}
+.badge{font-size:11px;border-radius:var(--radius-pill);padding:0 6px;background:var(--wait-soft);color:var(--wait)}
+.spacer{flex:1}
+.acct{display:flex;align-items:center;gap:var(--space-2);height:40px;padding:0 var(--space-2);border:0;border-top:1px solid var(--line);background:none;font:inherit;color:var(--ink);border-radius:var(--radius-md);width:100%;margin-top:var(--space-2);text-align:left}
+.acct:hover{background:var(--surface-hover)}
+.av{width:24px;height:24px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-text);display:grid;place-items:center;font-size:11px;font-weight:600;flex:none}
+.dot{width:8px;height:8px;border-radius:var(--radius-pill);background:var(--done);flex:none}
+.dot.err{background:var(--error)}
+.col .acct{justify-content:center;padding:0;position:relative}
+.col .acct .nm,.col .acct .ch{display:none}
+.col .acct .dot{position:absolute;right:10px;bottom:6px;border:2px solid var(--surface);width:12px;height:12px}
+.menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:56px;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);padding:var(--space-2);display:flex;flex-direction:column;gap:2px;z-index:2}
+.col .menu{left:calc(100% + 8px);right:auto;width:260px;bottom:8px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:var(--space-1) 0;width:100%}
+.mt{font-size:12px;color:var(--ink-muted);display:flex;flex-direction:column;gap:4px;padding:var(--space-1) var(--space-2)}
+.mt b{color:var(--ink);font-weight:500}
+.bar{height:4px;border-radius:var(--radius-pill);background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar.w i{background:var(--wait)}
+.tip{position:absolute;left:calc(100% + 8px);background:var(--ink);color:var(--bg);font-size:12px;padding:4px 8px;border-radius:var(--radius-md);white-space:nowrap;z-index:3;box-shadow:var(--shadow-pop)}
+.sk{height:12px;border-radius:var(--radius-sm);background:var(--line)}
+.skrow{display:flex;align-items:center;gap:var(--space-2);height:32px;padding:0 var(--space-2)}
+.skrow .sq{width:16px;height:16px;border-radius:var(--radius-sm);background:var(--line)}
+@media (prefers-reduced-motion:no-preference){.sk,.sq{animation:p 1.4s ease-in-out infinite}@keyframes p{50%{opacity:.5}}}
+.msg{margin:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);font-size:12px;line-height:1.4}
+.msg.e{background:var(--error-soft);color:var(--error)}
+.msg.n{background:var(--surface-sunken);color:var(--ink-muted)}
+.btn{margin-top:var(--space-2);height:28px;border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:12px;padding:0 var(--space-3)}
+/* header */
+.hdr{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);width:760px;max-width:100%;flex-wrap:wrap}
+.hdr .t{font-weight:600;font-size:16px}
+.chip{border:1px solid var(--line);border-radius:var(--radius-pill);padding:2px 10px;font-size:12px;color:var(--ink-muted)}
+.hdr .sp{flex:1}
+.hb{height:30px;border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);padding:0 var(--space-3);font:inherit;font-size:13px;color:var(--ink)}
+.old .lnk{color:var(--ink-muted);font-size:13px;text-decoration:line-through;text-decoration-color:var(--error)}
+/* mobile */
+.phone{width:390px;height:560px;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--bg);position:relative;overflow:hidden}
+.sheet{position:absolute;left:0;right:0;bottom:64px;max-height:430px;background:var(--surface);border-top:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0;box-shadow:var(--shadow-panel);padding:var(--space-3);display:flex;flex-direction:column;gap:2px;overflow:hidden}
+.sheet .it{height:40px}
+.sheet .gh{cursor:default}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:64px;border-top:1px solid var(--line);background:var(--surface);display:flex}
+.tabs span{flex:1;display:grid;place-items:center;font-size:12px;color:var(--ink-muted)}
+.tabs .on{color:var(--accent)}
+.legend{max-width:900px;font-size:13px;line-height:1.6;color:var(--ink-muted)}
+.legend b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div>
+  <h1>HIVE-110: Seitenleiste in Gruppen</h1>
+  <p class="legend">Drei Gruppen mit Überschrift (<b>Projekt</b>, <b>Arbeitsplatz</b>, Konto-Menü unten). Aufklappbare Unterpunkte bei Docs und Einstellungen. Eine Struktur für Desktop und Handy („Mehr“-Blatt) aus einer gemeinsamen Datenliste. Icons: lucide, 16 px, wie bisher.</p>
+</div>
+
+<!-- A: Desktop ausgeklappt -->
+<div class="row">
+<div>
+<h2>A · Desktop ausgeklappt (Docs aufgeklappt, Fokus auf „Chat“)</h2>
+<div class="board"><nav class="nav" aria-label="Hauptnavigation">
+  <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span><button class="tog" aria-label="Seitenleiste einklappen">«</button></div>
+  <div class="grp">
+    <button class="gh" aria-expanded="true">Projekt <span class="key">HIVE</span><span class="sp"></span>⌄</button>
+    <a class="it act"><span class="ic">▦</span><span class="lb">Board</span></a>
+    <a class="it focus"><span class="ic">✉</span><span class="lb">Chat</span></a>
+    <a class="it"><span class="ic">▤</span><span class="lb">Docs</span><span class="ch">⌄</span></a>
+    <div class="sub">
+      <a class="it"><span class="lb">Inhalt</span></a>
+      <a class="it"><span class="lb">Entscheidungen</span></a>
+      <a class="it"><span class="lb">Spezifikation</span></a>
+    </div>
+    <a class="it"><span class="ic">✎</span><span class="lb">Design</span></a>
+    <a class="it"><span class="ic">▣</span><span class="lb">Archiv</span></a>
+    <a class="it"><span class="ic">⚙</span><span class="lb">Einstellungen</span><span class="ch">›</span></a>
+  </div>
+  <div class="grp">
+    <button class="gh" aria-expanded="true">Arbeitsplatz<span class="sp"></span>⌄</button>
+    <a class="it"><span class="ic">▥</span><span class="lb">Projekte</span></a>
+    <a class="it"><span class="ic">☺</span><span class="lb">Agenten</span></a>
+    <a class="it"><span class="ic">▭</span><span class="lb">Rechner</span></a>
+    <a class="it"><span class="ic">≣</span><span class="lb">Server</span></a>
+  </div>
+  <span class="spacer"></span>
+  <button class="acct" aria-haspopup="menu" aria-expanded="false"><span class="av">SC</span><span class="nm" style="flex:1">Sven Ciesla</span><span class="dot"></span><span class="ch">⌃</span></button>
+</nav><div class="main">Seiteninhalt</div></div>
+<p class="note">Gruppenüberschrift ist ein Knopf (auf-/zuklappen, Zustand gemerkt). Aktiv: Hintergrund plus 3-px-Akzentbalken links. Der Unterpunkt „Einstellungen ›“ klappt erst auf, wenn die Seite in Abschnitte gegliedert ist (Ticket „Projekteinstellungen in Abschnitte gliedern“); bis dahin ein einfacher Link. „Server“ nur für Admins. Der Punkt am Konto zeigt den Serverstatus.</p>
+</div>
+
+<!-- B: Konto-Menü offen -->
+<div>
+<h2>B · Konto-Menü offen</h2>
+<div class="board"><nav class="nav" aria-label="Hauptnavigation">
+  <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span><button class="tog">«</button></div>
+  <div class="grp"><button class="gh">Projekt <span class="key">HIVE</span></button>
+    <a class="it act"><span class="ic">▦</span><span class="lb">Board</span></a>
+    <a class="it"><span class="ic">✉</span><span class="lb">Chat</span></a>
+    <a class="it"><span class="ic">▤</span><span class="lb">Docs</span><span class="ch">›</span></a></div>
+  <span class="spacer"></span>
+  <div class="menu" role="menu">
+    <a class="it" role="menuitem"><span class="ic">⛨</span><span class="lb">Sicherheit</span></a>
+    <hr>
+    <div class="mt"><b>5h-Fenster 42 %, neu ab 14:30</b><span class="bar"><i style="width:42%"></i></span>
+      <b style="margin-top:4px">Woche 83 %</b><span class="bar w"><i style="width:83%"></i></span></div>
+    <div class="mt" style="flex-direction:row;align-items:center;gap:8px"><span class="dot"></span><span>Server verbunden · v1.4.0</span></div>
+    <hr>
+    <a class="it focus" role="menuitem"><span class="ic">⏻</span><span class="lb">Abmelden</span></a>
+  </div>
+  <button class="acct" aria-haspopup="menu" aria-expanded="true"><span class="av">SC</span><span class="nm" style="flex:1">Sven Ciesla</span><span class="dot"></span><span class="ch">⌃</span></button>
+</nav><div class="main"></div></div>
+<p class="note">Menü öffnet nach oben, Esc schließt und gibt den Fokus zurück. Token- und Serverstatus bleiben wie bisher mit Text und Balken, nur im Menü statt dauerhaft in der Leiste. Pfeil auf/ab wechselt zwischen Einträgen.</p>
+</div>
+</div>
+
+<!-- C: eingeklappt -->
+<div class="row">
+<div>
+<h2>C · Eingeklappt mit Tooltip</h2>
+<div class="board" style="height:640px"><nav class="nav col" aria-label="Hauptnavigation">
+  <div class="top"><span class="logo">H</span><button class="tog" aria-label="Seitenleiste ausklappen">»</button></div>
+  <div class="grp">
+    <a class="it act"><span class="ic">▦</span></a>
+    <a class="it focus"><span class="ic">✉</span><span class="tip">Chat</span></a>
+    <a class="it"><span class="ic">▤</span></a>
+    <a class="it"><span class="ic">✎</span></a>
+    <a class="it"><span class="ic">▣</span></a>
+    <a class="it"><span class="ic">⚙</span></a>
+  </div>
+  <div class="grp">
+    <a class="it"><span class="ic">▥</span></a>
+    <a class="it"><span class="ic">☺</span></a>
+    <a class="it"><span class="ic">▭</span></a>
+    <a class="it"><span class="ic">≣</span></a>
+  </div>
+  <span class="spacer"></span>
+  <button class="acct"><span class="av">SC</span><span class="dot"></span></button>
+</nav><div class="main"></div></div>
+<p class="note">Gruppen werden durch eine Trennlinie angedeutet. Tooltip (Name, bei Unterpunkten „Docs · Entscheidungen“) bei Hover und Tastaturfokus. Unterpunkte erscheinen eingeklappt als Flyout rechts neben dem Icon. Das Konto-Menü öffnet nach rechts.</p>
+</div>
+
+<!-- D: Zustände -->
+<div>
+<h2>D · Zustände: Laden, kein Projekt, Server nicht erreichbar</h2>
+<div class="row" style="gap:var(--space-4)">
+  <div class="board" style="height:420px;width:256px"><nav class="nav" aria-label="Lädt" aria-busy="true">
+    <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span></div>
+    <div class="grp"><div class="skrow"><span class="sk" style="width:64px"></span></div>
+      <div class="skrow"><span class="sq"></span><span class="sk" style="width:90px"></span></div>
+      <div class="skrow"><span class="sq"></span><span class="sk" style="width:70px"></span></div>
+      <div class="skrow"><span class="sq"></span><span class="sk" style="width:100px"></span></div></div>
+    <div class="grp"><div class="skrow"><span class="sk" style="width:80px"></span></div>
+      <div class="skrow"><span class="sq"></span><span class="sk" style="width:80px"></span></div>
+      <div class="skrow"><span class="sq"></span><span class="sk" style="width:60px"></span></div></div>
+  </nav></div>
+  <div class="board" style="height:420px;width:256px"><nav class="nav" aria-label="Hauptnavigation">
+    <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span></div>
+    <div class="grp"><button class="gh">Projekt</button>
+      <a class="it dis" aria-disabled="true"><span class="ic">▦</span><span class="lb">Board</span></a>
+      <a class="it dis"><span class="ic">✉</span><span class="lb">Chat</span></a>
+      <a class="it dis"><span class="ic">▤</span><span class="lb">Docs</span></a>
+      <div class="msg n">Kein Projekt gewählt. Wähle eines unter „Projekte“.</div></div>
+    <div class="grp"><button class="gh">Arbeitsplatz</button>
+      <a class="it act"><span class="ic">▥</span><span class="lb">Projekte</span></a>
+      <a class="it"><span class="ic">☺</span><span class="lb">Agenten</span></a></div>
+  </nav></div>
+  <div class="board" style="height:420px;width:256px"><nav class="nav" aria-label="Hauptnavigation">
+    <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span></div>
+    <div class="grp"><button class="gh">Projekt <span class="key">HIVE</span></button>
+      <a class="it act"><span class="ic">▦</span><span class="lb">Board</span></a>
+      <a class="it"><span class="ic">✉</span><span class="lb">Chat</span></a></div>
+    <span class="spacer"></span>
+    <div class="msg e" role="alert">Server nicht erreichbar. Navigation bleibt nutzbar, Status und Limits sind ausgeblendet.<br><button class="btn">Erneut versuchen</button></div>
+    <button class="acct"><span class="av">SC</span><span class="nm" style="flex:1">Sven Ciesla</span><span class="dot err"></span><span class="ch">⌃</span></button>
+  </nav></div>
+</div>
+<p class="note" style="max-width:700px">Laden: Skeleton-Zeilen je Gruppe, Pulsieren nur ohne reduzierte Bewegung. Leer: Projekt-Gruppe gedimmt mit Hinweis. Fehler: Meldung in Fehlerfarbe, roter Punkt am Konto.</p>
+</div>
+</div>
+
+<!-- E: Kopfzeile -->
+<div>
+<h2>E · Board-Kopfzeile vorher / nachher</h2>
+<div class="row" style="flex-direction:column;gap:var(--space-4)">
+  <div class="hdr old"><span class="t">Board</span><span class="lnk">Chat</span><span class="lnk">Docs</span><span class="lnk">Archiv</span><span class="lnk">Einstellungen</span><span class="sp"></span><span class="chip">Filter</span><button class="hb">Alle anhalten</button><button class="hb">Orchestrator</button></div>
+  <div class="hdr"><span class="t">Board</span><span class="chip">Filter</span><span class="sp"></span><button class="hb">Alle anhalten</button><button class="hb">Orchestrator</button></div>
+</div>
+<p class="note" style="max-width:700px">Oben vorher (durchgestrichene Seiten-Links entfallen), unten nachher: Titel, Filter, „Alle anhalten“, Orchestrator.</p>
+</div>
+
+<!-- F: Handy -->
+<div>
+<h2>F · Handy „Mehr“-Blatt, gleiche Struktur</h2>
+<div class="phone">
+  <div class="sheet">
+    <button class="gh">Projekt <span class="key">HIVE</span></button>
+    <a class="it"><span class="ic">▤</span><span class="lb">Docs</span><span class="ch">›</span></a>
+    <a class="it"><span class="ic">✎</span><span class="lb">Design</span></a>
+    <a class="it"><span class="ic">▣</span><span class="lb">Archiv</span></a>
+    <a class="it"><span class="ic">⚙</span><span class="lb">Einstellungen</span></a>
+    <button class="gh" style="margin-top:8px">Arbeitsplatz</button>
+    <a class="it"><span class="ic">☺</span><span class="lb">Agenten</span></a>
+    <a class="it"><span class="ic">▭</span><span class="lb">Rechner</span></a>
+    <button class="gh" style="margin-top:8px">Konto</button>
+    <a class="it"><span class="ic">⛨</span><span class="lb">Sicherheit</span></a>
+    <a class="it"><span class="ic">⏻</span><span class="lb">Abmelden</span></a>
+  </div>
+  <div class="tabs"><span>Posteingang</span><span class="on">Board</span><span>Chat</span><span>Mehr</span></div>
+</div>
+<p class="note" style="max-width:700px">Die Tabs zeigen Board und Chat direkt, „Mehr“ enthält den Rest. Gruppen und Reihenfolge kommen aus derselben Liste wie am Desktop (eine Sitemap, zum Beispiel <code>navGroups</code> in einer gemeinsamen Datei). Unterpunkte öffnen sich im Blatt als zweite Ebene.</p>
+</div>
+</div>
+</body>
+</html>

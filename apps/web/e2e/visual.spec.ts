@@ -82,15 +82,61 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+// HIVE-110: Seitenleiste (Desktop und eingeklappt)
+test.describe('Seitenleiste', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('Desktop mit Gruppen', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+    await expect(nav.getByRole('button', { name: 'Arbeitsplatz' })).toBeVisible();
+    await shot(page, 'seitenleiste-desktop');
+  });
+
+  test('eingeklappt', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
+    await expect(page.getByRole('button', { name: 'Seitenleiste ausklappen' })).toBeVisible();
+    await shot(page, 'seitenleiste-eingeklappt');
+  });
+});
+
 test.describe('Handy', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('Navigation unten', async ({ page }) => {
     await mockApi(page, { signedIn: true });
     await page.goto('/p/HIVE');
-    await expect(page.getByText('Board gestalten')).toBeVisible();
+    // Handy-Board (HIVE-100) zeigt zuerst nur die Spalte „Bereit“.
+    await expect(page.getByText('Login prüfen')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByText('Posteingang')).toBeVisible();
     await shot(page, 'handy-navigation');
+  });
+
+  test('Posteingang', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/posteingang');
+    await expect(page.getByRole('region', { name: 'Rückfragen' })).toBeVisible();
+    await shot(page, 'handy-posteingang');
+  });
+
+  test('Posteingang: Antwort und Fertig', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    const posts: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+    });
+    await page.goto('/posteingang');
+    await expect(page.getByRole('region', { name: 'Rückfragen' })).toBeVisible();
+    await page.getByRole('button', { name: 'Beantworten' }).click();
+    await page.getByLabel('Antwort?').fill('Ja');
+    await shot(page, 'handy-posteingang-antwort');
+    await page.getByRole('button', { name: 'Antworten' }).click();
+    await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
   });
 
   test('Mehr-Blatt', async ({ page }) => {
