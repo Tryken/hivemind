@@ -102,9 +102,68 @@ export function clearStaleLocks(repoPath: string, now = Date.now(), fs: LockFs =
   return removed;
 }
 
-/** Binds the signal to every git call of one setup step. */
-const bound = (run: Git, signal?: AbortSignal): Git =>
-  signal ? (cwd, args) => run(cwd, args, signal) : run;
+/** HIVE-114: waits before retrying a git call that hit a fresh lock of a parallel git process (tests may shorten). */
+export const lockRetry = {
+  delaysMs: [300, 1000, 2000],
+  sleep: (ms: number, signal?: AbortSignal): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error('Lauf abgebrochen'));
+      const t = setTimeout(done, ms);
+      function done() {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }
+      function onAbort() {
+        clearTimeout(t);
+        reject(new Error('Lauf abgebrochen'));
+      }
+      signal?.addEventListener('abort', onAbort, { once: true });
+    }),
+};
+
+const LOCK_EXISTS = /Unable to create '[^']+\.lock': File exists/;
+
+/** Retries `step` a few times while git reports an existing lock file (held by a parallel git process). */
+export async function withFreshLockRetry<T>(step: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await step();
+    } catch (e) {
+      const delay = lockRetry.delaysMs[i];
+      if (delay === undefined || !LOCK_EXISTS.test((e as Error).message)) throw e;
+      await lockRetry.sleep(delay, signal);
+    }
+  }
+}
+
+const repoQueues = new Map<string, Promise<unknown>>();
+
+/** HIVE-114: runs `fn` after all earlier jobs of the same repo path; other repos are independent. */
+export function withRepoGitLock<T>(repoPath: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const prev = repoQueues.get(repoPath) ?? Promise.resolve();
+  const job = prev.then(() => {
+    if (signal?.aborted) throw new Error('Lauf abgebrochen');
+    return fn();
+  });
+  const tail = job.catch(() => undefined);
+  repoQueues.set(repoPath, tail);
+  void tail.then(() => {
+    if (repoQueues.get(repoPath) === tail) repoQueues.delete(repoPath);
+  });
+  return job;
+}
+
+/** Every single git call runs in its repo's queue and retries on fresh locks (calls never nest, so no deadlock). */
+export const queuedGit =
+  (run: Git, key?: string): Git =>
+  (cwd, args, signal) =>
+    withRepoGitLock(key ?? cwd, () => withFreshLockRetry(() => run(cwd, args, signal), signal), signal);
+
+/** Binds the signal to every git call of one setup step and queues them per repo. */
+const bound = (run: Git, repoPath: string, signal?: AbortSignal): Git => {
+  const q = queuedGit(run, repoPath);
+  return signal ? (cwd, args) => q(cwd, args, signal) : q;
+};
 
 /** Worktrees live next to the repo, so the repo's own tooling never sees them. */
 export const worktreePath = (repoPath: string, branch: string): string =>
@@ -144,7 +203,7 @@ export async function ensureWorktree(
   warn: (msg: string) => void | Promise<void> = () => undefined,
   signal?: AbortSignal,
 ): Promise<string> {
-  const run = bound(runGit, signal);
+  const run = bound(runGit, repoPath, signal);
   const dir = worktreePath(repoPath, branch);
   for (const f of clearStaleLocks(repoPath)) await warn(`Verwaiste Git-Sperre entfernt: ${f}`);
   // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
@@ -180,8 +239,11 @@ export async function ensureWorktree(
   return dir;
 }
 
-/** `git fetch origin <base>`; returns a warning text on failure (callers continue with the local state). */
-export async function fetchBase(repoPath: string, base: string, run: Git = git): Promise<string | null> {
+/**
+ * `git fetch origin <base>`; returns a warning text on failure (callers continue with the local state).
+ * Does not queue itself (callers pass an already queued `run`), so it never nests locks.
+ */
+export async function fetchBase(repoPath: string, base: string, run: Git = queuedGit(git, repoPath)): Promise<string | null> {
   try {
     await run(repoPath, ['fetch', 'origin', base]);
     return null;
@@ -206,7 +268,7 @@ export async function ensureBaseWorktree(
   note: (msg: string) => void | Promise<void> = () => undefined,
   signal?: AbortSignal,
 ): Promise<string> {
-  const run = bound(runGit, signal);
+  const run = bound(runGit, repoPath, signal);
   const dir = baseWorktreePath(repoPath);
   for (const f of clearStaleLocks(repoPath)) await note(`Verwaiste Git-Sperre entfernt: ${f}`);
   const fetched = await fetchBase(repoPath, base, run);
