@@ -45,6 +45,8 @@ const tickets = [
 ];
 
 export interface MockOptions {
+  /** HIVE-131: board with a backlog column and drafts */
+  backlog?: boolean;
   signedIn: boolean;
   mfa?: boolean;
   /** answers /auth/me with role admin (server settings are admin only) */
@@ -166,13 +168,25 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/projects') return json([project]);
-    if (path === '/projects/HIVE/board') {
-      if (opts.abnahme) return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
-      return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
-    }
+    if (opts.abnahme && path === '/projects/HIVE/board')
+      return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
     if (opts.abnahme && opts.abnahmeFehler && path === '/tickets/HIVE-3') return json({ message: 'Interner Fehler' }, 500);
     if (opts.abnahme && path === '/tickets/HIVE-3' && route.request().method() === 'GET')
       return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
+    if (opts.backlog && path === '/projects/HIVE/board') {
+      // HIVE-131: board with a backlog column (kind "backlog"), drafts in it
+      const drafts = [
+        { ...ticket(21, 'c0', 'Dark Mode prüfen'), storyPoints: 3, description: 'Text\n\n- [ ] Kriterium' },
+        { ...ticket(22, 'c0', 'Export als CSV'), storyPoints: null, description: '', tags: ['idee'] },
+        { ...ticket(23, 'c0', 'Onboarding überarbeiten'), storyPoints: 5 },
+      ];
+      return json({
+        project,
+        columns: [{ id: 'c0', projectId: 'p1', name: 'Backlog', position: -1, triggerRole: null, kind: 'backlog' }, ...columns],
+        tickets: opts.state === 'leer' ? [] : [...drafts, ...tickets],
+      });
+    }
+    if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
     if (path === '/projects/HIVE/settings')
       return json({
         ...project,
@@ -197,6 +211,25 @@ export async function mockApi(page: Page, opts: MockOptions) {
       'HIVE-1': { type: 'dependency', text: 'wartet auf HIVE-12', detail: 'Der Vorgänger ist noch nicht in „Fertig“.', ticketKey: 'HIVE-12' },
       'HIVE-2': { type: 'stuck', text: 'hängt seit 23 Min, kein Lauf', detail: 'Kein Lauf, obwohl das Ticket in „In Arbeit“ liegt.', since: now },
     };
+    if (path === '/usage')
+      return json({
+        days: 30,
+        scope: 'project',
+        totals: { input: 420000, output: 130000, cache: 900000, runs: 14 },
+        perDay: [1, 2, 3, 4, 5, 6, 7].map((d) => ({ day: `2026-12-0${d}`, input: 50000 + d * 9000, output: 15000 + d * 2000, cache: 100000 + d * 20000 })),
+        tickets: [
+          { key: 'HIVE-5', title: 'Verbrauchsseite', points: 8, tokens: 210000, runs: 5, returns: 2, done: true },
+          { key: 'HIVE-2', title: 'Board gestalten', points: 5, tokens: 90000, runs: 3, returns: 0, done: true },
+        ],
+        scatter: [
+          { key: 'HIVE-5', points: 8, tokens: 210000 },
+          { key: 'HIVE-2', points: 5, tokens: 90000 },
+        ],
+        pointStats: [{ points: 5, count: 1, median: null }],
+        roles: [{ role: 'developer', name: 'developer', tokens: 400000, runs: 8 }],
+        models: [{ name: 'claude-sonnet', tokens: 550000, runs: 14 }],
+        budget: { dailyTokens: 120000, weeklyTokens: 600000 },
+      });
     if (path === '/projects/HIVE/wait-reasons') return json(opts.state === 'leer' ? {} : waits);
     if (path === '/inbox/stuck')
       return json(

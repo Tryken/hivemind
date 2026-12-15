@@ -93,8 +93,17 @@ export const ColumnSchema = z.object({
   queuePriority: z.number().int().default(0),
   /** HIVE-76: max agents of this column's role at once; null = only the project limit */
   agentLimit: z.number().int().nullable().default(null),
+  /** HIVE-131: 'backlog' = draft list left of "Neu" (no agent, no queue, no inbox) */
+  kind: z.enum(['normal', 'backlog']).optional(),
 });
 export type Column = z.infer<typeof ColumnSchema>;
+export const BACKLOG_COLUMN_NAME = 'Backlog';
+/** HIVE-131: a ticket may only leave the backlog for "Bereit" with a description and acceptance criteria. */
+export const readyBlocker = (description: string): string | null => {
+  if (description.trim() === '') return 'Beschreibung fehlt';
+  if (!/^\s*[-*]\s*\[[ xX]\]/m.test(description)) return 'Akzeptanzkriterien fehlen';
+  return null;
+};
 export const CreateColumnInputSchema = z.object({ name: z.string().trim().min(1).max(40) });
 export const UpdateColumnInputSchema = z
   .object({
@@ -134,7 +143,12 @@ export const TagsSchema = z
   .transform((l) => [...new Set(l)]);
 
 /** Default board for a new project; the first and third columns start agents. */
-export const DEFAULT_COLUMNS: { name: string; triggerRole: z.infer<typeof AgentRoleSchema> | null }[] = [
+export const DEFAULT_COLUMNS: {
+  name: string;
+  triggerRole: z.infer<typeof AgentRoleSchema> | null;
+  kind?: 'normal' | 'backlog';
+}[] = [
+  { name: BACKLOG_COLUMN_NAME, triggerRole: null, kind: 'backlog' }, // HIVE-131
   { name: 'Neu', triggerRole: 'consultant' },
   { name: WAIT_COLUMN_NAME, triggerRole: null },
   { name: 'Design', triggerRole: 'designer' },

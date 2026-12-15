@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeybo
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Archive,
+  ListTodo,
   Bell,
   ChevronDown,
   Palette,
@@ -126,9 +127,11 @@ const projectNav = (base: string): NavDef[] => [
     icon: ic(LayoutDashboard),
     isActive: (p, b, has) => has && (p === b || p.startsWith(`${b}/t/`)),
   },
+  { label: 'Backlog', to: `${base}/backlog`, icon: ic(ListTodo), isActive: (p, b) => p === `${b}/backlog` },
   { label: 'Chat', to: `${base}/chat`, icon: ic(MessageSquare), isActive: (p, b) => p === `${b}/chat` },
   { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs`, sub: docsSub },
   { label: 'Design', to: `${base}/design`, icon: ic(Palette), isActive: (p, b) => p === `${b}/design` },
+  { label: 'Verbrauch', to: `${base}/usage`, icon: ic(Gauge), isActive: (p, b) => p === `${b}/usage` },
   { label: 'Archiv', to: `${base}/archive`, icon: ic(Archive), isActive: (p, b) => p === `${b}/archive` },
   {
     label: 'Einstellungen',
@@ -143,6 +146,7 @@ const workNav: NavDef[] = [
   // `/` redirects to the inbox on phones (HIVE-117), so the project list is linked as `/projekte` (HIVE-134).
   { label: 'Projekte', to: '/projekte', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
   { label: 'Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
+  { label: 'Verbrauch', to: '/usage', icon: ic(Gauge), isActive: (p) => p === '/usage' },
   { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
   { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },
   { label: 'Releases', to: '/releases', icon: ic(Rocket), isActive: (p) => p === '/releases', admin: true },

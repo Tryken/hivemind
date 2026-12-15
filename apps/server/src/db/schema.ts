@@ -144,6 +144,8 @@ export const boardColumns = pgTable(
     queuePriority: integer('queue_priority').notNull().default(0),
     /** HIVE-76: max agents of this column's role running at once; null = only the project limit */
     agentLimit: integer('agent_limit'),
+    /** HIVE-131: 'backlog' = draft list left of "Neu" (no agent, no queue, no inbox); 'normal' otherwise */
+    kind: text('kind').notNull().default('normal'),
   },
   (t) => [index('columns_project_idx').on(t.projectId)],
 );

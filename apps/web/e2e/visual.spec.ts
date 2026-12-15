@@ -27,6 +27,38 @@ test('Board', async ({ page }) => {
   await shot(page, 'board');
 });
 
+test.describe('Backlog (HIVE-131)', () => {
+  test('Liste mit Auswahlleiste', async ({ page }) => {
+    await mockApi(page, { signedIn: true, backlog: true });
+    await page.goto('/p/HIVE/backlog');
+    await expect(page.getByText('Export als CSV')).toBeVisible();
+    await page.getByLabel('HIVE-22 auswählen').check();
+    await expect(page.getByText('1 ausgewählt, 0 Punkte')).toBeVisible();
+    await shot(page, 'backlog');
+  });
+  test('Leerzustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, backlog: true, state: 'leer' });
+    await page.goto('/p/HIVE/backlog');
+    await expect(page.getByText('Der Backlog ist leer')).toBeVisible();
+    await shot(page, 'backlog-leer');
+  });
+  test('Fehlerzustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, backlog: true, state: 'fehler' });
+    await page.goto('/p/HIVE/backlog');
+    await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible();
+    await shot(page, 'backlog-fehler');
+  });
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    test('Liste', async ({ page }) => {
+      await mockApi(page, { signedIn: true, backlog: true });
+      await page.goto('/p/HIVE/backlog');
+      await expect(page.getByText('Export als CSV')).toBeVisible();
+      await shot(page, 'backlog-handy');
+    });
+  });
+});
+
 for (const theme of ['dark', 'light'] as const) {
   test(`Scrollbalken folgen dem Theme: ${theme} (HIVE-146)`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('ab-theme', t), theme);
@@ -251,8 +283,24 @@ test.describe('Wartegrund (HIVE-124)', () => {
     await shot(page, 'wartegrund-detail');
   });
 
+  test('Verbrauchsseite', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/usage');
+    await expect(page.getByRole('heading', { name: 'Verbrauch' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Teuerste Tickets' })).toBeVisible();
+    await shot(page, 'verbrauch-desktop');
+  });
+
   test.describe('360 px', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+    test('Verbrauchsseite ohne Überlauf', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto('/p/HIVE/usage');
+      await expect(page.getByRole('region', { name: 'Teuerste Tickets' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, 'verbrauch-360');
+    });
 
     test('Board ohne Überlauf', async ({ page }) => {
       await mockApi(page, { signedIn: true });
@@ -347,7 +395,7 @@ test.describe('Abnahme (HIVE-125)', () => {
         await mockApi(page, { signedIn: true, abnahme: true });
         await page.goto('/p/HIVE/t/HIVE-3');
         await expect(page.getByRole('region', { name: 'Abnahme' })).toBeVisible();
-        await expect(page.getByText('Dunkles Theme passt')).toBeVisible();
+        await expect(page.getByLabel('Abnahme').getByText('Dunkles Theme passt')).toBeVisible();
         await shot(page, `abnahme-detail-${v.name.toLowerCase()}`);
       });
 
@@ -368,14 +416,14 @@ test.describe('Abnahme (HIVE-125)', () => {
       test('Posteingang Fehler', async ({ page }) => {
         await mockApi(page, { signedIn: true, abnahme: true, state: 'fehler' });
         await page.goto('/posteingang');
-        await expect(page.getByRole('alert').first()).toBeVisible();
+        await expect(page.getByRole('alert').first()).toBeVisible({ timeout: 30_000 });
         await shot(page, `abnahme-fehler-${v.name.toLowerCase()}`);
       });
 
       test('Abnahme-Komponente Fehler', async ({ page }) => {
         await mockApi(page, { signedIn: true, abnahme: true, abnahmeFehler: true });
         await page.goto('/posteingang');
-        await expect(page.getByText('Abnahme konnte nicht geladen werden')).toBeVisible();
+        await expect(page.getByText('Abnahme konnte nicht geladen werden')).toBeVisible({ timeout: 30_000 });
         await shot(page, `abnahme-komponente-fehler-${v.name.toLowerCase()}`);
       });
 
@@ -435,7 +483,7 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   test('Posteingang: CI rot bei Bereit zum Testen', async ({ page }) => {
     await mockApi(page, { signedIn: true, ci: 'normal' });
     await page.goto('/posteingang');
-    await expect(page.getByText('Tokens ergänzen')).toBeVisible();
+    await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
   });
 });

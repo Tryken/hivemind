@@ -43,6 +43,7 @@ import {
   type Answers,
   type StoredQuestion,
   DEFAULT_COLUMNS,
+  readyBlocker,
   applyBugTemplate,
   bugDescription,
   parseCriteria,
@@ -181,6 +182,7 @@ const toColumn = (c: ColumnRow): Column => ({
   triggerRole: c.triggerRole,
   queuePriority: c.queuePriority,
   agentLimit: c.agentLimit,
+  kind: c.kind === 'backlog' ? 'backlog' : 'normal',
 });
 export const toTicket = (t: TicketRow, projectKey: string, commentCount: number): Ticket => ({
   id: t.id,
@@ -367,7 +369,7 @@ export class BoardService implements OnModuleInit {
       await tx
         .insert(boardColumns)
         .values(
-          DEFAULT_COLUMNS.map((c, i) => ({ projectId: p!.id, name: c.name, triggerRole: c.triggerRole, position: i, queuePriority: i })),
+          DEFAULT_COLUMNS.map((c, i) => ({ projectId: p!.id, name: c.name, triggerRole: c.triggerRole, kind: c.kind ?? 'normal', position: i, queuePriority: i })),
         );
       return p!;
     });
@@ -869,7 +871,7 @@ export class BoardService implements OnModuleInit {
     const cols = await this.columnsOf(parent.projectId);
     const target = allDone
       ? cols.find((c) => isDoneColumn(c.name))
-      : ((await this.columnByName(parent.projectId, 'In Arbeit')) ?? cols[0]);
+      : ((await this.columnByName(parent.projectId, 'In Arbeit')) ?? cols.find((c) => c.kind !== 'backlog'));
     if (target) await this.moveTicket(ticketKey(projectKeyOf, parent.number), { columnId: target.id, position: 0 });
   }
 
@@ -937,6 +939,10 @@ export class BoardService implements OnModuleInit {
     if (target.projectId !== project.id) throw new NotFoundException('Spalte gehört nicht zu diesem Projekt');
     if (ticket.archivedAt) throw new ConflictException('Das Ticket ist archiviert. Stelle es zuerst wieder her');
     const [fromCol] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket.columnId));
+    if (fromCol?.kind === 'backlog' && target.triggerRole === 'developer') {
+      const why = readyBlocker(ticket.description);
+      if (why) throw new ConflictException(`${ticket.title}: ${why}. Ergänze das Ticket, bevor es nach „${target.name}“ geht`);
+    }
     const wasDone = !!fromCol && isDoneColumn(fromCol.name);
     const toDone = isDoneColumn(target.name);
     if (toDone && !wasDone && (await this.childrenOf(ticket.id)).some((k) => !isDoneColumn(k.columnName)))
@@ -1207,7 +1213,7 @@ export class BoardService implements OnModuleInit {
     const [c] = await this.db
       .select({ id: boardColumns.id })
       .from(boardColumns)
-      .where(eq(boardColumns.projectId, projectId))
+      .where(and(eq(boardColumns.projectId, projectId), ne(boardColumns.kind, 'backlog'))) // HIVE-131: never the draft list
       .orderBy(asc(boardColumns.position))
       .limit(1);
     return c!.id;

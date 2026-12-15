@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIVE-131: Backlog</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);font-size:14px}
+.wrap{padding:var(--space-8);display:flex;flex-direction:column;gap:var(--space-8)}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;margin:0 0 var(--space-2);color:var(--ink-muted);font-weight:600}
+p.note{margin:var(--space-2) 0 0;color:var(--ink-muted);font-size:12px;max-width:560px;line-height:1.5}
+.legend{max-width:900px;font-size:13px;line-height:1.6;color:var(--ink-muted)}
+.legend b{color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:flex-start}
+.frame{width:880px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;background:var(--bg);position:relative}
+.frame.s{width:420px}
+/* page header */
+.ph{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);background:var(--surface);flex-wrap:wrap}
+.ph .t{font-weight:600;font-size:16px}
+.cnt{font-size:12px;color:var(--ink-muted);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 8px}
+.sp{flex:1}
+.hb{height:30px;border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);padding:0 var(--space-3);font:inherit;font-size:13px;color:var(--ink)}
+.hb.pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.hb[disabled]{opacity:.5}
+.chip{border:1px solid var(--line);border-radius:var(--radius-pill);padding:2px 10px;font-size:12px;color:var(--ink-muted);background:var(--surface)}
+.chip.link{color:var(--accent-text);background:var(--accent-soft);border-color:transparent}
+/* quick capture */
+.qc{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);background:var(--surface)}
+.qc input{flex:1;min-width:0;height:36px;border:1px solid var(--control-border);border-radius:var(--radius-md);background:var(--surface);color:var(--ink);font:inherit;padding:0 var(--space-3)}
+.qc input.f{outline:2px solid var(--focus-ring);outline-offset:1px}
+.qc input::placeholder{color:var(--ink-faint)}
+.kbd{font-family:var(--font-mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:var(--radius-sm);padding:0 6px;color:var(--ink-muted);background:var(--surface)}
+/* list */
+.list{display:flex;flex-direction:column}
+.li{display:grid;grid-template-columns:20px 20px 28px 76px minmax(0,1fr) auto 40px;align-items:center;gap:var(--space-3);min-height:44px;padding:0 var(--space-4);border-bottom:1px solid var(--line);background:var(--bg)}
+.li:hover{background:var(--surface-hover)}
+.li.sel{background:var(--accent-soft)}
+.li.lift{background:var(--surface-raised);box-shadow:var(--shadow-pop);border:1px solid var(--accent);border-radius:var(--radius-md);position:relative;z-index:1}
+.li.focus{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.drop{height:2px;background:var(--accent);margin:-1px var(--space-4)}
+.grip{color:var(--ink-faint);cursor:grab;text-align:center;letter-spacing:-2px;font-size:12px}
+.cb{width:16px;height:16px;border-radius:var(--radius-sm);border:1.5px solid var(--control-border);background:var(--surface);display:grid;place-items:center;font-size:11px;line-height:1;color:var(--on-accent)}
+.cb.on{background:var(--accent);border-color:var(--accent)}
+.pr{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint);text-align:right}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-muted)}
+.ti{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ti.draft{color:var(--ink)}
+.meta{display:flex;align-items:center;gap:var(--space-2);justify-content:flex-end;flex-wrap:nowrap}
+.ty{font-size:11px;border-radius:var(--radius-pill);padding:0 8px;background:var(--surface-sunken);color:var(--ink-muted);height:20px;display:inline-flex;align-items:center}
+.ty.bug{background:var(--error-soft);color:var(--error)}
+.tg{font-size:11px;border-radius:var(--radius-sm);padding:0 6px;background:var(--accent-soft);color:var(--accent-text);height:20px;display:inline-flex;align-items:center}
+.pt{font-family:var(--font-mono);font-size:12px;min-width:24px;height:20px;border-radius:var(--radius-pill);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;color:var(--ink-muted)}
+.pt.none{border-style:dashed;color:var(--ink-faint)}
+.warn{font-size:11px;color:var(--wait);background:var(--wait-soft);border-radius:var(--radius-pill);padding:0 8px;height:20px;display:inline-flex;align-items:center}
+/* selection bar */
+.sbar{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);background:var(--surface-raised);border-top:1px solid var(--line);box-shadow:var(--shadow-panel);flex-wrap:wrap}
+.sbar b{font-weight:600}
+.sbar .sum{color:var(--ink-muted);font-size:13px}
+.bar{display:inline-block;width:80px;height:4px;border-radius:var(--radius-pill);background:var(--line);overflow:hidden;vertical-align:middle;margin:0 6px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.hint{margin:0;padding:var(--space-2) var(--space-4);font-size:12px;background:var(--wait-soft);color:var(--wait);border-top:1px solid var(--line)}
+.menu{position:absolute;right:var(--space-4);bottom:72px;width:300px;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);padding:var(--space-2);display:flex;flex-direction:column;gap:2px}
+.mi{display:flex;flex-direction:column;gap:2px;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);font-size:13px}
+.mi small{color:var(--ink-muted);font-size:12px}
+.mi:hover,.mi.focus{background:var(--surface-hover)}
+.mi.dis{opacity:.55}
+/* states */
+.sk{height:12px;border-radius:var(--radius-sm);background:var(--line)}
+.sq{width:16px;height:16px;border-radius:var(--radius-sm);background:var(--line)}
+@media (prefers-reduced-motion:no-preference){.sk,.sq{animation:p 1.4s ease-in-out infinite}@keyframes p{50%{opacity:.5}}}
+.state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--space-2);padding:var(--space-8) var(--space-4);color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:15px}
+.state.err{color:var(--error)}
+.state .ic{font-size:28px;color:var(--ink-faint)}
+/* board counter + sidebar */
+.board-h{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);background:var(--surface);flex-wrap:wrap}
+.cols{display:flex;gap:var(--space-3);padding:var(--space-4);overflow:hidden}
+.colm{flex:1;min-width:0;background:var(--surface-sunken);border-radius:var(--radius-lg);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-2)}
+.colm h3{margin:0;font-size:12px;color:var(--ink-muted);padding:var(--space-1) var(--space-2)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:13px}
+.side{display:flex;width:256px;flex-direction:column;gap:2px;padding:var(--space-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg)}
+.it{display:flex;align-items:center;gap:var(--space-2);height:32px;padding:0 var(--space-2);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;position:relative}
+.it.act{background:var(--surface-hover);color:var(--ink);font-weight:500}
+.it.act::before{content:"";position:absolute;left:-8px;top:6px;bottom:6px;width:3px;border-radius:var(--radius-pill);background:var(--accent)}
+.it .ic{width:16px;text-align:center}
+.it .lb{flex:1}
+.it .n{font-size:11px;color:var(--ink-faint)}
+.gh{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-faint);padding:var(--space-1) var(--space-2)}
+/* phone */
+.phone{width:390px;height:640px;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.phone .li{grid-template-columns:20px 28px minmax(0,1fr);row-gap:4px;padding:var(--space-3) var(--space-4);min-height:56px}
+.phone .li .meta{grid-column:3;justify-content:flex-start;flex-wrap:wrap}
+.phone .li .pr{display:none}
+.phone .qc{padding:var(--space-3)}
+.tabs{margin-top:auto;height:64px;border-top:1px solid var(--line);background:var(--surface);display:flex;flex:none}
+.tabs span{flex:1;display:grid;place-items:center;font-size:12px;color:var(--ink-muted)}
+.tabs .on{color:var(--accent)}
+.sheet{position:absolute;left:0;right:0;bottom:64px;background:var(--surface);border-top:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0;box-shadow:var(--shadow-panel);padding:var(--space-3);display:flex;flex-direction:column;gap:2px}
+.sheet .it{height:40px}
+.mbar{position:absolute;left:0;right:0;bottom:64px;background:var(--surface-raised);border-top:1px solid var(--line);box-shadow:var(--shadow-panel);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2)}
+.mbar .btns{display:flex;gap:var(--space-2)}
+.mbar .hb{flex:1;height:40px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div>
+  <h1>HIVE-131: Backlog</h1>
+  <p class="legend">Eigene Ansicht <b>Backlog</b> je Projekt: eine Liste statt Spalten. Oben die <b>Schnellerfassung</b> (Titel, Enter, nächstes Ticket). Die Reihenfolge ist die Priorität (Nummer rechts, per Ziehen oder Tastatur). Mehrfachauswahl, darunter eine Leiste mit Punkten-Summe und <b>Nach Neu verschieben</b> / <b>Nach Bereit</b>. Im Board gibt es keine Backlog-Spalte, nur den Zähler „Backlog 12“ in der Kopfzeile. Entwürfe lösen keinen Agenten, keine Benachrichtigung und keinen Posteingang-Eintrag aus; das sagt ein dauerhafter Hinweis in der Kopfzeile. Icons: lucide, 16 px (hier als Platzhalter-Zeichen).</p>
+</div>
+
+<!-- A -->
+<div>
+<h2>A · Desktop: Liste mit Schnellerfassung (Fokus im Eingabefeld)</h2>
+<div class="frame">
+  <div class="ph"><span class="t">Backlog</span><span class="cnt">12</span><span class="chip">Entwürfe · kein Agent startet</span><span class="sp"></span><button class="hb">Filter</button></div>
+  <div class="qc"><span class="ic" style="color:var(--ink-faint)">＋</span><input class="f" aria-label="Neues Ticket" placeholder="Titel eingeben, Enter zum Anlegen" value="Dark-Mode für Docs prüfen"><span class="kbd">Enter</span></div>
+  <div class="list" role="listbox" aria-multiselectable="true" aria-label="Backlog, Reihenfolge ist die Priorität">
+    <div class="li"><span class="grip" aria-label="Ziehen zum Sortieren">⋮⋮</span><span class="cb"></span><span class="pr">1</span><span class="key">HIVE-151</span><span class="ti">Webhook-Fehler im Ticket-Verlauf anzeigen</span><span class="meta"><span class="ty bug">Bug</span><span class="tg">ui</span><span class="pt">3</span></span><span></span></div>
+    <div class="li"><span class="grip">⋮⋮</span><span class="cb"></span><span class="pr">2</span><span class="key">HIVE-152</span><span class="ti">Tastenkürzel für Spaltenwechsel</span><span class="meta"><span class="ty">Story</span><span class="tg">ui</span><span class="tg">a11y</span><span class="pt">5</span></span><span></span></div>
+    <div class="li"><span class="grip">⋮⋮</span><span class="cb"></span><span class="pr">3</span><span class="key">HIVE-153</span><span class="ti draft">Export der Tickets als CSV</span><span class="meta"><span class="ty">Story</span><span class="pt none" title="Noch nicht geschätzt">–</span></span><span></span></div>
+    <div class="li"><span class="grip">⋮⋮</span><span class="cb"></span><span class="pr">4</span><span class="key">HIVE-154</span><span class="ti draft">Idee: Wochenbericht per Mail</span><span class="meta"><span class="ty">Story</span><span class="pt none">–</span></span><span></span></div>
+  </div>
+</div>
+<p class="note">Neue Zeilen erscheinen unten in der Liste (Ende = niedrigste Priorität); der Fokus bleibt im Feld. Das Feld nimmt nur den Titel, Typ ist „Story“ bis zur Änderung. Ticket-Zeile anklicken öffnet das normale Ticket-Detail, dort lassen sich Beschreibung, Bilder, Tags, Typ und Abhängigkeiten ergänzen. Nicht geschätzte Tickets zeigen einen gestrichelten Punkt „–“.</p>
+</div>
+
+<!-- B -->
+<div>
+<h2>B · Auswahl und Planen (3 ausgewählt, Menü offen)</h2>
+<div class="frame" style="height:520px;display:flex;flex-direction:column">
+  <div class="ph"><span class="t">Backlog</span><span class="cnt">12</span><span class="chip">Entwürfe · kein Agent startet</span><span class="sp"></span><button class="hb">Auswahl aufheben</button></div>
+  <div class="list" style="flex:1;overflow:hidden">
+    <div class="li sel"><span class="grip">⋮⋮</span><span class="cb on">✓</span><span class="pr">1</span><span class="key">HIVE-151</span><span class="ti">Webhook-Fehler im Ticket-Verlauf anzeigen</span><span class="meta"><span class="ty bug">Bug</span><span class="tg">ui</span><span class="pt">3</span></span><span></span></div>
+    <div class="li sel"><span class="grip">⋮⋮</span><span class="cb on">✓</span><span class="pr">2</span><span class="key">HIVE-152</span><span class="ti">Tastenkürzel für Spaltenwechsel</span><span class="meta"><span class="ty">Story</span><span class="tg">ui</span><span class="pt">5</span></span><span></span></div>
+    <div class="li sel focus"><span class="grip">⋮⋮</span><span class="cb on">✓</span><span class="pr">3</span><span class="key">HIVE-153</span><span class="ti">Export der Tickets als CSV</span><span class="meta"><span class="warn">Beschreibung fehlt</span><span class="ty">Story</span><span class="pt none">–</span></span><span></span></div>
+    <div class="li"><span class="grip">⋮⋮</span><span class="cb"></span><span class="pr">4</span><span class="key">HIVE-154</span><span class="ti">Idee: Wochenbericht per Mail</span><span class="meta"><span class="ty">Story</span><span class="pt none">–</span></span><span></span></div>
+  </div>
+  <div class="menu" role="menu">
+    <div class="mi focus" role="menuitem"><b>Nach Neu verschieben</b><small>Der Consultant verfeinert alle 3 Tickets.</small></div>
+    <div class="mi dis" role="menuitem" aria-disabled="true"><b>Nach Bereit verschieben</b><small>Nicht möglich: HIVE-153 hat keine Beschreibung und keine Kriterien.</small></div>
+  </div>
+  <p class="hint" role="status">1 von 3 Tickets ist nicht bereit: HIVE-153 hat keine Beschreibung und keine Akzeptanzkriterien. Verschiebe es nach „Neu“, damit der Consultant es ausarbeitet.</p>
+  <div class="sbar"><b>3 ausgewählt</b><span class="sum">8 Punkte (1 ungeschätzt) · ca. 11 % vom Tagesbudget<span class="bar"><i style="width:11%"></i></span></span><span class="sp"></span><button class="hb">Nach Neu verschieben ⌄</button></div>
+</div>
+<p class="note">Die Leiste unter der Liste erscheint ab 1 Auswahl (Auswahl per Checkbox, Umschalt+Klick für Bereiche, Strg/Cmd+A alle). „Nach Bereit“ ist nur aktiv, wenn alle gewählten Tickets Beschreibung und Kriterien haben; sonst bleibt der Eintrag gedimmt, der Grund steht im Menü und im gelben Hinweis, die betroffene Zeile trägt „Beschreibung fehlt“. Nach dem Verschieben bleibt die Liste stehen, die Zeilen verschwinden, ein Hinweis „3 Tickets nach Neu verschoben“ erscheint mit „Rückgängig“. Der Budget-Anteil erscheint erst, wenn die Verbrauchsseite Werte liefert; bis dahin nur die Punkte-Summe.</p>
+</div>
+
+<!-- C -->
+<div>
+<h2>C · Sortieren per Ziehen und Tastatur</h2>
+<div class="frame">
+  <div class="list">
+    <div class="li"><span class="grip">⋮⋮</span><span class="cb"></span><span class="pr">1</span><span class="key">HIVE-151</span><span class="ti">Webhook-Fehler im Ticket-Verlauf anzeigen</span><span class="meta"><span class="ty bug">Bug</span><span class="pt">3</span></span><span></span></div>
+    <div class="drop"></div>
+    <div class="li lift"><span class="grip" style="color:var(--accent)">⋮⋮</span><span class="cb"></span><span class="pr">→ 2</span><span class="key">HIVE-153</span><span class="ti">Export der Tickets als CSV</span><span class="meta"><span class="ty">Story</span><span class="pt none">–</span></span><span></span></div>
+    <div class="li"><span class="grip">⋮⋮</span><span class="cb"></span><span class="pr">2</span><span class="key">HIVE-152</span><span class="ti">Tastenkürzel für Spaltenwechsel</span><span class="meta"><span class="ty">Story</span><span class="pt">5</span></span><span></span></div>
+  </div>
+  <p class="hint" style="background:var(--surface-sunken);color:var(--ink-muted)" role="status">HIVE-153 gegriffen, Position 2 von 12. Pfeil hoch/runter verschiebt, Leertaste legt ab, Esc bricht ab.</p>
+</div>
+<p class="note">Zeile am Griff ziehen (Maus, Touch mit langem Druck) oder per Tastatur: Fokus auf Zeile, Leertaste greift, Pfeile bewegen, Leertaste legt ab. Die Ansage läuft über eine Live-Region. Die Prioritätsnummer rechts vom Griff aktualisiert sich nach dem Ablegen. Bewegung der Zeilen ist bei reduzierter Bewegung sofort statt animiert.</p>
+</div>
+
+<!-- D -->
+<div>
+<h2>D · Zustände: Laden, leer, Fehler</h2>
+<div class="row" style="gap:var(--space-4)">
+  <div class="frame s" aria-busy="true">
+    <div class="ph"><span class="t">Backlog</span><span class="sk" style="width:24px"></span></div>
+    <div class="list">
+      <div class="li" style="grid-template-columns:20px 20px minmax(0,1fr) 80px"><span></span><span class="sq"></span><span class="sk" style="width:70%"></span><span class="sk"></span></div>
+      <div class="li" style="grid-template-columns:20px 20px minmax(0,1fr) 80px"><span></span><span class="sq"></span><span class="sk" style="width:55%"></span><span class="sk"></span></div>
+      <div class="li" style="grid-template-columns:20px 20px minmax(0,1fr) 80px"><span></span><span class="sq"></span><span class="sk" style="width:80%"></span><span class="sk"></span></div>
+      <div class="li" style="grid-template-columns:20px 20px minmax(0,1fr) 80px"><span></span><span class="sq"></span><span class="sk" style="width:60%"></span><span class="sk"></span></div>
+    </div>
+  </div>
+  <div class="frame s">
+    <div class="ph"><span class="t">Backlog</span><span class="cnt">0</span></div>
+    <div class="qc"><input placeholder="Titel eingeben, Enter zum Anlegen"><span class="kbd">Enter</span></div>
+    <div class="state"><span class="ic">☰</span><b>Der Backlog ist leer</b><span>Halte Ideen fest, ohne dass ein Agent startet. Tippe oben einen Titel und drücke Enter.</span></div>
+  </div>
+  <div class="frame s">
+    <div class="ph"><span class="t">Backlog</span></div>
+    <div class="state err" role="alert"><span class="ic" style="color:var(--error)">!</span><b style="color:var(--error)">Backlog konnte nicht geladen werden</b><span>Der Server hat nicht geantwortet. Deine Tickets sind unverändert.</span><button class="hb">Erneut versuchen</button></div>
+  </div>
+</div>
+<p class="note" style="max-width:900px">Laden: Skeleton-Zeilen, Pulsieren nur ohne reduzierte Bewegung. Leer: Erklärung und die Schnellerfassung bleibt nutzbar. Fehler: Meldung mit „Erneut versuchen“. Schlägt das Anlegen einer Zeile fehl, bleibt der Titel im Feld und eine Fehlermeldung steht darunter.</p>
+</div>
+
+<!-- E -->
+<div>
+<h2>E · Einstieg: Seitenleiste und Board-Zähler</h2>
+<div class="row">
+  <div class="side" aria-label="Seitenleiste (Ausschnitt)">
+    <div class="gh">Projekt <span style="font-family:var(--font-mono);text-transform:none;color:var(--accent-text);background:var(--accent-soft);border-radius:var(--radius-sm);padding:0 6px">HIVE</span></div>
+    <div class="it"><span class="ic">▦</span><span class="lb">Board</span></div>
+    <div class="it act"><span class="ic">☰</span><span class="lb">Backlog</span><span class="n">12</span></div>
+    <div class="it"><span class="ic">✉</span><span class="lb">Chat</span></div>
+    <div class="it"><span class="ic">▤</span><span class="lb">Docs</span></div>
+    <div class="it"><span class="ic">✎</span><span class="lb">Design</span></div>
+    <div class="it"><span class="ic">▣</span><span class="lb">Archiv</span></div>
+  </div>
+  <div class="frame" style="width:600px">
+    <div class="board-h"><span class="ph t" style="border:0;padding:0;font-weight:600;font-size:16px">Board</span><a class="chip link">Backlog 12</a><span class="chip">Filter</span><span class="sp"></span><button class="hb">Alle anhalten</button><button class="hb">Orchestrator</button></div>
+    <div class="cols">
+      <div class="colm"><h3>Neu</h3><div class="card">Konto-Löschung</div></div>
+      <div class="colm"><h3>Bereit</h3><div class="card">Suche im Archiv</div></div>
+      <div class="colm"><h3>In Arbeit</h3><div class="card">Backlog</div></div>
+    </div>
+  </div>
+</div>
+<p class="note" style="max-width:900px">Seitenleiste: „Backlog“ steht unter „Board“ in der Projekt-Gruppe, mit dem Zähler rechts (verschwindet bei 0). Im Board erscheint der Zähler „Backlog 12“ als Link-Chip neben dem Filter und führt zur Liste; es gibt dort keine Backlog-Spalte. Der Chip ist auch bei 0 sichtbar („Backlog 0“), damit der Weg zur Schnellerfassung offen bleibt. Eingeklappt: nur das Icon, Tooltip „Backlog (12)“.</p>
+</div>
+
+<!-- F -->
+<div>
+<h2>F · Handy: Liste, Auswahl und „Mehr“-Blatt</h2>
+<div class="row">
+  <div class="phone">
+    <div class="ph"><span class="t">Backlog</span><span class="cnt">12</span><span class="sp"></span><button class="hb">Auswählen</button></div>
+    <div class="qc"><input placeholder="Neues Ticket, Enter" aria-label="Neues Ticket"><button class="hb pri">Anlegen</button></div>
+    <div class="list" style="overflow:hidden">
+      <div class="li"><span class="grip">⋮⋮</span><span class="key">HIVE-151</span><span class="ti" style="white-space:normal">Webhook-Fehler im Ticket-Verlauf anzeigen</span><span class="meta"><span class="ty bug">Bug</span><span class="tg">ui</span><span class="pt">3</span></span></div>
+      <div class="li"><span class="grip">⋮⋮</span><span class="key">HIVE-152</span><span class="ti" style="white-space:normal">Tastenkürzel für Spaltenwechsel</span><span class="meta"><span class="ty">Story</span><span class="tg">ui</span><span class="pt">5</span></span></div>
+      <div class="li"><span class="grip">⋮⋮</span><span class="key">HIVE-153</span><span class="ti">Export der Tickets als CSV</span><span class="meta"><span class="ty">Story</span><span class="pt none">–</span></span></div>
+    </div>
+    <div class="tabs"><span>Posteingang</span><span>Board</span><span>Chat</span><span class="on">Mehr</span></div>
+  </div>
+  <div class="phone">
+    <div class="ph"><span class="t">Backlog</span><span class="cnt">12</span><span class="sp"></span><button class="hb">Fertig</button></div>
+    <div class="list" style="overflow:hidden">
+      <div class="li sel" style="grid-template-columns:20px 28px minmax(0,1fr)"><span class="cb on">✓</span><span class="key">HIVE-151</span><span class="ti" style="white-space:normal">Webhook-Fehler im Ticket-Verlauf anzeigen</span><span class="meta"><span class="ty bug">Bug</span><span class="pt">3</span></span></div>
+      <div class="li sel" style="grid-template-columns:20px 28px minmax(0,1fr)"><span class="cb on">✓</span><span class="key">HIVE-152</span><span class="ti" style="white-space:normal">Tastenkürzel für Spaltenwechsel</span><span class="meta"><span class="ty">Story</span><span class="pt">5</span></span></div>
+      <div class="li" style="grid-template-columns:20px 28px minmax(0,1fr)"><span class="cb"></span><span class="key">HIVE-153</span><span class="ti">Export der Tickets als CSV</span></div>
+    </div>
+    <div class="mbar"><span><b>2 ausgewählt</b> · 8 Punkte</span><div class="btns"><button class="hb">Nach Neu</button><button class="hb pri">Nach Bereit</button></div></div>
+    <div class="tabs"><span>Posteingang</span><span>Board</span><span>Chat</span><span class="on">Mehr</span></div>
+  </div>
+  <div class="phone">
+    <div class="ph"><span class="t">Board</span><a class="chip link">Backlog 12</a></div>
+    <div class="sheet">
+      <div class="gh">Projekt <span style="font-family:var(--font-mono);text-transform:none;color:var(--accent-text)">HIVE</span></div>
+      <div class="it act"><span class="ic">☰</span><span class="lb">Backlog</span><span class="n">12</span></div>
+      <div class="it"><span class="ic">▤</span><span class="lb">Docs</span></div>
+      <div class="it"><span class="ic">✎</span><span class="lb">Design</span></div>
+      <div class="it"><span class="ic">▣</span><span class="lb">Archiv</span></div>
+      <div class="it"><span class="ic">⚙</span><span class="lb">Einstellungen</span></div>
+    </div>
+    <div class="tabs"><span>Posteingang</span><span>Board</span><span>Chat</span><span class="on">Mehr</span></div>
+  </div>
+</div>
+<p class="note" style="max-width:900px">Handy: eine Spalte, Titel darf umbrechen, Meta-Chips darunter. Ziehen über den Griff (langer Druck), Auswahl über „Auswählen“ (Checkboxen erscheinen, Griffe verschwinden). Die Aktionsleiste liegt über der Tab-Leiste, Knöpfe 40 px hoch. „Neues Ticket“ aus HIVE-126 bietet das Ziel „Backlog“ an. Backlog steht im „Mehr“-Blatt unter Projekt, im Board zusätzlich der Zähler-Chip.</p>
+</div>
+
+</div>
+</body>
+</html>

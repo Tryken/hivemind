@@ -64,7 +64,17 @@ export interface DocsRebuildState {
   total: number;
   error?: string;
   /** repo docs: `waiting` = the project's machine is offline */
-  repo: { status: 'idle' | 'skipped' | 'waiting' | 'running' | 'done' | 'failed'; done: number; total: number };
+  repo: {
+    status: 'idle' | 'skipped' | 'waiting' | 'running' | 'done' | 'failed';
+    done: number;
+    total: number;
+    /** HIVE-133: where the files came from, with branch and commit (stand line) */
+    source?: 'github' | 'machine';
+    ref?: string;
+    commit?: string;
+    /** why GitHub was not used (machine fallback) */
+    fallbackReason?: string;
+  };
 }
 
 export const DocHitSchema =z.object({

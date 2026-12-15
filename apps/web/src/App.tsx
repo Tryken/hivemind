@@ -10,6 +10,7 @@ import { NotificationSettingsPage, PushPrompt } from './pages/NotificationSettin
 import { ProjectsPage } from './pages/ProjectsPage';
 import { InboxPage } from './pages/InboxPage';
 import { BoardPage } from './pages/BoardPage';
+import { BacklogPage } from './pages/BacklogPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { ArchivePage } from './pages/ArchivePage';
 import { ServerSettingsPage } from './pages/ServerSettingsPage';
@@ -20,6 +21,7 @@ import { DocsPage } from './pages/DocsPage';
 import { DesignPage } from './pages/DesignPage';
 import { ConsentPage } from './auth/ConsentPage';
 import { AgentsPage } from './pages/AgentsPage';
+import { UsagePage } from './pages/UsagePage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
 import { useUi } from './stores/ui';
@@ -124,11 +126,15 @@ export function App() {
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
+          <Route path="/p/:projectKey/backlog" element={<BacklogPage />} />
+          <Route path="/p/:projectKey/backlog/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/settings/:section?" element={<ProjectSettingsPage />} />
           <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
           <Route path="/p/:projectKey/docs" element={<DocsPage />} />
           <Route path="/p/:projectKey/design" element={<DesignPage />} />
+          <Route path="/p/:projectKey/usage" element={<UsagePage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="*"element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

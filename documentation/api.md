@@ -122,7 +122,7 @@ MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optio
 
 | Aufruf | Zweck |
 |---|---|
-| `GET /projects/:key/design` | `{ drafts: [{ id, name, path, previewUrl, screenshots }], syncedAt, fileCount, syncError }`; `syncError` nennt auch Schreibfehler des Servers |
+| `GET /projects/:key/design[?ref=<Branch>]` | `{ drafts: [{ id, name, path, previewUrl, screenshots }], syncedAt, fileCount, syncError, stand }`; `syncError` nennt auch Schreibfehler des Servers; `stand` = `{ source: github\|machine, ref, commit, fallbackReason, machineDiffers? }` (HIVE-133); `ref` liest den Ticket-Branch von GitHub (auch bei `draft`, `file`) |
 | `POST /projects/:key/design/sync` | „Jetzt abgleichen“: der Server fragt die App per `design.collect`, `{ ok, error }` |
 | `GET /projects/:key/design/draft?path=` | `{ html }` eines Entwurfs, lokale Stylesheets eingebettet |
 | `GET /projects/:key/design/file?path=` | Vorschaubild (png, jpg, webp) |
