@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
+  Archive,
+  ChevronDown,
+  Palette,
   Bot,
   BookOpen,
   FolderKanban,
@@ -91,6 +94,70 @@ function DisabledItem({ label, icon, collapsed }: ItemProps) {
       {icon}
       {!collapsed && <span className="truncate">{label}</span>}
     </span>
+  );
+}
+
+interface NavDef {
+  label: string;
+  to: string;
+  icon: (size: number) => ReactNode;
+  isActive: (pathname: string, base: string, hasProject: boolean) => boolean;
+  admin?: boolean;
+}
+
+const ic = (Icon: typeof Bot) => (size: number) => <Icon size={size} className="shrink-0" />;
+
+/** Eine Sitemap für Desktop-Seitenleiste und Handy-„Mehr“-Blatt. */
+const projectNav = (base: string): NavDef[] => [
+  {
+    label: 'Board',
+    to: base,
+    icon: ic(LayoutDashboard),
+    isActive: (p, b, has) => has && (p === b || p.startsWith(`${b}/t/`)),
+  },
+  { label: 'Chat', to: `${base}/chat`, icon: ic(MessageSquare), isActive: (p, b) => p === `${b}/chat` },
+  { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs` },
+  { label: 'Design', to: `${base}/design`, icon: ic(Palette), isActive: (p, b) => p === `${b}/design` },
+  { label: 'Archiv', to: `${base}/archive`, icon: ic(Archive), isActive: (p, b) => p === `${b}/archive` },
+  { label: 'Einstellungen', to: `${base}/settings`, icon: ic(Settings), isActive: (p, b) => p === `${b}/settings` },
+];
+
+const workNav: NavDef[] = [
+  { label: 'Projekte', to: '/', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
+  { label: 'Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
+  { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
+  { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },
+];
+
+function GroupHeading({
+  id,
+  label,
+  compact,
+  open,
+  onToggle,
+  static: isStatic,
+}: {
+  id: string;
+  label: string;
+  compact: boolean;
+  open: boolean;
+  onToggle: () => void;
+  static?: boolean;
+}) {
+  if (compact) return <hr className="my-1 border-line" />;
+  const cls = 'flex h-6 items-center gap-1 px-2 text-[12px] font-medium uppercase text-ink-muted';
+  if (isStatic) return <span className={cls}>{label}</span>;
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={`nav-gruppe-${id}`}
+      onClick={onToggle}
+      className={`${cls} w-full rounded-md hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring`}
+    >
+      <ChevronDown size={12} aria-hidden className={open ? '' : '-rotate-90'} />
+      {label}
+    </button>
   );
 }
 
@@ -327,12 +394,20 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
           aria-label="Mehr"
           className="fixed inset-x-0 bottom-16 z-40 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-t-lg border-t border-line bg-surface p-3 shadow-panel"
         >
-          {item('Agenten', <Bot size={18} className="shrink-0" />, '/agents', at('/agents'))}
-          {item('Rechner', <Monitor size={18} className="shrink-0" />, '/machines', at('/machines'))}
-          {projectKey && item('Dokumentation', <BookOpen size={18} className="shrink-0" />, `${base}/docs`, at(`${base}/docs`))}
-          {projectKey && item('Projekteinstellungen', <Settings size={18} className="shrink-0" />, `${base}/settings`, at(`${base}/settings`))}
+          {projectKey && <span className="px-2 pt-1 text-[12px] font-medium uppercase text-ink-muted">Projekt {projectKey}</span>}
+          {projectKey &&
+            projectNav(base)
+              .filter((it) => it.label !== 'Board' && it.label !== 'Chat')
+              .map((it) => (
+                <Fragment key={it.label}>{item(it.label, it.icon(18), it.to, it.isActive(pathname, base, true))}</Fragment>
+              ))}
+          <span className="px-2 pt-1 text-[12px] font-medium uppercase text-ink-muted">Arbeitsplatz</span>
+          {workNav.map((it) => {
+            const el = item(it.label, it.icon(18), it.to, it.isActive(pathname, base, !!projectKey));
+            return it.admin ? <AdminOnly key={it.label}>{el}</AdminOnly> : <Fragment key={it.label}>{el}</Fragment>;
+          })}
+          <span className="px-2 pt-1 text-[12px] font-medium uppercase text-ink-muted">Konto</span>
           {item('Sicherheit', <ShieldCheck size={18} className="shrink-0" />, '/settings/security', at('/settings/security'))}
-          <AdminOnly>{item('Server', <Server size={18} className="shrink-0" />, '/settings/server', at('/settings/server'))}</AdminOnly>
           <button type="button" onClick={onLogout} className={`${itemClass(false, false)} h-12 w-full`}>
             <LogOut size={18} className="shrink-0" />
             <span className="truncate">Abmelden</span>
@@ -384,11 +459,12 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
   const compact = collapsed;
 
   const inboxCount = useInboxCount();
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const toggleGroup = (id: string) => setClosed((c) => ({ ...c, [id]: !c[id] }));
   const base = projectKey ? `/p/${projectKey}` : '';
-  const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
   const at = (path: string) => pathname === path;
 
-  const p =(label: string, icon: ReactNode, to: string, active: boolean) =>
+  const p = (label: string, icon: ReactNode, to: string, active: boolean) =>
     projectKey ? (
       <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
     ) : (
@@ -425,25 +501,53 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
               {storedCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
           </div>
-          <NavItem
-            label="Posteingang"
-            icon={<Inbox size={16} className="shrink-0" />}
-            collapsed={compact}
-            to="/posteingang"
-            active={at('/posteingang')}
-            count={inboxCount}
+          <GroupHeading
+            id="projekt"
+            label={projectKey ? `Projekt ${projectKey}` : 'Projekt'}
+            compact={compact}
+            open={!closed.projekt}
+            onToggle={() => toggleGroup('projekt')}
           />
-          <NavItem label="Projekte" icon={<FolderKanban size={16} className="shrink-0" />} collapsed={compact} to="/" active={at('/') || at('/projekte')} />
-          {p('Board', <LayoutDashboard size={16} className="shrink-0" />, base, isBoard)}
-          {p('Chat', <MessageSquare size={16} className="shrink-0" />, `${base}/chat`, at(`${base}/chat`))}
-          {p('Docs', <BookOpen size={16} className="shrink-0" />, `${base}/docs`, at(`${base}/docs`))}
-          {p('Einstellungen', <Settings size={16} className="shrink-0" />, `${base}/settings`, at(`${base}/settings`))}
-          <hr className="my-1 border-line" />
-          <NavItem label="Agenten" icon={<Bot size={16} className="shrink-0" />} collapsed={compact} to="/agents" active={at('/agents')} />
-          <NavItem label="Rechner" icon={<Monitor size={16} className="shrink-0" />} collapsed={compact} to="/machines" active={at('/machines')} />
-          <AdminOnly>
-            <NavItem label="Server" icon={<Server size={16} className="shrink-0" />} collapsed={compact} to="/settings/server" active={at('/settings/server')} />
-          </AdminOnly>
+          {(compact || !closed.projekt) &&
+            projectNav(base).map((it) => (
+              <Fragment key={it.label}>
+                {p(it.label, it.icon(16), it.to, it.isActive(pathname, base, !!projectKey))}
+              </Fragment>
+            ))}
+          <GroupHeading
+            id="arbeitsplatz"
+            label="Arbeitsplatz"
+            compact={compact}
+            open={!closed.arbeitsplatz}
+            onToggle={() => toggleGroup('arbeitsplatz')}
+          />
+          {(compact || !closed.arbeitsplatz) && (
+            <>
+              <NavItem
+                label="Posteingang"
+                icon={<Inbox size={16} className="shrink-0" />}
+                collapsed={compact}
+                to="/posteingang"
+                active={at('/posteingang')}
+                count={inboxCount}
+              />
+              {workNav.map((it) => {
+                const item = (
+                  <NavItem
+                    key={it.label}
+                    label={it.label}
+                    icon={it.icon(16)}
+                    collapsed={compact}
+                    to={it.to}
+                    active={it.isActive(pathname, base, !!projectKey)}
+                  />
+                );
+                return it.admin ? <AdminOnly key={it.label}>{item}</AdminOnly> : item;
+              })}
+            </>
+          )}
+          <span className="flex-1" />
+          <GroupHeading id="konto" label="Konto" compact={compact} open onToggle={() => undefined} static />
           <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
           <button
             type="button"
@@ -455,7 +559,6 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
             <LogOut size={16} className="shrink-0" />
             {!compact && <span className="truncate">Abmelden</span>}
           </button>
-          <span className="flex-1" />
           <TokenWindow collapsed={compact} />
           <ServerStatus collapsed={compact} />
         </nav>

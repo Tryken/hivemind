@@ -48,6 +48,20 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('button', { name: 'Mehr' })).toBeNull();
   });
 
+  it('groups the desktop sidebar and collapses a group (HIVE-110)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(screen.getByRole('button', { name: 'Projekt' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Arbeitsplatz' })).toBeTruthy();
+    expect(screen.getByText('Konto')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Posteingang' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Agenten' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Arbeitsplatz' }));
+    expect(screen.queryByRole('link', { name: 'Agenten' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Arbeitsplatz' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('opens the more sheet; Escape closes it and returns focus to Mehr', async () => {
     stubWidth(400);
     api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
