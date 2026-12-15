@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import type { Project, Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
 import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -586,6 +586,22 @@ describe('MCP connector (OAuth + tools)', () => {
       expect(((await op(cozy.id, 'list_open_questions')) as unknown[]).length).toBe(1);
       await op(cozy.id, 'answer_question', { ticket: t.key, answers: { a: 'weil', b: 'x' } });
       expect(await op(cozy.id, 'list_open_questions')).toEqual([]);
+    });
+
+    it('starts the agent of the target column when moving a ticket', async () => {
+      const board = app.get(BoardService);
+      const t = await board.createTicket('COZY', { title: 'Mit Agent' });
+      const target = (await board.board('COZY')).columns.find((c) => c.name !== 'Neu')!;
+      const db = app.get<Db>(DB);
+      await db.update(boardColumns).set({ triggerRole: 'developer' }).where(eq(boardColumns.id, target.id));
+      // the intake column already queued a consultant run; clear it so only the move can start an agent
+      await vi.waitFor(async () => expect(await db.select().from(agentRuns).where(eq(agentRuns.ticketId, t.id))).toHaveLength(1));
+      await db.delete(agentRuns).where(eq(agentRuns.ticketId, t.id));
+      await op(cozy.id, 'move_ticket', { ticket: t.key, column: target.name });
+      await vi.waitFor(async () => {
+        const rows = await db.select().from(agentRuns).where(eq(agentRuns.ticketId, t.id));
+        expect(rows.map((r) => r.role + ':' + r.status)).toEqual(['developer:queued']);
+      });
     });
 
     it('refuses to answer permission questions and keeps them open', async () => {
