@@ -21,6 +21,8 @@ export default defineConfig({
         'src/oauth/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
         'src/mcp/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
         'src/runs/queue.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
+        // HIVE-123: GitHub token handling and project assignment
+        'src/github/**': { lines: 100, functions: 100, branches: 100, statements: 100 },
         // F-16: Claude token storage/decryption and the server runner
         'src/runner/token.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },
         'src/runs/server-runner.service.ts': { lines: 100, functions: 100, branches: 100, statements: 100 },

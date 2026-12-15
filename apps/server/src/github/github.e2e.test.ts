@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Logger } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { DB, type Db } from '../db/db';
@@ -157,6 +157,35 @@ describe('GitHub accounts API', () => {
     await app.close();
   });
 
+  it('words a token without any reachable repository', async () => {
+    const { app, call } = await setup();
+    stubGithub({ '/user': () => reply(200, { login: 'octo' }) });
+    const id = (await call('POST', '', { label: 'A', token: TOKEN })).json().id as string;
+    stubGithub({
+      '/user/repos': () => reply(200, []),
+      '/user': () => reply(200, { login: 'octo' }, { 'x-oauth-scopes': 'repo' }),
+    });
+    const res = (await call('POST', `/${id}/check`)).json();
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain('erreicht kein Repository');
+    await app.close();
+  });
+
+  it('rethrows unknown errors of a GitHub call unwrapped and without the token', async () => {
+    const { app } = await setup();
+    const service = app.get(GithubService);
+    const boom = new TypeError('kaputt');
+    const err = await (service as unknown as { call: (fn: () => Promise<never>) => Promise<never> })
+      .call(async () => {
+        throw boom;
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBe(boom);
+    expect(err).not.toBeInstanceOf(BadGatewayException);
+    expect(String((err as Error).message)).not.toContain('SECRET');
+    await app.close();
+  });
+
   it('fails clearly when the stored token cannot be decrypted', async () => {
     const { app, call, db } = await setup();
     stubGithub({ '/user': () => reply(200, { login: 'octo' }) });
@@ -165,6 +194,22 @@ describe('GitHub accounts API', () => {
     const res = await call('POST', `/${id}/check`);
     expect(res.statusCode).toBe(502);
     expect(res.body).toContain('APP_SECRET');
+    const repos = await call('GET', `/${id}/repos`);
+    expect(repos.statusCode).toBe(502);
+    expect(repos.body).toContain('APP_SECRET');
+    await app.close();
+  });
+
+  it('falls back to the stored login when GitHub reports an empty one', async () => {
+    const { app, call } = await setup();
+    stubGithub({ '/user': () => reply(200, { login: 'octo' }) });
+    const id = (await call('POST', '', { label: 'A', token: TOKEN })).json().id as string;
+    stubGithub({
+      '/user/repos': () => reply(200, [{ full_name: 'o/a' }]),
+      '/user': () => reply(200, { login: '' }, { 'x-oauth-scopes': 'read:user' }),
+    });
+    const res = (await call('POST', `/${id}/check`)).json();
+    expect(res.message).toContain('Angemeldet als octo');
     await app.close();
   });
 
