@@ -50,6 +50,14 @@ describe('ci tools (HIVE-138)', () => {
     expect(ci.run).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'CI', 'HIVE-1-x', true);
   });
 
+  it('refuses `inputs` in the agent tunnel', async () => {
+    const { svc, ci } = setup('developer');
+    await expect(
+      svc.handle('m', 'ci.run_workflow', { runId: 'r1', name: 'CI', branch: 'HIVE-1-x', inputs: { bump: 'major' } }),
+    ).rejects.toThrow();
+    expect(ci.run).not.toHaveBeenCalled();
+  });
+
   it('passes no ticket for runs without one (orchestrator)', async () => {
     const { svc, ci, runs } = setup('orchestrator');
     runs.runningOn.mockResolvedValue({ id: 'r1', role: 'orchestrator', projectId: 'p1', ticketId: null });
