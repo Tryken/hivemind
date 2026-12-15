@@ -139,7 +139,8 @@ const projectNav = (base: string): NavDef[] => [
 ];
 
 const workNav: NavDef[] = [
-  { label: 'Projekte', to: '/', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
+  // `/` redirects to the inbox on phones (HIVE-117), so the project list is linked as `/projekte` (HIVE-134).
+  { label: 'Projekte', to: '/projekte', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
   { label: 'Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
   { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
   { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },
@@ -396,18 +397,19 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const tab = (label: string, icon: ReactNode, to: string | null, active: boolean) =>
-    to ? (
-      <Link to={to} aria-current={active ? 'page' : undefined} className={tabClass(active)} onClick={() => setOpen(false)}>
-        {icon}
-        {label}
-      </Link>
-    ) : (
-      <span aria-disabled="true" title="Projekt wählen" className={`${tabClass(false)} cursor-default opacity-50`}>
-        {icon}
-        {label}
-      </span>
-    );
+  /** Without a project Board and Chat stay dimmed but lead to the project list instead of being dead ends (HIVE-134). */
+  const tab = (label: string, icon: ReactNode, to: string, active: boolean, dim = false) => (
+    <Link
+      to={to}
+      aria-current={active ? 'page' : undefined}
+      title={dim ? 'Projekt wählen' : undefined}
+      className={`${tabClass(active)}${dim ? ' opacity-60' : ''}`}
+      onClick={() => setOpen(false)}
+    >
+      {icon}
+      {label}
+    </Link>
+  );
   const item = (label: string, icon: ReactNode, to: string, active: boolean) => (
     <MoreItem label={label} icon={icon} to={to} active={active} onClick={() => setOpen(false)} />
   );
@@ -453,9 +455,15 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
         aria-label="Hauptnavigation"
         className="relative z-40 flex h-16 shrink-0 items-stretch border-t border-line bg-surface"
       >
-        {tab('Posteingang', <Inbox size={20} aria-hidden />, '/', at('/'))}
-        {tab('Board', <LayoutDashboard size={20} aria-hidden />, projectKey ? base : null, isBoard)}
-        {tab('Chat', <MessageSquare size={20} aria-hidden />, projectKey ? `${base}/chat` : null, at(`${base}/chat`))}
+        {tab('Posteingang', <Inbox size={20} aria-hidden />, '/posteingang', at('/posteingang'))}
+        {tab('Board', <LayoutDashboard size={20} aria-hidden />, projectKey ? base : '/projekte', isBoard, !projectKey)}
+        {tab(
+          'Chat',
+          <MessageSquare size={20} aria-hidden />,
+          projectKey ? `${base}/chat` : '/projekte',
+          !!projectKey && at(`${base}/chat`),
+          !projectKey,
+        )}
         <button
           ref={moreRef}
           type="button"
