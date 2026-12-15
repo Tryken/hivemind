@@ -124,6 +124,22 @@ export function appendPage(board: Board, columnId: string, page: Ticket[]): Boar
 
 export const hiddenIn = (board: Board, columnId: string): number => board.hidden?.[columnId] ?? 0;
 
+/** HIVE-100: ticket count shown in a tab, including tickets not loaded yet (`hiddenIn`). */
+export const columnCount = (board: Board, columnId: string): number =>
+  ticketsIn(board, columnId).length + hiddenIn(board, columnId);
+
+/** HIVE-100: index of the active column, clamped to the existing columns (a deleted column falls back). */
+export function activeColumnIndex(columns: Column[], activeId: string | null): number {
+  const i = columns.findIndex((c) => c.id === activeId);
+  return i < 0 ? 0 : i;
+}
+
+/** HIVE-100: index after a swipe. dx < 0 (finger moves left) goes forward; mostly vertical or short moves stay. */
+export function swipeTarget(index: number, count: number, dx: number, dy: number, threshold = 48): number {
+  if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * 1.5) return index;
+  return Math.max(0, Math.min(count - 1, index + (dx < 0 ? 1 : -1)));
+}
+
 /** Where a dragged card lands: over a card → that card's slot; over a column → its end. */
 export function dropTarget(board: Board, overId: string): { columnId: string; position: number } | null {
   const overTicket = board.tickets.find((t) => t.id === overId);
