@@ -1,11 +1,12 @@
 # Progress (≤30 lines, overwrite each session)
 
 Milestone: M9 agent flow v2 done; mobile + UX package (HIVE-98..122) merged and released. Next: GitHub connection (HIVE-123).
-Last session (2026-12-15): released v0.1.0-dev.48, .49 and .50; server and Windows app update themselves (both on dev.50, upToDate).
+Last session (2026-12-15): released v0.1.0-dev.48 to .51; server and Windows app update themselves (dev.50 verified, dev.51 tagged).
 
 - dev.48: root cause of the broken dependency cache fixed (`git worktree remove` followed NTFS junctions and emptied the shared cache; `removeAllModules` runs first, see decisions.md).
 - dev.50: HIVE-121 (phone header: theme toggle as icons, search icon only, "Strg K" hidden below `sm`) and HIVE-122 (app start cleans merged worktrees, old dep caches, `.hm-trash`).
-- In "Bereit zum Testen": HIVE-121. HIVE-106 (Artifact spike) stays in "In Arbeit": needs Sven's claude.ai login, setup-token is not enough.
+- dev.51: HIVE-134 (phone without a project could not reach the project list: `/` redirects to the inbox, so "Projekte" and the Posteingang tab now use `/projekte` and `/posteingang`; dimmed Board/Chat lead to the list).
+- In "Bereit zum Testen": HIVE-121, HIVE-134. HIVE-106 (Artifact spike) stays in "In Arbeit": needs Sven's claude.ai login, setup-token is not enough.
 - Caveats: HIVE-104 review did not read the 100 % coverage of `apps/server/src/push/` itself (only global gates). HIVE-111 has no danger zone (no server API); leave-guard misses sidebar/back navigation.
 - Ideas filed in "Freigabe" (no agent until Sven moves them; UI tickets via "Neu" so consultant routes them to the designer):
   HIVE-123 GitHub connection (token, ci_status, run_workflow; unblocks 128, 132, 133), HIVE-124 wait reason + stall detection,
@@ -13,7 +14,7 @@ Last session (2026-12-15): released v0.1.0-dev.48, .49 and .50; server and Windo
   HIVE-130 screenshot tolerance bug, HIVE-131 backlog, HIVE-132 CI display on board, HIVE-133 design/docs read from GitHub.
 
 Next (Sven):
-1. Test HIVE-121 on the phone (390 px and 360 px), then move it to "Fertig".
+1. Test HIVE-121 (header at 390/360 px) and HIVE-134 (project list without a project) on the phone, then move them to "Fertig". Gap: spec F-45 names a project switcher in the inbox, not built.
 2. Move wanted tickets from "Freigabe" to "Neu" (UI) or "Bereit"; recommended start: HIVE-123, then 124, 125, 126.
 
 Notes:
