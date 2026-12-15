@@ -133,6 +133,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
         },
       ]);
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
+    if (path === '/projects/HIVE/pause-all' && route.request().method() === 'POST') return json({ paused: true, stopped: 2 });
     // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
     if (opts.ci) {
       const linked = opts.ci !== 'nicht-verbunden';

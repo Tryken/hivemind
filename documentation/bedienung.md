@@ -121,6 +121,13 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - **CI-Symbol auf der Karte:** neben dem Schlüssel: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Der Tooltip nennt den Zeitpunkt des Abrufs. Ist das Projekt nicht mit GitHub verbunden, erscheint kein Symbol, und der Abschnitt „Builds“ verweist auf die Projekteinstellungen.
 - Esc oder das X schließt das Panel.
 
+## Ticket schnell anlegen
+
+- „Neues Ticket“ gibt es überall: Plus in der Kopfzeile (Handy) bzw. Knopf „Neues Ticket“ (Desktop) und in der Befehlspalette (Strg+K).
+- Formular: Projekt (vorbelegt), Titel, Text (optional, am Handy per Diktat der Tastatur), Typ und Bilder. Das Ticket landet in „Neu“, dort verfeinert der Consultant.
+- **Teilen aus anderen Apps:** Ist Hivemind als App installiert (siehe unten), erscheint es im Teilen-Menü des Handys. Text oder Screenshot teilen öffnet das Formular vorbefüllt mit dem Hinweis „Aus anderer App geteilt“. Bist du nicht angemeldet, meldest du dich an und landest danach wieder im Formular.
+- **Rückgängig:** Nach Verschieben und „Alle anhalten“ erscheint 8 Sekunden lang der Knopf „Rückgängig“ (per Tab erreichbar). Hat zwischendurch ein Agent das Ticket bewegt, kommt eine Meldung und nichts wird überschrieben.
+
 ## Suchen und Tastenkürzel
 
 | Kürzel              | Wirkung                                     |
