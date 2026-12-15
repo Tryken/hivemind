@@ -11,7 +11,8 @@ export default defineConfig({
   timeout: 60_000,
   workers: 1,
   retries: 0,
-  reporter: 'list',
+  // GitHub-Reporter: Fehlschläge erscheinen als Annotationen am CI-Lauf (lesbar ohne Log-Zugriff)
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002, threshold: 0.2, animations: 'disabled' } },
   use: {
     baseURL: 'http://localhost:5175',

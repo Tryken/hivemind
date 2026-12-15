@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
+import { Link } from 'react-router-dom';
 import { RichMarkdown } from '../components/RichMarkdown';
 import { ArrowLeft, FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import {
@@ -567,6 +568,14 @@ export function TicketPanel({
               </div>
             ))}
           </div>
+          {detail.data.usage?.branch && ['design', 'freigabe'].includes(column?.name.trim().toLowerCase() ?? '') && (
+            <Link
+              className="small text-accent underline"
+              to={`/p/${encodeURIComponent(board.project.key)}/design?ref=${encodeURIComponent(detail.data.usage.branch)}`}
+            >
+              Entwurf vom Ticket-Branch ansehen
+            </Link>
+          )}
           {detail.data.usage ? (
             <TokenMeter used={detail.data.usage.tokensUsed} limit={detail.data.usage.tokenBudget} label="Tokens des Tickets" />
           ) : detail.isFetching ? (

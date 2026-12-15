@@ -27,7 +27,7 @@ F-17 Auth to Claude: subscription via official Claude Code/Agent SDK only. Per-p
 ## Knowledge
 
 F-20 CodeGraph MCP per project (auto-sync via watcher while MCP runs; `codegraph sync` before scripted reads).
-F-21 Doc graph (Neo4j): nodes Feature, Decision, Ticket, DocSection (+summary, embedding, projectId); edges AFFECTS, SUPERSEDES, BELONGS_TO, REFERS_TO_CODE(path, symbol). Tools: search_docs (vector → entry points), expand_doc (one level deeper). Local embedding model.
+F-21 Doc graph (Neo4j): nodes Feature, Decision, Ticket, DocSection (+summary, embedding, projectId); edges AFFECTS, SUPERSEDES, BELONGS_TO, REFERS_TO_CODE(path, symbol). Tools: search_docs (vector → entry points), expand_doc (one level deeper). Local embedding model. HIVE-133: Design (HIVE-33/94) und Repo-Doku (`docs/`, `documentation/`) liest der Server selbst von GitHub (Trees-API, Blob-Hash-Vergleich, ETag), Ticket-Branch per `?ref=`; Stand-Zeile mit Quelle GitHub/Rechner, Hinweis bei Abweichung, Rückfall auf den Rechner bei Token-/Netz-/Limit-Fehler.
 F-22 After each ticket developer writes Decision nodes linked to ticket + symbols; fundamental changes also into project doc.
 
 ## Infra & security

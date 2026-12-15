@@ -10,8 +10,14 @@ export const designKeys = {
 
 const base = (project: string) => `/projects/${encodeURIComponent(project)}/design`;
 
-export const useDesignList = (project: string) =>
-  useQuery({ queryKey: designKeys.list(project), queryFn: () => api<DesignList>(base(project)) });
+const refQuery = (ref?: string | null) => (ref ? `?ref=${encodeURIComponent(ref)}` : '');
+
+/** HIVE-133: `ref` = ticket branch whose draft is shown without a merge. */
+export const useDesignList = (project: string, ref?: string | null) =>
+  useQuery({
+    queryKey: [...designKeys.list(project), ref ?? ''],
+    queryFn: () => api<DesignList>(`${base(project)}${refQuery(ref)}`),
+  });
 
 export const useDesignSyncNow = (project: string) => {
   const qc = useQueryClient();
@@ -24,10 +30,11 @@ export const useDesignSyncNow = (project: string) => {
 export const useDesignTokens = (project: string, enabled: boolean) =>
   useQuery({ queryKey: designKeys.tokens(project), queryFn: () => api<DesignTokens>(`${base(project)}/tokens`), enabled });
 
-export const useDraftHtml = (project: string, path: string | null) =>
+export const useDraftHtml = (project: string, path: string | null, ref?: string | null) =>
   useQuery({
-    queryKey: designKeys.draft(project, path ?? ''),
-    queryFn: () => api<{ html: string }>(`${base(project)}/draft?path=${encodeURIComponent(path!)}`),
+    queryKey: [...designKeys.draft(project, path ?? ''), ref ?? ''],
+    queryFn: () =>
+      api<{ html: string }>(`${base(project)}/draft?path=${encodeURIComponent(path!)}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`),
     enabled: path !== null,
   });
 
