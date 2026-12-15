@@ -59,7 +59,7 @@ function Shell() {
           type="button"
           onClick={() => openPalette(true)}
           aria-label="Suchen"
-          className="inline-flex h-[30px] shrink-0 items-center gap-2 rounded-md border border-line bg-surface-sunken px-2 sm:px-3text-[13px] text-ink-muted transition duration-fast hover:text-ink"
+          className="inline-flex h-[30px] shrink-0 items-center gap-2 rounded-md border border-line bg-surface-sunken px-2 sm:px-3 text-[13px] text-ink-muted transition duration-fast hover:text-ink"
         >
           <Search size={14} aria-hidden /> <span className="hidden sm:inline">Suchen</span>
           <kbd className="mono hidden whitespace-nowrap rounded-sm border border-line px-1 text-[11px] sm:inline">Strg K</kbd>
