@@ -57,7 +57,12 @@ export function WaitReasonAction({ ticketKey, reason, role = 'developer' }: { ti
 /** HIVE-124: section at the top of the ticket detail. Empty = nothing rendered. */
 export function WaitReasonSection({ ticketKey }: { ticketKey: string }) {
   const q = useTicketWaitReason(ticketKey);
-  if (q.isPending) return <Skeleton className="h-14 w-full" aria-label="Wartegrund lädt" />;
+  if (q.isPending)
+    return (
+      <div role="status" aria-label="Wartegrund lädt">
+        <Skeleton className="h-14 w-full motion-reduce:animate-none" />
+      </div>
+    );
   if (q.isError)
     return <ErrorState message="Wartegrund nicht verfügbar" onRetry={() => void q.refetch()} />;
   const r = q.data;

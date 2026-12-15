@@ -211,6 +211,35 @@ test.describe('Handy', () => {
   });
 });
 
+test.describe('Wartegrund (HIVE-124)', () => {
+  test('Detail Desktop', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await expect(page.getByRole('region', { name: 'Wartegrund' })).toBeVisible();
+    await shot(page, 'wartegrund-detail');
+  });
+
+  test.describe('360 px', () => {
+    test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+    test('Board ohne Überlauf', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto('/p/HIVE');
+      await expect(page.getByText('wartet auf HIVE-12').first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, 'wartegrund-board-360');
+    });
+
+    test('Posteingang Hängt ohne Überlauf', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto('/posteingang');
+      await expect(page.getByRole('region', { name: 'Hängende Tickets' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, 'wartegrund-posteingang-360');
+    });
+  });
+});
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');

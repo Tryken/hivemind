@@ -103,9 +103,14 @@ function Loading() {
 }
 
 /** HIVE-124: stuck tickets; a failed or empty list shows nothing, the inbox stays usable. */
-function StuckSection() {
+export function StuckSection() {
   const q = useStuckTickets();
-  if (q.isPending) return <Skeleton className="h-16 w-full" aria-label="Hängende Tickets laden" />;
+  if (q.isPending)
+    return (
+      <div role="status" aria-label="Hängende Tickets laden">
+        <Skeleton className="h-16 w-full motion-reduce:animate-none" />
+      </div>
+    );
   if (q.isError) return <ErrorState message="Hängende Tickets nicht verfügbar" onRetry={() => void q.refetch()} />;
   if (!q.data.length) return null;
   return (

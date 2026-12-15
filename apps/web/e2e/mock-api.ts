@@ -102,6 +102,18 @@ export async function mockApi(page: Page, opts: MockOptions) {
         roles: { orchestrator: r(null, 'server'), consultant: r('Neu'), developer: r('Bereit'), reviewer: r('Review'), designer: r('Design') },
       });
     }
+    // HIVE-124: HIVE-1 waits for a predecessor, HIVE-2 hangs
+    const waits = {
+      'HIVE-1': { type: 'dependency', text: 'wartet auf HIVE-12', detail: 'Der Vorgänger ist noch nicht in „Fertig“.', ticketKey: 'HIVE-12' },
+      'HIVE-2': { type: 'stuck', text: 'hängt seit 23 Min, kein Lauf', detail: 'Kein Lauf, obwohl das Ticket in „In Arbeit“ liegt.', since: now },
+    };
+    if (path === '/projects/HIVE/wait-reasons') return json(opts.state === 'leer' ? {} : waits);
+    if (path === '/inbox/stuck')
+      return json(
+        opts.state === 'leer' ? [] : [{ ticketKey: 'HIVE-2', projectKey: 'HIVE', title: 'Board gestalten', reason: waits['HIVE-2'] }],
+      );
+    const one = /^\/tickets\/(HIVE-\d+)\/wait-reason$/.exec(path);
+    if (one) return json({ reason: opts.state === 'leer' ? null : ((waits as Record<string, unknown>)[one[1]!] ?? null) });
     if (path === '/inbox') {
       const at = '2026-01-01T00:00:00.000Z';
       return json({
