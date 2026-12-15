@@ -57,6 +57,8 @@ export interface MockOptions {
   tokenExpiresAt?: string;
   /** HIVE-132: CI of the ticket branches; leer = no runs, nicht-verbunden = no GitHub link */
   ci?: 'normal' | 'leer' | 'nicht-verbunden';
+  /** HIVE-128: Releases page state; default = ready to release */
+  releases?: 'normal' | 'blockiert' | 'laeuft';
 }
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
@@ -121,6 +123,35 @@ export async function mockApi(page: Page, opts: MockOptions) {
           runs: !linked || opts.ci === 'leer' ? [] : [run('CI', 'failure', 'Typecheck'), run('Update screenshots', 'success', null), run('CI', null, null)],
           error: null,
         });
+    }
+    // HIVE-128: Releases page; leer = no versions and no finished tickets, blockiert = CI red, laeuft = release in progress
+    if (path === '/releases') {
+      const empty = opts.state === 'leer';
+      const markdown = empty
+        ? 'Keine fertigen Tickets seit dem letzten Release.'
+        : '## Neu\n- HIVE-120: Releases-Seite (5 Punkte)\n- HIVE-132: CI-Anzeige (3 Punkte)\n\n## Fehlerbehebungen\n- HIVE-144: Rückfragen-Liste (2 Punkte)';
+      const step = (id: string, label: string, state: string) => ({ id, label, state });
+      return json({
+        lastTag: empty ? null : 'v0.1.0-dev.7',
+        changelog: { features: [], fixes: [], count: empty ? 0 : 3 },
+        markdown,
+        versions: empty
+          ? []
+          : [
+              { tag: 'v0.1.0-dev.7', date: '2026-11-28T10:00:00.000Z', prerelease: true, notes: '## Neu\n- HIVE-110: Update-Fenster (3 Punkte)' },
+              { tag: 'v0.1.0-dev.6', date: '2026-11-20T10:00:00.000Z', prerelease: true, notes: '## Fehlerbehebungen\n- HIVE-101: Login-Fehler (1 Punkt)' },
+            ],
+        ci: { state: opts.releases === 'blockiert' ? 'red' : 'green', reason: null },
+        blocked: opts.releases === 'blockiert' ? { code: 'ci_red', reason: 'CI auf dev ist rot: Typecheck' } : null,
+        running:
+          opts.releases === 'laeuft'
+            ? {
+                failed: false,
+                url: 'https://github.com/sven/hivemind/actions/runs/2',
+                steps: [step('built', 'Gebaut', 'done'), step('published', 'Veröffentlicht', 'done'), step('server', 'Server aktualisiert', 'active'), step('app', 'App aktualisiert', 'pending')],
+              }
+            : null,
+      });
     }
     if (path === '/projects') return json([project]);
     if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-128: Releases</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;height:800px;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;height:800px;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.dot.ok{background:var(--success,var(--accent))}
+.dot.bad{background:var(--error)}
+.dot.idle{background:var(--ink-muted)}
+.page{display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.m .head{padding:var(--space-4)}
+.m .head h1{font-size:20px}
+.body{display:flex;flex-direction:column;gap:var(--space-4);max-width:760px;min-width:0;overflow:hidden;padding:0 var(--space-8) var(--space-6)}
+.m .body{padding:0 var(--space-4) var(--space-4)}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+.card h3{margin:0;font-size:16px}
+.hint{font-size:12px;color:var(--ink-muted)}
+.mono{font-family:var(--font-mono)}
+.warn{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.okmsg{background:var(--surface-sunken);border-left:3px solid var(--success,var(--accent));border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink);white-space:nowrap}
+.btn.s{height:28px;padding:0 var(--space-3);font-size:13px}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.off{opacity:.5}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+.m .scrim{align-items:flex-end}
+.dlg{width:560px;max-width:92%;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4)}
+.m .dlg{width:100%;max-width:100%;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+.dlg h3{margin:0;font-size:16px}
+.empty{align-items:center;text-align:center;padding:var(--space-8);color:var(--ink-muted);font-size:14px}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+.f{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.lead{font-size:16px;font-weight:600}
+.chip{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:0 var(--space-2);border-radius:var(--radius-sm);height:20px;background:var(--surface-sunken);color:var(--ink-muted)}
+.chip.new{background:var(--accent-soft);color:var(--accent-text)}
+.chip.fix{background:var(--error-soft);color:var(--error)}
+.grp{font-size:12px;font-weight:600;color:var(--ink-muted);margin-top:var(--space-1)}
+.log{display:flex;flex-direction:column;gap:var(--space-2)}
+.li{display:flex;gap:var(--space-2);align-items:baseline;font-size:14px;min-width:0}
+.li .k{font-family:var(--font-mono);font-size:12px;color:var(--ink-muted);flex:none}
+.li .t{flex:1;min-width:0}
+.li .pt{font-size:12px;color:var(--ink-muted);flex:none}
+.rel{border-top:1px solid var(--line);padding-top:var(--space-4);display:flex;flex-direction:column;gap:var(--space-2)}
+.rel:first-of-type{border-top:0;padding-top:0}
+.rel .top{display:flex;justify-content:space-between;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2)}
+.m .steps{grid-template-columns:1fr}
+.stp{display:flex;align-items:center;gap:var(--space-2);font-size:13px;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);color:var(--ink-muted)}
+.stp.done{color:var(--ink)}
+.stp.now{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft);font-weight:600}
+.stp.bad{border-color:var(--error);color:var(--error)}
+.grid3{display:flex;gap:var(--space-5);flex-wrap:wrap}
+.grid3>.board{width:360px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.upd{width:420px;max-width:100%;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3);font-size:14px}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-128: Releases und Änderungsprotokoll</h2>
+<p><b>Ort:</b> Eigener Punkt „Releases“ in der Hauptnavigation (URL <span class="kbd">/releases</span>), unter „Servereinstellungen“. Eine Seite, keine Karteireiter.</p>
+<p><b>Aufbau:</b> Oben eine Karte „Nächster Release“: Satz „Seit dev.7 sind 5 Tickets fertig“, Protokoll-Vorschau (gruppiert in <i>Neu</i> und <i>Fehlerbehebungen</i>, je Zeile Ticket-Key, Titel, Punkte) und der Knopf „Dev-Release erstellen“. Darunter die Liste der Versionen mit Datum, Status und Protokoll (ältere eingeklappt). Umbrella-Tickets erscheinen nur über ihre Teil-Tickets, nie doppelt.</p>
+<p><b>Ablauf:</b> Der Knopf öffnet einen Bestätigungsdialog mit dem Protokoll (Handy: Bottom-Sheet). Danach zeigt die Karte vier Schritte: Bauen, Veröffentlicht, Server aktualisiert, App aktualisiert (Punkt plus Text, nie nur Farbe). Der Dauer-Hinweis nennt 15 bis 25 Minuten.</p>
+<p><b>Sicherung:</b> Ist CI auf <span class="kbd">dev</span> nicht grün (rot, läuft noch, unbekannt oder GitHub nicht verbunden), ist der Knopf deaktiviert und ein Hinweis nennt den Grund mit Link zum Lauf. Läuft schon ein Release, ersetzt der Fortschritt den Knopf.</p>
+<p><b>Update-Fenster der App (F-52):</b> zeigt dasselbe Protokoll als Text, siehe Board 6. Texte: du, Verb zuerst, keine Ausrufezeichen. Skeleton pulsiert nicht bei reduzierter Bewegung. Dialoge schließen mit Esc.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Releases, bereit zum Release (CI grün)</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Rechner</div><div class="item on">Releases</div><div class="item">Servereinstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+    <div class="body">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div class="f"><span class="lead">Seit dev.7 sind 5 Tickets fertig</span><span class="hint">Letzter Release 0.1.0-dev.7 am 12.12.2026 · CI auf dev ist grün</span></div>
+          <span class="btn p">Dev-Release erstellen</span>
+        </div>
+        <div class="log">
+          <div class="grp">Neu (3)</div>
+          <div class="li"><span class="k">HIVE-120</span><span class="t">Rückfragen im Handy-Layout</span><span class="pt">3 P</span></div>
+          <div class="li"><span class="k">HIVE-124</span><span class="t">Wartegrund am Ticket anzeigen</span><span class="pt">2 P</span></div>
+          <div class="li"><span class="k">HIVE-139</span><span class="t">GitHub-Einstellungen</span><span class="pt">5 P</span></div>
+          <div class="grp">Fehlerbehebungen (2)</div>
+          <div class="li"><span class="k">HIVE-131</span><span class="t">Agentenzähler springt nach Neustart</span><span class="pt">1 P</span></div>
+          <div class="li"><span class="k">HIVE-133</span><span class="t">Push-Erlaubnis wird nicht gemerkt</span><span class="pt">2 P</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Versionen</h3>
+        <div class="rel">
+          <div class="top"><span><b class="mono">0.1.0-dev.7</b> <span class="chip">Dev</span></span><span class="hint">12.12.2026 · 4 Tickets · <span class="dot ok" style="display:inline-block"></span> App aktualisiert</span></div>
+          <div class="log"><div class="grp">Neu (3)</div>
+            <div class="li"><span class="k">HIVE-104</span><span class="t">Push-Einstellungen</span><span class="pt">3 P</span></div>
+            <div class="li"><span class="k">HIVE-112</span><span class="t">Ticket-Detail am Desktop</span><span class="pt">5 P</span></div>
+            <div class="li"><span class="k">HIVE-110</span><span class="t">Seitenleiste in Gruppen</span><span class="pt">2 P</span></div>
+            <div class="grp">Fehlerbehebungen (1)</div>
+            <div class="li"><span class="k">HIVE-118</span><span class="t">Board lädt Spalten doppelt</span><span class="pt">1 P</span></div></div>
+        </div>
+        <div class="rel"><div class="top"><span><b class="mono">0.1.0-dev.6</b> <span class="chip">Dev</span></span><span class="hint">08.12.2026 · 6 Tickets · ▸ Protokoll anzeigen</span></div></div>
+        <div class="rel"><div class="top"><span><b class="mono">0.1.0-dev.5</b> <span class="chip">Dev</span></span><span class="hint">03.12.2026 · 0 Tickets · Keine Tickets erfasst</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Desktop · Bestätigung mit Vorschau</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Rechner</div><div class="item on">Releases</div><div class="item">Servereinstellungen</div></nav>
+  <div class="page"><div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div></div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-label="Dev-Release erstellen">
+    <h3>Dev-Release 0.1.0-dev.8 erstellen?</h3>
+    <span class="hint" style="font-size:13px">Das Protokoll kommt in den Release-Text und erscheint im Update-Fenster der App.</span>
+    <div class="log" style="max-height:240px;overflow:hidden">
+      <div class="grp">Neu (3)</div>
+      <div class="li"><span class="k">HIVE-120</span><span class="t">Rückfragen im Handy-Layout</span><span class="pt">3 P</span></div>
+      <div class="li"><span class="k">HIVE-124</span><span class="t">Wartegrund am Ticket anzeigen</span><span class="pt">2 P</span></div>
+      <div class="li"><span class="k">HIVE-139</span><span class="t">GitHub-Einstellungen</span><span class="pt">5 P</span></div>
+      <div class="grp">Fehlerbehebungen (2)</div>
+      <div class="li"><span class="k">HIVE-131</span><span class="t">Agentenzähler springt nach Neustart</span><span class="pt">1 P</span></div>
+      <div class="li"><span class="k">HIVE-133</span><span class="t">Push-Erlaubnis wird nicht gemerkt</span><span class="pt">2 P</span></div>
+    </div>
+    <div class="warn">Server und App aktualisieren sich danach selbst. Das dauert etwa 15 bis 25 Minuten. Laufende Agenten warten nicht ab.</div>
+    <div class="row" style="justify-content:flex-end"><span class="btn">Abbrechen</span><span class="btn p">Release erstellen</span></div>
+  </div></div>
+</div>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Desktop · Release läuft: Fortschritt in vier Schritten</h2>
+<div class="board d" style="height:420px">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Rechner</div><div class="item on">Releases</div><div class="item">Servereinstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+    <div class="body">
+      <div class="card">
+        <div class="f"><span class="lead">Release 0.1.0-dev.8 läuft</span><span class="hint">Gestartet vor 6 Minuten · dauert meist 15 bis 25 Minuten · du kannst die Seite verlassen</span></div>
+        <div class="steps">
+          <span class="stp done"><span class="dot ok"></span>Gebaut</span>
+          <span class="stp now"><span class="dot"></span>Veröffentlichen …</span>
+          <span class="stp"><span class="dot idle"></span>Server aktualisiert</span>
+          <span class="stp"><span class="dot idle"></span>App aktualisiert</span>
+        </div>
+        <span class="btn off" style="align-self:flex-start">Dev-Release erstellen</span>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Board 4 -->
+<div>
+<h2 class="ab">4 · Zustände: Gesperrt (CI rot) · CI läuft · GitHub fehlt · Release fehlgeschlagen · Skeleton · Leer · Fehler</h2>
+<div class="grid3">
+  <div class="board"><b>Gesperrt · CI rot</b>
+    <span class="lead">Seit dev.7 sind 5 Tickets fertig</span>
+    <div class="err">CI auf dev ist rot: Schritt „Tests“ im Lauf vom 15.12.2026, 09:41 ist fehlgeschlagen. Behebe den Fehler, dann kannst du releasen. · Lauf öffnen</div>
+    <span class="btn p off" style="align-self:flex-start" aria-disabled="true">Dev-Release erstellen</span></div>
+  <div class="board"><b>Gesperrt · CI läuft</b>
+    <span class="lead">Seit dev.7 sind 5 Tickets fertig</span>
+    <div class="warn">CI auf dev läuft noch. Warte, bis der Lauf grün ist.</div>
+    <span class="btn p off" style="align-self:flex-start" aria-disabled="true">Dev-Release erstellen</span></div>
+  <div class="board"><b>GitHub nicht verbunden</b>
+    <div class="card empty"><span>Der Server hat keinen GitHub-Zugang.</span><span class="hint">Verbinde zuerst einen Account in den Servereinstellungen.</span><span class="btn p">Servereinstellungen öffnen</span></div></div>
+  <div class="board"><b>Release fehlgeschlagen</b>
+    <div class="steps" style="grid-template-columns:1fr">
+      <span class="stp bad"><span class="dot bad"></span>Bauen fehlgeschlagen</span></div>
+    <div class="err">Der Release-Workflow ist abgebrochen (Schritt „Installer bauen“). Es wurde nichts veröffentlicht. Lauf öffnen</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span></div>
+  <div class="board"><b>Skeleton</b>
+    <div class="sk" style="height:20px;width:55%"></div><div class="sk" style="height:14px;width:35%"></div><div class="sk" style="height:60px"></div><div class="sk" style="height:48px"></div><div class="sk" style="height:48px"></div></div>
+  <div class="board"><b>Leer · keine Releases, nichts fertig</b>
+    <div class="card empty"><span>Noch kein Release und keine fertigen Tickets.</span><span class="hint">Sobald Tickets nach „Fertig“ laufen, erscheint hier das Protokoll.</span></div></div>
+  <div class="board"><b>Fehler</b>
+    <div class="err">Releases konnten nicht geladen werden: Server nicht erreichbar.</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span></div>
+</div>
+</div>
+
+<!-- Board 5 -->
+<div>
+<h2 class="ab">5 · Handy · Übersicht, Bestätigung (Bottom-Sheet), Fortschritt</h2>
+<div style="display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start">
+<div class="board m">
+  <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+  <div class="body">
+    <div class="card">
+      <div class="f"><span class="lead">Seit dev.7 sind 5 Tickets fertig</span><span class="hint">CI auf dev ist grün</span></div>
+      <span class="btn p" style="justify-content:center">Dev-Release erstellen</span>
+      <div class="log">
+        <div class="grp">Neu (3)</div>
+        <div class="li"><span class="k">HIVE-120</span><span class="t">Rückfragen im Handy-Layout</span><span class="pt">3 P</span></div>
+        <div class="li"><span class="k">HIVE-124</span><span class="t">Wartegrund anzeigen</span><span class="pt">2 P</span></div>
+        <div class="grp">Fehlerbehebungen (2)</div>
+        <div class="li"><span class="k">HIVE-131</span><span class="t">Agentenzähler springt</span><span class="pt">1 P</span></div>
+      </div>
+    </div>
+    <div class="card"><h3>Versionen</h3>
+      <div class="rel"><div class="top"><b class="mono">0.1.0-dev.7</b><span class="hint">12.12.2026 · 4 Tickets</span></div></div>
+      <div class="rel"><div class="top"><b class="mono">0.1.0-dev.6</b><span class="hint">08.12.2026 · 6 Tickets</span></div></div>
+    </div>
+  </div>
+</div>
+<div class="board m">
+  <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-label="Dev-Release erstellen">
+    <h3>Dev-Release 0.1.0-dev.8 erstellen?</h3>
+    <div class="log"><div class="grp">Neu (3)</div><div class="li"><span class="k">HIVE-120</span><span class="t">Rückfragen im Handy-Layout</span></div><div class="grp">Fehlerbehebungen (2)</div><div class="li"><span class="k">HIVE-131</span><span class="t">Agentenzähler springt</span></div><span class="hint">und 3 weitere</span></div>
+    <div class="warn">Dauert etwa 15 bis 25 Minuten.</div>
+    <div class="row"><span class="btn p" style="flex:1;justify-content:center">Release erstellen</span><span class="btn">Abbrechen</span></div>
+  </div></div>
+</div>
+<div class="board m">
+  <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+  <div class="body"><div class="card">
+    <div class="f"><span class="lead">Release 0.1.0-dev.8 läuft</span><span class="hint">Gestartet vor 18 Minuten</span></div>
+    <div class="steps"><span class="stp done"><span class="dot ok"></span>Gebaut</span><span class="stp done"><span class="dot ok"></span>Veröffentlicht</span><span class="stp done"><span class="dot ok"></span>Server aktualisiert</span><span class="stp now"><span class="dot"></span>App wird aktualisiert …</span></div>
+  </div></div>
+</div>
+</div>
+</div>
+
+<!-- Board 6 -->
+<div>
+<h2 class="ab">6 · Update-Fenster der App (F-52) mit Änderungsprotokoll</h2>
+<div class="upd" role="dialog" aria-label="Update verfügbar">
+  <b style="font-size:16px">Hivemind 0.1.0-dev.8 ist verfügbar</b>
+  <div class="mono" style="font-size:12px;line-height:1.6;white-space:pre-wrap">Neu
+- HIVE-120 Rückfragen im Handy-Layout (3 P)
+- HIVE-124 Wartegrund am Ticket anzeigen (2 P)
+- HIVE-139 GitHub-Einstellungen (5 P)
+
+Fehlerbehebungen
+- HIVE-131 Agentenzähler springt nach Neustart (1 P)
+- HIVE-133 Push-Erlaubnis wird nicht gemerkt (2 P)</div>
+  <div class="row" style="justify-content:flex-end"><span class="btn">Später</span><span class="btn p">Jetzt installieren</span></div>
+</div>
+<p class="note">Das Fenster zeigt den Release-Text als reinen Text (bisher gekürzt auf 800 Zeichen, darüber „… und N weitere“). Ohne Protokoll bleibt der bisherige Standardtext.</p>
+</div>
+
+</body>
+</html>
