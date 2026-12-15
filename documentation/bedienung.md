@@ -44,10 +44,10 @@ Läuft ein Agent auf dem Server (Orchestrator, Berater), braucht er Zugriff auf 
 1. **Token erstellen:** auf GitHub unter Settings › Developer settings › Personal access tokens › **Fine-grained tokens** ein neues Token anlegen.
 2. **Repositories begrenzen:** unter *Repository access* nur die Repositories wählen, die das Projekt braucht (*Only select repositories*).
 3. **Rechte:** *Actions*: Read and write, *Contents*: Read, *Metadata*: Read. Keine Admin-Rechte und keine weiteren Rechte vergeben.
-4. **Account anlegen:** in Hivemind einen Account mit Namen und Token speichern. Das Token wird verschlüsselt abgelegt und nie wieder angezeigt.
-5. **Projekt zuordnen:** in den Projekteinstellungen den Account wählen. Das Projekt ist dann an das Repository gebunden, das Token wird nur für dieses Repository genutzt.
+4. **Account anlegen:** in Hivemind einen Account mit Bezeichnung und Token speichern (nur als Admin). Das Token wird verschlüsselt abgelegt, danach siehst du nur die letzten 4 Zeichen. Mit „Token prüfen“ testest du, ob die Rechte reichen.
+5. **Projekt zuordnen:** in den Projekteinstellungen Account, Repository (`owner/repo`) und Basis-Branch wählen. Das Projekt ist dann an dieses Repository gebunden.
 
-Läuft der Branch eines Tickets hinter dem Basis-Branch, wird er vor dem Weiterarbeiten per Rebase aktualisiert (siehe `docs/decisions.md`).
+Hinweis: Bestehende Ticket-Branches werden vom lokalen Agenten nicht automatisch per Rebase oder Reset verändert. Eine Rebase-Strategie ist geplant (siehe `docs/decisions.md`).
 
 Jedes neue Projekt bekommt die Spalten:
 
