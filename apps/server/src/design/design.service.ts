@@ -6,8 +6,10 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
+import { EventsService } from '../events/events.service';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -20,6 +22,8 @@ import {
   DESIGN_SHOT_TYPES,
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
+  isDoneColumn,
+  type BoardEvent,
   DesignSyncSchema,
   DesignStandSchema,
   isSafeDesignPath,
@@ -100,9 +104,25 @@ export class DesignService implements OnModuleInit {
     private readonly board: BoardService,
     private readonly machines: MachinesService,
     private readonly reader: GithubRepoReader,
+    @Optional() private readonly events?: EventsService,
   ) {}
 
+  /** HIVE-133: a ticket entering "Fertig" means the reviewer merged into the base branch: read the new state at once. */
+  async onEvent(e: BoardEvent): Promise<void> {
+    if (e.name !== 'ticket.entered') return;
+    try {
+      const col = (await this.board.columnsOf(e.data.projectId)).find((c) => c.id === e.data.columnId);
+      if (!col || !isDoneColumn(col.name)) return;
+      const p = await this.board.projectById(e.data.projectId);
+      this.lastAuto.delete(`${p.id}#`);
+      await this.autoSync(p, null);
+    } catch (err) {
+      this.log.warn(`Abgleich nach Merge fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   onModuleInit(): void {
+    this.events?.subscribe((e) => void this.onEvent(e));
     this.machines.registerHandler('design.sync', (machineId, params) => this.sync(machineId, params));
     this.machines.registerHandler('design.repos', (machineId) => this.repos(machineId));
     this.machines.registerHandler('design.manifest', (machineId, params) => this.manifest(machineId, params));
@@ -255,7 +275,14 @@ export class DesignService implements OnModuleInit {
     }
     await writeFile(join(root, MANIFEST), JSON.stringify(next));
     await writeFile(join(root, SYNCED), new Date().toISOString());
-    await this.writeStand(root, { source: 'github', ref: target, commit: snap.commit, fallbackReason: null });
+    const prev = await this.readStand(root);
+    await this.writeStand(root, {
+      source: 'github',
+      ref: target,
+      commit: snap.commit,
+      fallbackReason: null,
+      ...(ref === null && prev?.machineDiffers !== undefined ? { machineDiffers: prev.machineDiffers } : {}),
+    });
     return { written, removed, commit: snap.commit };
   }
 
@@ -292,7 +319,15 @@ export class DesignService implements OnModuleInit {
 
     const root = this.root(project.id);
     // HIVE-133: while GitHub delivers the state, the machine is only the fallback and must not overwrite it
-    if ((await this.readStand(root))?.source === 'github') return { written: 0, removed: 0 };
+    const stand = await this.readStand(root);
+    if (stand?.source === 'github') {
+      // not silent: the notice in the UI tells when the machine's base branch is not what GitHub has
+      const have = await this.listFiles(root);
+      const present_ = new Set(present);
+      const differs = files.length + have.filter((f) => !present_.has(f)).length;
+      await this.writeStand(root, { ...stand, machineDiffers: differs }).catch(() => undefined);
+      return { written: 0, removed: 0 };
+    }
     const decoded = files.map((f) => ({ path: f.path, data: Buffer.from(f.data, f.encoding) }));
     let total = 0;
     for (const f of decoded) {

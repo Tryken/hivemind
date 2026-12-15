@@ -158,6 +158,11 @@ function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: nu
       {p.ticketRef && stand?.ref && (
         <p className="small m-0 text-ink-muted">Entwurf liegt auf dem Ticket-Branch, noch nicht in der Basis.</p>
       )}
+      {!fallback && !p.ticketRef && !!stand?.machineDiffers && (
+        <p role="status" className="small m-0 text-warning">
+          Der Rechner hat in {stand.machineDiffers} {stand.machineDiffers === 1 ? 'Datei' : 'Dateien'} einen anderen Stand als GitHub. Angezeigt wird GitHub.
+        </p>
+      )}
       {fallback && stand?.fallbackReason && <p className="small m-0 text-warning">{stand.fallbackReason}, der Rechner liefert den Stand.</p>}
       {error && (
         <p role="alert" className="small m-0 text-error">

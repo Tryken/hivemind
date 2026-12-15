@@ -64,6 +64,8 @@ export const DesignStandSchema = z.object({
   commit: z.string().nullable(),
   /** why the machine path was used (limit, no access, …) */
   fallbackReason: z.string().nullable(),
+  /** HIVE-133: files in which the machine's base branch differs from GitHub (0 = equal); unset = never compared */
+  machineDiffers: z.number().int().nonnegative().optional(),
 });
 export type DesignStand = z.infer<typeof DesignStandSchema>;
 
