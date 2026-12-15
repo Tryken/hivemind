@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PrerequisiteResult } from '@ab/shared';
-import { dirSize, measureHealth, toChecks } from './health';
+import { createCleanupGate, dirSize, measureHealth, toChecks } from './health';
 import { worktreePath } from './git';
 
 let tmp: string;
@@ -48,6 +48,39 @@ describe('measureHealth', () => {
     expect(h.caches).toEqual({ generations: 1, bytes: 40, newestComplete: true });
     expect(h.disk.freeBytes).toBe(5);
     expect(h.measuredAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+});
+
+describe('createCleanupGate', () => {
+  it('refuses with busy while an agent runs and does not run', async () => {
+    let ran = 0;
+    const gate = createCleanupGate(() => ['HIVE-1'], async () => ++ran);
+    expect(await gate()).toEqual({ result: 'busy', activeTickets: ['HIVE-1'] });
+    expect(ran).toBe(0);
+  });
+
+  it('runs when idle, refuses a parallel call, and releases afterwards', async () => {
+    let release = () => {};
+    let ran = 0;
+    const gate = createCleanupGate(() => [], () => new Promise<number>((r) => { release = () => r(++ran); }));
+    const first = gate();
+    expect(await gate()).toEqual({ result: 'busy', activeTickets: [] });
+    release();
+    expect(await first).toEqual({ result: 'done', value: 1 });
+    const second = gate();
+    release();
+    expect(await second).toEqual({ result: 'done', value: 2 });
+  });
+
+  it('releases the gate when the run throws', async () => {
+    let fail = true;
+    const gate = createCleanupGate(() => [], async () => {
+      if (fail) throw new Error('kaputt');
+      return 1;
+    });
+    await expect(gate()).rejects.toThrow('kaputt');
+    fail = false;
+    expect(await gate()).toEqual({ result: 'done', value: 1 });
   });
 });
 

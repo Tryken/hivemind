@@ -3,7 +3,7 @@ import { TriangleAlert } from 'lucide-react';
 import { LOW_DISK_BYTES, type CleanupResult, type Machine } from '@ab/shared';
 import { ApiError } from '../api/client';
 import { machinesApi } from '../api/machines';
-import { Button } from '../ui/components';
+import { Button, Skeleton } from '../ui/components';
 import { toast } from '../ui/toast';
 import { ago } from '../ui/time';
 
@@ -134,6 +134,13 @@ export function MachineHealth({ m }: { m: Machine }) {
       )}
       <div>
         <p className="caption m-0 mb-2 uppercase tracking-wide text-ink-faint">Belegter Platz</p>
+        {busy ? (
+          <div className="grid grid-cols-4 gap-3 max-sm:grid-cols-2" role="status" aria-label="Zustand wird aktualisiert">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-[76px] w-full" />
+            ))}
+          </div>
+        ) : (
         <div className="grid grid-cols-4 gap-3 max-sm:grid-cols-2">
           <Tile value={String(h.worktrees.count)} label={`Worktrees · ${formatBytes(h.worktrees.bytes)}`} />
           <Tile
@@ -151,6 +158,7 @@ export function MachineHealth({ m }: { m: Machine }) {
             </div>
           </Tile>
         </div>
+        )}
       </div>
       <div>
         <p className="caption m-0 mb-2 uppercase tracking-wide text-ink-faint">Letztes Aufräumen</p>

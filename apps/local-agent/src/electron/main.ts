@@ -21,7 +21,7 @@ import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
 import { checkPrerequisites, trayTooltip, unmetCount } from '../prerequisites';
 import type { CleanupResult, MachineCleanupResponse, MachineHealth, PrerequisiteResult } from '@ab/shared';
-import { measureHealth } from '../health';
+import { createCleanupGate, measureHealth } from '../health';
 import {
   decideUpdate,
   forceUpdate,
@@ -379,13 +379,10 @@ function reportHealth() {
 }
 setInterval(reportHealth, 15 * 60_000).unref();
 
-let cleaning = false;
 /** HIVE-129: "Jetzt aufräumen". Never while an agent runs; errors end up in the result and the log. */
-async function cleanupNow(): Promise<MachineCleanupResponse> {
-  const activeTickets = [...runner.activeTickets];
-  if (activeTickets.length > 0 || cleaning) return { result: 'busy', activeTickets };
-  cleaning = true;
-  try {
+const cleanupGate = createCleanupGate(
+  () => runner.activeTickets,
+  async () => {
     const result = await runHousekeeping(
       Object.fromEntries(Object.entries(knownBases).filter(([r]) => knownRepos.includes(r))),
       new Set(),
@@ -393,10 +390,12 @@ async function cleanupNow(): Promise<MachineCleanupResponse> {
       'manual',
     );
     setLastCleanup(result);
-    return { result: 'done', health: await collectHealth() };
-  } finally {
-    cleaning = false;
-  }
+    return collectHealth();
+  },
+);
+async function cleanupNow(): Promise<MachineCleanupResponse> {
+  const r = await cleanupGate();
+  return r.result === 'busy' ? r : { result: 'done', health: r.value };
 }
 
 let unmetPrereqs = 0;

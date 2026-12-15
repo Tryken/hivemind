@@ -130,3 +130,21 @@ export async function measureHealth(
     checks: toChecks(checks),
   };
 }
+
+/** HIVE-129: tidy-up gate. Refuses (`busy`, nothing touched) while an agent runs or another tidy-up is in progress. */
+export function createCleanupGate<T>(
+  activeTickets: () => Iterable<string>,
+  run: () => Promise<T>,
+): () => Promise<{ result: 'busy'; activeTickets: string[] } | { result: 'done'; value: T }> {
+  let running = false;
+  return async () => {
+    const active = [...activeTickets()];
+    if (active.length > 0 || running) return { result: 'busy', activeTickets: active };
+    running = true;
+    try {
+      return { result: 'done', value: await run() };
+    } finally {
+      running = false;
+    }
+  };
+}

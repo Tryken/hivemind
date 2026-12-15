@@ -177,6 +177,26 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+// HIVE-129: Rechner-Zustand aufgeklappt (Desktop und Handy)
+test('Rechner Zustand', async ({ page }) => {
+  await mockApi(page, { signedIn: true, machines: true });
+  await page.goto('/machines');
+  await page.getByRole('button', { name: 'Zustand' }).click();
+  await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+  await shot(page, 'machines-zustand');
+});
+
+test.describe('Rechner Zustand Handy', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('aufgeklappt', async ({ page }) => {
+    await mockApi(page, { signedIn: true, machines: true });
+    await page.goto('/machines');
+    await page.getByRole('button', { name: 'Zustand' }).click();
+    await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+    await shot(page, 'handy-machines-zustand');
+  });
+});
+
 // HIVE-110: Seitenleiste (Desktop und eingeklappt)
 test.describe('Seitenleiste', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
