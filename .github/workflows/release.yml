@@ -15,6 +15,11 @@ on:
         type: choice
         options: [dev, patch, minor, major]
         default: dev
+      notes:
+        description: 'Änderungsprotokoll (Markdown) für den Release-Text, vom Hivemind-Server gesetzt'
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: write
   packages: write
@@ -126,10 +131,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
+          NOTES: ${{ inputs.notes }}
         run: |
           flag=""
           if [[ "$TAG" == *-* ]]; then flag="--prerelease"; fi
-          gh release edit "$TAG" --draft=false $flag
+          if [[ -n "$NOTES" ]]; then
+            gh release edit "$TAG" --draft=false $flag --notes "$NOTES"
+          else
+            gh release edit "$TAG" --draft=false $flag
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: hivemind-windows
