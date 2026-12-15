@@ -13,7 +13,23 @@ const STATUS: Record<GithubCheckStatus, { text: string; dot: string }> = {
   failed: { text: 'Prüfung fehlgeschlagen', dot: 'bg-error' },
 };
 
-const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
+const DAY = 86_400_000;
+const WARN_DAYS = 14;
+const fmtDate = (d: Date) => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+/** HIVE-141: expiry line; null when the token has no expiry. Warning from 14 days before, dot plus text. */
+export function expiryInfo(iso: string | null, now = new Date()): { text: string; tone: 'neutral' | 'warn' | 'error' } | null {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  if (d.getTime() <= now.getTime()) return { text: `seit ${fmtDate(d)} abgelaufen`, tone: 'error' };
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  const days = Math.round((day(d) - day(now)) / DAY);
+  if (days > WARN_DAYS) return { text: `läuft am ${fmtDate(d)} ab`, tone: 'neutral' };
+  const same = d.toDateString() === now.toDateString();
+  return { text: same ? 'läuft heute ab' : `läuft am ${fmtDate(d)} ab (noch ${days} ${days === 1 ? 'Tag' : 'Tage'})`, tone: 'warn' };
+}
+
+const errText =(e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
 
 function AddForm({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
@@ -77,6 +93,7 @@ function AccountRow({ account, projectNames }: { account: GithubAccount; project
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
   const [confirm, setConfirm] = useState(false);
   const status = STATUS[account.checkStatus];
+  const expiry = expiryInfo(account.tokenExpiresAt);
 
   const check = async () => {
     setBusy('check');
@@ -131,6 +148,21 @@ function AccountRow({ account, projectNames }: { account: GithubAccount; project
         </span>
         <span>{projectNames.length === 1 ? '1 Projekt' : `${projectNames.length} Projekte`}</span>
       </div>
+      {expiry && (
+        <div
+          className={`inline-flex items-center gap-[6px] text-[13px] ${
+            expiry.tone === 'error' ? 'text-error' : expiry.tone === 'warn' ? 'text-accent-text' : 'text-ink-muted'
+          }`}
+        >
+          {expiry.tone !== 'neutral' && (
+            <span
+              aria-hidden
+              className={`inline-block h-2 w-2 rounded-full ${expiry.tone === 'error' ? 'bg-error' : 'bg-accent ring-2 ring-accent-soft'}`}
+            />
+          )}
+          {expiry.text}
+        </div>
+      )}
       {result && (
         <p role="status" className={`m-0 text-[13px] ${result.ok ? 'text-done' : 'text-error'}`}>
           {result.text}

@@ -97,6 +97,27 @@ describe('GitHub accounts API', () => {
     await app.close();
   });
 
+  it('stores the token expiry from the header, clears it when missing and ignores an invalid date', async () => {
+    const { app, call } = await setup();
+    const H = 'github-authentication-token-expiration';
+    stubGithub({ '/user': () => reply(200, { login: 'octo' }, { [H]: '2027-06-30 12:00:00 UTC' }) });
+    const created = (await call('POST', '', { label: 'A', token: TOKEN })).json();
+    expect(created.tokenExpiresAt).toBe('2027-06-30T12:00:00.000Z');
+    const id = created.id as string;
+    const check = async (headers: Record<string, string>) => {
+      stubGithub({
+        '/user/repos': () => reply(200, [{ full_name: 'o/a' }]),
+        '/user': () => reply(200, { login: 'octo' }, { 'x-oauth-scopes': 'repo', ...headers }),
+      });
+      return (await call('POST', `/${id}/check`)).json();
+    };
+    expect((await check({ [H]: '2027-07-01 08:00:00 UTC' })).account.tokenExpiresAt).toBe('2027-07-01T08:00:00.000Z');
+    expect((await check({ [H]: 'kaputt' })).account.tokenExpiresAt).toBeNull();
+    expect((await check({ [H]: '2027-07-01 08:00:00 UTC' })).account.tokenExpiresAt).not.toBeNull();
+    expect((await check({})).account.tokenExpiresAt).toBeNull();
+    await app.close();
+  });
+
   it('checks a fine-grained token by probing the first repository', async () => {
     const { app, call } = await setup();
     stubGithub({ '/user': () => reply(200, { login: 'octo' }) });

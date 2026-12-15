@@ -48,6 +48,8 @@ export interface MockOptions {
   state?: 'leer' | 'fehler' | 'laden';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
+  /** HIVE-141: ISO expiry date of the mocked GitHub token; default none */
+  tokenExpiresAt?: string;
 }
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
@@ -69,7 +71,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
       return json(
         opts.state === 'leer'
           ? []
-          : [{ id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: '1234', checkStatus: 'ok', checkedAt: '2026-01-01T00:00:00.000Z' }],
+          : [{ id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: '1234', checkStatus: 'ok', checkedAt: '2026-01-01T00:00:00.000Z', tokenExpiresAt: opts.tokenExpiresAt ?? null }],
       );
     if (/^\/github\/accounts\/[^/]+\/repos$/.test(path))
       return json({

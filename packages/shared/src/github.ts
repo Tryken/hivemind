@@ -14,8 +14,10 @@ export const GithubAccountSchema = z.object({
   tokenTail: z.string().length(4),
   checkStatus: GithubCheckStatusSchema,
   checkedAt: z.string().nullable(),
+  /** HIVE-141: ISO date when the token expires; null when GitHub reported none */
+  tokenExpiresAt: z.string().nullable(),
 });
-export type GithubAccount = z.infer<typeof GithubAccountSchema>;
+export type GithubAccount= z.infer<typeof GithubAccountSchema>;
 
 /** Input when creating an account (token only ever flows in). */
 export const GithubAccountInputSchema = z.object({

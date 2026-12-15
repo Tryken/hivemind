@@ -135,6 +135,15 @@ test.describe('GitHub-Einstellungen (HIVE-139)', () => {
         await shot(page, `github-${v.name}-handy`);
       });
     }
+
+    // HIVE-141: Token läuft in 9 Tagen ab
+    test('server Ablauf-Warnung Handy', async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-12-15T10:00:00Z'));
+      await mockApi(page, { signedIn: true, admin: true, tokenExpiresAt: '2026-12-24T12:00:00.000Z' });
+      await page.goto('/settings/server');
+      await expect(page.getByText('läuft am 24.12.2026 ab (noch 9 Tage)')).toBeVisible();
+      await shot(page, 'github-server-ablauf-handy');
+    });
   });
 });
 
