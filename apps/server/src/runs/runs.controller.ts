@@ -51,6 +51,23 @@ export class RunsController {
     return this.runs.activeForProject(p.id);
   }
 
+  /** HIVE-124: why tickets wait, per ticket key */
+  @Get('projects/:key/wait-reasons')
+  waitReasons(@Param('key') key: string) {
+    return this.control.waitReasons(key);
+  }
+
+  @Get('tickets/:key/wait-reason')
+  async waitReason(@Param('key') key: string) {
+    return { reason: (await this.control.waitReasons(key.split('-')[0], key))[key.toUpperCase()] ?? null };
+  }
+
+  /** HIVE-124: stuck tickets for the inbox */
+  @Get('inbox/stuck')
+  stuck() {
+    return this.control.stuck();
+  }
+
   @Get('tickets/:key/runs')
   forTicket(@Param('key') key: string): Promise<AgentRun[]> {
     return this.runs.forTicket(key);

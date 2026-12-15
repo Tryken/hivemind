@@ -26,6 +26,22 @@ Der Posteingang ist auf dem Handy die Startseite und sammelt alles, was auf dich
 - **Freigaben:** Entwürfe, die auf deine Freigabe warten. Mit „Ansehen“ prüfst du sie, mit „Freigeben“ gibst du sie frei.
 - **Bereit zum Testen:** Tickets in der Testspalte, bereit für deine Prüfung.
 
+Dazu kommt oben der Abschnitt **Hängt**: Tickets in einer Agenten-Spalte oder in „In Arbeit“, die seit mehr als 15 Minuten ohne Lauf sind. „Neu starten“ stellt einen neuen Lauf in die Warteschlange.
+
+## Warum wartet dieses Ticket?
+
+Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (eine Zeile) und oben im Detail (mit passendem Knopf). Gründe:
+
+- **wartet auf HIVE-12** (Schloss): Vorgänger offen. „Trotzdem starten“ übersteuert die Sperre einmal.
+- **Rechner offline:** „Rechner ansehen“ öffnet die Rechner-Seite.
+- **5h-Limit bis 17:30**, **Tagesbudget erreicht**: Der Agent startet danach von selbst.
+- **Warteschlange, Platz 3** und Projekt-Limit erreicht.
+- **Spalte hat keinen Agenten** („In Arbeit“ ohne Agent): „Agent starten“.
+- **Entwickler hat abgegeben:** Das Ticket wartet in „Bereit zum Testen“ auf die Rückgabe.
+- **Hängt seit n Min:** kein Lauf seit mehr als 15 Minuten, rot markiert, „Neu starten“.
+
+Ohne Wartegrund entfällt die Zeile. Der Server aktualisiert die Gründe alle 30 Sekunden.
+
 Beim Laden siehst du Platzhalter, ohne offene Punkte einen Leerzustand und bei einem Fehler eine Meldung mit Wiederholen. Spezifikation: F-45.
 
 ## Projekte

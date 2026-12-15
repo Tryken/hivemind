@@ -70,6 +70,8 @@ import {
 } from '../ui/components';
 import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
+import { WaitReasonLine } from '../components/WaitReason';
+import { useProjectWaitReasons } from '../api/waitReasons';
 
 export function TicketCard({
   ticket,
@@ -87,7 +89,9 @@ export function TicketCard({
   onMove?: (columnId: string) => void;
 }) {
   const state = runState(run);
-  const selectedKey = useParams().ticketKey; // draft: .ab-card.is-selected
+  const { ticketKey: selectedKey, projectKey } = useParams(); // draft: .ab-card.is-selected
+  // HIVE-124: one shared query per board; failed or empty = no line
+  const waitReason = useProjectWaitReasons(projectKey ?? '').data?.[ticket.key];
   const qc = useQueryClient();
   const open = openBlockers(ticket.blockedBy);
   // HIVE-57: context menu (right click or ⋯) at a fixed screen position
@@ -158,6 +162,7 @@ export function TicketCard({
           document.body,
         )}
       <div className="body-strong">{ticket.title}</div>
+      {waitReason && waitReason.type !== 'dependency' && <WaitReasonLine reason={waitReason} />}
       {open.length > 0 && (
         <div
           className="flex items-center gap-1 text-[12px] text-wait"

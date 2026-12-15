@@ -94,6 +94,9 @@ Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_
 
 | Endpunkt | Zweck |
 | --- | --- |
+| `GET /projects/:key/wait-reasons` | Wartegrund je Ticketschlüssel (`type`, `text`, `detail`, `until`, `ticketKey`, `rank`, `since`); Tickets ohne Grund fehlen (HIVE-124) |
+| `GET /tickets/:key/wait-reason` | `{ reason }` für ein Ticket, `null` ohne Grund |
+| `GET /inbox/stuck` | hängende Tickets (Typ `stuck`) für den Posteingang |
 | `GET /runs/active?project=KEY` | laufende und wartende Läufe aller (oder eines) Projekte mit `ticketKey`, `machineName`, `waitReason`, `live` (Tokens, Schritte, aktueller Schritt) |
 | `GET /runs/:id/activity?after=ID` | Verlauf eines Laufs, älteste zuerst, ab einer bekannten Zeile |
 

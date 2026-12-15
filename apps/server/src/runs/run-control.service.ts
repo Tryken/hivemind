@@ -1,8 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { inArray } from 'drizzle-orm';
-import type { ActiveRun, AgentRun, RunnableRole } from '@ab/shared';
+import { and, desc, inArray, isNull } from 'drizzle-orm';
+import {
+  isDoneColumn,
+  openBlockers,
+  type ActiveRun,
+  type AgentRun,
+  type RunnableRole,
+  type StuckItem,
+  type Ticket,
+  type WaitReason,
+  type WaitReasons,
+} from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { machines, projects, tickets } from '../db/schema';
+import { agentRuns, boardColumns, machines, projects, tickets } from '../db/schema';
+import { computeWaitReason } from './wait-reason';
 import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { RunsService, queueReason, toRun } from './runs.service';
@@ -95,6 +106,92 @@ export class RunControlService {
     }
     await this.queue.tick();
     return { paused: false, resumed };
+  }
+
+  /**
+   * HIVE-124: wait reason per ticket (key -> reason) of one project or all; tickets without a reason are left out.
+   * `ticketKeyFilter` narrows it to one ticket.
+   */
+  async waitReasons(projectKey?: string, ticketKeyFilter?: string): Promise<WaitReasons> {
+    const out: WaitReasons = {};
+    for (const x of await this.waitContext(projectKey, ticketKeyFilter)) out[x.key] = x.reason;
+    return out;
+  }
+
+  /** HIVE-124: stuck tickets of all projects for the inbox. */
+  async stuck(): Promise<StuckItem[]> {
+    return (await this.waitContext())
+      .filter((x) => x.reason.type === 'stuck')
+      .map((x) => ({ ticketKey: x.key, projectKey: x.projectKey, title: x.title, reason: x.reason }));
+  }
+
+  private async waitContext(projectKey?: string, ticketKeyFilter?: string) {
+    const projectRows = (await this.db.select().from(projects)).filter(
+      (p) => !projectKey || p.key === projectKey.toUpperCase(),
+    );
+    const project = new Map(projectRows.map((p) => [p.id, p]));
+    const ids = [...project.keys()];
+    if (!ids.length) return [];
+    const columns = new Map(
+      (await this.db.select().from(boardColumns).where(inArray(boardColumns.projectId, ids))).map((c) => [c.id, c]),
+    );
+    const rows = (
+      await this.db
+        .select()
+        .from(tickets)
+        .where(and(inArray(tickets.projectId, ids), isNull(tickets.archivedAt)))
+    ).filter((t) => {
+      const c = columns.get(t.columnId);
+      return !!c && !isDoneColumn(c.name) && (!ticketKeyFilter || `${project.get(t.projectId)!.key}-${t.number}` === ticketKeyFilter.toUpperCase());
+    });
+    if (!rows.length) return [];
+    const blockers = new Map(
+      (await this.board.withBlockers(rows.map((t) => ({ id: t.id }) as Ticket))).map((t) => [t.id, openBlockers(t.blockedBy).map((b) => b.key)]),
+    );
+    const runRows = await this.db
+      .select()
+      .from(agentRuns)
+      .where(inArray(agentRuns.ticketId, rows.map((t) => t.id)))
+      .orderBy(desc(agentRuns.createdAt));
+    const active = new Map<string, (typeof runRows)[number]>();
+    const last = new Map<string, (typeof runRows)[number]>();
+    for (const r of runRows) {
+      if (!r.ticketId) continue;
+      if (r.status === 'queued' || r.status === 'running' || r.status === 'waiting') {
+        if (!active.has(r.ticketId)) active.set(r.ticketId, r);
+      } else if (!last.has(r.ticketId)) last.set(r.ticketId, r);
+    }
+    const running = new Map<string, number>();
+    for (const r of await this.runs.active())
+      if (r.status === 'running' && r.role !== 'orchestrator') running.set(r.projectId, (running.get(r.projectId) ?? 0) + 1);
+    const rank = new Map((await this.runs.queuedRanked()).map((q, i) => [q.run.id, i + 1]));
+    const now = Date.now();
+    const result: { key: string; projectKey: string; title: string; reason: WaitReason }[] = [];
+    for (const t of rows) {
+      const p = project.get(t.projectId)!;
+      const col = columns.get(t.columnId)!;
+      const run = active.get(t.id);
+      const finished = last.get(t.id);
+      const reason = computeWaitReason({
+        now,
+        columnName: col.name,
+        triggerRole: col.triggerRole,
+        isDoneColumn: false,
+        openBlockers: blockers.get(t.id) ?? [],
+        forced: t.forceStart,
+        activeRun: run
+          ? {
+              status: run.status as 'queued' | 'running' | 'waiting',
+              state: this.queue.waitState(run, p, running.get(p.id) ?? 0),
+              rank: rank.get(run.id) ?? null,
+            }
+          : null,
+        lastRun: finished ? { role: finished.role, status: finished.status, at: (finished.finishedAt ?? finished.createdAt).getTime() } : null,
+        idleSince: t.updatedAt.getTime(),
+      });
+      if (reason) result.push({ key: `${p.key}-${t.number}`, projectKey: p.key, title: t.title, reason });
+    }
+    return result;
   }
 
   /** HIVE-24: every queued, running or waiting run with ticket, project, machine and why it waits. */

@@ -6,6 +6,8 @@ import type { Answers, InboxItem, InboxItemKind, StoredQuestion } from '@ab/shar
 import { inboxKey, useFinishTesting, useInbox } from '../api/inbox';
 import { useTicket } from '../api/board';
 import { useAnswer } from '../api/runs';
+import { useStuckTickets } from '../api/waitReasons';
+import { WaitReasonAction, WaitReasonLine } from '../components/WaitReason';
 import { QuestionForm } from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { ApiError } from '../api/client';
@@ -100,11 +102,44 @@ function Loading() {
   );
 }
 
+/** HIVE-124: stuck tickets; a failed or empty list shows nothing, the inbox stays usable. */
+function StuckSection() {
+  const q = useStuckTickets();
+  if (q.isPending) return <Skeleton className="h-16 w-full" aria-label="Hängende Tickets laden" />;
+  if (q.isError) return <ErrorState message="Hängende Tickets nicht verfügbar" onRetry={() => void q.refetch()} />;
+  if (!q.data.length) return null;
+  return (
+    <section aria-label="Hängende Tickets" className="flex flex-col gap-3">
+      <h2 className="small flex items-center gap-2 font-semibold text-ink-muted">
+        Hängt
+        <span className="caption rounded-pill bg-error-soft px-2 text-error">{q.data.length}</span>
+      </h2>
+      <ul className="flex flex-col gap-3">
+        {q.data.map((i) => (
+          <li key={i.ticketKey} className="flex min-h-[44px] flex-col gap-2 rounded-lg border border-error bg-surface px-4 py-3 shadow-card">
+            <span className="mono caption text-ink-muted">{i.ticketKey}</span>
+            <span className="break-words font-semibold">{i.title}</span>
+            <WaitReasonLine reason={i.reason} />
+            <WaitReasonAction ticketKey={i.ticketKey} reason={i.reason} />
+            <Link
+              to={`/p/${i.projectKey}/t/${i.ticketKey}`}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-line px-4 font-semibold text-ink no-underline transition duration-fast hover:bg-surface-hover motion-reduce:transition-none"
+            >
+              Ticket öffnen
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function InboxPage() {
   const q = useInbox();
   return (
     <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 p-4">
       <h1 className="heading">Posteingang</h1>
+      <StuckSection />
       {q.isPending ? (
         <Loading />
       ) : q.isError ? (

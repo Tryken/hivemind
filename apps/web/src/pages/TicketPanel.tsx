@@ -32,6 +32,7 @@ import { QuestionForm } from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
+import { WaitReasonSection } from '../components/WaitReason';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -478,6 +479,7 @@ export function TicketPanel({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
           />
+          <WaitReasonSection ticketKey={t.key} />
           {openForms.length > 0 && (
             <section
               role="region"

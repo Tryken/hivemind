@@ -315,20 +315,41 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   /** HIVE-24: why a queued run does not start yet (same checks as a scheduling pass); null if not queued. */
   waitReason(run: RunRow, project: typeof projects.$inferSelect, running: number): string | null {
+    return this.waitState(run, project, running)?.text ?? null;
+  }
+
+  /** HIVE-124: same checks as `waitReason`, but typed (type, sentence, optional end of the wait). */
+  waitState(
+    run: RunRow,
+    project: typeof projects.$inferSelect,
+    running: number,
+  ): { type: 'limit_5h' | 'budget_daily' | 'machine_offline' | 'queued'; text: string; until: string | null } | null {
     if (run.status !== 'queued') return null;
-    if (this.pausedForUpdate) return 'Warteschlange pausiert für das Server-Update';
+    const at = (ms: number) => new Date(ms).toISOString();
+    if (this.pausedForUpdate)
+      return { type: 'queued', text: 'Warteschlange pausiert für das Server-Update', until: null };
     if (this.pausedUntil !== null && this.now() < this.pausedUntil)
-      return `${this.limitKind === 'weekly' ? 'Wochenlimit' : '5h-Limit'}, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-    if (this.budgetPausedUntil() !== null) return `Wochenbudget (${this.budgetValue} %) erreicht`;
-    if (this.dailyPausedUntil() !== null) return 'Tagesbudget erreicht, weiter ab 00:00';
+      return {
+        type: 'limit_5h',
+        text: `${this.limitKind === 'weekly' ? 'Wochenlimit' : '5h-Limit'}, weiter um ${new Date(this.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`,
+        until: at(this.pausedUntil),
+      };
+    const weekly = this.budgetPausedUntil();
+    if (weekly !== null)
+      return { type: 'budget_daily', text: `Wochenbudget (${this.budgetValue} %) erreicht`, until: at(weekly) };
+    const daily = this.dailyPausedUntil();
+    if (daily !== null) return { type: 'budget_daily', text: 'Tagesbudget erreicht, weiter ab 00:00', until: at(daily) };
     const onServer = roleRunsOnServer(project.runLocation, project.agentConfig, run.role);
-    if (!onServer && (!project.machineId || !project.repoPath)) return 'Kein Rechner oder Repo-Pfad im Projekt eingestellt';
-    if (!onServer && !this.machines.hub.isOnline(project.machineId!)) return 'Rechner offline';
-    if (run.role === 'orchestrator') return 'startet gleich';
-    if (project.paused) return 'Projekt pausiert';
+    if (!onServer && (!project.machineId || !project.repoPath))
+      return { type: 'machine_offline', text: 'Kein Rechner oder Repo-Pfad im Projekt eingestellt', until: null };
+    if (!onServer && !this.machines.hub.isOnline(project.machineId!))
+      return { type: 'machine_offline', text: 'Rechner offline', until: null };
+    const soon = { type: 'queued' as const, text: 'startet gleich', until: null };
+    if (run.role === 'orchestrator') return soon;
+    if (project.paused) return { type: 'queued', text: 'Projekt pausiert', until: null };
     const limit = projectAgentTarget(project, new Date(this.now())).count;
-    if (running >= limit) return `Limit ${running}/${limit} erreicht`;
-    return 'startet gleich';
+    if (running >= limit) return { type: 'queued', text: `Limit ${running}/${limit} erreicht`, until: null };
+    return soon;
   }
 
   /** Lifts the update pause again (the trigger failed, the server keeps running). */
