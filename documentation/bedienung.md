@@ -79,6 +79,15 @@ Jedes neue Projekt bekommt die Spalten:
 
 Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Systemtag „Rückfrage“ oder „Freigabe“, damit du sie auseinanderhältst. Bestehende Boards werden beim Update umgestellt: Die Spalte „Rückfrage“ heißt jetzt „Rückfrage / Freigabe“. Die Design-Spalte „Freigabe“ (siehe unten) bleibt eine eigene Spalte. Alte Agenten-Prompts, die „Rückfrage“ nennen, funktionieren weiter.
 
+## Backlog
+
+Der Backlog (Seitenleiste, auf dem Handy unter „Mehr“) sammelt Ideen, die noch nicht geplant sind. Tickets dort starten keinen Agenten, erzeugen keine Benachrichtigung, stehen nicht im Posteingang und zählen nicht in den Agentengrenzen.
+
+- **Schnellerfassung:** Titel tippen, Enter, nächstes Ticket. Alles andere ergänzt du später.
+- **Reihenfolge:** Ziehe eine Zeile am Griff oder greife sie per Tastatur (Leertaste, Pfeiltasten, Leertaste). Die Reihenfolge ist die Priorität.
+- **Planen:** Wähle Tickets aus und verschiebe sie „Nach Neu“ (der Consultant verfeinert) oder „Nach Bereit“. „Nach Bereit“ geht nur, wenn Beschreibung und Akzeptanzkriterien (`- [ ]`) vorhanden sind. Die Leiste zeigt die Summe der Punkte.
+- Im Board erscheint der Backlog nicht als Spalte, nur als Link „Backlog 12“. Der Orchestrator kann Tickets mit der Spalte „Backlog“ anlegen; ohne Spalte landen sie in „Neu“.
+
 ## Board
 
 - **Tags:** Karten zeigen ihre Tags als Chips. Systemtags („Rückfrage“, „Freigabe“) sind farbig hinterlegt, setzt nur das Board und fallen nach deiner Antwort weg. Eigene Tags fügst du im Ticket-Panel hinzu (siehe unten).

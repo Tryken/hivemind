@@ -4,7 +4,7 @@
 
 F-01 Multi-project. Project = name, machine, repo path or URL (local app clones), project doc (≤3k tokens: goal, architecture, key decisions), agent config, columns. On create: template config + doc, `codegraph init`.
 F-02 Agent config per project (`.agenten-board/agents.yaml`, zod-validated): per agent role, model, short system prompt, allowed tools/dirs/commands, trigger status, token limit/ticket, run location (local|server). Project: max parallel agents, orchestrator model (default opus), api-key switch.
-F-03 Board: dynamic columns (add/rename/reorder), drag & drop, optimistic updates.
+F-03 Board: dynamic columns (add/rename/reorder), drag & drop, optimistic updates. HIVE-131: column kind `backlog` left of "Neu" holds drafts (no agent, no queue, no inbox/notifications); own view `/p/:key/backlog` (P-01 shows only a "Backlog N" link); "Bereit" from the backlog needs description and criteria.
 F-04 Ticket: id, title, markdown description (+acceptance criteria), status, priority, story points (Fibonacci), assigned agent, affected files, attachments, comments (markdown), dependencies, branch, token usage, agent runs. Manual create/edit always possible.
 F-05 Ticket detail = side panel next to board (tabs: details, history, attachments, runs).
 F-06 Git: branch per ticket `<KEY>-<n>-<slug>`; optional auto-merge on done (warn: Unity scenes/prefabs not mergeable, no parallel agents on same scene).
@@ -55,4 +55,4 @@ F-53 Install docs: server/Portainer, Nginx sample, connect machine, update, back
 
 ## Pages
 
-P-01 Board · P-02 Ticket panel · P-03 Question form (in ticket) · P-04 Orchestrator chat · P-05 Notifications · P-06 Command palette · P-07 Login/2FA · P-08 Projects + create wizard · P-09 Project settings (agents, columns, limits, run location, doc) · P-10 Machines · P-11 Token usage (route `/p/:key/usage` and `/usage`: per day, per ticket, points vs tokens with median from 3 finished tickets, by role/model; preview before start in the ticket, HIVE-127) · P-12 Docs view · P-13 Mobile views.
+P-01 Board (HIVE-131: no backlog column, "Backlog N" link to the backlog list view `/p/:key/backlog`; on mobile under "Mehr") · P-02 Ticket panel · P-03 Question form (in ticket) · P-04 Orchestrator chat · P-05 Notifications · P-06 Command palette · P-07 Login/2FA · P-08 Projects + create wizard · P-09 Project settings (agents, columns, limits, run location, doc) · P-10 Machines · P-11 Token usage (route `/p/:key/usage` and `/usage`: per day, per ticket, points vs tokens with median from 3 finished tickets, by role/model; preview before start in the ticket, HIVE-127) · P-12 Docs view · P-13 Mobile views.

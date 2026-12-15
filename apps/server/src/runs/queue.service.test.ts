@@ -375,6 +375,13 @@ describe('QueueService edge cases', () => {
       expect(tick).not.toHaveBeenCalled();
     });
 
+    it('never queues a ticket entering a backlog column, even with a trigger role (HIVE-131)', async () => {
+      const { fire, enqueue, tick } = enter({ kind: 'backlog', triggerRole: 'developer' }, { columnId: 'c1', archivedAt: null });
+      await fire();
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(tick).not.toHaveBeenCalled();
+    });
+
     it('ignores columns without trigger role', async () => {
       const { fire, enqueue } = enter({ triggerRole: null }, { columnId: 'c1', archivedAt: null });
       await fire();

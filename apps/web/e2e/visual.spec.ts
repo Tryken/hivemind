@@ -27,6 +27,38 @@ test('Board', async ({ page }) => {
   await shot(page, 'board');
 });
 
+test.describe('Backlog (HIVE-131)', () => {
+  test('Liste mit Auswahlleiste', async ({ page }) => {
+    await mockApi(page, { signedIn: true, backlog: true });
+    await page.goto('/p/HIVE/backlog');
+    await expect(page.getByText('Export als CSV')).toBeVisible();
+    await page.getByLabel('HIVE-22 auswählen').check();
+    await expect(page.getByText('1 ausgewählt, 0 Punkte')).toBeVisible();
+    await shot(page, 'backlog');
+  });
+  test('Leerzustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, backlog: true, state: 'leer' });
+    await page.goto('/p/HIVE/backlog');
+    await expect(page.getByText('Der Backlog ist leer')).toBeVisible();
+    await shot(page, 'backlog-leer');
+  });
+  test('Fehlerzustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, backlog: true, state: 'fehler' });
+    await page.goto('/p/HIVE/backlog');
+    await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible();
+    await shot(page, 'backlog-fehler');
+  });
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    test('Liste', async ({ page }) => {
+      await mockApi(page, { signedIn: true, backlog: true });
+      await page.goto('/p/HIVE/backlog');
+      await expect(page.getByText('Export als CSV')).toBeVisible();
+      await shot(page, 'backlog-handy');
+    });
+  });
+});
+
 for (const theme of ['dark', 'light'] as const) {
   test(`Scrollbalken folgen dem Theme: ${theme} (HIVE-146)`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('ab-theme', t), theme);

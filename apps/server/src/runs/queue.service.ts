@@ -596,6 +596,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private async onEvent(e: BoardEvent): Promise<void> {
     if (e.name === 'ticket.entered') {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
+      if (col?.kind === 'backlog') return; // HIVE-131: drafts never start an agent
       const role = RunnableRoleSchema.safeParse(col?.triggerRole);
       if (!role.success) return;
       // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run

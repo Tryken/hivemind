@@ -72,6 +72,7 @@ describe('board api', () => {
     expect(await json('GET', '/projects')).toMatchObject([{ key: 'COZY', name: 'Cozy Business', paused: false }]);
     const b = await board();
     expect(b.columns.map((c) => c.name)).toEqual([
+      'Backlog',
       'Neu',
       'Rückfrage / Freigabe',
       'Design',
@@ -82,7 +83,7 @@ describe('board api', () => {
       'Bereit zum Testen',
       'Fertig',
     ]);
-    expect(b.columns[0]!.triggerRole).toBe('consultant');
+    expect(b.columns[1]!.triggerRole).toBe('consultant');
     expect(b.columns.find((c) => c.name === 'Design')!.triggerRole).toBe('designer');
     expect(b.columns.find((c) => c.name === 'Freigabe')!.triggerRole).toBeNull();
     expect((await call('POST', '/projects', { name: 'Again', key: 'COZY' })).statusCode).toBe(409);
@@ -237,7 +238,7 @@ describe('board api', () => {
 
   it('moves tickets within and across columns keeping positions dense', async () => {
     for (const title of ['A', 'B', 'C']) await json('POST', '/projects/COZY/tickets', { title });
-    const [neu, , bereit] = (await board()).columns;
+    const [, neu, , bereit] = (await board()).columns;
     await json('POST', '/tickets/COZY-3/move', { columnId: neu!.id, position: 0 });
     expect(order(await board(), neu!.id)).toEqual(['COZY-3', 'COZY-1', 'COZY-2']);
     await json('POST', '/tickets/COZY-1/move', { columnId: bereit!.id, position: 99 });
@@ -275,11 +276,11 @@ describe('board api', () => {
 
   it('manages columns: add, rename, reorder, delete', async () => {
     const added = await json<{ id: string; position: number }>('POST', '/projects/COZY/columns', { name: 'Extra' });
-    expect(added.position).toBe(9);
+    expect(added.position).toBe(10);
     await json('PATCH', `/columns/${added.id}`, { name: 'Code-Review', position: 0 });
     let b = await board();
-    expect(b.columns.map((c) => c.name).slice(0, 2)).toEqual(['Code-Review', 'Neu']);
-    expect(b.columns.map((c) => c.position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(b.columns.map((c) => c.name).slice(0, 2)).toEqual(['Code-Review', 'Backlog']);
+    expect(b.columns.map((c) => c.position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     await json('PATCH', `/columns/${added.id}`, { position: 50 });
     b = await board();
     expect(b.columns.at(-1)!.name).toBe('Code-Review');
