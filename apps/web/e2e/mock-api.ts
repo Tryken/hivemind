@@ -61,6 +61,24 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
     if (opts.state === 'fehler') return json({ message: 'Interner Fehler' }, 500);
     if (opts.state === 'laden') return new Promise<void>(() => undefined);
+    if (path === '/github/accounts' && route.request().method() === 'GET')
+      return json(
+        opts.state === 'leer'
+          ? []
+          : [{ id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: '1234', checkStatus: 'ok', checkedAt: '2026-01-01T00:00:00.000Z' }],
+      );
+    if (/^\/github\/accounts\/[^/]+\/repos$/.test(path))
+      return json({
+        items: [
+          { fullName: 'sven/hivemind', defaultBranch: 'main' },
+          { fullName: 'sven/website', defaultBranch: 'master' },
+        ],
+        page: 1,
+        perPage: 50,
+        total: 2,
+        hasMore: false,
+      });
+    if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
     if (path === '/projects') return json([project]);
     if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
     if (path === '/projects/HIVE/settings')

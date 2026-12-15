@@ -102,6 +102,42 @@ test.describe('Einstellungen Abschnitte (HIVE-111)', () => {
   });
 });
 
+// HIVE-139: GitHub-Accounts (Server) und Abschnitt GitHub (Projekt)
+test.describe('GitHub-Einstellungen (HIVE-139)', () => {
+  const views = [
+    { name: 'server', url: '/settings/server', heading: 'GitHub-Accounts' },
+    { name: 'projekt', url: '/p/HIVE/settings/github', heading: 'GitHub' },
+  ];
+  for (const v of views) {
+    test(`${v.name} Desktop`, async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto(v.url);
+      await expect(page.getByRole('heading', { name: v.heading, exact: true })).toBeVisible();
+      await shot(page, `github-${v.name}`);
+    });
+
+    test(`${v.name} Leer`, async ({ page }) => {
+      await mockApi(page, { signedIn: true, state: 'leer' });
+      await page.goto(v.url);
+      await expect(page.getByRole('heading', { name: v.heading, exact: true })).toBeVisible();
+      await shot(page, `github-${v.name}-leer`);
+    });
+  }
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    for (const v of views) {
+      test(`${v.name} Handy`, async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto(v.url);
+        await expect(page.getByRole('heading', { name: v.heading, exact: true })).toBeVisible();
+        await shot(page, `github-${v.name}-handy`);
+      });
+    }
+  });
+});
+
 test('Rechner', async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/machines');
