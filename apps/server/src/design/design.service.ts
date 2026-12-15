@@ -21,8 +21,11 @@ import {
   DEFAULT_AGENT_CONFIG,
   mergeAgentConfig,
   DesignSyncSchema,
+  DesignStandSchema,
   isSafeDesignPath,
+  isSafeRef,
   parseDraftName,
+  type DesignStand,
   type DesignDraft,
   type DesignList,
   type DesignTokens,
@@ -31,6 +34,7 @@ import { CONFIG, type AppConfig } from '../config';
 import { DB, type Db } from '../db/db';
 import { projects } from '../db/schema';
 import { BoardService } from '../board/board.service';
+import { DESIGN_FOLDER, GithubRepoReader, RepoReadError, designAccept } from '../github/github-repo-reader';
 import { MachinesService } from '../machines/machines.service';
 import { safeFileName } from '../board/attachments.service';
 import { writeFailure } from '../fs-error';
@@ -39,6 +43,9 @@ const IMAGE_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg',
 const extOf = (p: string): string => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
 const SYNCED = '.synced';
 const SYNC_ERROR = '.sync-error';
+const STAND = '.stand.json';
+const MANIFEST = '.gh-manifest.json';
+const AUTO_SYNC_MS = 60_000;
 
 /** HIVE-105: Windows paths compare without case, slash direction or a trailing separator. */
 export function samePath(a: string, b: string): boolean {
@@ -84,12 +91,15 @@ export class DesignService implements OnModuleInit {
   private readonly log = new Logger(DesignService.name);
   /** Last sync failure per project. Kept in memory too: the folder it would be written to may be the very thing that fails. */
   private readonly syncErrors = new Map<string, string>();
+  private readonly lastAuto = new Map<string, number>();
+  private readonly branchErrors = new Map<string, string>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly board: BoardService,
     private readonly machines: MachinesService,
+    private readonly reader: GithubRepoReader,
   ) {}
 
   onModuleInit(): void {
@@ -177,7 +187,100 @@ export class DesignService implements OnModuleInit {
     };
   }
 
-  private root = (projectId: string) => resolve(this.config.dataDir, 'design', projectId);
+  private root = (projectId: string, ref?: string) =>
+    ref
+      ? resolve(this.config.dataDir, 'design-branches', projectId, ref.replace(/\//g, '__'))
+      : resolve(this.config.dataDir, 'design', projectId);
+
+  private checkRef(ref?: string): string | undefined {
+    if (ref === undefined || ref === '') return undefined;
+    if (!isSafeRef(ref)) throw new BadRequestException('Ungültiger Branch-Name');
+    return ref;
+  }
+
+  private async readStand(root: string): Promise<DesignStand | null> {
+    const raw = await readFile(join(root, STAND), 'utf8').catch(() => null);
+    if (!raw) return null;
+    try {
+      return DesignStandSchema.parse(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeStand(root: string, stand: DesignStand): Promise<void> {
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, STAND), JSON.stringify(stand));
+  }
+
+  /**
+   * HIVE-133: reads design/ of `ref` (base branch when null) straight from GitHub. Only files whose blob sha changed are
+   * downloaded; at most DESIGN_MAX_SYNC_BYTES per run. Throws RepoReadError with a plain sentence.
+   */
+  async syncFromGithub(project: { id: string; agentConfig: unknown }, ref: string | null): Promise<{ written: number; removed: number; commit: string }> {
+    const target = ref ?? mergeAgentConfig(DEFAULT_AGENT_CONFIG, (project.agentConfig ?? {}) as never).baseBranch;
+    const root = this.root(project.id, ref ?? undefined);
+    const snap = await this.reader.snapshot(project.id, target, DESIGN_FOLDER, designAccept);
+    const manifest: Record<string, string> = JSON.parse((await readFile(join(root, MANIFEST), 'utf8').catch(() => '{}')) || '{}');
+    const have = new Set(await this.listFiles(root));
+    const next: Record<string, string> = {};
+    let written = 0;
+    let total = 0;
+    try {
+      for (const f of snap.files) {
+        if (manifest[f.path] === f.sha && have.has(f.path)) {
+          next[f.path] = f.sha;
+          continue;
+        }
+        total += f.size;
+        if (total > DESIGN_MAX_SYNC_BYTES) throw new RepoReadError('Der Stand ist zu groß für einen Abgleich, der nächste Abgleich lädt den Rest');
+        const data = await this.reader.blob(project.id, f.sha, DESIGN_MAX_FILE_BYTES);
+        const full = insideRoot(root, f.path);
+        await mkdir(dirname(full), { recursive: true });
+        await writeFile(full, data);
+        next[f.path] = f.sha;
+        written++;
+      }
+    } finally {
+      // keep what was fetched so a partial run is continued, not repeated
+      await mkdir(root, { recursive: true });
+      await writeFile(join(root, MANIFEST), JSON.stringify({ ...manifest, ...next }));
+    }
+    const keep = new Set(snap.files.map((f) => f.path));
+    let removed = 0;
+    for (const existing of have) {
+      if (keep.has(existing)) continue;
+      await rm(insideRoot(root, existing), { force: true });
+      removed++;
+    }
+    await writeFile(join(root, MANIFEST), JSON.stringify(next));
+    await writeFile(join(root, SYNCED), new Date().toISOString());
+    await this.writeStand(root, { source: 'github', ref: target, commit: snap.commit, fallbackReason: null });
+    return { written, removed, commit: snap.commit };
+  }
+
+  /** At most one automatic GitHub comparison per project and ref per minute; a failure only switches the stand to the machine. */
+  private async autoSync(p: { id: string; agentConfig: unknown }, ref: string | null): Promise<void> {
+    const key = `${p.id}#${ref ?? ''}`;
+    const last = this.lastAuto.get(key) ?? 0;
+    if (Date.now() - last < AUTO_SYNC_MS) return;
+    this.lastAuto.set(key, Date.now());
+    try {
+      await this.syncFromGithub(p, ref);
+    } catch (e) {
+      const reason = e instanceof RepoReadError ? e.message : 'GitHub konnte nicht gelesen werden';
+      if (!(e instanceof RepoReadError)) this.log.warn(`GitHub-Abgleich fehlgeschlagen: ${writeFailure(e, this.config.dataDir)}`);
+      if (ref === null) {
+        const root = this.root(p.id);
+        const old = await this.readStand(root);
+        await this.writeStand(root, { source: 'machine', ref: old?.ref ?? null, commit: old?.commit ?? null, fallbackReason: reason }).catch(
+          () => undefined, // best effort: a failing disk is reported by the sync error, not here
+        );
+      } else {
+        this.branchErrors.set(key, reason);
+      }
+    }
+  }
   private shotsRoot = (projectId: string) => resolve(this.config.dataDir, 'design-shots', projectId);
 
   /** Tunnel `design.sync`: only a machine may write, and only to the project it is assigned to with that repo path. */
@@ -188,6 +291,8 @@ export class DesignService implements OnModuleInit {
     const project = await this.projectFor(machineId, repoPath);
 
     const root = this.root(project.id);
+    // HIVE-133: while GitHub delivers the state, the machine is only the fallback and must not overwrite it
+    if ((await this.readStand(root))?.source === 'github') return { written: 0, removed: 0 };
     const decoded = files.map((f) => ({ path: f.path, data: Buffer.from(f.data, f.encoding) }));
     let total = 0;
     for (const f of decoded) {
@@ -229,6 +334,20 @@ export class DesignService implements OnModuleInit {
       await this.recordError(p.id, root, error);
       return { ok: false, error };
     };
+    // HIVE-133: GitHub first, the machine only as fallback (reason stays visible in the stand line)
+    let reason: string;
+    try {
+      await this.syncFromGithub(p, null);
+      this.lastAuto.set(`${p.id}#`, Date.now());
+      await this.clearError(p.id, root);
+      return { ok: true, error: null };
+    } catch (e) {
+      reason = e instanceof RepoReadError ? e.message : 'GitHub konnte nicht gelesen werden';
+    }
+    const old = await this.readStand(root);
+    await this.writeStand(root, { source: 'machine', ref: old?.ref ?? null, commit: old?.commit ?? null, fallbackReason: reason }).catch(
+      () => undefined,
+    );
     if (!p.machineId || !p.repoPath) return fail('Dem Projekt ist kein Rechner mit Ordner zugeordnet');
     if (!this.machines.hub.isOnline(p.machineId)) return fail('Der Rechner des Projekts ist offline');
     const baseBranch = mergeAgentConfig(DEFAULT_AGENT_CONFIG, (p.agentConfig ?? {}) as never).baseBranch;
@@ -254,12 +373,15 @@ export class DesignService implements OnModuleInit {
     return out;
   }
 
-  async list(projectKey: string): Promise<DesignList> {
+  async list(projectKey: string, refParam?: string): Promise<DesignList> {
+    const ref = this.checkRef(refParam) ?? null;
     const p = await this.board.projectByKey(projectKey);
-    const root = this.root(p.id);
+    await this.autoSync(p, ref);
+    const root = this.root(p.id, ref ?? undefined);
     const files = await this.listFiles(root);
     const syncedAt = await readFile(join(root, SYNCED), 'utf8').catch(() => null);
     const base = `/api/projects/${p.key}/design`;
+    const q = ref ? `&ref=${encodeURIComponent(ref)}` : '';
     const drafts: DesignDraft[] = [];
     for (const path of files.filter((f) => extOf(f) === 'html').sort()) {
       const { id, name } = parseDraftName(path);
@@ -269,12 +391,12 @@ export class DesignService implements OnModuleInit {
         id,
         name,
         path,
-        previewUrl: img ? `${base}/file?path=${encodeURIComponent(img)}` : null,
+        previewUrl: img ? `${base}/file?path=${encodeURIComponent(img)}${q}` : null,
         screenshots: await this.shots(p.id, p.key, id),
       });
     }
-    const syncError = await this.errorOf(p.id, root);
-    return { drafts, syncedAt, fileCount: files.length, syncError };
+    const syncError = ref ? (this.branchErrors.get(`${p.id}#${ref}`) ?? null) : await this.errorOf(p.id, root);
+    return { drafts, syncedAt, fileCount: files.length, syncError, stand: await this.readStand(root) };
   }
 
   private async shots(projectId: string, key: string, draftId: string) {
@@ -293,9 +415,9 @@ export class DesignService implements OnModuleInit {
   }
 
   /** HTML of a draft with local stylesheets inlined; shown in a sandboxed iframe via srcdoc. */
-  async draftHtml(projectKey: string, path: string): Promise<{ html: string }> {
+  async draftHtml(projectKey: string, path: string, refParam?: string): Promise<{ html: string }> {
     const p = await this.board.projectByKey(projectKey);
-    const root = this.root(p.id);
+    const root = this.root(p.id, this.checkRef(refParam));
     if (extOf(path) !== 'html') throw new BadRequestException('Nur HTML-Entwürfe');
     const raw = await readFile(insideRoot(root, path), 'utf8').catch(() => {
       throw new NotFoundException('Entwurf nicht gefunden');
@@ -305,11 +427,11 @@ export class DesignService implements OnModuleInit {
   }
 
   /** Preview images only; anything else is not served raw. */
-  async image(projectKey: string, path: string): Promise<{ stream: ReadStream; mime: string }> {
+  async image(projectKey: string, path: string, refParam?: string): Promise<{ stream: ReadStream; mime: string }> {
     const p = await this.board.projectByKey(projectKey);
     const mime = IMAGE_EXT[extOf(path)];
     if (!mime) throw new BadRequestException('Kein Bild');
-    const full = insideRoot(this.root(p.id), path);
+    const full = insideRoot(this.root(p.id, this.checkRef(refParam)), path);
     await stat(full).catch(() => {
       throw new NotFoundException('Datei nicht gefunden');
     });

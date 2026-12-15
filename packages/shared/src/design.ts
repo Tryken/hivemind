@@ -56,7 +56,31 @@ export const DesignDraftSchema = z.object({
 });
 export type DesignDraft = z.infer<typeof DesignDraftSchema>;
 
+/** HIVE-133: where the shown state comes from. `github` = read by the server itself, `machine` = fallback via the app. */
+export const DesignStandSchema = z.object({
+  source: z.enum(['github', 'machine']),
+  /** branch the state was read from (base branch or ticket branch) */
+  ref: z.string().nullable(),
+  commit: z.string().nullable(),
+  /** why the machine path was used (limit, no access, …) */
+  fallbackReason: z.string().nullable(),
+});
+export type DesignStand = z.infer<typeof DesignStandSchema>;
+
+/** Branch names the server accepts as `ref`: no `..`, no leading dash or slash. */
+export function isSafeRef(ref: unknown): ref is string {
+  return (
+    typeof ref === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/.test(ref) &&
+    !ref.includes('..') &&
+    !ref.includes('//') &&
+    !ref.endsWith('/') &&
+    !ref.endsWith('.lock')
+  );
+}
+
 export const DesignListSchema = z.object({
+  stand: DesignStandSchema.nullable().optional(),
   drafts: z.array(DesignDraftSchema),
   syncedAt: z.string().nullable(),
   /** HIVE-105: files the server holds / reason of the last failed sync */
