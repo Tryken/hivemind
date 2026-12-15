@@ -34,4 +34,11 @@ jobs:
           git config user.email "actions@github.com"
           git add apps/web/e2e/__screenshots__/linux design/drafts
           git diff --cached --quiet || git commit -m "Screenshot-Referenzen (Linux) für ${GITHUB_REF_NAME}"
-          git push
+          # HIVE-138: der Entwickler kann zwischenzeitlich gepusht haben: vor dem Push rebasen, bis zu 3 Versuche
+          for attempt in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 3))
+          done
+          echo "Push nach 3 Versuchen fehlgeschlagen" >&2
+          exit 1

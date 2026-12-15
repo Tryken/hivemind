@@ -8,7 +8,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentToolsService } from './tools.service';
 
 function setup(role: string, projectId = 'p1') {
-  const run = { id: 'r1', role, projectId };
+  const run = { id: 'r1', role, projectId, ticketId: 't1' };
+  const ci = { status: vi.fn(), run: vi.fn() };
   const board = { projectById: vi.fn(), board: vi.fn() };
   const docs = {
     search: vi.fn().mockResolvedValue([]),
@@ -31,9 +32,29 @@ function setup(role: string, projectId = 'p1') {
     {} as never,
     {} as never,
     docs as never,
+    ci as never,
   );
-  return { svc, board, docs, reportProgress };
+  return { svc, board, docs, reportProgress, ci, runs };
 }
+
+describe('ci tools (HIVE-138)', () => {
+  it('hands role, own ticket and project from the run (never from the call) to the CI service', async () => {
+    const { svc, ci } = setup('developer');
+    ci.status.mockResolvedValue({ runs: [] });
+    ci.run.mockResolvedValue({ started: 'CI' });
+    expect(await svc.handle('m', 'ci.status', { runId: 'r1', branch: 'HIVE-1-x' })).toEqual({ runs: [] });
+    expect(ci.status).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'HIVE-1-x');
+    await svc.handle('m', 'ci.run_workflow', { runId: 'r1', name: 'CI', branch: 'HIVE-1-x', explicit: true });
+    expect(ci.run).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'CI', 'HIVE-1-x', true);
+  });
+
+  it('passes no ticket for runs without one (orchestrator)', async () => {
+    const { svc, ci, runs } = setup('orchestrator');
+    runs.runningOn.mockResolvedValue({ id: 'r1', role: 'orchestrator', projectId: 'p1', ticketId: null });
+    await svc.handle('m', 'ci.status', { runId: 'r1', branch: 'x' });
+    expect(ci.status).toHaveBeenCalledWith({ role: 'orchestrator', ticketKey: null, projectId: 'p1' }, 'x');
+  });
+});
 
 describe('usage.report (HIVE-87)', () => {
   function usageSetup() {
@@ -42,6 +63,7 @@ describe('usage.report (HIVE-87)', () => {
       {} as never,
       {} as never,
       { reportWindows } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

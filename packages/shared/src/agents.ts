@@ -846,6 +846,15 @@ export const BoardToolSchemas = {
   'board.edit_ticket': z.object({ runId: z.string(), ticket: z.string().max(40) }).passthrough(),
   'board.start_agent': z.object({ runId: z.string(), ticket: z.string(), role: RunnableRoleSchema }),
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
+  /** HIVE-138: CI runs of a branch / start a workflow; the server checks role, ticket and branch, the token stays there */
+  'ci.status': z.object({ runId: z.string(), branch: z.string().trim().min(1).max(200) }),
+  'ci.run_workflow': z.object({
+    runId: z.string(),
+    name: z.string().trim().min(1).max(100),
+    branch: z.string().trim().min(1).max(200),
+    /** orchestrator only: the user explicitly asked for this (release workflow) */
+    explicit: z.boolean().optional(),
+  }),
   ...DocToolSchemas,
 } as const;
 export type BoardToolMethod = keyof typeof BoardToolSchemas;

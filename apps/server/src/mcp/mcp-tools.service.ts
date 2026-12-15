@@ -31,6 +31,7 @@ import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { UpdateService } from '../update/update.service';
 import { TokenService } from '../runner/token.service';
 import { DesignService } from '../design/design.service';
+import { GithubCiService } from '../github/github-ci.service';
 import { CONFIG, type AppConfig } from '../config';
 
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
@@ -56,6 +57,7 @@ export class McpToolsService {
     private readonly updates: UpdateService,
     private readonly claudeToken: TokenService,
     private readonly design: DesignService,
+    private readonly ci: GithubCiService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -76,6 +78,25 @@ export class McpToolsService {
       );
 
     tool('list_projects', 'Alle Projekte mit Anzahl offener Tickets und offener Rückfragen.', {}, () => this.listProjects(who), true);
+    // HIVE-138: same access rule as for agents (GithubCiService.checkCiAccess), here as orchestrator: any branch
+    tool(
+      'ci_status',
+      'CI-Läufe eines Branches: Name, Status, Ergebnis, Zeitpunkt, bei Fehler der fehlgeschlagene Schritt.',
+      { project: projectArg, branch: z.string().min(1).max(200) },
+      async (a) => this.ci.status(await this.ciActor(who, a.project), a.branch),
+      true,
+    );
+    tool(
+      'run_workflow',
+      'Startet einen GitHub-Workflow per workflow_dispatch auf einem Branch. Name „Läufe wiederholen“ wiederholt die fehlgeschlagenen Jobs des neuesten fehlgeschlagenen Laufs. „Release“ nur mit explicit=true auf ausdrückliche Anweisung des Nutzers.',
+      {
+        project: projectArg,
+        name: z.string().min(1).max(100),
+        branch: z.string().min(1).max(200),
+        explicit: z.boolean().optional(),
+      },
+      async (a) => this.ci.run(await this.ciActor(who, a.project), a.name, a.branch, a.explicit),
+    );
     tool(
       'get_board',
       'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Tags, Agentenstatus). Optional nur Tickets mit allen genannten Tags.',
@@ -544,6 +565,10 @@ export class McpToolsService {
     const p = await this.board.projectByKey(key.toUpperCase());
     if (!this.allowed(who, p.id)) throw new ForbiddenException(`Kein Zugriff auf ${p.key}`);
     return p;
+  }
+
+  private async ciActor(who: McpPrincipal, key: string) {
+    return { role: 'orchestrator', ticketKey: null, projectId: (await this.project(who, key)).id };
   }
 
   private async ticket(who: McpPrincipal, key: string) {
