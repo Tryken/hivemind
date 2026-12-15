@@ -72,10 +72,42 @@ describe('DesignPage', () => {
       'POST /projects/CBS/design/sync': () => ({ ok: false, error: 'x' }),
     });
     open();
-    expect(await screen.findByText(/12 Dateien, noch nicht abgeglichen/)).toBeTruthy();
+    expect(await screen.findByText(/Noch nicht abgeglichen/)).toBeTruthy();
+    expect(screen.getByText(/12 Dateien/)).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('offline');
     await userEvent.click(screen.getByRole('button', { name: 'Jetzt abgleichen' }));
     await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+  });
+
+  it('HIVE-133: Stand-Zeile mit Quelle GitHub und Hinweis bei Abweichung des Rechners', async () => {
+    mockApi({
+      'GET /projects/CBS/design': () => ({
+        syncedAt: new Date().toISOString(),
+        fileCount: 3,
+        syncError: null,
+        drafts: [],
+        stand: { source: 'github', ref: 'dev', commit: 'a1b2c3d4e5', fallbackReason: null, machineDiffers: 2 },
+      }),
+    });
+    open();
+    expect(await screen.findByText(/Stand: dev · a1b2c3d · gerade eben/)).toBeTruthy();
+    expect(screen.getByText('Quelle GitHub')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('2 Dateien einen anderen Stand als GitHub');
+  });
+
+  it('HIVE-133: Rückfall zeigt Quelle Rechner mit Grund', async () => {
+    mockApi({
+      'GET /projects/CBS/design': () => ({
+        syncedAt: new Date().toISOString(),
+        fileCount: 1,
+        syncError: null,
+        drafts: [],
+        stand: { source: 'machine', ref: 'dev', commit: null, fallbackReason: 'Das GitHub-Rate-Limit ist erreicht' },
+      }),
+    });
+    open();
+    expect(await screen.findByText('Quelle Rechner')).toBeTruthy();
+    expect(screen.getByText(/Rate-Limit ist erreicht, der Rechner liefert/)).toBeTruthy();
   });
 
   it('shows an error with retry', async () => {

@@ -246,6 +246,25 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it('creates in and moves from/to the backlog column through the tools (HIVE-131)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const boardSvc = app.get(BoardService);
+    const backlog = (await boardSvc.columnByName(cozy.id, 'Backlog'))!;
+    const neu = (await boardSvc.columnByName(cozy.id, 'Neu'))!;
+    const draft = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Idee', column: 'Backlog' });
+    const plain = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Normal' });
+    const ids = async (key: string) => (await boardSvc.ticketByKey(key)).ticket.columnId;
+    expect(await ids(draft.key)).toBe(backlog.id);
+    expect(await ids(plain.key)).toBe(neu.id);
+    const work = (await boardSvc.columnByName(cozy.id, 'In Arbeit'))!;
+    await call('move_ticket', { ticket: draft.key, column: 'In Arbeit' });
+    expect(await ids(draft.key)).toBe(work.id);
+    await call('move_ticket', { ticket: draft.key, column: 'Backlog' });
+    expect(await ids(draft.key)).toBe(backlog.id);
+    await client.close();
+  });
+
   it('works the board through the MCP tools, limited to the allowed projects', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
@@ -264,7 +283,7 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', type: 'story', points: 3, tags: [], systemTags: [] });
     await call('create_ticket', { project: 'COZY', title: 'Zweites' });
     await expect(call('create_ticket', { project: 'GEH', title: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
-    await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Neu/);
+    await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Backlog, Neu/);
 
     const projectsList = await call<{ key: string; tickets: number; openQuestions: number }[]>('list_projects');
     expect(projectsList).toEqual([{ key: 'COZY', name: 'Cozy Business', tickets: 2, openQuestions: 0 }]);
@@ -591,7 +610,7 @@ describe('MCP connector (OAuth + tools)', () => {
     it('starts the agent of the target column when moving a ticket', async () => {
       const board = app.get(BoardService);
       const t = await board.createTicket('COZY', { title: 'Mit Agent' });
-      const target = (await board.board('COZY')).columns.find((c) => c.name !== 'Neu')!;
+      const target = (await board.board('COZY')).columns.find((c) => c.name !== 'Neu' && c.kind !== 'backlog')!;
       const db = app.get<Db>(DB);
       await db.update(boardColumns).set({ triggerRole: 'developer' }).where(eq(boardColumns.id, target.id));
       // the intake column already queued a consultant run; clear it so only the move can start an agent

@@ -604,7 +604,15 @@ export function BoardPage() {
   if (board.isPending) return <BoardSkeleton />;
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
-  const data = filterBoard(board.data, filtered.data, tagFilter);
+  const full = filterBoard(board.data, filtered.data, tagFilter);
+  // HIVE-131: the backlog is its own view; the board shows only a counter linking to it
+  const backlogIds = new Set(full.columns.filter((c) => c.kind === 'backlog').map((c) => c.id));
+  const backlogCount = full.tickets.filter((t) => backlogIds.has(t.columnId)).length;
+  const data: Board = {
+    ...full,
+    columns: full.columns.filter((c) => !backlogIds.has(c.id)),
+    tickets: full.tickets.filter((t) => !backlogIds.has(t.columnId)),
+  };
   const view = filterByType(data, typeFilter);
   const active = data.tickets.find((t) => t.id === activeId);
   const open = (t: Ticket) => navigate(`/p/${data.project.key}/t/${t.key}`);
@@ -646,6 +654,14 @@ export function BoardPage() {
             <option value="story">Story</option>
             <option value="bug">Bug</option>
           </select>
+          {backlogIds.size > 0 && (
+            <Link
+              to={`/p/${data.project.key}/backlog`}
+              className="rounded-sm border border-line px-2 py-[2px] text-[13px] text-ink-muted no-underline hover:text-ink"
+            >
+              Backlog {backlogCount}
+            </Link>
+          )}
           <PauseAllButton projectKey={data.project.key} paused={data.project.paused} pausedAt={data.project.pausedAt} />
           <Link
             to={`/p/${data.project.key}/chat`}

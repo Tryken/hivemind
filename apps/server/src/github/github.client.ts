@@ -23,8 +23,8 @@ export class GithubClient {
    * GET against the GitHub API. Throws GithubError for network failure, 401 and rate limit;
    * other statuses (403 on a probe, 404) are returned so callers can interpret them.
    */
-  async get(path: string, token: string): Promise<GithubResponse> {
-    return this.request('GET', path, token);
+  async get(path: string, token: string, extraHeaders?: Record<string, string>): Promise<GithubResponse> {
+    return this.request('GET', path, token, undefined, extraHeaders);
   }
 
   /** HIVE-138: POST with a JSON body (workflow dispatch, re-run); same error mapping as `get`. */
@@ -32,7 +32,13 @@ export class GithubClient {
     return this.request('POST', path, token, body);
   }
 
-  private async request(method: 'GET' | 'POST', path: string, token: string, payload?: unknown): Promise<GithubResponse> {
+  private async request(
+    method: 'GET' | 'POST',
+    path: string,
+    token: string,
+    payload?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<GithubResponse> {
     let res: Response;
     try {
       res = await fetch(`${API}${path}`, {
@@ -43,6 +49,7 @@ export class GithubClient {
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
           'User-Agent': 'hivemind',
+          ...extraHeaders,
         },
         signal: AbortSignal.timeout(15_000),
       });

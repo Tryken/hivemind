@@ -9,8 +9,8 @@ export class DesignController {
   constructor(private readonly design: DesignService) {}
 
   @Get()
-  list(@Param('key') key: string) {
-    return this.design.list(key);
+  list(@Param('key') key: string, @Query('ref') ref?: string) {
+    return this.design.list(key, ref);
   }
 
   @Post('sync')
@@ -24,13 +24,13 @@ export class DesignController {
   }
 
   @Get('draft')
-  draft(@Param('key') key: string, @Query('path') path = '') {
-    return this.design.draftHtml(key, path);
+  draft(@Param('key') key: string, @Query('path') path = '', @Query('ref') ref?: string) {
+    return this.design.draftHtml(key, path, ref);
   }
 
   @Get('file')
-  async file(@Param('key') key: string, @Query('path') path = '', @Res() res: FastifyReply) {
-    const { stream, mime } = await this.design.image(key, path);
+  async file(@Param('key') key: string, @Query('path') path = '', @Query('ref') ref: string | undefined, @Res() res: FastifyReply) {
+    const { stream, mime } = await this.design.image(key, path, ref);
     return res.header('content-type', mime).headers(SAFE_HEADERS).send(stream);
   }
 
