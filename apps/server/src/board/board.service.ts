@@ -12,7 +12,10 @@ import type { z } from 'zod';
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
+import { buildInbox, type OpenQuestionRow } from './inbox.logic';
 import {
+  INBOX_REVIEW_COLUMN_NAME,
+  type Inbox,
   SPLIT_MAX,
   SPLIT_MIN,
   splitDependencyError,
@@ -269,6 +272,53 @@ export class BoardService implements OnModuleInit {
     @Inject(DB) private readonly db: Db,
     private readonly events: EventsService,
   ) {}
+
+  /** HIVE-116: all open inbox entries of all projects (3 queries, no per-project loop). */
+  async inbox(): Promise<Inbox> {
+    const [questions, reviews, columns] = await Promise.all([
+      this.db
+        .select({
+          commentId: comments.id,
+          question: comments.question,
+          answers: comments.answers,
+          createdAt: comments.createdAt,
+          projectId: projects.id,
+          projectKey: projects.key,
+          projectName: projects.name,
+          number: tickets.number,
+          ticketTitle: tickets.title,
+        })
+        .from(comments)
+        .innerJoin(tickets, eq(tickets.id, comments.ticketId))
+        .innerJoin(projects, eq(projects.id, tickets.projectId))
+        .where(and(sql`${comments.question} is not null`, isNull(comments.answers), isNull(tickets.archivedAt))),
+      this.db
+        .select({
+          createdAt: tickets.updatedAt,
+          projectId: projects.id,
+          projectKey: projects.key,
+          projectName: projects.name,
+          number: tickets.number,
+          ticketTitle: tickets.title,
+        })
+        .from(tickets)
+        .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+        .innerJoin(projects, eq(projects.id, tickets.projectId))
+        .where(and(sql`lower(${boardColumns.name}) = lower(${INBOX_REVIEW_COLUMN_NAME})`, isNull(tickets.archivedAt))),
+      this.db.select({ id: boardColumns.id, projectId: boardColumns.projectId, name: boardColumns.name }).from(boardColumns),
+    ]);
+    const withKey = <T extends { projectKey: string; number: number }>(r: T) => ({
+      ...r,
+      ticketKey: ticketKey(r.projectKey, r.number),
+    });
+    return {
+      items: buildInbox(
+        questions.map((r) => withKey(r) as OpenQuestionRow),
+        reviews.map((r) => withKey(r)),
+        columns,
+      ),
+    };
+  }
 
   // ---------- projects ----------
   async listProjects(): Promise<Project[]> {
