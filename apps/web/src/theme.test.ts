@@ -26,6 +26,7 @@ describe('theme', () => {
     const root = document.createElement('html');
     applyTheme('light', root);
     expect(root.dataset.theme).toBe('light');
+    expect(root.style.colorScheme).toBe('light');
     expect(root.classList.contains('ab-theme-switching')).toBe(true);
     vi.advanceTimersByTime(400);
     expect(root.classList.contains('ab-theme-switching')).toBe(false);
