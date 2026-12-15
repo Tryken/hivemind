@@ -386,6 +386,43 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   });
 });
 
+test.describe('Neues Ticket (HIVE-126)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Plus in der Kopfzeile öffnet das Formular (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/posteingang');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    await expect(page.getByRole('dialog', { name: 'Neues Ticket' })).toBeVisible();
+    await shot(page, 'neues-ticket-handy');
+  });
+
+  test('Fehler bei leerem Titel (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    await page.getByRole('button', { name: 'Ticket anlegen' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await shot(page, 'neues-ticket-fehler-handy');
+  });
+
+  test('Teilen-Ziel öffnet das Formular vorbefüllt (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/teilen?title=Absturz%20beim%20Speichern&text=Siehe%20Screenshot');
+    await expect(page.getByText('Aus anderer App geteilt')).toBeVisible();
+    await expect(page.getByLabel('Titel')).toHaveValue('Absturz beim Speichern');
+    await shot(page, 'neues-ticket-teilen-handy');
+  });
+
+  test('Rückgängig-Toast nach „Alle anhalten“ (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Alle anhalten' }).click();
+    await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+    await shot(page, 'rueckgaengig-toast-handy');
+  });
+});
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');
