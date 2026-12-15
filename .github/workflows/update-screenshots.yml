@@ -24,6 +24,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
+      # HIVE-130: Referenzen immer vollständig neu erzeugen, damit keine veralteten Bilder bleiben
+      - run: rm -rf apps/web/e2e/__screenshots__/linux
       - run: pnpm --filter @ab/web e2e:update
         continue-on-error: true
       # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets
@@ -42,3 +44,6 @@ jobs:
           done
           echo "Push nach 3 Versuchen fehlgeschlagen" >&2
           exit 1
+      # HIVE-150: Referenzen sind committet (nichts geht verloren); ein echter Testfehler macht den Lauf rot
+      - name: Verify tests
+        run: pnpm --filter @ab/web e2e
