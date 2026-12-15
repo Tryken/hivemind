@@ -7,6 +7,7 @@ import { useLiveEvents } from './live/useLiveEvents';
 import { LoginPage, SetupPage } from './auth/AuthPages';
 import { SecurityPage } from './auth/SecurityPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { InboxPage } from './pages/InboxPage';
 import { BoardPage } from './pages/BoardPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { ArchivePage } from './pages/ArchivePage';
@@ -93,6 +94,13 @@ function RequireAuth() {
   return <Shell />;
 }
 
+/** HIVE-117: on phones the inbox is the start page; desktop keeps the project list. */
+const PHONE_QUERY = '(max-width: 767px)';
+function Home() {
+  const phone = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(PHONE_QUERY).matches;
+  return phone ? <Navigate to="/posteingang" replace /> : <ProjectsPage />;
+}
+
 export function App() {
   return (
     <>
@@ -101,7 +109,9 @@ export function App() {
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/oauth/consent" element={<ConsentPage />} />
         <Route element={<RequireAuth />}>
-          <Route path="/" element={<ProjectsPage />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/projekte" element={<ProjectsPage />} />
+          <Route path="/posteingang" element={<InboxPage />} />
           <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="/settings/server" element={<ServerSettingsPage />} />
           <Route path="/machines" element={<MachinesPage />} />

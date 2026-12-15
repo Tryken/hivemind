@@ -5,6 +5,7 @@ import {
   BookOpen,
   FolderKanban,
   Gauge,
+  Inbox,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { RateWindow } from '@ab/shared';
 import { useHealth } from '../api/health';
+import { useInboxCount } from '../api/inbox';
 import { useQueue } from '../api/runs';
 import { AdminOnly } from '../auth/AdminOnly';
 import { NARROW_QUERY, useUi } from '../stores/ui';
@@ -52,17 +54,27 @@ interface ItemProps {
   collapsed: boolean;
 }
 
-function NavItem({ label, icon, collapsed, to, active }: ItemProps & { to: string; active: boolean }) {
+function NavItem({ label, icon, collapsed, to, active, count }: ItemProps & { to: string; active: boolean; count?: number }) {
+  const shown = count !== undefined && count > 0;
+  const name = shown ? `${label}, ${count} offen` : label;
   return (
     <Link
       to={to}
-      title={collapsed ? label : undefined}
-      aria-label={collapsed ? label : undefined}
+      title={collapsed ? name : undefined}
+      aria-label={collapsed || shown ? name : undefined}
       aria-current={active ? 'page' : undefined}
-      className={itemClass(active, collapsed)}
+      className={`${itemClass(active, collapsed)} relative`}
     >
       {icon}
-      {!collapsed && <span className="truncate">{label}</span>}
+      {!collapsed && <span className="flex-1 truncate">{label}</span>}
+      {shown && (
+        <span
+          aria-hidden
+          className={`caption inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent ${collapsed ? 'absolute right-0 top-0' : ''}`}
+        >
+          {count}
+        </span>
+      )}
     </Link>
   );
 }
@@ -261,6 +273,7 @@ export function Sidebar({ onLogout }: { onLogout: () => void }) {
   const railOnly = narrow && storedCollapsed;
   const compact = collapsed || railOnly;
 
+  const inboxCount = useInboxCount();
   const base = projectKey ? `/p/${projectKey}` : '';
   const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
   const at = (path: string) => pathname === path;
@@ -321,7 +334,15 @@ export function Sidebar({ onLogout }: { onLogout: () => void }) {
               {storedCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
           </div>
-          <NavItem label="Projekte" icon={<FolderKanban size={16} className="shrink-0" />} collapsed={compact} to="/" active={at('/')} />
+          <NavItem
+            label="Posteingang"
+            icon={<Inbox size={16} className="shrink-0" />}
+            collapsed={compact}
+            to="/posteingang"
+            active={at('/posteingang')}
+            count={inboxCount}
+          />
+          <NavItem label="Projekte" icon={<FolderKanban size={16} className="shrink-0" />} collapsed={compact} to="/" active={at('/') || at('/projekte')} />
           {p('Board', <LayoutDashboard size={16} className="shrink-0" />, base, isBoard)}
           {p('Chat', <MessageSquare size={16} className="shrink-0" />, `${base}/chat`, at(`${base}/chat`))}
           {p('Docs', <BookOpen size={16} className="shrink-0" />, `${base}/docs`, at(`${base}/docs`))}
