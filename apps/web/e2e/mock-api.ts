@@ -42,6 +42,8 @@ const tickets = [ticket(1, 'c1', 'Login prüfen'), ticket(2, 'c2', 'Board gestal
 export interface MockOptions {
   signedIn: boolean;
   mfa?: boolean;
+  /** answers /auth/me with role admin (server settings are admin only) */
+  admin?: boolean;
   /** leer: no tickets, fehler: data requests fail with 500, laden: data requests never answer */
   state?: 'leer' | 'fehler' | 'laden';
 }
@@ -56,7 +58,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/auth/status') return json({ setupRequired: false });
     if (path === '/auth/me')
       return opts.signedIn
-        ? json({ username: 'sven', totpEnabled: true, role: 'owner' })
+        ? json({ username: 'sven', totpEnabled: true, role: opts.admin ? 'admin' : 'owner' })
         : json({ message: 'Nicht angemeldet' }, 401);
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
     if (opts.state === 'fehler') return json({ message: 'Interner Fehler' }, 500);

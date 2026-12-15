@@ -110,14 +110,14 @@ test.describe('GitHub-Einstellungen (HIVE-139)', () => {
   ];
   for (const v of views) {
     test(`${v.name} Desktop`, async ({ page }) => {
-      await mockApi(page, { signedIn: true });
+      await mockApi(page, { signedIn: true, admin: v.name === 'server' });
       await page.goto(v.url);
       await expect(page.getByRole('heading', { name: v.heading, exact: true })).toBeVisible();
       await shot(page, `github-${v.name}`);
     });
 
     test(`${v.name} Leer`, async ({ page }) => {
-      await mockApi(page, { signedIn: true, state: 'leer' });
+      await mockApi(page, { signedIn: true, state: 'leer', admin: v.name === 'server' });
       await page.goto(v.url);
       await expect(page.getByRole('heading', { name: v.heading, exact: true })).toBeVisible();
       await shot(page, `github-${v.name}-leer`);
@@ -129,7 +129,7 @@ test.describe('GitHub-Einstellungen (HIVE-139)', () => {
 
     for (const v of views) {
       test(`${v.name} Handy`, async ({ page }) => {
-        await mockApi(page, { signedIn: true });
+        await mockApi(page, { signedIn: true, admin: v.name === 'server' });
         await page.goto(v.url);
         await expect(page.getByRole('heading', { name: v.heading, exact: true })).toBeVisible();
         await shot(page, `github-${v.name}-handy`);
