@@ -24,6 +24,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
+      # HIVE-130: Referenzen immer vollständig neu erzeugen, damit keine veralteten Bilder bleiben
+      - run: rm -rf apps/web/e2e/__screenshots__/linux
       - run: pnpm --filter @ab/web e2e:update
         continue-on-error: true
       # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets
