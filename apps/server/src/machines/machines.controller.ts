@@ -16,6 +16,7 @@ import {
   UpdateMachineInputSchema,
   type AppUpdateResult,
   type Machine,
+  type MachineCleanupResponse,
   type MachineInfo,
   type PingResult,
 } from '@ab/shared';
@@ -71,6 +72,13 @@ export class MachinesController {
   @HttpCode(200)
   updateApp(@Param('id', ParseUUIDPipe) id: string): Promise<AppUpdateResult> {
     return relay(() => this.machines.updateApp(id, false));
+  }
+
+  /** HIVE-129: tidy-up on the machine; `busy` while an agent runs there */
+  @Post(':id/cleanup')
+  @HttpCode(200)
+  cleanup(@Param('id', ParseUUIDPipe) id: string): Promise<MachineCleanupResponse> {
+    return relay(() => this.machines.cleanup(id));
   }
 
   @Get(':id/info')

@@ -61,6 +61,8 @@ export interface MockOptions {
   ci?: 'normal' | 'leer' | 'nicht-verbunden';
   /** HIVE-128: Releases page state; default = ready to release */
   releases?: 'normal' | 'blockiert' | 'laeuft';
+  /** HIVE-129: one online machine with reported health */
+  machines?: boolean;
 }
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
@@ -95,7 +97,43 @@ export async function mockApi(page: Page, opts: MockOptions) {
         total: 2,
         hasMore: false,
       });
+    // HIVE-129: machine with reported health
+    if (opts.machines && path === '/machines')
+      return json([
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Arbeitsrechner',
+          online: true,
+          appVersion: '1.0.0',
+          lastSeenAt: '2026-01-01T00:00:00.000Z',
+          revokedAt: null,
+          claudeTokenEnabled: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          health: {
+            measuredAt: new Date().toISOString(),
+            worktrees: { count: 110, bytes: 42 * 1024 ** 3 },
+            caches: { generations: 27, bytes: 18 * 1024 ** 3, newestComplete: true },
+            trash: { folders: 18, bytes: 6 * 1024 ** 3 },
+            disk: { drive: 'C:', freeBytes: 8 * 1024 ** 3, totalBytes: 500 * 1024 ** 3 },
+            lastCleanup: {
+              at: new Date().toISOString(),
+              trigger: 'start',
+              removed: { worktrees: 3, caches: 1, trash: 2 },
+              skipped: [{ what: 'HIVE-5', reason: 'Lauf aktiv' }],
+              errors: [],
+            },
+            checks: [
+              { id: 'git', label: 'git', status: 'ok', text: '2.45' },
+              { id: 'node', label: 'node', status: 'ok', text: '22.1' },
+              { id: 'pnpm', label: 'pnpm', status: 'ok', text: '9.0' },
+              { id: 'codegraph', label: 'codegraph', status: 'bad', text: 'fehlt' },
+              { id: 'claude', label: 'Claude-Login', status: 'ok', text: 'angemeldet' },
+            ],
+          },
+        },
+      ]);
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
+    if (path === '/projects/HIVE/pause-all' && route.request().method() === 'POST') return json({ paused: true, stopped: 2 });
     // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
     if (opts.ci) {
       const linked = opts.ci !== 'nicht-verbunden';
@@ -194,6 +232,25 @@ export async function mockApi(page: Page, opts: MockOptions) {
       'HIVE-1': { type: 'dependency', text: 'wartet auf HIVE-12', detail: 'Der Vorgänger ist noch nicht in „Fertig“.', ticketKey: 'HIVE-12' },
       'HIVE-2': { type: 'stuck', text: 'hängt seit 23 Min, kein Lauf', detail: 'Kein Lauf, obwohl das Ticket in „In Arbeit“ liegt.', since: now },
     };
+    if (path === '/usage')
+      return json({
+        days: 30,
+        scope: 'project',
+        totals: { input: 420000, output: 130000, cache: 900000, runs: 14 },
+        perDay: [1, 2, 3, 4, 5, 6, 7].map((d) => ({ day: `2026-12-0${d}`, input: 50000 + d * 9000, output: 15000 + d * 2000, cache: 100000 + d * 20000 })),
+        tickets: [
+          { key: 'HIVE-5', title: 'Verbrauchsseite', points: 8, tokens: 210000, runs: 5, returns: 2, done: true },
+          { key: 'HIVE-2', title: 'Board gestalten', points: 5, tokens: 90000, runs: 3, returns: 0, done: true },
+        ],
+        scatter: [
+          { key: 'HIVE-5', points: 8, tokens: 210000 },
+          { key: 'HIVE-2', points: 5, tokens: 90000 },
+        ],
+        pointStats: [{ points: 5, count: 1, median: null }],
+        roles: [{ role: 'developer', name: 'developer', tokens: 400000, runs: 8 }],
+        models: [{ name: 'claude-sonnet', tokens: 550000, runs: 14 }],
+        budget: { dailyTokens: 120000, weeklyTokens: 600000 },
+      });
     if (path === '/projects/HIVE/wait-reasons') return json(opts.state === 'leer' ? {} : waits);
     if (path === '/inbox/stuck')
       return json(

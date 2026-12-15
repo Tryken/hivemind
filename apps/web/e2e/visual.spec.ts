@@ -209,6 +209,26 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+// HIVE-129: Rechner-Zustand aufgeklappt (Desktop und Handy)
+test('Rechner Zustand', async ({ page }) => {
+  await mockApi(page, { signedIn: true, machines: true });
+  await page.goto('/machines');
+  await page.getByRole('button', { name: 'Zustand' }).click();
+  await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+  await shot(page, 'machines-zustand');
+});
+
+test.describe('Rechner Zustand Handy', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('aufgeklappt', async ({ page }) => {
+    await mockApi(page, { signedIn: true, machines: true });
+    await page.goto('/machines');
+    await page.getByRole('button', { name: 'Zustand' }).click();
+    await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+    await shot(page, 'handy-machines-zustand');
+  });
+});
+
 // HIVE-110: Seitenleiste (Desktop und eingeklappt)
 test.describe('Seitenleiste', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
@@ -283,8 +303,24 @@ test.describe('Wartegrund (HIVE-124)', () => {
     await shot(page, 'wartegrund-detail');
   });
 
+  test('Verbrauchsseite', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/usage');
+    await expect(page.getByRole('heading', { name: 'Verbrauch' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Teuerste Tickets' })).toBeVisible();
+    await shot(page, 'verbrauch-desktop');
+  });
+
   test.describe('360 px', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+    test('Verbrauchsseite ohne Überlauf', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto('/p/HIVE/usage');
+      await expect(page.getByRole('region', { name: 'Teuerste Tickets' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, 'verbrauch-360');
+    });
 
     test('Board ohne Überlauf', async ({ page }) => {
       await mockApi(page, { signedIn: true });
@@ -417,6 +453,45 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await shot(page, 'ci-posteingang');
   });
 });
+
+test.describe('Neues Ticket (HIVE-126)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Plus in der Kopfzeile öffnet das Formular (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/posteingang');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    await expect(page.getByRole('dialog', { name: 'Neues Ticket' })).toBeVisible();
+    await shot(page, 'neues-ticket-handy');
+  });
+
+  test('Fehler bei leerem Titel (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    await page.getByRole('button', { name: 'Ticket anlegen' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await shot(page, 'neues-ticket-fehler-handy');
+  });
+
+  test('Teilen-Ziel öffnet das Formular vorbefüllt (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/teilen?title=Absturz%20beim%20Speichern&text=Siehe%20Screenshot');
+    await expect(page.getByText('Aus anderer App geteilt')).toBeVisible();
+    await expect(page.getByLabel('Titel')).toHaveValue('Absturz beim Speichern');
+    await shot(page, 'neues-ticket-teilen-handy');
+  });
+
+  test('Rückgängig-Toast nach „Alle anhalten“ (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    page.once('dialog', (d) => void d.accept());
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Alle anhalten' }).click();
+    await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+    await shot(page, 'rueckgaengig-toast-handy');
+  });
+});
+
 
 // HIVE-128: Releases-Seite, Desktop und Handy
 test.describe('Releases (HIVE-128)', () => {

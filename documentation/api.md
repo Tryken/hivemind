@@ -47,6 +47,7 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `PATCH /machines/:id`     | `{ name }`                                                                  |
 | `DELETE /machines/:id`    | Sperren, trennt sofort                                                      |
 | `POST /machines/:id/ping` | `{ roundTripMs }`, 503 offline, 504 keine Antwort                           |
+| `POST /machines/:id/cleanup` | Jetzt aufräumen (HIVE-129): `{ result: done\|busy, activeTickets?, health? }`; `busy`, solange ein Agent dort arbeitet |
 | `POST /machines/:id/update` | App jetzt still aktualisieren: `{ result: installing\|current\|busy\|dev, version? }` |
 | `GET /machines/:id/info`  | `{ appVersion, platform, hostname }` vom Rechner                            |
 

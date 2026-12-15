@@ -15,5 +15,6 @@ export * from './releases';
 export * from './server-settings';
 export * from './tickets';
 export * from './update';
+export * from './usage';
 export * from './wait-reason';
 export * from './ws';

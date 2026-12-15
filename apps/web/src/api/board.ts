@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   AgentSettings,
   UpdateAgentSettings,
@@ -142,11 +142,43 @@ export function useLoadMore(projectKey: string) {
 }
 
 /** F-41: the card moves immediately; on failure the board snaps back and a toast explains why. */
+export const UNDO_CONFLICT = 'Das Ticket wurde inzwischen verschoben, zum Beispiel von einem Agenten. Es bleibt, wo es jetzt ist.';
+
+/**
+ * HIVE-126: moves the ticket back to its old column and position, but only if it still sits where the user put it.
+ * Otherwise nothing is overwritten and the user gets a clear message. Returns whether it was restored.
+ */
+export async function undoMove(
+  qc: QueryClient,
+  projectKey: string,
+  from: { key: string; id: string; columnId: string; position: number },
+  movedTo: string,
+): Promise<boolean> {
+  try {
+    const current = (await boardApi.ticket(from.key)).ticket;
+    if (current.columnId !== movedTo) {
+      toast.error('Nicht rückgängig gemacht', UNDO_CONFLICT);
+      return false;
+    }
+    markLocalMove(from.id);
+    const t = await boardApi.moveTicket(from.key, from.columnId, from.position);
+    qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+    return true;
+  } catch (err) {
+    toast.error('Nicht rückgängig gemacht', err instanceof Error ? err.message : undefined);
+    return false;
+  }
+}
+
 export function useMoveTicket(projectKey: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { ticket: Ticket; columnId: string; position: number }) =>
       boardApi.moveTicket(v.ticket.key, v.columnId, v.position),
+    onSuccess: (_t, v) => {
+      if (v.ticket.columnId === v.columnId && v.ticket.position === v.position) return;
+      toast.undo(`${v.ticket.key} verschoben`, () => void undoMove(qc, projectKey, v.ticket, v.columnId));
+    },
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: keys.board(projectKey) });
       const previous = qc.getQueryData<Board>(keys.board(projectKey));

@@ -22,6 +22,7 @@ const m = (over: Partial<Machine> = {}): Machine => ({
   lastSeenAt: null,
   revokedAt: null,
   claudeTokenEnabled: false,
+  health: null,
   createdAt: '2026-12-10T10:00:00Z',
   ...over,
 });

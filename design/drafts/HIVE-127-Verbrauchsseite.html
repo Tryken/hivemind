@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-127: Verbrauchsseite</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.page{display:flex;flex-direction:column;min-width:0;padding:var(--space-6) var(--space-8) var(--space-8);gap:var(--space-4)}
+.m .page{padding:var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.m .head h1{font-size:20px}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.spread{justify-content:space-between}
+.seg{display:inline-flex;border:1px solid var(--control-border);border-radius:var(--radius-md);overflow:hidden}
+.seg span{padding:var(--space-1) var(--space-3);font-size:13px;color:var(--ink-muted);min-height:28px;display:flex;align-items:center}
+.seg span.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.m .card{padding:var(--space-4)}
+.card h3{margin:0;font-size:15px}
+.hint{font-size:12px;color:var(--ink-muted)}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+.m .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpi{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);padding:var(--space-3) var(--space-4);display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.kpi b{font-size:20px;font-family:var(--font-mono)}
+.kpi span{font-size:12px;color:var(--ink-muted)}
+.two{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:var(--space-4)}
+.m .two{grid-template-columns:1fr}
+.legend{display:flex;gap:var(--space-4);flex-wrap:wrap;font-size:12px;color:var(--ink-muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:var(--radius-sm);margin-right:var(--space-1);vertical-align:-2px}
+.legend i.line{height:0;border-top:2px dashed var(--wait);border-radius:0;width:16px;vertical-align:3px}
+.legend i.line.w{border-top-style:solid}
+.chart{width:100%;height:auto;display:block}
+.chart text{fill:var(--ink-muted);font-size:11px;font-family:var(--font-sans)}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.c-in{fill:var(--run)} .c-out{fill:var(--accent)} .c-cache{fill:var(--done)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font-weight:600;color:var(--ink-muted);font-size:12px;padding:var(--space-2) var(--space-2);border-bottom:1px solid var(--line)}
+.tbl td{padding:var(--space-2);border-bottom:1px solid var(--line)}
+.tbl .n{text-align:right;font-family:var(--font-mono);white-space:nowrap}
+.tbl th.n{font-family:var(--font-sans)}
+.tbl .key{font-family:var(--font-mono);color:var(--accent-text)}
+.tbl tr.hot td{background:var(--wait-soft)}
+.scroll{overflow-x:auto}
+.mini td,.mini th{padding:var(--space-1) var(--space-2)}
+.roles{display:flex;flex-direction:column;gap:var(--space-2)}
+.rl{display:grid;grid-template-columns:96px minmax(0,1fr) 84px;gap:var(--space-2);align-items:center;font-size:13px}
+.rl .bar{height:12px;border-radius:var(--radius-sm);background:var(--surface-sunken);overflow:hidden;display:flex}
+.rl .bar i{display:block;height:100%}
+.rl .v{text-align:right;font-family:var(--font-mono);font-size:12px}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink);white-space:nowrap}
+.btn.s{height:28px;padding:0 var(--space-3);font-size:13px}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.warn{background:var(--wait-soft);color:var(--wait);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px;border-left:3px solid var(--wait)}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.okmsg{background:var(--surface-sunken);color:var(--ink);border-left:3px solid var(--done);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.empty{align-items:center;text-align:center;padding:var(--space-8);color:var(--ink-muted);font-size:14px}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+.grid3{display:flex;gap:var(--space-5);flex-wrap:wrap}
+.grid3>.board{width:360px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.prev{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-2)}
+.prev .t{font-size:14px}
+.prev .t b{font-family:var(--font-mono)}
+.meter{height:8px;border-radius:var(--radius-pill);background:var(--surface-sunken);overflow:hidden;position:relative}
+.meter i{display:block;height:100%;background:var(--run)}
+.meter i.w{background:var(--wait)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;display:inline-block}
+.tk{padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);max-width:560px}
+.chip{display:inline-flex;gap:var(--space-1);align-items:center;font-size:12px;border:1px solid var(--line);border-radius:var(--radius-pill);padding:0 var(--space-2);color:var(--ink-muted)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-127: Verbrauchsseite (Route <span class="kbd">/p/KEY/usage</span> und <span class="kbd">/usage</span>)</h2>
+<p><b>Navigation:</b> Neuer Eintrag „Verbrauch“ in der Seitenleiste (Gruppe des Projekts, nach „Dokumente“) und auf dem Handy unter „Mehr“. Oben ein Umschalter „Dieses Projekt / Alle Projekte“ (Arbeitsplatz-Summe) und der Zeitraum 7, 30 oder 90 Tage.</p>
+<p><b>Aufbau:</b> Kennzahlen (Tokens, Läufe, Tickets, Median je Ticket), Verlauf pro Tag, Punkte gegen Tokens, Aufteilung nach Rolle und Modell, Tabelle der teuersten Tickets. Aufgeteilt in Eingabe, Ausgabe und Cache.</p>
+<p><b>Barrierefrei:</b> Jedes Diagramm hat Titel, Kurzfassung als Text und den Umschalter „Diagramm / Tabelle“ mit denselben Zahlen. Serien unterscheiden sich nicht nur durch Farbe: Legende mit Beschriftung, Direktwerte im Tooltip und in der Tabelle, Budgetlinien gestrichelt (Tag) und durchgezogen (Woche). Farben nur aus Tokens: Eingabe <span class="kbd">--run</span>, Ausgabe <span class="kbd">--accent</span>, Cache <span class="kbd">--done</span>, Budget <span class="kbd">--wait</span>. Punkte im Streudiagramm sind mit dem Ticketschlüssel per Tastatur erreichbar.</p>
+<p><b>Vorschau im Ticket:</b> Neue Zeile über dem Start-Knopf: „etwa X Tokens (Median für N Punkte), Y % des Tagesbudgets“. Warnung (<span class="kbd">--wait</span>), wenn sie das Resttagesbudget sprengt; Start bleibt möglich. Zu wenig Daten (unter 3 abgeschlossene Tickets mit N Punkten): Hinweis statt Zahl.</p>
+<p><b>Texte:</b> du, Verb zuerst, keine Ausrufezeichen. Skeleton pulsiert nicht bei reduzierter Bewegung. Handy ohne waagerechtes Scrollen, nur die Tabellen scrollen in ihrem eigenen Rahmen.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Verbrauch, Projekt Cozy, 30 Tage</h2>
+<div class="board d">
+  <nav class="side" aria-label="Projekt"><div class="h">Projekt Cozy</div><div class="item">Board</div><div class="item">Dokumente</div><div class="item on">Verbrauch</div><div class="item">Chat</div><div class="item">Einstellungen</div></nav>
+  <div class="page">
+    <div class="row spread head"><div><div class="s">Hivemind · Cozy</div><h1>Verbrauch</h1></div>
+      <div class="row"><div class="seg" role="group" aria-label="Umfang"><span class="on">Dieses Projekt</span><span>Alle Projekte</span></div><div class="seg" role="group" aria-label="Zeitraum"><span>7 Tage</span><span class="on">30 Tage</span><span>90 Tage</span></div></div></div>
+    <div class="kpis">
+      <div class="kpi"><span>Tokens gesamt</span><b>48,2 Mio</b><span>Eingabe 31 % · Ausgabe 9 % · Cache 60 %</span></div>
+      <div class="kpi"><span>Läufe</span><b>212</b><span>14 davon abgebrochen</span></div>
+      <div class="kpi"><span>Tickets</span><b>57</b><span>11 mit Rückgabe aus dem Review</span></div>
+      <div class="kpi"><span>Median je Ticket</span><b>610 Tsd</b><span>über 57 Tickets</span></div>
+    </div>
+    <div class="card">
+      <div class="row spread"><h3 id="c1">Verlauf pro Tag</h3><div class="seg" role="group" aria-label="Darstellung"><span class="on">Diagramm</span><span>Tabelle</span></div></div>
+      <p class="hint" style="margin:0">Kurzfassung: Höchster Tag war der 09.12. mit 4,9 Mio Tokens, über dem Tagesbudget von 4,2 Mio. Das Wochenbudget liegt bei 21 Mio.</p>
+      <div class="legend"><span><i class="c-in" style="background:var(--run)"></i>Eingabe</span><span><i style="background:var(--accent)"></i>Ausgabe</span><span><i style="background:var(--done)"></i>Cache</span><span><i class="line"></i>Tagesbudget (4,2 Mio)</span><span><i class="line w"></i>Wochenbudget je Tag im Schnitt (3,0 Mio)</span></div>
+      <svg class="chart" viewBox="0 0 760 230" role="img" aria-labelledby="c1" aria-describedby="c1d">
+        <desc id="c1d">Gestapelte Säulen pro Tag in Millionen Tokens, 17 Tage von 29.11. bis 15.12.</desc>
+        <g class="grid"><line x1="40" x2="750" y1="20" y2="20"/><line x1="40" x2="750" y1="75" y2="75"/><line x1="40" x2="750" y1="130" y2="130"/><line x1="40" x2="750" y1="185" y2="185"/></g>
+        <text x="34" y="24" text-anchor="end">6</text><text x="34" y="79" text-anchor="end">4</text><text x="34" y="134" text-anchor="end">2</text><text x="34" y="189" text-anchor="end">0 Mio</text>
+        <g>
+          <rect x="48" y="150" width="30" height="35" class="c-cache"/><rect x="48" y="140" width="30" height="10" class="c-out"/><rect x="48" y="128" width="30" height="12" class="c-in"/>
+          <rect x="90" y="120" width="30" height="65" class="c-cache"/><rect x="90" y="105" width="30" height="15" class="c-out"/><rect x="90" y="85" width="30" height="20" class="c-in"/>
+          <rect x="132" y="165" width="30" height="20" class="c-cache"/><rect x="132" y="160" width="30" height="5" class="c-out"/><rect x="132" y="153" width="30" height="7" class="c-in"/>
+          <rect x="174" y="175" width="30" height="10" class="c-cache"/><rect x="174" y="172" width="30" height="3" class="c-out"/><rect x="174" y="168" width="30" height="4" class="c-in"/>
+          <rect x="216" y="110" width="30" height="75" class="c-cache"/><rect x="216" y="92" width="30" height="18" class="c-out"/><rect x="216" y="70" width="30" height="22" class="c-in"/>
+          <rect x="258" y="100" width="30" height="85" class="c-cache"/><rect x="258" y="80" width="30" height="20" class="c-out"/><rect x="258" y="55" width="30" height="25" class="c-in"/>
+          <rect x="300" y="130" width="30" height="55" class="c-cache"/><rect x="300" y="118" width="30" height="12" class="c-out"/><rect x="300" y="104" width="30" height="14" class="c-in"/>
+          <rect x="342" y="140" width="30" height="45" class="c-cache"/><rect x="342" y="128" width="30" height="12" class="c-out"/><rect x="342" y="116" width="30" height="12" class="c-in"/>
+          <rect x="384" y="80" width="30" height="105" class="c-cache"/><rect x="384" y="58" width="30" height="22" class="c-out"/><rect x="384" y="34" width="30" height="24" class="c-in"/>
+          <rect x="426" y="90" width="30" height="95" class="c-cache"/><rect x="426" y="68" width="30" height="22" class="c-out"/><rect x="426" y="46" width="30" height="22" class="c-in"/>
+          <rect x="468" y="150" width="30" height="35" class="c-cache"/><rect x="468" y="140" width="30" height="10" class="c-out"/><rect x="468" y="130" width="30" height="10" class="c-in"/>
+          <rect x="510" y="170" width="30" height="15" class="c-cache"/><rect x="510" y="164" width="30" height="6" class="c-out"/><rect x="510" y="158" width="30" height="6" class="c-in"/>
+          <rect x="552" y="105" width="30" height="80" class="c-cache"/><rect x="552" y="85" width="30" height="20" class="c-out"/><rect x="552" y="62" width="30" height="23" class="c-in"/>
+          <rect x="594" y="115" width="30" height="70" class="c-cache"/><rect x="594" y="97" width="30" height="18" class="c-out"/><rect x="594" y="78" width="30" height="19" class="c-in"/>
+          <rect x="636" y="125" width="30" height="60" class="c-cache"/><rect x="636" y="110" width="30" height="15" class="c-out"/><rect x="636" y="94" width="30" height="16" class="c-in"/>
+          <rect x="678" y="135" width="30" height="50" class="c-cache"/><rect x="678" y="122" width="30" height="13" class="c-out"/><rect x="678" y="108" width="30" height="14" class="c-in"/>
+          <rect x="720" y="160" width="26" height="25" class="c-cache"/><rect x="720" y="152" width="26" height="8" class="c-out"/><rect x="720" y="146" width="26" height="6" class="c-in"/>
+        </g>
+        <line x1="40" x2="750" y1="68" y2="68" stroke="var(--wait)" stroke-width="2" stroke-dasharray="6 4"/>
+        <line x1="40" x2="750" y1="100" y2="100" stroke="var(--wait)" stroke-width="2"/>
+        <text x="63" y="205" text-anchor="middle">29.11.</text><text x="231" y="205" text-anchor="middle">03.12.</text><text x="399" y="205" text-anchor="middle">07.12.</text><text x="567" y="205" text-anchor="middle">11.12.</text><text x="735" y="205" text-anchor="middle">15.12.</text>
+      </svg>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h3 id="c2">Punkte gegen Tokens</h3>
+        <p class="hint" style="margin:0">Jeder Punkt ist ein Ticket. Die Linie verbindet den Median je Punktwert. 5 Punkte kosten zwischen 0,3 und 2,4 Mio Tokens, das Verhältnis zwischen teuerstem und billigstem Ticket liegt bei 8 zu 1.</p>
+        <svg class="chart" viewBox="0 0 440 240" role="img" aria-labelledby="c2" aria-describedby="c2d">
+          <desc id="c2d">Streudiagramm: waagerecht Storypunkte 1, 2, 3, 5, 8, 13; senkrecht Tokens je Ticket in Millionen.</desc>
+          <g class="grid"><line x1="44" x2="430" y1="20" y2="20"/><line x1="44" x2="430" y1="80" y2="80"/><line x1="44" x2="430" y1="140" y2="140"/><line x1="44" x2="430" y1="200" y2="200"/></g>
+          <text x="38" y="24" text-anchor="end">3</text><text x="38" y="84" text-anchor="end">2</text><text x="38" y="144" text-anchor="end">1</text><text x="38" y="204" text-anchor="end">0 Mio</text>
+          <g fill="var(--run)" opacity=".85">
+            <circle cx="70" cy="190" r="4"/><circle cx="70" cy="184" r="4"/><circle cx="76" cy="176" r="4"/>
+            <circle cx="125" cy="180" r="4"/><circle cx="120" cy="168" r="4"/><circle cx="130" cy="150" r="4"/>
+            <circle cx="190" cy="165" r="4"/><circle cx="196" cy="140" r="4"/><circle cx="184" cy="120" r="4"/><circle cx="192" cy="100" r="4"/>
+            <circle cx="255" cy="175" r="4"/><circle cx="250" cy="130" r="4"/><circle cx="262" cy="90" r="4"/><circle cx="256" cy="60" r="4"/><circle cx="248" cy="32" r="4"/><circle cx="260" cy="110" r="4"/>
+            <circle cx="320" cy="120" r="4"/><circle cx="326" cy="70" r="4"/><circle cx="316" cy="40" r="4"/>
+            <circle cx="390" cy="80" r="4"/><circle cx="396" cy="50" r="4"/>
+          </g>
+          <polyline fill="none" stroke="var(--accent)" stroke-width="2" points="70,184 125,168 190,130 255,110 320,70 393,65"/>
+          <g fill="var(--accent)"><rect x="66" y="180" width="8" height="8"/><rect x="121" y="164" width="8" height="8"/><rect x="186" y="126" width="8" height="8"/><rect x="251" y="106" width="8" height="8"/><rect x="316" y="66" width="8" height="8"/><rect x="389" y="61" width="8" height="8"/></g>
+          <text x="70" y="222" text-anchor="middle">1</text><text x="125" y="222" text-anchor="middle">2</text><text x="190" y="222" text-anchor="middle">3</text><text x="255" y="222" text-anchor="middle">5</text><text x="320" y="222" text-anchor="middle">8</text><text x="393" y="222" text-anchor="middle">13 Punkte</text>
+        </svg>
+        <div class="legend"><span><i style="background:var(--run);border-radius:50%"></i>Ticket</span><span><i style="background:var(--accent)"></i>Median je Punktwert</span></div>
+      </div>
+      <div class="card">
+        <h3>Median je Punktwert</h3>
+        <div class="scroll"><table class="tbl mini"><thead><tr><th>Punkte</th><th class="n">Tickets</th><th class="n">Median</th><th class="n">Spanne</th></tr></thead><tbody>
+          <tr><td>1</td><td class="n">9</td><td class="n">90 Tsd</td><td class="n">40–180 Tsd</td></tr>
+          <tr><td>2</td><td class="n">11</td><td class="n">210 Tsd</td><td class="n">90–480 Tsd</td></tr>
+          <tr><td>3</td><td class="n">14</td><td class="n">610 Tsd</td><td class="n">210 Tsd–1,2 Mio</td></tr>
+          <tr class="hot"><td>5</td><td class="n">12</td><td class="n">1,1 Mio</td><td class="n">0,3–2,4 Mio</td></tr>
+          <tr><td>8</td><td class="n">7</td><td class="n">1,9 Mio</td><td class="n">1,3–2,6 Mio</td></tr>
+          <tr><td>13</td><td class="n">2</td><td class="n">2,4 Mio</td><td class="n">2,0–2,8 Mio</td></tr>
+        </tbody></table></div>
+        <div class="warn">5 Punkte streuen am stärksten (8 zu 1). Prüfe, ob die Schätzung bei diesen Tickets zu grob ist.</div>
+      </div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h3>Nach Rolle</h3>
+        <div class="legend"><span><i style="background:var(--run)"></i>Eingabe</span><span><i style="background:var(--accent)"></i>Ausgabe</span><span><i style="background:var(--done)"></i>Cache</span></div>
+        <div class="roles">
+          <div class="rl"><span>Entwickler</span><span class="bar"><i style="width:34%;background:var(--run)"></i><i style="width:9%;background:var(--accent)"></i><i style="width:45%;background:var(--done)"></i></span><span class="v">26,0 Mio</span></div>
+          <div class="rl"><span>Reviewer</span><span class="bar"><i style="width:16%;background:var(--run)"></i><i style="width:4%;background:var(--accent)"></i><i style="width:28%;background:var(--done)"></i></span><span class="v">12,1 Mio</span></div>
+          <div class="rl"><span>Designer</span><span class="bar"><i style="width:8%;background:var(--run)"></i><i style="width:3%;background:var(--accent)"></i><i style="width:9%;background:var(--done)"></i></span><span class="v">6,2 Mio</span></div>
+          <div class="rl"><span>Consultant</span><span class="bar"><i style="width:4%;background:var(--run)"></i><i style="width:1%;background:var(--accent)"></i><i style="width:5%;background:var(--done)"></i></span><span class="v">3,9 Mio</span></div>
+        </div>
+        <div class="scroll"><table class="tbl mini"><caption class="hint" style="text-align:left;padding-bottom:var(--space-1)">Nach Modell</caption><thead><tr><th>Modell</th><th class="n">Läufe</th><th class="n">Tokens</th></tr></thead><tbody>
+          <tr><td>Opus</td><td class="n">96</td><td class="n">31,4 Mio</td></tr><tr><td>Sonnet</td><td class="n">103</td><td class="n">15,7 Mio</td></tr><tr><td>Haiku</td><td class="n">13</td><td class="n">1,1 Mio</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="card">
+        <h3>Teuerste Tickets</h3>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Ticket</th><th class="n">Tokens</th><th class="n">Punkte</th><th class="n">Läufe</th><th class="n">Rückgaben</th></tr></thead><tbody>
+          <tr class="hot"><td><span class="key">HIVE-88</span><br><span class="hint">Offline-Warteschlange</span></td><td class="n">2,8 Mio</td><td class="n">5</td><td class="n">9</td><td class="n">3</td></tr>
+          <tr><td><span class="key">HIVE-64</span><br><span class="hint">Suche im Board</span></td><td class="n">2,4 Mio</td><td class="n">13</td><td class="n">7</td><td class="n">1</td></tr>
+          <tr><td><span class="key">HIVE-91</span><br><span class="hint">Push-Zustellung</span></td><td class="n">2,1 Mio</td><td class="n">5</td><td class="n">6</td><td class="n">2</td></tr>
+          <tr><td><span class="key">HIVE-72</span><br><span class="hint">Import aus Linear</span></td><td class="n">1,9 Mio</td><td class="n">8</td><td class="n">5</td><td class="n">0</td></tr>
+          <tr><td><span class="key">HIVE-55</span><br><span class="hint">Rollen im Projekt</span></td><td class="n">1,7 Mio</td><td class="n">3</td><td class="n">8</td><td class="n">4</td></tr>
+        </tbody></table></div>
+        <span class="hint">Sortiert nach Tokens. Markiert: weit über dem Median für die Punkte. Klick auf eine Zeile öffnet das Ticket.</span>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Desktop · Verlauf als Tabelle (Alternative zum Diagramm) und Arbeitsplatz-Summe</h2>
+<div class="grid3">
+  <div class="board" style="width:560px">
+    <b>Verlauf pro Tag · Tabelle</b>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Tag</th><th class="n">Eingabe</th><th class="n">Ausgabe</th><th class="n">Cache</th><th class="n">Summe</th><th class="n">Tagesbudget</th></tr></thead><tbody>
+      <tr class="hot"><td>09.12.</td><td class="n">1,3 Mio</td><td class="n">0,5 Mio</td><td class="n">3,1 Mio</td><td class="n">4,9 Mio</td><td class="n">117 %</td></tr>
+      <tr><td>10.12.</td><td class="n">1,1 Mio</td><td class="n">0,4 Mio</td><td class="n">2,8 Mio</td><td class="n">4,3 Mio</td><td class="n">102 %</td></tr>
+      <tr><td>11.12.</td><td class="n">0,2 Mio</td><td class="n">0,1 Mio</td><td class="n">0,6 Mio</td><td class="n">0,9 Mio</td><td class="n">21 %</td></tr>
+    </tbody></table></div>
+  </div>
+  <div class="board" style="width:560px">
+    <b>Alle Projekte · Arbeitsplatz-Summe</b>
+    <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="kpi"><span>Tokens gesamt</span><b>131 Mio</b><span>4 Projekte</span></div>
+      <div class="kpi"><span>Wochenbudget</span><b>62 %</b><span>noch 3,8 Tage bis Reset</span></div>
+    </div>
+    <div class="scroll"><table class="tbl mini"><thead><tr><th>Projekt</th><th class="n">Tokens</th><th class="n">Anteil</th></tr></thead><tbody>
+      <tr><td>Cozy</td><td class="n">48,2 Mio</td><td class="n">37 %</td></tr><tr><td>Atlas</td><td class="n">41,0 Mio</td><td class="n">31 %</td></tr><tr><td>Notes</td><td class="n">26,4 Mio</td><td class="n">20 %</td></tr><tr><td>Hivemind</td><td class="n">15,4 Mio</td><td class="n">12 %</td></tr>
+    </tbody></table></div>
+    <span class="hint">Die Teuerste-Tickets-Tabelle zeigt hier zusätzlich eine Spalte „Projekt“.</span>
+  </div>
+</div>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Ticket · Vorschau vor dem Start (normal, Warnung, zu wenig Daten)</h2>
+<div class="grid3">
+  <div class="board"><b>Normal</b>
+    <div class="prev"><span class="t">Etwa <b>1,1 Mio Tokens</b> (Median für 5 Punkte), <b>26 %</b> des Tagesbudgets.</span>
+      <div class="meter" role="img" aria-label="26 Prozent des Tagesbudgets, heute schon 40 Prozent verbraucht"><i style="width:40%"></i></div>
+      <span class="hint">Heute verbraucht: 40 %. Mit dem Lauf etwa 66 %.</span>
+      <div class="row"><span class="btn p">Entwickler starten</span></div></div></div>
+  <div class="board"><b>Sprengt das Tagesbudget</b>
+    <div class="prev"><span class="t">Etwa <b>1,9 Mio Tokens</b> (Median für 8 Punkte), <b>45 %</b> des Tagesbudgets.</span>
+      <div class="meter" role="img" aria-label="Heute schon 70 Prozent verbraucht, der Lauf geht über 100 Prozent"><i class="w" style="width:100%"></i></div>
+      <div class="warn">Heute sind 70 % verbraucht. Mit diesem Lauf liegst du bei etwa 115 % und der Lauf pausiert bis 00:00. Starte später oder erhöhe das Tagesbudget.</div>
+      <div class="row"><span class="btn p">Trotzdem starten</span><span class="btn">Budget erhöhen</span></div></div></div>
+  <div class="board"><b>Zu wenig Daten</b>
+    <div class="prev"><span class="t">Noch keine Schätzung: Für 13 Punkte gibt es erst 2 abgeschlossene Tickets.</span>
+      <span class="hint">Ab 3 Tickets zeigt Hivemind den Median.</span>
+      <div class="row"><span class="btn p">Entwickler starten</span></div></div></div>
+  <div class="board"><b>Laden · Fehler</b>
+    <div class="sk" style="height:18px;width:70%"></div><div class="sk" style="height:8px"></div>
+    <div class="err">Vorschau nicht ladbar. Du kannst den Lauf trotzdem starten.</div></div>
+</div>
+</div>
+
+<!-- Board 4 -->
+<div>
+<h2 class="ab">4 · Zustände der Seite · Skeleton · Leer · Fehler · Wenige Daten</h2>
+<div class="grid3">
+  <div class="board"><b>Skeleton</b>
+    <div class="sk" style="height:56px"></div><div class="sk" style="height:160px"></div><div class="sk" style="height:100px"></div></div>
+  <div class="board"><b>Leer</b>
+    <div class="card empty"><span>Noch kein Verbrauch im gewählten Zeitraum.</span><span class="hint">Sobald ein Agent läuft, erscheinen hier Tokens je Tag, Ticket und Rolle.</span><span class="btn">Zeitraum auf 90 Tage setzen</span></div></div>
+  <div class="board"><b>Fehler</b>
+    <div class="err">Verbrauch konnte nicht geladen werden: Server nicht erreichbar.</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span></div>
+  <div class="board"><b>Punkte gegen Tokens · wenig Daten</b>
+    <div class="okmsg">Erst 4 Tickets mit Punkten. Der Median je Punktwert erscheint ab 3 Tickets pro Wert.</div></div>
+</div>
+</div>
+
+<!-- Board 5 -->
+<div>
+<h2 class="ab">5 · Handy · Mehr-Menü und Verbrauch (ein Spalte, kein waagerechtes Scrollen der Seite)</h2>
+<div style="display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start">
+<div class="board m">
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Mehr</h1></div>
+    <div class="card" style="gap:var(--space-1)"><div class="item">Dokumente</div><div class="item on">Verbrauch</div><div class="item">Chat</div><div class="item">Einstellungen</div></div>
+  </div>
+</div>
+<div class="board m">
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Verbrauch</h1></div>
+    <div class="seg" role="group" aria-label="Umfang" style="align-self:stretch"><span class="on" style="flex:1;justify-content:center">Dieses Projekt</span><span style="flex:1;justify-content:center">Alle Projekte</span></div>
+    <div class="seg" role="group" aria-label="Zeitraum" style="align-self:stretch"><span style="flex:1;justify-content:center">7 Tage</span><span class="on" style="flex:1;justify-content:center">30 Tage</span><span style="flex:1;justify-content:center">90 Tage</span></div>
+    <div class="kpis">
+      <div class="kpi"><span>Tokens</span><b>48,2 Mio</b></div><div class="kpi"><span>Läufe</span><b>212</b></div>
+      <div class="kpi"><span>Tickets</span><b>57</b></div><div class="kpi"><span>Median</span><b>610 Tsd</b></div>
+    </div>
+    <div class="card">
+      <h3>Verlauf pro Tag</h3>
+      <div class="seg" role="group" aria-label="Darstellung" style="align-self:flex-start"><span class="on">Diagramm</span><span>Tabelle</span></div>
+      <div class="legend"><span><i style="background:var(--run)"></i>Eingabe</span><span><i style="background:var(--accent)"></i>Ausgabe</span><span><i style="background:var(--done)"></i>Cache</span><span><i class="line"></i>Tagesbudget</span></div>
+      <svg class="chart" viewBox="0 0 340 170" role="img" aria-label="Tokens pro Tag, letzte 10 Tage, höchster Tag 4,9 Mio">
+        <g class="grid"><line x1="30" x2="334" y1="15" y2="15"/><line x1="30" x2="334" y1="65" y2="65"/><line x1="30" x2="334" y1="115" y2="115"/></g>
+        <text x="26" y="19" text-anchor="end">6</text><text x="26" y="69" text-anchor="end">3</text><text x="26" y="119" text-anchor="end">0</text>
+        <rect x="36" y="85" width="22" height="30" class="c-cache"/><rect x="36" y="70" width="22" height="15" class="c-in"/>
+        <rect x="68" y="50" width="22" height="65" class="c-cache"/><rect x="68" y="30" width="22" height="20" class="c-in"/>
+        <rect x="100" y="100" width="22" height="15" class="c-cache"/><rect x="100" y="94" width="22" height="6" class="c-in"/>
+        <rect x="132" y="45" width="22" height="70" class="c-cache"/><rect x="132" y="22" width="22" height="23" class="c-in"/>
+        <rect x="164" y="60" width="22" height="55" class="c-cache"/><rect x="164" y="42" width="22" height="18" class="c-in"/>
+        <rect x="196" y="85" width="22" height="30" class="c-cache"/><rect x="196" y="74" width="22" height="11" class="c-in"/>
+        <rect x="228" y="70" width="22" height="45" class="c-cache"/><rect x="228" y="52" width="22" height="18" class="c-in"/>
+        <rect x="260" y="55" width="22" height="60" class="c-cache"/><rect x="260" y="35" width="22" height="20" class="c-in"/>
+        <rect x="292" y="95" width="22" height="20" class="c-cache"/><rect x="292" y="86" width="22" height="9" class="c-in"/>
+        <line x1="30" x2="334" y1="50" y2="50" stroke="var(--wait)" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="47" y="135" text-anchor="middle">06.</text><text x="175" y="135" text-anchor="middle">10.</text><text x="303" y="135" text-anchor="middle">15.12.</text>
+      </svg>
+    </div>
+    <div class="card">
+      <h3>Teuerste Tickets</h3>
+      <div class="scroll"><table class="tbl mini"><thead><tr><th>Ticket</th><th class="n">Tokens</th><th class="n">Pkt</th><th class="n">Läufe</th><th class="n">Rückg.</th></tr></thead><tbody>
+        <tr class="hot"><td class="key">HIVE-88</td><td class="n">2,8 Mio</td><td class="n">5</td><td class="n">9</td><td class="n">3</td></tr>
+        <tr><td class="key">HIVE-64</td><td class="n">2,4 Mio</td><td class="n">13</td><td class="n">7</td><td class="n">1</td></tr>
+        <tr><td class="key">HIVE-91</td><td class="n">2,1 Mio</td><td class="n">5</td><td class="n">6</td><td class="n">2</td></tr>
+      </tbody></table></div>
+    </div>
+    <div class="card"><h3>Punkte gegen Tokens</h3><span class="hint">Streudiagramm in voller Breite, darunter die Median-Tabelle. Aufteilung nach Rolle und Modell folgt als Stapel.</span></div>
+  </div>
+</div>
+</div>
+</div>
+
+</body>
+</html>

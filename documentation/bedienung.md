@@ -121,6 +121,13 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - **CI-Symbol auf der Karte:** neben dem Schlüssel: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Der Tooltip nennt den Zeitpunkt des Abrufs. Ist das Projekt nicht mit GitHub verbunden, erscheint kein Symbol, und der Abschnitt „Builds“ verweist auf die Projekteinstellungen.
 - Esc oder das X schließt das Panel.
 
+## Ticket schnell anlegen
+
+- „Neues Ticket“ gibt es überall: Plus in der Kopfzeile (Handy) bzw. Knopf „Neues Ticket“ (Desktop) und in der Befehlspalette (Strg+K).
+- Formular: Projekt (vorbelegt), Titel, Text (optional, am Handy per Diktat der Tastatur), Typ und Bilder. Das Ticket landet in „Neu“, dort verfeinert der Consultant.
+- **Teilen aus anderen Apps:** Ist Hivemind als App installiert (siehe unten), erscheint es im Teilen-Menü des Handys. Text oder Screenshot teilen öffnet das Formular vorbefüllt mit dem Hinweis „Aus anderer App geteilt“. Bist du nicht angemeldet, meldest du dich an und landest danach wieder im Formular.
+- **Rückgängig:** Nach Verschieben und „Alle anhalten“ erscheint 8 Sekunden lang der Knopf „Rückgängig“ (per Tab erreichbar). Hat zwischendurch ein Agent das Ticket bewegt, kommt eine Meldung und nichts wird überschrieben.
+
 ## Suchen und Tastenkürzel
 
 | Kürzel              | Wirkung                                     |
@@ -281,6 +288,17 @@ Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budg
 - **Weitermachen:** Der nächste Lauf startet vom Branch-Stand mit dem gewählten Budget. **Abbrechen:** Der Lauf endet, es gibt keinen neuen Lauf, keinen Commit und keinen Push.
 - **Keine Antwort:** Der Lauf bleibt pausiert, es geht nie automatisch weiter.
 
+## Verbrauch
+
+Die Seite **Verbrauch** (Seitenleiste, auf dem Handy unter „Mehr“) zeigt, wohin die Tokens gehen. Im Projekt wählst du „Dieses Projekt“ oder „Alle Projekte“ und den Zeitraum (7, 30 oder 90 Tage). Alle Zahlen stammen aus den vorhandenen Läufen, es wird nichts zusätzlich erfasst.
+
+- **Verlauf pro Tag:** Eingabe, Ausgabe und Cache; das Tagesbudget ist eine gestrichelte Linie. Die Budgets sind in Tokens umgerechnet, sobald heute schon Verbrauch gemessen wurde.
+- **Punkte gegen Tokens:** Jedes Ticket mit Punkten ist ein Punkt. Der Median je Punktwert erscheint erst ab 3 abgeschlossenen Tickets mit demselben Wert.
+- **Nach Rolle und Modell** sowie die **teuersten Tickets** mit Tokens, Punkten, Läufen und Rückgaben (Entwicklerläufe nach dem ersten).
+- Jedes Diagramm hat die Schaltfläche „Als Tabelle zeigen“.
+
+Im Ticket-Panel steht unter dem Token-Verbrauch eine **Vorschau**: „etwa X Tokens (Median für N Punkte), Y % des Tagesbudgets“. Sprengt der Median das Tagesbudget, erscheint eine Warnung.
+
 ## Claude-Connector
 
 Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).
@@ -307,6 +325,9 @@ Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit
 - **Verbindung testen:** schickt einen Ping durch den Tunnel und zeigt die Antwortzeit.
 - **Umbenennen** und **Sperren:** Sperren trennt den Rechner sofort, das Token funktioniert danach nie wieder.
 - **Claude-Token (Schalter, Standard: aus):** Ist der Schalter an, gibt der Server den unter „Claude-Token für den Server“ hinterlegten Token über die verschlüsselte Verbindung an diesen Rechner weiter. Du musst dich dann nicht auf jedem Rechner einzeln bei Claude anmelden. Die App hält den Token nur im Arbeitsspeicher (nie in Einstellungen, Dateien oder Logs) und setzt ihn beim Start von Claude als `CLAUDE_CODE_OAUTH_TOKEN`. Gesperrte oder unbekannte Rechner und Rechner mit ausgeschaltetem Schalter bekommen nichts. Änderst oder löschst du den Token auf dem Server oder schaltest du den Schalter aus, verwirft die App ihn sofort, ohne Neustart. Ist auf dem Server kein Token hinterlegt, bleibt der Rechner bei seiner eigenen Anmeldung, ohne Fehler. Ältere App-Versionen ignorieren die Weitergabe.
+
+- **Zustand (HIVE-129):** Der Knopf „Zustand“ klappt unter der Zeile auf, was der Rechner belegt: Worktrees (Anzahl, GB), Abhängigkeits-Caches (Generationen, GB, ob der neueste fertig ist), `.hm-trash` und freier Platz auf dem Laufwerk. Dazu das Ergebnis des letzten Aufräumens (entfernt, übersprungen mit Grund, Fehler) und die Voraussetzungen (git, node, pnpm, codegraph, Claude-Login) mit Ampel. Die App meldet die Werte beim Verbinden, alle 15 Minuten und nach dem Aufräumen. Ist der Rechner offline, siehst du die letzten Werte mit Zeitstempel.
+- **Jetzt aufräumen:** räumt gemergte Worktrees, alte Caches und `.hm-trash` auf, wie beim Start der App. Das geht nur, wenn kein Agent auf dem Rechner arbeitet. Fehler stehen im Ergebnis und im Protokoll der App. Unter 10 GB freiem Platz erscheint eine Warnung und einmalig ein Eintrag im Posteingang.
 
 Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 

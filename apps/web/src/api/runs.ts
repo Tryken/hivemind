@@ -246,7 +246,11 @@ export function usePauseAll(projectKey: string) {
     pause: useMutation({
       mutationFn: () => runsApi.pauseAll(projectKey),
       onSuccess: (r) => {
-        toast.success('Agenten angehalten', `${r.stopped} Lauf/Läufe gestoppt, Zwischenstand gesichert.`);
+        toast.undo(
+          'Agenten angehalten',
+          () => void runsApi.resumeAll(projectKey).then(done, (e) => toast.error('Nicht fortgesetzt', e instanceof Error ? e.message : undefined)),
+          `${r.stopped} Lauf/Läufe gestoppt, Zwischenstand gesichert.`,
+        );
         done();
       },
       onError: (e) => toast.error('Agenten nicht angehalten', e instanceof Error ? e.message : undefined),
