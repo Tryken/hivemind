@@ -22,13 +22,41 @@ const noPageScroll = async (page: Page) => {
 test.describe('Desktop 1440x900', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  for (const state of [undefined, 'leer'] as const) {
+  for (const state of [undefined, 'leer', 'viel'] as const) {
     test(`Board scrollt die Seite nicht (${state ?? 'voll'})`, async ({ page }) => {
       await mockApi(page, { signedIn: true, ...(state ? { state } : {}) });
       await page.goto('/p/HIVE');
       await page.waitForLoadState('networkidle');
+      const board = page.getByTestId('board-columns');
+      await expect(board).toBeVisible();
+      await page.mouse.move(700, 450);
       await page.mouse.wheel(0, 2000);
+      await page.waitForTimeout(200);
       await noPageScroll(page);
+      const m = await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        const b = document.querySelector('[data-testid="board-columns"]')!;
+        return {
+          scrollY: window.scrollY,
+          mainOver: main.scrollHeight - main.clientHeight,
+          boardOver: b.scrollHeight - b.clientHeight,
+          boardBottom: b.getBoundingClientRect().bottom,
+          inner: innerHeight,
+        };
+      });
+      expect(m.scrollY).toBe(0);
+      expect(m.mainOver).toBeLessThanOrEqual(0);
+      expect(m.boardOver).toBeLessThanOrEqual(0);
+      // the board's horizontal scrollbar sits on its bottom edge, which must be the window edge
+      expect(m.boardBottom).toBeLessThanOrEqual(m.inner);
+      expect(m.boardBottom).toBeGreaterThan(m.inner - 2);
+      if (state === 'viel') {
+        const col = await page
+          .locator('[data-testid="board-columns"] .overflow-y-auto')
+          .first()
+          .evaluate((e) => ({ over: e.scrollHeight - e.clientHeight, top: e.scrollTop }));
+        expect(col.over).toBeGreaterThan(0);
+      }
     });
   }
 
@@ -57,6 +85,22 @@ for (const size of [
       await noPageScroll(page);
       const board = await page.getByTestId('mobile-board').evaluate((e) => e.scrollWidth - e.clientWidth);
       expect(board).toBeLessThanOrEqual(0);
+      // active column fills the width; only the tab list may scroll sideways
+      const w = await page.evaluate(() => {
+        const mb = document.querySelector('[data-testid="mobile-board"]')!;
+        const col = mb.querySelector('.overflow-y-auto')!;
+        const tabs = mb.querySelector('[role="tablist"]')!;
+        return {
+          board: mb.getBoundingClientRect().width,
+          col: col.getBoundingClientRect().width,
+          colRight: col.getBoundingClientRect().right,
+          tabsOwn: tabs.scrollWidth - tabs.clientWidth,
+          inner: innerWidth,
+        };
+      });
+      expect(w.col).toBeGreaterThanOrEqual(w.board - 40);
+      expect(w.colRight).toBeLessThanOrEqual(w.inner);
+      expect(w.tabsOwn).toBeGreaterThanOrEqual(0);
     });
 
     for (const path of ['/posteingang', '/settings/security', '/agents', '/p/HIVE/docs']) {
