@@ -1,18 +1,21 @@
 # Progress (≤30 lines, overwrite each session)
 
 Milestone: M9 agent flow v2 done; now fixing what the first real use showed (design area, docs view, screenshots, UX).
-Last session (2026-12-14), merged to dev, all green (pnpm verify, lint, coverage):
+Last session (2026-12-15): released v0.1.0-dev.47, server and Windows app updated.
 
-- HIVE-107 Server could not write /app/data (volume root-owned, image ran as node): docker-entrypoint.sh hands the folder to node, sets HOME, falls back to root with a warning; design sync errors and attachment errors now name the cause (Design page, get_project.design.syncError, attach_file).
-- HIVE-108 Docs view: entries with subsections fold open, full text (expand full:true, toc depth 8), related entries clickable. Agent tools unchanged.
-- HIVE-109 Designer asks via ask_user form (Freigabe: Passt so / Änderungen nötig + Anmerkungen), not a comment.
+- HIVE-107 Server could not write /app/data (volume root-owned, image ran as node): docker-entrypoint.sh hands the folder to node; CI now starts the image on a root-owned volume. Confirmed live: design 35 files, synced, no error.
+- HIVE-108 Docs view: subsections fold open, full text, related entries clickable (web page not checked live, login is Sven's).
+- HIVE-109 Designer asks via ask_user form (Passt so / Änderungen nötig + Anmerkungen); seen only with the next designer run.
+- HIVE-113 (agents, overnight): `pnpm --filter @ab/web shot <seite>`, Read on images refused unless tag bild-ansehen; in Bereit zum Testen.
 
-Next (Sven, in this order):
-1. Update the server image (webhook; auto dev release builds it after green CI). The Docker build and container start are NOT tested locally (Docker was not running). Old volume: one-time `docker exec -u 0 <server-container> chown -R node:node /app/data` if the entrypoint did not fix it.
-2. Check Design page / get_project.design (fileCount > 0), then "Jetzt abgleichen".
-3. Approve HIVE-98 (mobile drafts); that releases HIVE-99..102, 104 and the UX tickets HIVE-110 (nav), 111 (settings sections), 112 (ticket detail).
-4. HIVE-113 (agent screenshots without context, runner refuses Read on images) is not blocked.
-5. HIVE-106 spike (Artifact tool) needs a local test with claude.ai login; setup-token is not enough.
+Next (Sven):
+1. Approve HIVE-98 (mobile drafts); that releases HIVE-99..102 and the UX tickets HIVE-110 (nav), 111 (settings sections), 112 (ticket detail).
+2. Test HIVE-113, HIVE-105, HIVE-103 (PWA; releases HIVE-104).
+3. HIVE-106 spike (Artifact tool) needs a local test with claude.ai login; setup-token is not enough.
+
+Notes:
+- Releases are manual (repo variable disables auto dev release): push tag vX.Y.Z-dev.N or run "Release"; the server then updates itself.
+- Attachment upload not exercised live yet (same data folder as design; CI test writes to it).
 
 Open issues:
 - Server has no Claude token (claudeTokenSet false): Orchestrator/Consultant run on the project machine.
