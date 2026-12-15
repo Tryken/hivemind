@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-123: GitHub-Anbindung</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;height:760px;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;height:760px;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.item.danger{color:var(--error)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.page{display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.head p{margin:var(--space-1) 0 0;color:var(--ink-muted);font-size:14px;max-width:640px}
+.wrap{flex:1;display:grid;grid-template-columns:200px 1fr;gap:var(--space-6);padding:0 var(--space-8);min-height:0;overflow:hidden}
+.wrap.one{grid-template-columns:1fr}
+.m .wrap{grid-template-columns:1fr;padding:0 var(--space-4)}
+.subnav{display:flex;flex-direction:column;gap:var(--space-1)}
+.tabs{display:flex;gap:var(--space-2);overflow-x:auto;padding-bottom:var(--space-3)}
+.tabs .item{white-space:nowrap;border:1px solid var(--line)}
+.tabs .item.on{border-color:var(--accent)}
+.body{display:flex;flex-direction:column;gap:var(--space-4);max-width:680px;min-width:0;overflow:hidden;padding-bottom:var(--space-6)}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4)}
+.f{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.f label{font-size:13px;font-weight:600}
+.f .hint,.hint{font-size:12px;color:var(--ink-muted)}
+.in{height:32px;border:1px solid var(--control-border,var(--line));background:var(--surface-sunken);border-radius:var(--radius-md);padding:0 var(--space-3);display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);font-size:14px;min-width:0}
+.in.mono{font-family:var(--font-mono)}
+.in.focus{outline:2px solid var(--focus-ring)}
+.in.off{opacity:.5}
+.warn{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.ok{background:var(--surface-sunken);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.row{display:flex;gap:var(--space-3);align-items:center;min-width:0}
+.row.wrapr{flex-wrap:wrap}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.d{background:var(--error);color:var(--on-accent);border-color:var(--error);font-weight:600}
+.btn.o{border-color:var(--error);color:var(--error)}
+.btn.dis{opacity:.5}
+.badge{display:inline-flex;align-items:center;gap:var(--space-1);font-size:12px;padding:0 var(--space-2);border-radius:var(--radius-md);height:20px;border:1px solid var(--line);color:var(--ink-muted);white-space:nowrap}
+.badge.good{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
+.badge.bad{border-color:var(--error);color:var(--error);background:var(--error-soft)}
+.acc{display:grid;grid-template-columns:1fr auto;gap:var(--space-2) var(--space-4);align-items:center;padding:var(--space-4) var(--space-5);border-bottom:1px solid var(--line)}
+.acc:last-child{border-bottom:0}
+.acc .n{font-weight:600;font-size:14px}
+.acc .meta{font-size:12px;color:var(--ink-muted);display:flex;gap:var(--space-3);flex-wrap:wrap}
+.list{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);overflow:hidden}
+.perm{display:flex;flex-direction:column;gap:var(--space-1);font-size:13px}
+.perm div{display:flex;gap:var(--space-2);align-items:center}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+.dlg{width:460px;max-width:92%;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4)}
+.dlg h3{margin:0;font-size:16px}
+.empty{align-items:center;text-align:center;padding:var(--space-8);color:var(--ink-muted);font-size:14px}
+.menu{position:absolute;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1);display:flex;flex-direction:column;width:calc(100% - 0px)}
+.menu .item.on{background:var(--accent-soft)}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-8);background:var(--surface-raised);border-top:1px solid var(--line)}
+.d .bar{left:240px}
+.m .bar{padding:var(--space-3) var(--space-4)}
+.bar .t{flex:1;font-size:13px;color:var(--accent-text);display:flex;align-items:center;gap:var(--space-2)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-123: GitHub-Anbindung (Entwurf für HIVE-139)</h2>
+<p><b>Zwei Orte:</b> (1) <span class="kbd">/settings/server</span> bekommt den Abschnitt <b>GitHub</b>: dort verwaltet der Server mehrere Accounts (Bezeichnung, Token, Login aus GitHub). (2) Die Projekteinstellungen (HIVE-111) bekommen den Abschnitt <b>GitHub</b> (<span class="kbd">/p/KEY/settings/github</span>, zwischen „Ordner und Rechner“ und „Agenten“): Account wählen, dann Repository aus der Liste, die dieser Account sieht. Höchstens ein Account pro Projekt, keine Token-Überschreibung im Projekt.</p>
+<p><b>Token:</b> Das Feld ist ein Passwortfeld, der Token wird nur beim Anlegen oder Ersetzen übertragen und danach nie mehr angezeigt (nur „Token gesetzt“). Kein Token auf Rechnern, nicht in Meldungen. <b>Prüfen:</b> „Token prüfen“ fragt GitHub nach Login und Rechten und zeigt jedes Recht einzeln (Actions lesen, Actions schreiben, Repository lesen). Fehlende Rechte sind benannt, nicht nur „Fehler“.</p>
+<p><b>Entfernen:</b> Dialog nennt die betroffenen Projekte. Sie fallen auf den Rechner zurück, nichts geht verloren. <b>Gesperrt:</b> Ohne Account oder Repository sind <span class="kbd">ci_status</span> und <span class="kbd">run_workflow</span> gesperrt, der Hinweis steht auch im Projekt-Abschnitt. <b>Fokus:</b> Tab durch Formular, Esc schließt Dialoge, Auswahl per Pfeiltasten und Enter.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Server › GitHub, zwei Accounts</h2>
+<div class="board d">
+  <nav class="side" aria-label="Haupt"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Posteingang</div><div class="item">Rechner</div><div class="h">Einstellungen</div><div class="item">Benachrichtigungen</div><div class="item">Sicherheit</div><div class="item on">Server</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Server</div><h1>Servereinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte"><div class="item">Claude-Token</div><div class="item on">GitHub</div></nav>
+      <div class="body">
+        <div class="f"><label style="font-size:16px">GitHub-Accounts</label><span class="hint">Der Server nutzt diese Accounts, um CI-Status zu lesen und Workflows zu starten. Jedes Projekt wählt in seinen Einstellungen einen Account.</span></div>
+        <div class="list">
+          <div class="acc"><div><div class="n">Privat</div><div class="meta"><span>@svenc</span><span>2 Projekte</span><span>Geprüft vor 3 Min.</span></div></div><div class="row"><span class="badge good">Rechte ok</span><span class="btn">Prüfen</span><span class="btn">Token ersetzen</span><span class="btn o">Entfernen</span></div></div>
+          <div class="acc"><div><div class="n">Firma</div><div class="meta"><span>@acme-bot</span><span>Kein Projekt</span><span>Geprüft vor 2 Std.</span></div></div><div class="row"><span class="badge bad">Recht fehlt</span><span class="btn">Prüfen</span><span class="btn">Token ersetzen</span><span class="btn o">Entfernen</span></div></div>
+        </div>
+        <div class="card">
+          <div class="f"><label>Account hinzufügen</label><span class="hint">Lege einen Fine-grained Token mit den Rechten Actions (lesen und schreiben) und Contents (lesen) an.</span></div>
+          <div class="row wrapr"><div class="f" style="flex:1 1 180px"><label>Bezeichnung</label><div class="in focus">Privat 2</div></div><div class="f" style="flex:2 1 260px"><label>Token</label><div class="in mono">••••••••••••••••••</div></div></div>
+          <div class="row" style="justify-content:flex-end"><span class="btn">Token prüfen</span><span class="btn p">Hinzufügen</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Desktop · Token prüfen: Ergebnisse (Erfolg, Recht fehlt, Rate-Limit, Netzfehler)</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:var(--space-5)">
+  <div class="card"><b>Erfolg</b>
+    <div class="ok">Angemeldet als <b>@svenc</b>.</div>
+    <div class="perm"><div><span class="badge good">ok</span>Repository lesen</div><div><span class="badge good">ok</span>Actions lesen</div><div><span class="badge good">ok</span>Actions schreiben</div></div></div>
+  <div class="card"><b>Recht fehlt</b>
+    <div class="ok">Angemeldet als <b>@acme-bot</b>.</div>
+    <div class="perm"><div><span class="badge good">ok</span>Repository lesen</div><div><span class="badge good">ok</span>Actions lesen</div><div><span class="badge bad">fehlt</span>Actions schreiben</div></div>
+    <div class="warn">Ohne „Actions schreiben“ kann Hivemind keine Workflows starten. Ändere die Rechte des Tokens bei GitHub und prüfe erneut.</div></div>
+  <div class="card"><b>Token ungültig</b>
+    <div class="err">GitHub lehnt den Token ab. Er ist abgelaufen oder falsch kopiert.</div>
+    <b style="margin-top:var(--space-2)">Rate-Limit</b>
+    <div class="err">GitHub-Limit erreicht. Es geht um 14:32 weiter, versuche es dann erneut.</div>
+    <b style="margin-top:var(--space-2)">Netzfehler</b>
+    <div class="err">GitHub ist nicht erreichbar. Prüfe die Verbindung des Servers und versuche es erneut.</div></div>
+</div>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Desktop · Account entfernen (Projekte fallen auf Rechner zurück)</h2>
+<div class="board d">
+  <nav class="side" aria-label="Haupt"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Posteingang</div><div class="item">Rechner</div><div class="h">Einstellungen</div><div class="item">Benachrichtigungen</div><div class="item">Sicherheit</div><div class="item on">Server</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Server</div><h1>Servereinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte"><div class="item">Claude-Token</div><div class="item on">GitHub</div></nav>
+      <div class="body"><div class="list"><div class="acc"><div><div class="n">Privat</div><div class="meta"><span>@svenc</span><span>2 Projekte</span></div></div><div class="row"><span class="badge good">Rechte ok</span><span class="btn o">Entfernen</span></div></div></div></div>
+    </div>
+  </div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-label="Account entfernen">
+    <h3>Account „Privat“ entfernen?</h3>
+    <span class="hint" style="font-size:13px">Der Token wird auf dem Server gelöscht. Diese Projekte verlieren die GitHub-Anbindung: <b>Cozy</b>, <b>Hivemind</b>. Tickets und Verlauf bleiben. CI-Status und Workflow-Start sind dort gesperrt, bis du einen neuen Account wählst.</span>
+    <div class="row" style="justify-content:flex-end"><span class="btn">Abbrechen</span><span class="btn d">Account entfernen</span></div>
+  </div></div>
+</div>
+</div>
+
+<!-- Board 4 -->
+<div>
+<h2 class="ab">4 · Desktop · Projekt › GitHub, Account gewählt, Repository-Liste offen, ungespeichert</h2>
+<div class="board d">
+  <nav class="side" aria-label="Projekt"><div class="h">Projekt Cozy</div><div class="item">Board</div><div class="item">Dokumente</div><div class="item">Chat</div><div class="item on">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Projekteinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte"><div class="item">Allgemein</div><div class="item">Ordner und Rechner</div><div class="item on">GitHub <span class="dot"></span></div><div class="item">Agenten</div><div class="item">Budget und Limits</div><div class="item">Design-Abgleich</div><div class="item danger">Gefahrenzone</div></nav>
+      <div class="body">
+        <div class="card">
+          <div class="f"><label>GitHub-Account</label>
+            <div class="in">Privat (@svenc) <span class="hint">▾</span></div>
+            <span class="hint">Accounts verwaltest du in den Servereinstellungen. Ein Projekt nutzt höchstens einen Account.</span></div>
+          <div class="f" style="position:relative"><label>Repository</label>
+            <div class="in focus">acme/cozy <span class="hint">▴</span></div>
+            <div class="in" style="margin-top:var(--space-1)">Suchen …</div>
+            <div class="list" style="margin-top:var(--space-1)">
+              <div class="item on" style="border-radius:0">acme/cozy <span class="badge">privat</span></div>
+              <div class="item" style="border-radius:0">acme/cozy-docs <span class="badge">privat</span></div>
+              <div class="item" style="border-radius:0">svenc/cozy-app <span class="badge">öffentlich</span></div>
+            </div>
+            <span class="hint" style="margin-top:var(--space-1)">Nur Repositories, die dieser Account sieht.</span></div>
+          <div class="ok">Agenten dürfen für dieses Repository den CI-Status lesen und die Workflows „Update screenshots“ und „CI“ für ihr eigenes Ticket starten.</div>
+        </div>
+      </div>
+    </div>
+    <div class="bar"><span class="t"><span class="dot"></span>Ungespeicherte Änderungen in GitHub</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+  </div>
+</div>
+</div>
+
+<!-- Board 5 -->
+<div>
+<h2 class="ab">5 · Desktop · Projekt › GitHub, gespeichert (mit Status) und gesperrt (kein Account)</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:var(--space-5)">
+  <div class="card">
+    <b>Verbunden</b>
+    <div class="f"><label>GitHub-Account</label><div class="in">Privat (@svenc) <span class="hint">▾</span></div></div>
+    <div class="f"><label>Repository</label><div class="in">acme/cozy <span class="hint">▾</span></div></div>
+    <div class="row"><span class="badge good">Verbunden</span><span class="hint">CI-Status und Workflow-Start verfügbar</span></div>
+    <span class="btn" style="align-self:flex-start">Verbindung trennen</span>
+  </div>
+  <div class="card">
+    <b>Gesperrt, es gibt noch keinen Account</b>
+    <div class="warn">GitHub nicht angebunden, in den Projekt-Einstellungen Account und Repository wählen. Bis dahin sind CI-Status und Workflow-Start für Agenten und Orchestrator gesperrt.</div>
+    <div class="f"><label>GitHub-Account</label><div class="in off">Kein Account vorhanden</div></div>
+    <div class="f"><label>Repository</label><div class="in off">Zuerst Account wählen</div></div>
+    <span class="btn p" style="align-self:flex-start">Account in Servereinstellungen anlegen</span>
+  </div>
+</div>
+</div>
+
+<!-- Board 6 -->
+<div>
+<h2 class="ab">6 · Zustände: Skeleton · Leer (Server) · Fehler (Repository-Liste, Account-Liste)</h2>
+<div style="display:flex;gap:var(--space-5);flex-wrap:wrap">
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Skeleton · Accounts</b>
+    <div class="sk" style="height:56px"></div><div class="sk" style="height:56px"></div><div class="sk" style="height:32px;width:40%"></div>
+  </div>
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Leer · Server › GitHub</b>
+    <div class="card empty"><span>Noch kein GitHub-Account.</span><span class="hint">Lege einen Account mit Token an, damit Agenten CI-Status lesen und Workflows starten können.</span><span class="btn p">Account hinzufügen</span></div>
+  </div>
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Fehler · Repository-Liste</b>
+    <div class="err">Repositories konnten nicht geladen werden: GitHub-Limit erreicht, weiter um 14:32.</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span>
+    <b style="margin-top:var(--space-2)">Skeleton · Repository-Liste</b>
+    <div class="sk" style="height:32px"></div>
+  </div>
+</div>
+<p class="note">Der Token wird nie angezeigt. Jede Meldung nennt Ursache und nächsten Schritt in einem Satz. Jeder Abschnitt lädt getrennt.</p>
+</div>
+
+<!-- Board 7 -->
+<div>
+<h2 class="ab">7 · Handy · Server › GitHub und Projekt › GitHub</h2>
+<div style="display:flex;gap:var(--space-6);flex-wrap:wrap">
+<div class="board m">
+  <div class="head" style="padding:var(--space-4)"><div class="s">Hivemind · Server</div><h1 style="font-size:20px">Servereinstellungen</h1></div>
+  <div class="wrap" style="display:flex;flex-direction:column;gap:0;flex:1">
+    <nav class="tabs" aria-label="Abschnitte"><div class="item">Claude-Token</div><div class="item on">GitHub</div></nav>
+    <div class="body">
+      <div class="list">
+        <div class="acc" style="grid-template-columns:1fr"><div><div class="n">Privat</div><div class="meta"><span>@svenc</span><span>2 Projekte</span></div></div><div class="row wrapr"><span class="badge good">Rechte ok</span><span class="btn">Prüfen</span><span class="btn o">Entfernen</span></div></div>
+        <div class="acc" style="grid-template-columns:1fr"><div><div class="n">Firma</div><div class="meta"><span>@acme-bot</span><span>Kein Projekt</span></div></div><div class="row wrapr"><span class="badge bad">Recht fehlt</span><span class="btn">Prüfen</span><span class="btn o">Entfernen</span></div></div>
+      </div>
+      <span class="btn p" style="align-self:flex-start">Account hinzufügen</span>
+    </div>
+  </div>
+</div>
+<div class="board m">
+  <div class="head" style="padding:var(--space-4)"><div class="s">Hivemind · Cozy</div><h1 style="font-size:20px">Projekteinstellungen</h1></div>
+  <div class="wrap" style="display:flex;flex-direction:column;gap:0;flex:1">
+    <nav class="tabs" aria-label="Abschnitte"><div class="item">Allgemein</div><div class="item">Ordner</div><div class="item on">GitHub <span class="dot"></span></div><div class="item">Agenten</div><div class="item">Budget</div><div class="item">Design</div><div class="item danger">Gefahr</div></nav>
+    <div class="body">
+      <div class="card">
+        <div class="f"><label>GitHub-Account</label><div class="in">Privat (@svenc) <span class="hint">▾</span></div></div>
+        <div class="f"><label>Repository</label><div class="in focus">acme/cozy <span class="hint">▾</span></div><span class="hint">Nur Repositories, die dieser Account sieht.</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="bar"><span class="t"><span class="dot"></span>Ungespeichert</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+</div>
+</div>
+</div>
+
+</body>
+</html>
