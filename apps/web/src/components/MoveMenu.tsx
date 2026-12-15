@@ -114,7 +114,7 @@ export function MoveMenuButton({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-[26px] items-center gap-[6px] rounded-md border border-line bg-surface px-2 text-[13px] font-medium text-ink hover:bg-surface-hover"
+        className="inline-flex h-[26px] items-center max-md:!h-11 max-md:!px-4 gap-[6px] rounded-md border border-line bg-surface px-2 text-[13px] font-medium text-ink hover:bg-surface-hover"
       >
         Verschieben nach …
       </button>
