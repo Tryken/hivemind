@@ -10,7 +10,7 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
-import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git } from '../git';
+import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git, queuedGit } from '../git';
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
 import { prewarm, runAgentInstall, setupDeps, type SetupOptions } from '../deps-cache';
 import { claudeExecutable } from '../claude-path';
@@ -293,7 +293,7 @@ function startTunnel() {
         return collectRepoDocs({
           repoPath: p.repoPath,
           base: p.baseBranch,
-          run: git,
+          run: queuedGit(git),
           store: docHashStore,
           force: p.force === true,
         });
