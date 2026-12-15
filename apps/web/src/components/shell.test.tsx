@@ -124,6 +124,8 @@ describe('CommandPalette', () => {
   });
 });
 
+const SECTION_ROUTE = '/p/:projectKey/settings/:section?';
+
 describe('ProjectSettingsPage', () => {
   it('loads, validates and saves settings', async () => {
     const calls = mockApi({
@@ -131,25 +133,67 @@ describe('ProjectSettingsPage', () => {
       'PATCH /projects/CBS': (b) => ({ ...board().project, ...(b as object) }),
       'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
     });
-    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/allgemein', SECTION_ROUTE);
     const name = await screen.findByLabelText('Projektname');
-    fireEvent.change(screen.getByLabelText('Max'), { target: { value: '12' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
-    expect(await screen.findByText(/maxParallelAgents/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Max'), { target: { value: '2' } });
+    expect((screen.getByRole('button', { name: 'Verwerfen' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(name, { target: { value: 'Cozy 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
-    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({
+    // only this section's fields are sent
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({
       name: 'Cozy 2',
-      maxParallelAgents: 2,
-      repoPath: null,
       paused: false,
       projectDoc: '# Ziel',
-      runLocation: 'local',
+      archiveAfterDays: null,
     });
-    // no token yet: the server option stays disabled
-    expect((screen.getByRole('option', { name: 'Server' }) as HTMLOptionElement).disabled).toBe(true);
+  });
+
+  it('validates the agent count and warns about 0', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/agenten', SECTION_ROUTE);
+    const max = await screen.findByLabelText('Max');
+    fireEvent.change(max, { target: { value: '0' } });
+    expect(await screen.findByText(/Mit 0 Agenten startet nichts/)).toBeTruthy();
+    fireEvent.change(max, { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByText(/maxParallelAgents/)).toBeTruthy();
+  });
+
+  it('redirects /settings to allgemein and marks the active section', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', SECTION_ROUTE);
+    await screen.findByLabelText('Projektname');
+    expect(screen.getByRole('link', { name: 'Allgemein' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('asks before leaving a section with unsaved changes', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/allgemein', SECTION_ROUTE);
+    fireEvent.change(await screen.findByLabelText('Projektname'), { target: { value: 'Neu' } });
+    fireEvent.input(screen.getByLabelText('Projektname'));
+    expect(await screen.findByText('Ungespeicherte Änderungen', { selector: 'span' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Budget' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter bearbeiten' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Budget' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Verwerfen' }).at(-1)!);
+    expect(await screen.findByLabelText('Tagesbudget (Tokens)')).toBeTruthy();
+  });
+
+  it('keeps the server option disabled without a token', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
+      'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/ordner', SECTION_ROUTE);
+    expect(((await screen.findByRole('option', { name: 'Server' })) as HTMLOptionElement).disabled).toBe(true);
   });
 
   it('sets, replaces and deletes the server token without ever showing it', async () => {
@@ -160,7 +204,7 @@ describe('ProjectSettingsPage', () => {
       'PUT /server/claude-token': () => (present = { present: true, updatedAt: '2026-01-02T10:00:00Z' }),
       'DELETE /server/claude-token': () => (present = { present: false, updatedAt: null }),
     });
-    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/ordner', SECTION_ROUTE);
     expect((await screen.findByTestId('token-status')).textContent).toMatch(/Noch kein Token/);
     fireEvent.click(screen.getByRole('button', { name: 'Token speichern' }));
     expect(await screen.findByText('Token ist zu kurz')).toBeTruthy();
@@ -180,7 +224,7 @@ describe('ProjectSettingsPage', () => {
       'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
       'PUT /server/claude-token': () => status(400, 'nein'),
     });
-    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/ordner', SECTION_ROUTE);
     fireEvent.change(await screen.findByLabelText('Token'), { target: { value: 'x'.repeat(30) } });
     fireEvent.click(screen.getByRole('button', { name: 'Token speichern' }));
     expect(await screen.findByText('nein')).toBeTruthy();
@@ -197,7 +241,7 @@ describe('ProjectSettingsPage', () => {
       'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
       'GET /server/claude-token': () => status(500, 'Token-Status kaputt'),
     });
-    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/ordner', SECTION_ROUTE);
     expect(await screen.findByText('Token-Status kaputt')).toBeTruthy();
   });
 
@@ -206,7 +250,7 @@ describe('ProjectSettingsPage', () => {
       'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),
       'PATCH /projects/CBS': () => status(400, 'kaputt'),
     });
-    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/allgemein', SECTION_ROUTE);
     fireEvent.click(await screen.findByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText('kaputt')).toBeTruthy();
     vi.stubGlobal(
@@ -219,7 +263,7 @@ describe('ProjectSettingsPage', () => {
 
   it('shows an error state', async () => {
     mockApi({ 'GET /projects/CBS/settings': () => status(404, 'Projekt nicht gefunden') });
-    renderAt(<ProjectSettingsPage />, '/p/CBS/settings', '/p/:projectKey/settings');
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/allgemein', SECTION_ROUTE);
     expect(await screen.findByText('Projekt nicht gefunden')).toBeTruthy();
   });
 });

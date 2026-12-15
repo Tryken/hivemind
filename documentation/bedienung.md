@@ -96,7 +96,13 @@ Die Glocke oben rechts zeigt ungelesene Einträge, z. B. wenn ein Agent eine Fra
 
 ## Projekteinstellungen
 
-Auf dem Board oben rechts „Einstellungen“:
+Die Einstellungen sind in Abschnitte gegliedert, jeder mit eigener Adresse (`/p/KEY/settings/allgemein`, `/ordner`, `/agenten`, `/budget`, `/design`). `/p/KEY/settings` führt auf „Allgemein“. Links steht die Unternavigation (auf dem Handy eine Tab-Leiste), dieselben Punkte erscheinen unter „Einstellungen“ in der Seitenleiste. Jeder Abschnitt lädt für sich; ein Fehler in einem Abschnitt blockiert die anderen nicht.
+
+Jeder Abschnitt hat unten eine feste Leiste mit „Speichern“ und „Verwerfen“ und speichert nur seine eigenen Felder. Bei Änderungen zeigt sie „Ungespeicherte Änderungen“. Wechselst du dann den Abschnitt, fragt ein Dialog: „Weiter bearbeiten“, „Verwerfen“ oder „Speichern und wechseln“ (Esc = weiter bearbeiten). Agentenzahl 0 und Budget 0 zeigen eine Warnung.
+
+Zuordnung: **Allgemein** (Name, Pausieren, Archivieren, Projektdokument) · **Ordner** (Rechner, Projektordner, Orchestrator-Ort, Claude-Token für den Server) · **Agenten** (Min/Max, Übersteuern, Rollen, Modelle) · **Budget** (Tagesbudget, Platz für Reviews, Warteschlange) · **Design** (Doku neu aufbauen). Archivieren und Löschen des Projekts gibt es noch nicht.
+
+Die Felder im Einzelnen:
 
 - **Min und Max:** wie viele Agenten in diesem Projekt parallel laufen dürfen (Min ab 1, Min höchstens Max, Max bis 8). Bei Min = Max gilt ein fester Wert. Die aktuelle Zahl liegt zwischen Min und Max und wird als „3 von 1–8“ angezeigt (hier und in der Agenten-Ansicht). Ohne **Tagesbudget (Tokens)** gilt Max. Mit Budget zählt der Verbrauch (Ein- und Ausgabe) der heutigen Läufe; ist er zu mehr als 10 Prozentpunkten schneller als der Tag verstreicht, sinkt die Zahl um einen Schritt Richtung Min („gedrosselt“). Liegt er so weit darunter und warten Läufe, steigt sie wieder Richtung Max. Pro Projekt ändert sich die Zahl höchstens alle 15 Minuten; die Tagesgrenze ist 0 Uhr Serverzeit. Die Anzeige steht auch im Board-Kopf. Laufende Agenten werden nie abgebrochen, es starten nur weniger neue.
 - **Übersteuern:** In der Agenten-Ansicht und hier ändern „Weniger“ und „Mehr“ die aktuelle Zahl von Hand. Das gilt bis zum Ende des Tages (Serverzeit) oder bis „Übersteuerung aufheben“. Per MCP geht das mit `set_agent_override`.

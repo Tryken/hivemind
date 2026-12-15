@@ -21,6 +21,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { RateWindow } from '@ab/shared';
+import { SETTINGS_SECTIONS } from '../pages/settings-sections';
 import { useHealth } from '../api/health';
 import { useInboxCount } from '../api/inbox';
 import { useQueue } from '../api/runs';
@@ -104,7 +105,7 @@ interface NavDef {
   isActive: (pathname: string, base: string, hasProject: boolean) => boolean;
   admin?: boolean;
   /** Unterpunkte (Bereiche derselben Seite, per Hash verlinkt). */
-  sub?: { label: string; hash: string }[];
+  sub?: { label: string; hash: string; /** eigene Unterseite statt Hash, relativ zur Projektbasis */ path?: string }[];
 }
 
 const docsSub = [
@@ -127,7 +128,13 @@ const projectNav = (base: string): NavDef[] => [
   { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs`, sub: docsSub },
   { label: 'Design', to: `${base}/design`, icon: ic(Palette), isActive: (p, b) => p === `${b}/design` },
   { label: 'Archiv', to: `${base}/archive`, icon: ic(Archive), isActive: (p, b) => p === `${b}/archive` },
-  { label: 'Einstellungen', to: `${base}/settings`, icon: ic(Settings), isActive: (p, b) => p === `${b}/settings` },
+  {
+    label: 'Einstellungen',
+    to: `${base}/settings`,
+    icon: ic(Settings),
+    isActive: (p, b) => p === `${b}/settings` || p.startsWith(`${b}/settings/`),
+    sub: SETTINGS_SECTIONS.map((s) => ({ label: s.label, hash: s.id, path: `settings/${s.id}` })),
+  },
 ];
 
 const workNav: NavDef[] = [
@@ -548,17 +555,21 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
                   {p(it.label, it.icon(16), it.to, active)}
                   {it.sub && projectKey && active && !compact && (
                     <ul aria-label={`${it.label}: Bereiche`} className="m-0 ml-4 flex list-none flex-col gap-1 border-l border-line p-0 pl-2">
-                      {it.sub.map((s) => (
-                        <li key={s.hash}>
-                          <Link
-                            to={`${it.to}#${s.hash}`}
-                            aria-current={hash === `#${s.hash}` ? 'location' : undefined}
-                            className={`${itemClass(hash === `#${s.hash}`, false)} h-7 text-[13px]`}
-                          >
-                            {s.label}
-                          </Link>
-                        </li>
-                      ))}
+                      {it.sub.map((s) => {
+                        const target = s.path ? `${base}/${s.path}` : `${it.to}#${s.hash}`;
+                        const current = s.path ? pathname === target : hash === `#${s.hash}`;
+                        return (
+                          <li key={s.hash}>
+                            <Link
+                              to={target}
+                              aria-current={current ? (s.path ? 'page' : 'location') : undefined}
+                              className={`${itemClass(current, false)} h-7 text-[13px]`}
+                            >
+                              {s.label}
+                            </Link>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </Fragment>

@@ -118,7 +118,7 @@ export function App() {
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
-          <Route path="/p/:projectKey/settings" element={<ProjectSettingsPage />} />
+          <Route path="/p/:projectKey/settings/:section?" element={<ProjectSettingsPage />} />
           <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
           <Route path="/p/:projectKey/docs" element={<DocsPage />} />
