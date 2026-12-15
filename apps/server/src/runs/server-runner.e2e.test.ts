@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { AgentRun, Board, ChatState, ClaudeTokenStatus, Notification } from '@ab/shared';
+import { ORCHESTRATOR_OPS, type AgentRun, type Board, type ChatState, type ClaudeTokenStatus, type Notification } from '@ab/shared';
 import type { SdkLike } from '@ab/shared/runner';
 import { createTestApp, signIn } from '../test-utils';
 import { DB, type Db } from '../db/db';
@@ -135,7 +135,8 @@ describe('server runner (F-16)', () => {
         'start_agent',
         'stop_agent',
         'update_ticket',
-      ]);
+        ...Object.keys(ORCHESTRATOR_OPS),
+      ].sort());
       await tools.create_tickets!.handler({ tickets: [{ title: 'Vom Server', column: 'Rückfrage' }] });
       yield { type: 'assistant', message: { usage: { input_tokens: 7, output_tokens: 3 } } };
       yield {
