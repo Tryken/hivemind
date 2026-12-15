@@ -1,0 +1,1 @@
+ALTER TABLE "board_columns" ADD COLUMN "kind" text DEFAULT 'normal' NOT NULL;

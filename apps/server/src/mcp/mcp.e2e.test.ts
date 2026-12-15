@@ -263,7 +263,7 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(created).toEqual({ key: 'COZY-1', title: 'Login-Seite', type: 'story', points: 3, tags: [], systemTags: [] });
     await call('create_ticket', { project: 'COZY', title: 'Zweites' });
     await expect(call('create_ticket', { project: 'GEH', title: 'x' })).rejects.toThrow(/Kein Zugriff auf GEH/);
-    await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Neu/);
+    await expect(call('create_ticket', { project: 'COZY', title: 'x', column: 'Nirgends' })).rejects.toThrow(/Vorhanden: Backlog, Neu/);
 
     const projectsList = await call<{ key: string; tickets: number; openQuestions: number }[]>('list_projects');
     expect(projectsList).toEqual([{ key: 'COZY', name: 'Cozy Business', tickets: 2, openQuestions: 0 }]);
