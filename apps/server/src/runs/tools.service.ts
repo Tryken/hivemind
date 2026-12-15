@@ -13,6 +13,7 @@ import { MachinesService } from '../machines/machines.service';
 import {
   BoardToolSchemas,
   commandPrefix,
+  ORCHESTRATOR_OPS,
   permissionQuestion,
   UpdateTicketInputSchema,
   ungrantableReason,
@@ -70,6 +71,8 @@ export const acceptanceCriteria = (description: string): string[] =>
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => /^[-*]\s+\[[ xX]\]\s/.test(l));
+type OrchestratorOpsRunner = (projectId: string, name: string, args: Record<string, unknown>) => Promise<unknown>;
+const isOrchestratorOp = (m: string): boolean => m.startsWith('orch.') && Object.hasOwn(ORCHESTRATOR_OPS, m.slice(5));
 const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSchemas, m);
 
 /**
@@ -92,6 +95,13 @@ export class AgentToolsService implements OnModuleInit {
     private readonly docs: DocsService,
     private readonly ci: GithubCiService,
   ) {}
+
+  private orchestratorOps: OrchestratorOpsRunner | null = null;
+
+  /** HIVE-148: the MCP module registers its tool code here (runs cannot import it: no cycle). */
+  registerOrchestratorOps(fn: OrchestratorOpsRunner): void {
+    this.orchestratorOps = fn;
+  }
 
   onModuleInit(): void {
     this.machines.onRequest((machineId, method, params) => this.handle(machineId, method, params));
@@ -150,10 +160,16 @@ export class AgentToolsService implements OnModuleInit {
       return this.ci.run(actor, w.name, w.branch, w.explicit);
     }
     const orchestrator = run.role === 'orchestrator';
+    const op = isOrchestratorOp(method);
     const allowed = orchestrator
-      ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method)
-      : !ORCHESTRATOR_TOOLS.has(method) && (!CONSULTANT_TOOLS.has(method) || run.role === 'consultant');
+      ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method) || op
+      : !ORCHESTRATOR_TOOLS.has(method) && !op && (!CONSULTANT_TOOLS.has(method) || run.role === 'consultant');
     if (!allowed) throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
+    if (op) {
+      // HIVE-148: the same code as the MCP connector, limited to the project of the run
+      if (!this.orchestratorOps) throw new ServiceUnavailableException('Orchestrator-Werkzeuge sind nicht bereit');
+      return this.orchestratorOps(run.projectId, method.slice('orch.'.length), parsed.data as Record<string, unknown>);
+    }
     if (orchestrator) return this.orchestrate(method, parsed.data, run);
     const key = await this.runs.ticketKeyOf(run);
     return this.dispatch(method, parsed.data, run, key);

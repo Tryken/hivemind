@@ -1071,7 +1071,7 @@ export class BoardService implements OnModuleInit {
   }
 
   /** F-08: answers are stored on the question, echoed as a comment, and the ticket goes back to the agent. */
-  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers): Promise<Comment> {
+  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers, authorName?: string): Promise<Comment> {
     const { ticket } = await this.ticketByKey(key);
     const [row] = await this.db
       .select()
@@ -1105,7 +1105,7 @@ export class BoardService implements OnModuleInit {
         .set({ status: 'stopped', finishedAt: new Date() })
         .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'waiting')));
     }
-    await this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, text);
+    await this.addComment(key, { role: 'human', name: authorName ?? user?.username ?? 'Du' }, text);
     await this.clearSystemTags(key);
     if (question.returnColumnId && !aborted) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));

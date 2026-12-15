@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   AskUserInputSchema,
   DEFAULT_AGENT_CONFIG,
+  ORCHESTRATOR_OPS,
   RequestPermissionInputSchema,
   type AgentsFileState,
   type RunStart,
@@ -871,24 +873,29 @@ describe('RunManager codegraph fallback', () => {
 describe('RunManager orchestrator', () => {
   it('uses board-wide tools only and reports its final text as reply', async () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
-      expect(Object.keys(tools).sort()).toEqual([
-        'ci_status',
-        'create_tickets',
-        'doc_toc',
-        'expand_doc',
-        'get_ticket',
-        'list_attachments',
-        'list_tickets',
-        'run_workflow',
-        'search_docs',
-        'set_ticket_dependency',
-        'start_agent',
-        'stop_agent',
-        'update_ticket',
-      ]);
-      expect(orchestratorToolNames).toEqual(
-        expect.arrayContaining(['mcp__board__get_ticket', 'mcp__board__update_ticket']),
+      expect(Object.keys(tools).sort()).toEqual(
+        [
+          'ci_status',
+          'create_tickets',
+          'doc_toc',
+          'expand_doc',
+          'get_ticket',
+          'list_attachments',
+          'list_tickets',
+          'run_workflow',
+          'search_docs',
+          'set_ticket_dependency',
+          'start_agent',
+          'stop_agent',
+          'update_ticket',
+          ...Object.keys(ORCHESTRATOR_OPS),
+        ].sort(),
       );
+      expect(orchestratorToolNames).toEqual(
+        expect.arrayContaining(['mcp__board__get_ticket', 'mcp__board__update_ticket', 'mcp__board__move_ticket']),
+      );
+      for (const gone of ['delete_ticket', 'delete_column', 'update_server', 'update_app', 'server_settings'])
+        expect(Object.keys(tools)).not.toContain(gone);
       expect(orchestratorToolNames).not.toContain('mcp__board__record_decision');
       // HIVE-58: the orchestrator is offered the doc tools
       expect(orchestratorToolNames).toEqual(
@@ -926,7 +933,19 @@ describe('RunManager orchestrator', () => {
       'docs.toc',
       'ci.status',
       'ci.run_workflow',
+      ...Object.keys(ORCHESTRATOR_OPS).map((n) => `orch.${n}`),
     ]);
+  });
+
+  it('HIVE-148: keeps the added orchestrator tool definitions small', () => {
+    let chars = 0;
+    for (const [name, [description, shape]] of Object.entries(ORCHESTRATOR_OPS))
+      chars +=
+        name.length +
+        description.length +
+        Object.entries(shape).reduce((s, [k, v]) => s + k.length + 30 + ((v as z.ZodTypeAny).description?.length ?? 0), 0);
+    console.log(`HIVE-148 ORCHESTRATOR_OPS: ${Object.keys(ORCHESTRATOR_OPS).length} tools, ${chars} chars, ca. ${Math.ceil(chars / 4)} tokens`);
+    expect(chars).toBeLessThan(3500); // measured: 2657 chars, ca. 665 tokens
   });
 
   it('sends no reply when the run failed or had no text', async () => {
