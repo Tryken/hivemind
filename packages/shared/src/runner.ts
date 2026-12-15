@@ -51,6 +51,7 @@ export function disallowedToolsFor(role: string, codegraphOk: boolean): string[]
   if (role === 'orchestrator') return [];
   const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
     .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
+    .concat(['ci_status', 'run_workflow'])
     .filter((t) => !boardToolsFor(role).includes(t))
     .map((t) => `mcp__board__${t}`);
   return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
@@ -340,6 +341,8 @@ const BOARD_TOOLS = [
   'search_docs',
   'expand_doc',
   'record_decision',
+  'ci_status',
+  'run_workflow',
 ];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
 /** HIVE-60: each role only gets the board tools it needs; the developer gets all */
@@ -357,7 +360,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'search_docs',
     'expand_doc',
   ],
-  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress'],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'ci_status', 'run_workflow'],
 };
 export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
 export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
@@ -408,6 +411,8 @@ const ORCHESTRATOR_TOOLS = [
   'search_docs',
   'expand_doc',
   'doc_toc',
+  'ci_status',
+  'run_workflow',
 ];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
@@ -1041,6 +1046,18 @@ export class RunManager {
         { depth: z.number().int().min(1).max(4).optional() },
         (a) => call('docs.toc', a),
       ),
+      sdk.tool(
+        'ci_status',
+        'CI runs of a branch (any branch of the project): name, status, result, time and the failed step.',
+        { branch: s },
+        (a) => call('ci.status', a),
+      ),
+      sdk.tool(
+        'run_workflow',
+        'Start a GitHub workflow on a branch by name (workflow_dispatch). Name "Läufe wiederholen" re-runs the failed jobs of the newest failed run. Start "Release" only when the user explicitly asked for it (then explicit=true).',
+        { name: s, branch: s, explicit: z.boolean().optional() },
+        (a) => call('ci.run_workflow', a),
+      ),
     ];
   }
 
@@ -1163,6 +1180,18 @@ export class RunManager {
         'Load one search_docs entry with its text and neighbours.',
         { id: s },
         (a) => call('docs.expand', a),
+      ),
+      sdk.tool(
+        'ci_status',
+        'CI runs of the branch of your own ticket (HIVE-*): name, status, result, time and, on failure, the failed step.',
+        { branch: s },
+        (a) => call('ci.status', a),
+      ),
+      sdk.tool(
+        'run_workflow',
+        'Start the GitHub workflow "Update screenshots" or "CI" on the branch of your own ticket (HIVE-*).',
+        { name: s, branch: s },
+        (a) => call('ci.run_workflow', a),
       ),
       sdk.tool(
         'record_decision',

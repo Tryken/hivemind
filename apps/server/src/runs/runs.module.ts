@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BoardModule } from '../board/board.module';
 import { MachinesModule } from '../machines/machines.module';
 import { DocsModule } from '../docs/docs.module';
+import { GithubModule } from '../github/github.module';
 import { RunsController } from './runs.controller';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
@@ -16,7 +17,7 @@ const loadAgentSdk: SdkLoader = async () =>
   (await import('@anthropic-ai/claude-agent-sdk')) as unknown as Awaited<ReturnType<SdkLoader>>;
 
 @Module({
-  imports: [BoardModule, MachinesModule, DocsModule, RunnerModule],
+  imports: [BoardModule, MachinesModule, DocsModule, RunnerModule, GithubModule],
   controllers: [RunsController, ChatController],
   providers: [
     RunsService,

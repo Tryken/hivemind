@@ -122,12 +122,14 @@ describe('server runner (F-16)', () => {
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       expect((await can('Bash', { command: 'ls' })).behavior).toBe('deny');
       expect(Object.keys(tools).sort()).toEqual([
+        'ci_status',
         'create_tickets',
         'doc_toc',
         'expand_doc',
         'get_ticket',
         'list_attachments',
         'list_tickets',
+        'run_workflow',
         'search_docs',
         'set_ticket_dependency',
         'start_agent',

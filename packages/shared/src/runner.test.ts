@@ -872,12 +872,14 @@ describe('RunManager orchestrator', () => {
   it('uses board-wide tools only and reports its final text as reply', async () => {
     const { mgr, seen, finished, request, deps } = setup(async function* ({ tools, options }) {
       expect(Object.keys(tools).sort()).toEqual([
+        'ci_status',
         'create_tickets',
         'doc_toc',
         'expand_doc',
         'get_ticket',
         'list_attachments',
         'list_tickets',
+        'run_workflow',
         'search_docs',
         'set_ticket_dependency',
         'start_agent',
@@ -922,6 +924,8 @@ describe('RunManager orchestrator', () => {
       'docs.search',
       'docs.expand',
       'docs.toc',
+      'ci.status',
+      'ci.run_workflow',
     ]);
   });
 

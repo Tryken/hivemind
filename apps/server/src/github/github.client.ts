@@ -24,9 +24,20 @@ export class GithubClient {
    * other statuses (403 on a probe, 404) are returned so callers can interpret them.
    */
   async get(path: string, token: string): Promise<GithubResponse> {
+    return this.request('GET', path, token);
+  }
+
+  /** HIVE-138: POST with a JSON body (workflow dispatch, re-run); same error mapping as `get`. */
+  async post(path: string, token: string, body?: unknown): Promise<GithubResponse> {
+    return this.request('POST', path, token, body);
+  }
+
+  private async request(method: 'GET' | 'POST', path: string, token: string, payload?: unknown): Promise<GithubResponse> {
     let res: Response;
     try {
       res = await fetch(`${API}${path}`, {
+        method,
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/vnd.github+json',
