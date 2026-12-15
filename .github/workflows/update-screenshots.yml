@@ -5,13 +5,15 @@ name: Update screenshots
 on:
   workflow_dispatch:
   push:
-    branches: ['HIVE-*']
+    # HIVE-151: auch auf dev, sonst veralten die Referenzen nach jedem Merge
+    branches: ['HIVE-*', dev]
     paths: ['apps/web/**', 'packages/ui/**', 'design/**']
 concurrency:
   group: screenshots-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: write
+  actions: write
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -25,25 +27,55 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
       # HIVE-130: Referenzen immer vollständig neu erzeugen, damit keine veralteten Bilder bleiben
+      # HIVE-151: Anzahl der bisherigen Referenzen merken, um verlorene Bilder zu erkennen
+      - name: Count existing references
+        run: echo "REF_COUNT=$(git ls-files 'apps/web/e2e/__screenshots__/linux/*.png' | wc -l)" >> "$GITHUB_ENV"
       - run: rm -rf apps/web/e2e/__screenshots__/linux
-      - run: pnpm --filter @ab/web e2e:update
+      - id: gen
+        run: pnpm --filter @ab/web e2e:update
         continue-on-error: true
+      # HIVE-151: Fehlgeschlagene Tests dürfen keine Referenzen löschen: fehlen Bilder, alten Stand
+      # wiederherstellen, nichts committen und den Lauf rot machen.
+      - name: Guard missing references
+        run: |
+          now=$(find apps/web/e2e/__screenshots__/linux -name '*.png' 2>/dev/null | wc -l)
+          echo "Referenzen vorher: ${REF_COUNT}, jetzt: ${now}"
+          if [ "${now}" -lt "${REF_COUNT}" ]; then
+            git checkout -- apps/web/e2e/__screenshots__/linux
+            echo "::error::Es fehlen $((REF_COUNT - now)) Referenzbilder (Tests fehlgeschlagen). Kein Commit." >&2
+            exit 1
+          fi
       # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets
       - run: pnpm --filter @ab/web exec node e2e/render-drafts.mjs
       - name: Commit references
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add apps/web/e2e/__screenshots__/linux design/drafts
-          git diff --cached --quiet || git commit -m "Screenshot-Referenzen (Linux) für ${GITHUB_REF_NAME}"
+          committed=0
+          if ! git diff --cached --quiet; then
+            git commit -m "Screenshot-Referenzen (Linux) für ${GITHUB_REF_NAME}"
+            committed=1
+          fi
           # HIVE-138: der Entwickler kann zwischenzeitlich gepusht haben: vor dem Push rebasen, bis zu 3 Versuche
-          for attempt in 1 2 3; do
-            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0
-            git rebase --abort 2>/dev/null || true
-            sleep $((attempt * 3))
-          done
-          echo "Push nach 3 Versuchen fehlgeschlagen" >&2
-          exit 1
+          pushed=0
+          if [ "$committed" = 1 ]; then
+            for attempt in 1 2 3; do
+              if git pull --rebase origin "${GITHUB_REF_NAME}" && git push; then pushed=1; break; fi
+              git rebase --abort 2>/dev/null || true
+              sleep $((attempt * 3))
+            done
+            if [ "$pushed" = 0 ]; then
+              echo "Push nach 3 Versuchen fehlgeschlagen" >&2
+              exit 1
+            fi
+          fi
+          # HIVE-151: Pushes mit GITHUB_TOKEN starten keine Workflows; auf dev die CI daher gezielt neu starten
+          if [ "$pushed" = 1 ] && [ "${GITHUB_REF_NAME}" = dev ]; then
+            gh workflow run ci.yml --ref dev
+          fi
       # HIVE-150: Referenzen sind committet (nichts geht verloren); ein echter Testfehler macht den Lauf rot
       - name: Verify tests
         run: pnpm --filter @ab/web e2e
