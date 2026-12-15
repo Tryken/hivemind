@@ -321,7 +321,8 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
           {item('Rechner', <Monitor size={18} className="shrink-0" />, '/machines', at('/machines'))}
           {projectKey && item('Dokumentation', <BookOpen size={18} className="shrink-0" />, `${base}/docs`, at(`${base}/docs`))}
           {projectKey && item('Projekteinstellungen', <Settings size={18} className="shrink-0" />, `${base}/settings`, at(`${base}/settings`))}
-          {item('Sicherheit', <ShieldCheck size={18} className="shrink-0" />, '/settings/security', at('/settings/security'))}
+          {item('Benachrichtigungen', <Bell size={18} className="shrink-0" />, '/settings/notifications', at('/settings/notifications'))}
+          {item('Sicherheit',<ShieldCheck size={18} className="shrink-0" />, '/settings/security', at('/settings/security'))}
           <AdminOnly>{item('Server', <Server size={18} className="shrink-0" />, '/settings/server', at('/settings/server'))}</AdminOnly>
           <button type="button" onClick={onLogout} className={`${itemClass(false, false)} h-12 w-full`}>
             <LogOut size={18} className="shrink-0" />
