@@ -49,6 +49,33 @@ export const GithubProjectLinkSchema = z.object({
 });
 export type GithubProjectLink = z.infer<typeof GithubProjectLinkSchema>;
 
+/** HIVE-137: repository of an account */
+export const GithubRepoSchema = z.object({ fullName: z.string(), defaultBranch: z.string() });
+export type GithubRepo = z.infer<typeof GithubRepoSchema>;
+
+export const GithubRepoQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(1000).catch(1),
+  perPage: z.coerce.number().int().min(1).max(100).catch(30),
+});
+export type GithubRepoQuery = z.infer<typeof GithubRepoQuerySchema>;
+
+export const GithubRepoPageSchema = z.object({
+  items: z.array(GithubRepoSchema),
+  page: z.number().int(),
+  perPage: z.number().int(),
+  total: z.number().int(),
+  hasMore: z.boolean(),
+});
+export type GithubRepoPage = z.infer<typeof GithubRepoPageSchema>;
+
+/** HIVE-137: answer of setting the project link; `hint` set when the project's repo URL differs */
+export const GithubProjectLinkResultSchema = GithubProjectLinkSchema.extend({
+  hint: z.string().nullable(),
+  suggestion: z.string().nullable(),
+});
+export type GithubProjectLinkResult = z.infer<typeof GithubProjectLinkResultSchema>;
+
 /** MCP tool `ci_status` */
 export const CiStatusInputSchema = z.object({
   ref: z.string().trim().min(1).max(200).optional(),

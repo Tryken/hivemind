@@ -1,6 +1,16 @@
-import { BadGatewayException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import type { GithubAccount, GithubAccountInput, GithubAccountRemoved, GithubTokenCheck } from '@ab/shared';
+import type {
+  GithubAccount,
+  GithubAccountInput,
+  GithubAccountRemoved,
+  GithubProjectLink,
+  GithubProjectLinkResult,
+  GithubRepo,
+  GithubRepoPage,
+  GithubRepoQuery,
+  GithubTokenCheck,
+} from '@ab/shared';
 import { decrypt, encrypt } from '../common/crypto';
 import { CONFIG, type AppConfig } from '../config';
 import { DB, type Db } from '../db/db';
@@ -14,6 +24,12 @@ type Row = typeof githubAccounts.$inferSelect;
 const ACTIONS = 'Actions (Lesen/Schreiben)';
 const CONTENTS = 'Contents (Lesen)';
 const METADATA = 'Metadata (Lesen)';
+
+/** `https://github.com/o/n(.git)` or `git@github.com:o/n.git` to `o/n`; null for anything else. */
+export const repoFromUrl = (url: string | null | undefined): string | null => {
+  const m = /github\.com[/:]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec((url ?? '').trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+};
 
 /** Row without ciphertext: only the last 4 characters of the token ever leave the server. */
 export const toGithubAccount = (r: Row): GithubAccount => ({
@@ -91,6 +107,85 @@ export class GithubService {
       if (e instanceof GithubError) throw new BadGatewayException(e.message);
       throw new BadGatewayException('Die Prüfung ist fehlgeschlagen. Versuche es später erneut');
     }
+  }
+
+  /**
+   * HIVE-137: repositories of one account as owner/name with default branch, searchable and paged.
+   * Always fetched with that account's own token and never cached, so lists cannot leak across accounts.
+   */
+  async repos(accountId: string, query: GithubRepoQuery): Promise<GithubRepoPage> {
+    const all = await this.fetchRepos(accountId);
+    const q = (query.q ?? '').toLowerCase();
+    const hits = q ? all.filter((r) => r.fullName.toLowerCase().includes(q)) : all;
+    const start = (query.page - 1) * query.perPage;
+    return {
+      items: hits.slice(start, start + query.perPage),
+      page: query.page,
+      perPage: query.perPage,
+      total: hits.length,
+      hasMore: start + query.perPage < hits.length,
+    };
+  }
+
+  /** Sets or clears (all null) account, repo and base branch of a project; the repo must belong to the account. */
+  async setProjectLink(key: string, link: GithubProjectLink): Promise<GithubProjectLinkResult> {
+    const [project] = await this.db.select().from(projects).where(eq(projects.key, key.toUpperCase()));
+    if (!project) throw new NotFoundException('Projekt nicht gefunden');
+    const set = [link.githubAccountId, link.githubRepo, link.githubBaseBranch];
+    if (set.every((v) => v === null)) {
+      await this.save(project.id, { githubAccountId: null, githubRepo: null, githubBaseBranch: null });
+      return { ...link, hint: null, suggestion: null };
+    }
+    if (set.some((v) => v === null)) {
+      throw new BadRequestException('Gib Konto, Repository und Basis-Branch zusammen an oder wähle „Keiner“');
+    }
+    const repo = (await this.fetchRepos(link.githubAccountId!)).find((r) => r.fullName === link.githubRepo);
+    if (!repo) throw new BadRequestException('Dieses Repository gehört nicht zum gewählten GitHub-Konto');
+    await this.save(project.id, link);
+    const suggestion = repoFromUrl(project.repoUrl);
+    const hint =
+      suggestion && suggestion.toLowerCase() !== repo.fullName.toLowerCase()
+        ? `Die Repo-URL des Projekts verweist auf ${suggestion}, du hast ${repo.fullName} gewählt`
+        : null;
+    return { ...link, hint, suggestion };
+  }
+
+  /** Suggestion `owner/name` from the project's repo URL (F-01), or null. */
+  async suggestion(key: string): Promise<{ suggestion: string | null }> {
+    const [project] = await this.db.select().from(projects).where(eq(projects.key, key.toUpperCase()));
+    if (!project) throw new NotFoundException('Projekt nicht gefunden');
+    return { suggestion: repoFromUrl(project.repoUrl) };
+  }
+
+  private async save(projectId: string, link: GithubProjectLink): Promise<void> {
+    const [row] = await this.db.update(projects).set(link).where(eq(projects.id, projectId)).returning();
+    this.events.emit({ name: 'project.upserted', data: toProject(row!) });
+  }
+
+  private async fetchRepos(accountId: string): Promise<GithubRepo[]> {
+    const row = await this.row(accountId);
+    let token: string;
+    try {
+      token = decrypt(row.tokenEnc, this.config.appSecret);
+    } catch {
+      throw new BadGatewayException('Der gespeicherte Token ist nicht lesbar (APP_SECRET geändert?). Konto neu anlegen');
+    }
+    const out: GithubRepo[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const res = await this.call(() =>
+        this.client.get(`/user/repos?per_page=100&page=${page}&sort=full_name&affiliation=owner,collaborator,organization_member`, token),
+      );
+      if (res.status !== 200 || !Array.isArray(res.body)) {
+        throw new BadGatewayException('GitHub hat die Repositories nicht geliefert. Versuche es später erneut');
+      }
+      for (const r of res.body as Array<{ full_name?: unknown; default_branch?: unknown }>) {
+        if (typeof r.full_name === 'string') {
+          out.push({ fullName: r.full_name, defaultBranch: typeof r.default_branch === 'string' ? r.default_branch : 'main' });
+        }
+      }
+      if (!/rel="next"/.test(res.headers.get('link') ?? '')) break;
+    }
+    return out;
   }
 
   private async probe(token: string, fallbackLogin: string): Promise<Omit<GithubTokenCheck, 'account'>> {

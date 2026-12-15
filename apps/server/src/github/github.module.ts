@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { GithubClient } from './github.client';
-import { GithubController } from './github.controller';
+import { GithubController, GithubProjectController } from './github.controller';
 import { GithubService } from './github.service';
 
 @Module({
-  controllers: [GithubController],
+  controllers: [GithubController, GithubProjectController],
   providers: [GithubClient, GithubService],
   exports: [GithubService, GithubClient],
 })
