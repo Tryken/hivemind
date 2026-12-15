@@ -61,6 +61,8 @@ describe('ReleasesService.overview', () => {
     const o = await setup({ runs: [green], releases: {} }).svc.overview('HIVE');
     expect(o.lastTag).toBeNull();
     expect(o.versions).toEqual([]);
+    const run: CiRun = { name: 'Release', status: 'in_progress', conclusion: null, at: null, url: 'u' };
+    expect((await setup({ runs: [green, run], releases: {} }).svc.overview('HIVE')).running?.failed).toBe(false);
   });
 
   it('reports a running, failed or finished release', async () => {

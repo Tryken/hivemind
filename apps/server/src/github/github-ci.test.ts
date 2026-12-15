@@ -196,6 +196,25 @@ describe('GithubCiService.run', () => {
   });
 });
 
+describe('GithubCiService.read', () => {
+  it('reads a repo path with the stored token and returns the body', async () => {
+    const { svc, client } = setup();
+    client.get.mockResolvedValueOnce(res(200, { ok: 1 }));
+    expect(await svc.read('p1', '/tags')).toEqual({ ok: 1 });
+    expect(client.get).toHaveBeenCalledWith('/repos/o/r/tags', TOKEN);
+    client.get.mockResolvedValueOnce(res(500));
+    await expect(svc.read('p1', '/tags')).rejects.toThrow('GitHub 500');
+  });
+
+  it('passes workflow inputs on dispatch', async () => {
+    const { svc, client } = setup();
+    client.get.mockResolvedValue(res(200, { workflows: [{ id: 1, name: 'Release' }] }));
+    client.post.mockResolvedValue(res(204));
+    await svc.run(orch, 'Release', 'dev', true, { bump: 'dev' });
+    expect(client.post).toHaveBeenCalledWith('/repos/o/r/actions/workflows/1/dispatches', TOKEN, { ref: 'dev', inputs: { bump: 'dev' } });
+  });
+});
+
 describe('GithubClient.post', () => {
   it('sends JSON with the bearer token; without a body none is sent', async () => {
     const { GithubClient } = await import('./github.client');

@@ -123,7 +123,7 @@ export class ReleasesService {
         ? null
         : {
             code: ci.state === 'red' ? 'ci_red' : ci.state === 'running' ? 'ci_running' : 'ci_unknown',
-            reason: ci.reason ?? 'CI nicht grün',
+            reason: ci.reason as string,
           };
     return { lastTag: last?.tag ?? null, changelog, markdown: changelogMarkdown(changelog), versions, ci, blocked, running };
   }
