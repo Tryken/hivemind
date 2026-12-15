@@ -18,21 +18,50 @@ afterEach(() => {
 });
 
 describe('Sidebar', () => {
-  it('opens as overlay on narrow windows; Escape closes it and returns focus to the toggle', async () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({
-      matches: true,
-      media: q,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
+  const stubWidth = (width: number) =>
+    vi.stubGlobal('matchMedia', (q: string) => {
+      const max = /max-width:\s*(\d+)px/.exec(q);
+      return {
+        matches: max ? width <= Number(max[1]) : false,
+        media: q,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      };
+    });
+
+  it('shows the bottom bar at 767 px and no sidebar', async () => {
+    stubWidth(767);
     api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
-    useUi.setState({ sidebarCollapsed: false });
     renderAt(<Sidebar onLogout={() => undefined} />, '/');
-    expect(await screen.findByText('Keine Läufe aktiv')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Posteingang' })).toBeTruthy();
+    expect(screen.getByText('Board')).toBeTruthy();
+    expect(screen.getByText('Chat')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mehr' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Seitenleiste/ })).toBeNull();
+  });
+
+  it('shows the sidebar at 768 px and no bottom bar', async () => {
+    stubWidth(768);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(screen.getByRole('button', { name: 'Seitenleiste einklappen' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mehr' })).toBeNull();
+  });
+
+  it('opens the more sheet; Escape closes it and returns focus to Mehr', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    const more = screen.getByRole('button', { name: 'Mehr' });
+    fireEvent.click(more);
+    expect(screen.getByRole('dialog', { name: 'Mehr' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Agenten' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Rechner' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sicherheit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Abmelden' })).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
-    const open = await screen.findByRole('button', { name: 'Seitenleiste ausklappen' });
-    expect(document.activeElement).toBe(open);
-    expect(useUi.getState().sidebarCollapsed).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Mehr' })).toBeNull();
+    expect(document.activeElement).toBe(more);
   });
 
   it('shows 5h and weekly windows with percent and bars, warning from 80 percent (HIVE-65)', async () => {
