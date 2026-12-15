@@ -81,7 +81,7 @@ describe('GithubRepoReader (gefälschter GitHub-Client)', () => {
 
   it('macht aus Rate-Limit und Netzfehler einen klaren Satz', async () => {
     const { GithubError } = await import('../github/github.client');
-    const get = vi.fn().mockRejectedValue(new GithubError('Das GitHub-Rate-Limit ist erreicht', 429));
+    const get = vi.fn().mockRejectedValue(new GithubError('Das GitHub-Rate-Limit ist erreicht'));
     const r = make(get);
     await expect(r.snapshot('p', 'dev', 'design/', designAccept)).rejects.toThrow(RepoReadError);
     await expect(r.blob('p', sha(1), 100)).rejects.toThrow('Rate-Limit');
