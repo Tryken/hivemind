@@ -28,7 +28,7 @@ import { AgentRuns } from '../components/AgentRuns';
 import { TokenMeter } from '../components/TokenMeter';
 
 import { TagEditor } from '../components/TagEditor';
-import { QuestionForm }from '../components/QuestionForm';
+import { QuestionForm } from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
@@ -239,7 +239,13 @@ export function TicketPanel({
         />
         <span className="mono text-ink-muted">{ticketKey}</span>
         {t && next && (
-          <Button size="sm" variant="primary" title="Alt+→" className="max-md:!h-11 max-md:!px-4" onClick={() => moveTo(next.id)}>
+          <Button
+            size="sm"
+            variant="primary"
+            title="Alt+→"
+            className="max-md:!h-11 max-md:!px-4"
+            onClick={() => moveTo(next.id)}
+          >
             Weiter nach {next.name}
           </Button>
         )}

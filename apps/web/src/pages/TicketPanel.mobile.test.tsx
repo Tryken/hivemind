@@ -11,7 +11,12 @@ function open() {
     'GET /projects/CBS/runs': () => [],
     'GET /queue': () => ({ pausedUntil: null, running: 0, queued: 0 }),
     'GET /tickets/:key/runs': () => [],
-    'GET /tickets/:key': () => ({ ticket: b.tickets[0]!, comments: [], attachments: [], usage: undefined }),
+    'GET /tickets/:key': () => ({
+      ticket: b.tickets[0]!,
+      comments: [],
+      attachments: [],
+      usage: undefined,
+    }),
   });
   renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
 }

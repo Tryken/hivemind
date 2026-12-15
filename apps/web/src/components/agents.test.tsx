@@ -147,6 +147,16 @@ describe('QuestionForm', () => {
     });
   });
 
+  it('macht Antwortoptionen und Antworten-Knopf am Handy mindestens 44px hoch', () => {
+    render(<QuestionForm comment={comment()} onSubmit={vi.fn()} />);
+    const option = screen.getByLabelText(/Pro Ticket/).closest('label')!;
+    expect(option.className).toContain('max-md:min-h-11 ');
+    expect(option.className).not.toContain('min-h-11border');
+    fireEvent.click(option.querySelector('input')!);
+    expect(option.className).toContain('border-accent');
+    expect(screen.getByRole('button', { name: 'Antworten' }).className).toContain('max-md:!h-11');
+  });
+
   it('shows an answered question read-only', () => {
     render(<QuestionForm comment={comment({ answers: { scope: 't' } })} onSubmit={vi.fn()} />);
     expect(screen.getByText(/Beantwortet/)).toBeTruthy();
