@@ -242,8 +242,24 @@ test.describe('Wartegrund (HIVE-124)', () => {
     await shot(page, 'wartegrund-detail');
   });
 
+  test('Verbrauchsseite', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/usage');
+    await expect(page.getByRole('heading', { name: 'Verbrauch' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Teuerste Tickets' })).toBeVisible();
+    await shot(page, 'verbrauch-desktop');
+  });
+
   test.describe('360 px', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+    test('Verbrauchsseite ohne Überlauf', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto('/p/HIVE/usage');
+      await expect(page.getByRole('region', { name: 'Teuerste Tickets' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot(page, 'verbrauch-360');
+    });
 
     test('Board ohne Überlauf', async ({ page }) => {
       await mockApi(page, { signedIn: true });

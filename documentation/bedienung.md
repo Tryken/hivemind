@@ -270,6 +270,17 @@ Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budg
 - **Weitermachen:** Der nächste Lauf startet vom Branch-Stand mit dem gewählten Budget. **Abbrechen:** Der Lauf endet, es gibt keinen neuen Lauf, keinen Commit und keinen Push.
 - **Keine Antwort:** Der Lauf bleibt pausiert, es geht nie automatisch weiter.
 
+## Verbrauch
+
+Die Seite **Verbrauch** (Seitenleiste, auf dem Handy unter „Mehr“) zeigt, wohin die Tokens gehen. Im Projekt wählst du „Dieses Projekt“ oder „Alle Projekte“ und den Zeitraum (7, 30 oder 90 Tage). Alle Zahlen stammen aus den vorhandenen Läufen, es wird nichts zusätzlich erfasst.
+
+- **Verlauf pro Tag:** Eingabe, Ausgabe und Cache; das Tagesbudget ist eine gestrichelte Linie. Die Budgets sind in Tokens umgerechnet, sobald heute schon Verbrauch gemessen wurde.
+- **Punkte gegen Tokens:** Jedes Ticket mit Punkten ist ein Punkt. Der Median je Punktwert erscheint erst ab 3 abgeschlossenen Tickets mit demselben Wert.
+- **Nach Rolle und Modell** sowie die **teuersten Tickets** mit Tokens, Punkten, Läufen und Rückgaben (Entwicklerläufe nach dem ersten).
+- Jedes Diagramm hat die Schaltfläche „Als Tabelle zeigen“.
+
+Im Ticket-Panel steht unter dem Token-Verbrauch eine **Vorschau**: „etwa X Tokens (Median für N Punkte), Y % des Tagesbudgets“. Sprengt der Median das Tagesbudget, erscheint eine Warnung.
+
 ## Claude-Connector
 
 Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Sprache, zum Beispiel „Was wartet gerade auf mich?“. Einrichten: siehe [Installation](installation.md#claude-connector-mcp).

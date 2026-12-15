@@ -19,6 +19,7 @@ import { DocsPage } from './pages/DocsPage';
 import { DesignPage } from './pages/DesignPage';
 import { ConsentPage } from './auth/ConsentPage';
 import { AgentsPage } from './pages/AgentsPage';
+import { UsagePage } from './pages/UsagePage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
 import { useUi } from './stores/ui';
@@ -127,6 +128,8 @@ export function App() {
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
           <Route path="/p/:projectKey/docs" element={<DocsPage />} />
           <Route path="/p/:projectKey/design" element={<DesignPage />} />
+          <Route path="/p/:projectKey/usage" element={<UsagePage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="*"element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

@@ -26,6 +26,7 @@ import { hasOlderComments, nextColumn } from '../board/logic';
 import { MoveMenuButton } from '../components/MoveMenu';
 import { AgentRuns } from '../components/AgentRuns';
 import { TokenMeter } from '../components/TokenMeter';
+import { UsagePreview } from '../components/UsagePreview';
 
 import { TagEditor } from '../components/TagEditor';
 import { QuestionForm } from '../components/QuestionForm';
@@ -574,6 +575,7 @@ export function TicketPanel({
               Verbrauch nicht verfügbar
             </p>
           )}
+          <UsagePreview ticketKey={ticketKey} />
           <dl className="m-0 grid grid-cols-[120px_1fr] items-center gap-y-2 small">
             <dt className="text-ink-muted">Spalte</dt>
             <dd className="m-0">{column?.name}</dd>
