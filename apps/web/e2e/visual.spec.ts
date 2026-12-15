@@ -82,6 +82,26 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+test.describe('Seitenleiste', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('Desktop mit Gruppen', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/docs');
+    const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
+    await expect(nav.getByRole('button', { name: 'Arbeitsplatz' })).toBeVisible();
+    await shot(page, 'seitenleiste-desktop');
+  });
+
+  test('eingeklappt', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/docs');
+    await page.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
+    await expect(page.getByRole('button', { name: 'Seitenleiste ausklappen' })).toBeVisible();
+    await shot(page, 'seitenleiste-eingeklappt');
+  });
+});
+
 test.describe('Handy', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

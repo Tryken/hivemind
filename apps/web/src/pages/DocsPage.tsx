@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { RichMarkdown } from '../components/RichMarkdown';
 import { BookOpen, ChevronRight, Gavel, ListTree, Search, Ticket } from 'lucide-react';
 import type { TopicNode } from '@ab/shared';
@@ -24,9 +24,9 @@ function SafeMarkdown({ source, project }: { source: string; project: string }) 
   return <RichMarkdown source={source} projectKey={project} />;
 }
 
-function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
+function Section({ title, icon, children, id }: { title: string; icon: React.ReactNode; children: React.ReactNode; id?: string }) {
   return (
-    <section className="rounded-lg border border-line bg-surface">
+    <section id={id} className="scroll-mt-4 rounded-lg border border-line bg-surface">
       <h2 className="heading m-0 flex items-center gap-2 border-b border-line px-4 py-3">
         {icon} {title}
       </h2>
@@ -38,7 +38,7 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
 function ProjectDocSection({ project }: { project: string }) {
   const q = useProjectDoc(project);
   return (
-    <Section title="Projektdokument" icon={<BookOpen size={16} />}>
+    <Section id="docs-inhalt" title="Projektdokument" icon={<BookOpen size={16} />}>
       {q.isPending ? (
         <Loading label="Projektdokument lädt" />
       ) : q.isError ? (
@@ -61,7 +61,7 @@ function ProjectDocSection({ project }: { project: string }) {
 function DecisionsSection({ project }: { project: string }) {
   const q = useDecisions(project);
   return (
-    <Section title="Entscheidungen" icon={<Gavel size={16} />}>
+    <Section id="docs-entscheidungen" title="Entscheidungen" icon={<Gavel size={16} />}>
       {q.isPending ? (
         <Loading label="Entscheidungen laden" />
       ) : q.isError ? (
@@ -110,7 +110,7 @@ function DecisionsSection({ project }: { project: string }) {
 function TicketDocsSection({ project }: { project: string }) {
   const q = useTicketDocs(project);
   return (
-    <Section title="Tickets" icon={<Ticket size={16} />}>
+    <Section id="docs-tickets" title="Tickets" icon={<Ticket size={16} />}>
       {q.isPending ? (
         <Loading label="Ticket-Doku lädt" />
       ) : q.isError ? (
@@ -356,6 +356,10 @@ function SearchSection({ project, selected, setSelected }: { project: string; se
 export function DocsPage() {
   const { projectKey = '' } = useParams();
   const [selected, setSelected] = useState<string | null>(null);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
+  }, [hash]);
   return (
     <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-6">
       <h1 className="heading m-0">Docs</h1>

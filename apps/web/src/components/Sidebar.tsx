@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Archive,
@@ -103,7 +103,15 @@ interface NavDef {
   icon: (size: number) => ReactNode;
   isActive: (pathname: string, base: string, hasProject: boolean) => boolean;
   admin?: boolean;
+  /** Unterpunkte (Bereiche derselben Seite, per Hash verlinkt). */
+  sub?: { label: string; hash: string }[];
 }
+
+const docsSub = [
+  { label: 'Inhalt', hash: 'docs-inhalt' },
+  { label: 'Entscheidungen', hash: 'docs-entscheidungen' },
+  { label: 'Tickets', hash: 'docs-tickets' },
+];
 
 const ic = (Icon: typeof Bot) => (size: number) => <Icon size={size} className="shrink-0" />;
 
@@ -116,7 +124,7 @@ const projectNav = (base: string): NavDef[] => [
     isActive: (p, b, has) => has && (p === b || p.startsWith(`${b}/t/`)),
   },
   { label: 'Chat', to: `${base}/chat`, icon: ic(MessageSquare), isActive: (p, b) => p === `${b}/chat` },
-  { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs` },
+  { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs`, sub: docsSub },
   { label: 'Design', to: `${base}/design`, icon: ic(Palette), isActive: (p, b) => p === `${b}/design` },
   { label: 'Archiv', to: `${base}/archive`, icon: ic(Archive), isActive: (p, b) => p === `${b}/archive` },
   { label: 'Einstellungen', to: `${base}/settings`, icon: ic(Settings), isActive: (p, b) => p === `${b}/settings` },
@@ -146,8 +154,7 @@ function GroupHeading({
 }) {
   if (compact) return <hr className="my-1 border-line" />;
   const cls = 'flex h-6 items-center gap-1 px-2 text-[12px] font-medium uppercase text-ink-muted';
-  if (isStatic) return <span className={cls}>{label}</span>;
-  return (
+  if (isStatic) return <span className={cls}>{label}</span>;  return (
     <button
       type="button"
       aria-expanded={open}
@@ -313,16 +320,28 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
 }
 
 export function ServerStatus({ collapsed = false }: { collapsed?: boolean }) {
-  const { data, isPending, isError } = useHealth();
+  const { data, isPending, isError, refetch } = useHealth();
   if (isPending) return <Skeleton className="w-24" />;
   const text = isError ? 'Server nicht erreichbar' : `Server verbunden · v${data.version}`;
   return (
     <span
+      role="status"
       title={collapsed ? text : undefined}
-      className={`inline-flex items-center gap-2 px-2 text-[12px] font-medium ${isError ? 'text-error' : 'text-done'} ${collapsed ? 'justify-center' : ''}`}
+      className={`inline-flex flex-wrap items-center gap-2 px-2 text-[12px] font-medium ${isError ? 'text-error' : 'text-done'} ${collapsed ? 'justify-center' : ''}`}
     >
       <span aria-hidden className="h-2 w-2 shrink-0 rounded-pill bg-current" />
       <span className={collapsed ? 'sr-only' : ''}>{text}</span>
+      {isError && (
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          title={collapsed ? 'Erneut versuchen' : undefined}
+          className="rounded-md px-1 text-ink underline hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
+        >
+          {collapsed ? <span className="sr-only">Erneut versuchen</span> : 'Erneut versuchen'}
+          {collapsed && <span aria-hidden>↻</span>}
+        </button>
+      )}
     </span>
   );
 }
@@ -444,6 +463,18 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
   );
 }
 
+/** Pfeil hoch/runter springt zwischen den sichtbaren Einträgen der Leiste. */
+function onArrowKeys(e: ReactKeyboardEvent<HTMLElement>) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const all = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')).filter(
+    (el) => !el.closest('[hidden]'),
+  );
+  const i = all.indexOf(document.activeElement as HTMLElement);
+  if (i < 0) return;
+  e.preventDefault();
+  all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+}
+
 export function Sidebar({ onLogout }: { onLogout: () => void }) {
   const narrow = useNarrow();
   return narrow ? <MobileNav onLogout={onLogout} /> : <DesktopSidebar onLogout={onLogout} />;
@@ -451,7 +482,7 @@ export function Sidebar({ onLogout }: { onLogout: () => void }) {
 
 function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
   const { projectKey } = useParams();
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const storedCollapsed = useUi((s) => s.sidebarCollapsed);
   const toggle = useUi((s) => s.toggleSidebar);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -477,6 +508,7 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
         <nav
           id={SIDEBAR_ID}
           aria-label="Hauptnavigation"
+          onKeyDown={onArrowKeys}
           className={[
             'flex h-full flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2',
             'transition-[width] duration-base ease-out motion-reduce:transition-none',
@@ -508,12 +540,31 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
             open={!closed.projekt}
             onToggle={() => toggleGroup('projekt')}
           />
-          {(compact || !closed.projekt) &&
-            projectNav(base).map((it) => (
-              <Fragment key={it.label}>
-                {p(it.label, it.icon(16), it.to, it.isActive(pathname, base, !!projectKey))}
-              </Fragment>
-            ))}
+          <div id="nav-gruppe-projekt" hidden={!compact && !!closed.projekt} className="flex flex-col gap-1">
+            {projectNav(base).map((it) => {
+              const active = it.isActive(pathname, base, !!projectKey);
+              return (
+                <Fragment key={it.label}>
+                  {p(it.label, it.icon(16), it.to, active)}
+                  {it.sub && projectKey && active && !compact && (
+                    <ul aria-label={`${it.label}: Bereiche`} className="m-0 ml-4 flex list-none flex-col gap-1 border-l border-line p-0 pl-2">
+                      {it.sub.map((s) => (
+                        <li key={s.hash}>
+                          <Link
+                            to={`${it.to}#${s.hash}`}
+                            aria-current={hash === `#${s.hash}` ? 'location' : undefined}
+                            className={`${itemClass(hash === `#${s.hash}`, false)} h-7 text-[13px]`}
+                          >
+                            {s.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Fragment>
+              );
+            })}
+          </div>
           <GroupHeading
             id="arbeitsplatz"
             label="Arbeitsplatz"
@@ -521,7 +572,7 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
             open={!closed.arbeitsplatz}
             onToggle={() => toggleGroup('arbeitsplatz')}
           />
-          {(compact || !closed.arbeitsplatz) && (
+          <div id="nav-gruppe-arbeitsplatz" hidden={!compact && !!closed.arbeitsplatz} className="flex flex-col gap-1">
             <>
               <NavItem
                 label="Posteingang"
@@ -545,21 +596,23 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
                 return it.admin ? <AdminOnly key={it.label}>{item}</AdminOnly> : item;
               })}
             </>
-          )}
+          </div>
           <span className="flex-1" />
-          <GroupHeading id="konto" label="Konto" compact={compact} open onToggle={() => undefined} static />
-          <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
-          <button
-            type="button"
-            onClick={onLogout}
-            title={compact ? 'Abmelden' : undefined}
-            aria-label={compact ? 'Abmelden' : undefined}
-            className={`${itemClass(false, compact)} w-full`}
-          >
-            <LogOut size={16} className="shrink-0" />
-            {!compact && <span className="truncate">Abmelden</span>}
-          </button>
-          <TokenWindow collapsed={compact} />
+          <GroupHeading id="konto" label="Konto" compact={compact} open={!closed.konto} onToggle={() => toggleGroup('konto')} />
+          <div id="nav-gruppe-konto" hidden={!compact && !!closed.konto} className="flex flex-col gap-1">
+            <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
+            <button
+              type="button"
+              onClick={onLogout}
+              title={compact ? 'Abmelden' : undefined}
+              aria-label={compact ? 'Abmelden' : undefined}
+              className={`${itemClass(false, compact)} w-full`}
+            >
+              <LogOut size={16} className="shrink-0" />
+              {!compact && <span className="truncate">Abmelden</span>}
+            </button>
+            <TokenWindow collapsed={compact} />
+          </div>
           <ServerStatus collapsed={compact} />
         </nav>
       </div>
