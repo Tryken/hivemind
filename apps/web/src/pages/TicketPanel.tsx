@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { RichMarkdown } from '../components/RichMarkdown';
-import { FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
+import { ArrowLeft, FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import {
   attachmentUrl,
   linkDesignRefs,
@@ -175,6 +175,7 @@ export function TicketPanel({
   onClose: () => void;
   onOpen?: (key: string) => void;
 }) {
+  const reduced = useReducedMotion();
   const detail = useTicket(ticketKey);
   const unsplit = useUnsplitTicket(ticketKey);
   const update = useUpdateTicket(ticketKey);
@@ -223,16 +224,22 @@ export function TicketPanel({
     <motion.aside
       role="dialog"
       aria-label={t ? `${t.key} ${t.title}` : 'Ticket'}
-      initial={{ x: 40, opacity: 0 }}
+      initial={{ x: reduced ? 0 : 40, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
-      exit={{ x: 40, opacity: 0 }}
-      transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-      className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[520px] flex-col border-l border-line bg-surface-raised shadow-panel"
+      exit={{ x: reduced ? 0 : 40, opacity: 0 }}
+      transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 34 }}
+      className="fixed inset-0 z-20 flex w-full flex-col bg-surface-raised md:absolute md:inset-y-0 md:left-auto md:right-0 md:max-w-[520px] md:border-l md:border-line md:shadow-panel"
     >
-      <header className="flex items-center gap-2 border-b border-line px-4 py-[10px]">
+      <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-[10px]">
+        <IconButton
+          label="Zurück zum Board"
+          icon={<ArrowLeft size={18} />}
+          onClick={onClose}
+          className="max-md:!h-11 max-md:!w-11 md:hidden"
+        />
         <span className="mono text-ink-muted">{ticketKey}</span>
         {t && next && (
-          <Button size="sm" variant="primary" title="Alt+→" onClick={() => moveTo(next.id)}>
+          <Button size="sm" variant="primary" title="Alt+→" className="max-md:!h-11 max-md:!px-4" onClick={() => moveTo(next.id)}>
             Weiter nach {next.name}
           </Button>
         )}
