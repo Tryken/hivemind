@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Inbox, InboxItem } from '@ab/shared';
 import { api } from './client';
 import { boardApi } from './board';
+import { toast } from '../ui/toast';
 
 export const inboxKey = ['inbox'] as const;
 
@@ -23,5 +24,6 @@ export function useFinishTesting() {
     mutationFn: ({ ticketKey, doneColumnId }: { ticketKey: string; doneColumnId: string }) =>
       boardApi.moveTicket(ticketKey, doneColumnId, 0),
     onSuccess: () => qc.invalidateQueries({ queryKey: inboxKey }),
+    onError: () => toast.error('Ticket konnte nicht verschoben werden'),
   });
 }
