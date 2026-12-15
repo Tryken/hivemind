@@ -396,7 +396,10 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
   }
 }
 
-/** Keeps caches that a worktree links to plus the two newest; deletes the rest. Returns deleted keys. */
+/**
+ * Keeps caches that a worktree links to, the newest generation and the newest finished one; deletes the rest,
+ * every `.hm-broken` generation included (unless a worktree still links to it). Returns deleted keys.
+ */
 export async function cleanupCaches(root: string, fs: Fs = realFs): Promise<string[]> {
   const base = join(root, DEPS_DIR);
   const keys = fs.list(base);
@@ -406,11 +409,13 @@ export async function cleanupCaches(root: string, fs: Fs = realFs): Promise<stri
     const k = fs.read(join(root, w, LINKED_MARKER))?.trim();
     if (k) used.add(k);
   }
-  const newest = [...keys].sort((a, b) => fs.mtime(join(base, b)) - fs.mtime(join(base, a))).slice(0, 2);
+  const healthy = keys
+    .filter((k) => !fs.exists(join(base, k, BROKEN)))
+    .sort((a, b) => fs.mtime(join(base, b)) - fs.mtime(join(base, a)));
+  const keep = new Set([healthy[0], healthy.find((k) => fs.exists(join(base, k, READY)))]);
   const removed: string[] = [];
   for (const k of keys) {
-    if (used.has(k) || building.has(join(base, k))) continue;
-    if (newest.includes(k) && !fs.exists(join(base, k, BROKEN))) continue;
+    if (used.has(k) || building.has(join(base, k)) || keep.has(k)) continue;
     await fs.rm(join(base, k));
     removed.push(k);
   }

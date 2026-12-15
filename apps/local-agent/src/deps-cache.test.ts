@@ -237,7 +237,7 @@ describe('removeAllModules', () => {
 });
 
 describe('cleanupCaches', () => {
-  it('keeps referenced and the two newest caches', async () => {
+  it('keeps referenced, the newest and the newest finished cache', async () => {
     const m = memFs();
     const root = resolve('/wt');
     for (const [k, t] of [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5]] as const) {
@@ -246,7 +246,23 @@ describe('cleanupCaches', () => {
     }
     m.files.set(join(root, 'HIVE-1', 'node_modules', '.hm-linked'), 'a');
     m.dirs.add(join(root, 'HIVE-1'));
-    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['b', 'c']);
+    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['b', 'c', 'd']);
+  });
+
+  it('keeps only the newest finished generation and drops broken ones', async () => {
+    const m = memFs();
+    const root = resolve('/wt');
+    for (const [k, t] of [['k', 1], ['k.1', 2], ['k.2', 3], ['k.3', 4]] as const) {
+      m.dirs.add(join(root, '_deps', k));
+      m.mt.set(join(root, '_deps', k), t);
+    }
+    m.files.set(join(root, '_deps', 'k', '.hm-ready'), 'k');
+    m.files.set(join(root, '_deps', 'k.1', '.hm-ready'), 'k');
+    m.files.set(join(root, '_deps', 'k.2', '.hm-ready'), 'k');
+    m.files.set(join(root, '_deps', 'k.2', '.hm-broken'), 'x');
+    m.files.set(join(root, '_deps', 'k.3', '.hm-ready'), 'k');
+    m.files.set(join(root, '_deps', 'k.3', '.hm-broken'), 'x');
+    expect((await cleanupCaches(root, m.fs)).sort()).toEqual(['k', 'k.2', 'k.3']);
   });
 });
 
