@@ -37,6 +37,18 @@ Auf der Startseite legst du Projekte mit einem Assistenten an. Er hat vier Schri
 3. **Repository und Limits:** optional Pfad auf der Maschine und Repo-URL, dazu wie viele Agenten gleichzeitig laufen dürfen (1 bis 8, Standard 1).
 4. **Zusammenfassung:** Angaben prüfen und **Projekt anlegen**. Danach öffnet sich das Board.
 
+### GitHub-Account für Server-Agenten
+
+Läuft ein Agent auf dem Server (Orchestrator, Berater), braucht er Zugriff auf das Repository. Dafür legst du einen Server-Account mit einem GitHub-Token an:
+
+1. **Token erstellen:** auf GitHub unter Settings › Developer settings › Personal access tokens › **Fine-grained tokens** ein neues Token anlegen.
+2. **Repositories begrenzen:** unter *Repository access* nur die Repositories wählen, die das Projekt braucht (*Only select repositories*).
+3. **Rechte:** *Actions*: Read and write, *Contents*: Read, *Metadata*: Read. Keine Admin-Rechte und keine weiteren Rechte vergeben.
+4. **Account anlegen:** in Hivemind einen Account mit Namen und Token speichern. Das Token wird verschlüsselt abgelegt und nie wieder angezeigt.
+5. **Projekt zuordnen:** in den Projekteinstellungen den Account wählen. Das Projekt ist dann an das Repository gebunden, das Token wird nur für dieses Repository genutzt.
+
+Läuft der Branch eines Tickets hinter dem Basis-Branch, wird er vor dem Weiterarbeiten per Rebase aktualisiert (siehe `docs/decisions.md`).
+
 Jedes neue Projekt bekommt die Spalten:
 
 | Spalte            | Bedeutung                                                   |

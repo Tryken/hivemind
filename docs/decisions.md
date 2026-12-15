@@ -1,6 +1,9 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-15 · server accounts (HIVE-140) · server agents use named accounts with a fine-grained GitHub token (Actions rw, Contents r, Metadata r, no admin), stored encrypted, never shown again · least privilege, token independent of a user machine
+2026-12-15 · repository binding (HIVE-140) · a project is bound to one account and its repository; the token is only used for that repository · limits blast radius of a leaked token
+2026-12-15 · rebase strategy (HIVE-140) · a ticket branch behind the base branch is rebased before work continues, not merged · linear history, conflicts surface early
 2026-12-12 · installer · NSIS oneClick per user (perMachine false, no directory choice) plus one-time reinstall hint when the exe folder is not writable · silent updates need no confirmation, so no UAC; old Program Files installs stay until reinstalled
 2026-12-11 · checkpoint (HIVE-23) · the app (not the agent) commits "<KEY>: WIP" (--no-verify, secret-looking files skipped) and pushes only the ticket branch on stopped/failed/waiting/limited; hand-over comment starts with "Übergabe:" and triggers the interruption hint in the next prompt · lets another machine continue; merging WIP commits as squash is recommended, not enforced
 2026-12-11 · doc-graph errors · GET docs/decisions answers 200 `{state: ok|empty|unavailable, items}`; cause (HTTP status / Neo4j code, never the password) goes to the server log; schema is retried on next access; real-Neo4j test via `pnpm --filter @ab/server test:neo4j` with plain docker (no testcontainers dep), skipped in `pnpm test` · raw errors reached the UI, one-shot ensureSchema never recovered, FakeGraph tests hid Cypher problems
