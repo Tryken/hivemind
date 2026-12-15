@@ -12,6 +12,9 @@ describe('ciState', () => {
     expect(ciState([run('CI', 'completed', 'failure')])).toBe('failure');
     expect(ciState([run('CI', 'completed', 'success'), run('Update screenshots', 'completed', 'success')])).toBe('success');
   });
+  it('treats a completed run without conclusion as success', () => {
+    expect(ciState([run('CI', 'completed', null)])).toBe('success');
+  });
   it('only the newest run per workflow counts', () => {
     expect(ciState([run('CI', 'completed', 'success'), run('CI', 'completed', 'failure')])).toBe('success');
   });
@@ -80,6 +83,77 @@ describe('TicketCiService cache', () => {
     expect(await s.forTicket('HIVE-1')).toMatchObject({ linked: false, state: 'none', error: null });
     expect(await s.forTicket('HIVE-1')).toMatchObject({ linked: true, state: 'none', error: null });
     expect(status).not.toHaveBeenCalled();
+  });
+
+  it('rejects unknown tickets and malformed keys', async () => {
+    const s = new TicketCiService(fakeDb([[]]), {} as unknown as GithubCiService);
+    await expect(s.forTicket('nonsense')).rejects.toThrow('gibt es nicht');
+    await expect(s.forTicket('HIVE-x')).rejects.toThrow('gibt es nicht');
+    await expect(s.forTicket('HIVE-9')).rejects.toThrow('gibt es nicht');
+  });
+
+  it('refuses to start without link or branch', async () => {
+    const s = new TicketCiService(fakeDb([[{ ...row, linked: null }], [{ ...row, branch: null }]]), {} as unknown as GithubCiService);
+    await expect(s.start('HIVE-1', { workflow: 'CI' })).rejects.toThrow('nicht angebunden');
+    await expect(s.start('HIVE-1', { workflow: 'CI' })).rejects.toThrow('keinen Branch');
+  });
+
+  it('keeps the last result when a refresh fails and handles non-Error rejections', async () => {
+    const status = vi
+      .fn()
+      .mockResolvedValueOnce({ repo: 'o/r', branch: 'b', runs: [{ name: 'CI', status: 'in_progress', conclusion: null, at: null, url: null }] })
+      .mockRejectedValueOnce('boom');
+    const s = make(status);
+    await s.forTicket('HIVE-1');
+    vi.advanceTimersByTime(CI_TTL_ACTIVE_MS + 1);
+    const failed = await s.forTicket('HIVE-1');
+    expect(failed.error).toBe('GitHub nicht erreichbar');
+    expect(failed.runs).toHaveLength(1);
+    await s.forTicket('HIVE-1');
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  describe('forProject', () => {
+    const project = { id: 'p1', key: 'HIVE', githubRepo: 'o/r', githubAccountId: 'a1' };
+    const okStatus = () => vi.fn().mockResolvedValue({ repo: 'o/r', branch: 'b', runs: [{ name: 'CI', status: 'completed', conclusion: 'success', at: null, url: null }] });
+
+    it('throws for unknown projects', async () => {
+      const s = new TicketCiService(fakeDb([[]]), {} as unknown as GithubCiService);
+      await expect(s.forProject('nope')).rejects.toThrow('gibt es nicht');
+    });
+
+    it('returns linked:false without GitHub', async () => {
+      const s = new TicketCiService(fakeDb([[{ ...project, githubRepo: null }]]), {} as unknown as GithubCiService);
+      expect(await s.forProject('hive')).toEqual({ linked: false, tickets: {} });
+    });
+
+    it('collects states for tickets with a branch only', async () => {
+      const status = okStatus();
+      const s = new TicketCiService(
+        fakeDb([[project], [{ number: 1, branch: 'b1' }, { number: 2, branch: null }]]),
+        { status } as unknown as GithubCiService,
+      );
+      const out = await s.forProject('HIVE');
+      expect(out.linked).toBe(true);
+      expect(Object.keys(out.tickets)).toEqual(['HIVE-1']);
+      expect(out.tickets['HIVE-1']?.state).toBe('success');
+    });
+  });
+
+  it('has no duration without an end time', async () => {
+    const status = vi.fn().mockResolvedValue({
+      repo: 'o/r',
+      branch: 'b',
+      runs: [{ name: 'CI', status: 'completed', conclusion: 'success', at: null, startedAt: '2026-01-01T09:00:00Z', url: null }],
+    });
+    expect((await make(status).forTicket('HIVE-1')).runs[0]?.durationSec).toBeNull();
+  });
+
+  it('shares one GitHub call between parallel reads', async () => {
+    const status = vi.fn().mockResolvedValue({ repo: 'o/r', branch: 'b', runs: [] });
+    const s = make(status);
+    await Promise.all([s.forTicket('HIVE-1'), s.forTicket('HIVE-1')]);
+    expect(status).toHaveBeenCalledTimes(1);
   });
 
   it('starts a workflow on the ticket branch and clears the cache', async () => {
