@@ -1,5 +1,5 @@
 {
-  "id": "2dd9bb61-4a6a-435b-8655-b842800d13ac",
+  "id": "9fc2005a-7b1a-4f6f-97d9-3ae45ac8aa39",
   "prevId": "1a8ccd28-cac3-48dc-82a9-dd8119f47c4f",
   "version": "7",
   "dialect": "postgresql",
@@ -338,13 +338,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'normal'"
         }
       },
       "indexes": {
@@ -629,6 +622,12 @@
         },
         "checked_at": {
           "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_expires_at": {
+          "name": "token_expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

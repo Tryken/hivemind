@@ -18,6 +18,7 @@ import {
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
+  Rocket,
   Server,
   Settings,
   ShieldCheck,
@@ -146,6 +147,7 @@ const workNav: NavDef[] = [
   { label: 'Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
   { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
   { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },
+  { label: 'Releases', to: '/releases', icon: ic(Rocket), isActive: (p) => p === '/releases', admin: true },
 ];
 
 function GroupHeading({

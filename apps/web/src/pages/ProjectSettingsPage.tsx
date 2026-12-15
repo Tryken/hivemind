@@ -535,6 +535,13 @@ function RebuildDocsCard({ project }: { project: string }) {
           Fertig: {s.done} Tickets{s.repo.status === 'done' ? `, ${s.repo.total} Dateien Repo-Doku` : ''} verarbeitet
         </p>
       )}
+      {s?.repo.source && (
+        <p aria-label="Stand der Repo-Doku" className={`m-0 text-[13px] ${s.repo.source === 'machine' ? 'text-warning' : 'text-ink-muted'}`}>
+          Stand: {s.repo.ref ?? 'Basis'}
+          {s.repo.commit ? ` · ${s.repo.commit.slice(0, 7)}` : ''} · Quelle {s.repo.source === 'github' ? 'GitHub' : 'Rechner'}
+          {s.repo.source === 'machine' && s.repo.fallbackReason ? ` (${s.repo.fallbackReason})` : ''}
+        </p>
+      )}
       {(s?.status === 'failed' || start.isError) && (
         <p role="alert" className="m-0 text-[13px] text-danger">
           Der Aufbau ist fehlgeschlagen. Prüfe die Neo4j-Verbindung.

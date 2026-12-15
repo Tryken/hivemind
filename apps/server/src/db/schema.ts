@@ -87,6 +87,8 @@ export const githubAccounts = pgTable('github_accounts', {
   /** unchecked | ok | failed */
   checkStatus: text('check_status').notNull().default('unchecked'),
   checkedAt: timestamp('checked_at', { withTimezone: true }),
+  /** HIVE-141: expiry from the `github-authentication-token-expiration` header at the last check; null = none */
+  tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 

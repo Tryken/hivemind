@@ -2,12 +2,15 @@ import { Module } from '@nestjs/common';
 import { GithubClient } from './github.client';
 import { GithubController, GithubProjectController, TicketCiController } from './github.controller';
 import { GithubCiService } from './github-ci.service';
+import { GithubRepoReader } from './github-repo-reader';
 import { GithubService } from './github.service';
+import { ReleasesController } from './releases.controller';
+import { ReleasesService } from './releases.service';
 import { TicketCiService } from './ticket-ci.service';
 
 @Module({
-  controllers: [GithubController, GithubProjectController, TicketCiController],
-  providers: [GithubClient, GithubService, GithubCiService, TicketCiService],
-  exports: [GithubService, GithubClient, GithubCiService, TicketCiService],
+  controllers: [GithubController, GithubProjectController, TicketCiController, ReleasesController],
+  providers: [GithubClient, GithubService, GithubCiService, TicketCiService, ReleasesService, GithubRepoReader],
+  exports: [GithubService, GithubClient, GithubCiService, TicketCiService, GithubRepoReader],
 })
 export class GithubModule {}

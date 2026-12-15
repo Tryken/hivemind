@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ImagePlus, Palette } from 'lucide-react';
-import type { DesignDraft } from '@ab/shared';
+import type { DesignDraft, DesignStand } from '@ab/shared';
 import { ApiError } from '../api/client';
 import { useDesignList, useDesignSyncNow,useDesignTokens, useDraftHtml, useUploadScreenshot } from '../api/design';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
@@ -16,8 +16,8 @@ const THUMB_SCALE = 0.2;
  * Drafts are untrusted: `sandbox="allow-scripts"` WITHOUT `allow-same-origin` gives the frame an opaque
  * origin, so it can neither read our cookies/storage nor call the API as the user.
  */
-function DraftFrame({ project, path, scale, title }: { project: string; path: string; scale?: number; title: string }) {
-  const q = useDraftHtml(project, path);
+function DraftFrame({ project, path, scale, title, gitRef }: { project: string; path: string; scale?: number; title: string; gitRef?: string | null }) {
+  const q = useDraftHtml(project, path, gitRef);
   if (q.isPending) return <Skeleton className="h-full w-full" />;
   if (q.isError) return <p className="small m-0 p-2 text-error">{message(q.error)}</p>;
   const frame = (
@@ -38,7 +38,7 @@ function DraftFrame({ project, path, scale, title }: { project: string; path: st
   return frame;
 }
 
-function Thumb({ project, draft }: { project: string; draft: DesignDraft }) {
+function Thumb({ project, draft, gitRef }: { project: string; draft: DesignDraft; gitRef?: string | null }) {
   return (
     <div
       className="relative overflow-hidden rounded-md border border-line bg-surface-sunken"
@@ -47,7 +47,7 @@ function Thumb({ project, draft }: { project: string; draft: DesignDraft }) {
       {draft.previewUrl ? (
         <img src={draft.previewUrl} alt={`Vorschau ${draft.id}`} className="h-full w-full object-cover object-top" />
       ) : (
-        <DraftFrame project={project} path={draft.path} scale={THUMB_SCALE} title={`Vorschau ${draft.id}`} />
+        <DraftFrame project={project} path={draft.path} scale={THUMB_SCALE} title={`Vorschau ${draft.id}`} gitRef={gitRef} />
       )}
     </div>
   );
@@ -121,24 +121,55 @@ function Tokens({ project }: { project: string }) {
 }
 
 /** HIVE-105: how many files the server holds, when it was last compared, or why that failed; plus a manual trigger. */
-function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: number; syncError: string | null }) {
+function ago(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return 'gerade eben';
+  if (min < 60) return `vor ${min} Min`;
+  return min < 1440 ? `vor ${Math.round(min / 60)} Std` : `vor ${Math.round(min / 1440)} Tg`;
+}
+
+/** HIVE-133: „Stand: dev · a1b2c3d · vor 3 Min · Quelle GitHub“; the machine fallback is flagged with its reason. */
+function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: number; syncError: string | null; stand: DesignStand | null; ticketRef: boolean }) {
   const sync = useDesignSyncNow(p.project);
-  const time = p.syncedAt
-    ? new Date(p.syncedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
-    : null;
   const error = sync.isError ? message(sync.error) : p.syncError;
+  const stand = p.stand;
+  const fallback = stand?.source === 'machine';
   return (
-    <div className="flex items-center gap-3 border-b border-line px-4 py-2">
-      <p className="small m-0 text-ink-muted">
-        {p.fileCount} {p.fileCount === 1 ? 'Datei' : 'Dateien'}
-        {time ? `, letzter Abgleich ${time}` : ', noch nicht abgeglichen'}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2">
+      <p className="small m-0 flex flex-wrap items-center gap-2 text-ink-muted" aria-label="Stand">
+        {stand?.ref || p.syncedAt ? (
+          <>
+            <span>
+              Stand: {stand?.ref ?? 'unbekannt'}
+              {stand?.commit ? ` · ${stand.commit.slice(0, 7)}` : ''}
+              {p.syncedAt ? ` · ${ago(p.syncedAt)}` : ''}
+            </span>
+            <span className={`rounded-sm border px-2 ${fallback ? 'border-warning text-warning' : 'border-line'}`}>
+              Quelle {fallback ? 'Rechner' : 'GitHub'}
+            </span>
+          </>
+        ) : (
+          <span>Noch nicht abgeglichen</span>
+        )}
+        <span>
+          · {p.fileCount} {p.fileCount === 1 ? 'Datei' : 'Dateien'}
+        </span>
       </p>
+      {p.ticketRef && stand?.ref && (
+        <p className="small m-0 text-ink-muted">Entwurf liegt auf dem Ticket-Branch, noch nicht in der Basis.</p>
+      )}
+      {!fallback && !p.ticketRef && !!stand?.machineDiffers && (
+        <p role="status" className="small m-0 text-warning">
+          Der Rechner hat in {stand.machineDiffers} {stand.machineDiffers === 1 ? 'Datei' : 'Dateien'} einen anderen Stand als GitHub. Angezeigt wird GitHub.
+        </p>
+      )}
+      {fallback && stand?.fallbackReason && <p className="small m-0 text-warning">{stand.fallbackReason}, der Rechner liefert den Stand.</p>}
       {error && (
         <p role="alert" className="small m-0 text-error">
           {error}
         </p>
       )}
-      <Button className="ml-auto" disabled={sync.isPending} onClick={() => sync.mutate()}>
+      <Button className="w-full sm:ml-auto sm:w-auto" disabled={sync.isPending} onClick={() => sync.mutate()}>
         {sync.isPending ? 'Gleiche ab…' : 'Jetzt abgleichen'}
       </Button>
     </div>
@@ -148,7 +179,8 @@ function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: nu
 export function DesignPage() {
   const { projectKey = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const list = useDesignList(projectKey);
+  const gitRef = params.get('ref');
+  const list = useDesignList(projectKey, gitRef);
 
   if (list.isPending)
     return (
@@ -158,9 +190,16 @@ export function DesignPage() {
       </div>
     );
   if (list.isError) return <ErrorState message={message(list.error)} onRetry={() => void list.refetch()} />;
-  const { drafts, syncedAt, fileCount, syncError } = list.data;
+  const { drafts, syncedAt, fileCount, syncError, stand } = list.data;
   const status = (
-    <SyncStatus project={projectKey} syncedAt={syncedAt} fileCount={fileCount ?? 0} syncError={syncError ?? null} />
+    <SyncStatus
+      project={projectKey}
+      syncedAt={syncedAt}
+      fileCount={fileCount ?? 0}
+      syncError={syncError ?? null}
+      stand={stand ?? null}
+      ticketRef={!!gitRef}
+    />
   );
   if (drafts.length === 0)
     return (
@@ -169,7 +208,7 @@ export function DesignPage() {
         <EmptyState
           icon={<Palette size={18} />}
           title="Noch keine Entwürfe"
-          description="Sobald die Hivemind-App den Ordner design/ deines Repos abgeglichen hat, erscheinen die Entwürfe hier."
+          description="Sobald der Ordner design/ deines Repos von GitHub (oder vom Rechner) abgeglichen ist, erscheinen die Entwürfe hier."
         />
       </div>
     );
@@ -185,12 +224,12 @@ export function DesignPage() {
             key={d.path}
             type="button"
             aria-current={d.id === selected.id}
-            onClick={() => setParams({ d: d.id })}
+            onClick={() => setParams(gitRef ? { d: d.id, ref: gitRef } : { d: d.id })}
             className={`flex flex-col gap-2 rounded-lg border bg-surface p-2 text-left transition duration-fast hover:bg-surface-hover ${
               d.id === selected.id ? 'border-accent' : 'border-line'
             }`}
           >
-            <Thumb project={projectKey} draft={d} />
+            <Thumb project={projectKey} draft={d} gitRef={gitRef} />
             <span className="flex items-baseline gap-2">
               <span className="mono text-ink-muted">{d.id}</span>
               <span className="text-ink">{d.name}</span>
@@ -203,7 +242,7 @@ export function DesignPage() {
           <span className="mono text-ink-muted">{selected.id}</span> {selected.name}
         </h2>
         <div className="h-[560px] overflow-hidden rounded-lg border border-line">
-          <DraftFrame project={projectKey} path={selected.path} title={`Entwurf ${selected.id}`} />
+          <DraftFrame project={projectKey} path={selected.path} title={`Entwurf ${selected.id}`} gitRef={gitRef} />
         </div>
         <Screenshots project={projectKey} draft={selected} />
         <details>
