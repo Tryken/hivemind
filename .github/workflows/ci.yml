@@ -75,5 +75,26 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: ghcr.io/tryken/hivemind:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # HIVE-107: building is not enough. Start the stack on a data volume that is owned by root (older installs)
+      # and check that the server gets healthy, runs as node and can write its data folder.
+      - name: Start-Test mit docker compose
+        env:
+          HIVEMIND_VERSION: ci
+        run: |
+          export APP_SECRET=$(openssl rand -hex 32) POSTGRES_PASSWORD=$(openssl rand -hex 16) NEO4J_PASSWORD=$(openssl rand -hex 16)
+          docker volume create hm_attachments
+          docker run --rm -v hm_attachments:/app/data --entrypoint sh ghcr.io/tryken/hivemind:ci \
+            -c 'mkdir -p /app/data/attachments && chown -R root:root /app/data'
+          docker compose -p hm up -d --wait --wait-timeout 180 || { docker compose -p hm logs --tail 100; exit 1; }
+          curl -fsS http://localhost:3000/api/health
+          echo
+          test "$(docker compose -p hm exec -T server stat -c %U /proc/1)" = node
+          docker compose -p hm exec -T -u node server sh -c "tr '\0' '\n' </proc/1/environ | grep -x HOME=/home/node"
+          docker compose -p hm exec -T -u node server sh -c 'touch /app/data/attachments/probe && rm /app/data/attachments/probe'
+          docker compose -p hm logs server > server.log
+          if grep -E 'Datenordner nicht beschreibbar|Warnung: ' server.log; then exit 1; fi
+          echo "Start-Test ok"
