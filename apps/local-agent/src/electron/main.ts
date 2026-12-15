@@ -20,7 +20,8 @@ import { readFile } from 'node:fs/promises';
 import { FILTER_SCRIPT } from '@ab/shared/runner';
 import { statusLabel, type ConnectionState } from '../status';
 import { checkPrerequisites, trayTooltip, unmetCount } from '../prerequisites';
-import type { PrerequisiteResult } from '@ab/shared';
+import type { CleanupResult, MachineCleanupResponse, MachineHealth, PrerequisiteResult } from '@ab/shared';
+import { measureHealth } from '../health';
 import {
   decideUpdate,
   forceUpdate,
@@ -127,6 +128,7 @@ function setState(next: ConnectionState) {
   if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
   if (next === 'online' && !wasOnline) {
     setTimeout(() => void syncAllDesigns(), 500);
+    setTimeout(reportHealth, 2_000);
     reconcileRuns();
   }
   refreshTray();
@@ -305,6 +307,7 @@ function startTunnel() {
         rememberBase(p.repoPath, p.baseBranch);
         return syncDesignNow(p.repoPath, p.force === true);
       },
+      'machine.cleanup': () => cleanupNow(),
       'run.start': (params) => {
         rememberRepo(params);
         return runner.start(params);
@@ -342,6 +345,60 @@ function rememberRepo(params: unknown) {
 }
 
 let knownRepos: string[] = [];
+
+/** HIVE-129: result of the last tidy-up survives restarts (paths and counts only). */
+const cleanupFile = () => join(app.getPath('userData'), 'last-cleanup.json');
+let lastCleanup: CleanupResult | null | undefined;
+function getLastCleanup(): CleanupResult | null {
+  if (lastCleanup !== undefined) return lastCleanup;
+  try {
+    lastCleanup = JSON.parse(readFileSync(cleanupFile(), 'utf8')) as CleanupResult;
+  } catch {
+    lastCleanup = null;
+  }
+  return lastCleanup;
+}
+function setLastCleanup(r: CleanupResult) {
+  lastCleanup = r;
+  try {
+    writeFileSync(cleanupFile(), JSON.stringify(r));
+  } catch (e) {
+    console.warn('Aufräum-Ergebnis nicht gespeichert:', e);
+  }
+}
+
+const collectHealth = async (): Promise<MachineHealth> =>
+  measureHealth(knownRepos, getLastCleanup(), await runPrereqCheck());
+
+/** Pushes the current health to the server (connect, every 15 min, after a tidy-up). Failures are ignored. */
+function reportHealth() {
+  if (state !== 'online' || !tunnel) return;
+  void collectHealth()
+    .then((h) => tunnel?.request('machine.health.report', h))
+    .catch(() => undefined);
+}
+setInterval(reportHealth, 15 * 60_000).unref();
+
+let cleaning = false;
+/** HIVE-129: "Jetzt aufräumen". Never while an agent runs; errors end up in the result and the log. */
+async function cleanupNow(): Promise<MachineCleanupResponse> {
+  const activeTickets = [...runner.activeTickets];
+  if (activeTickets.length > 0 || cleaning) return { result: 'busy', activeTickets };
+  cleaning = true;
+  try {
+    const result = await runHousekeeping(
+      Object.fromEntries(Object.entries(knownBases).filter(([r]) => knownRepos.includes(r))),
+      new Set(),
+      { log: (m) => console.warn(m) },
+      'manual',
+    );
+    setLastCleanup(result);
+    return { result: 'done', health: await collectHealth() };
+  } finally {
+    cleaning = false;
+  }
+}
+
 let unmetPrereqs = 0;
 let prereqRun: Promise<PrerequisiteResult[]> | null = null;
 
@@ -588,6 +645,11 @@ void app.whenReady().then(() => {
     Object.fromEntries(Object.entries(knownBases).filter(([r]) => knownRepos.includes(r))),
     new Set(runner.activeTickets),
     { log: (m) => console.warn(m) },
-  ).catch(() => undefined);
+  )
+    .then((r) => {
+      setLastCleanup(r);
+      reportHealth();
+    })
+    .catch(() => undefined);
   if (state === 'unconfigured' && !process.argv.includes('--hidden')) openSettings();
 });

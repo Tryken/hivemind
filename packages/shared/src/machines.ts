@@ -23,6 +23,46 @@ export const UpdateMachineInputSchema = z
   .refine((v) => v.name !== undefined || v.claudeTokenEnabled !== undefined, 'Keine Änderung angegeben');
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInputSchema>;
 
+/** HIVE-129: warning threshold for free disk space */
+export const LOW_DISK_BYTES = 10 * 1024 ** 3;
+
+/** HIVE-129: result of the last tidy-up (app start or button) */
+export const CleanupResultSchema = z.object({
+  at: z.string(),
+  trigger: z.enum(['start', 'manual']),
+  removed: z.object({ worktrees: z.number().int(), caches: z.number().int(), trash: z.number().int() }),
+  skipped: z.array(z.object({ what: z.string(), reason: z.string() })),
+  errors: z.array(z.string()),
+});
+export type CleanupResult = z.infer<typeof CleanupResultSchema>;
+
+export const HealthCheckSchema = z.object({
+  id: z.enum(['git', 'node', 'pnpm', 'codegraph', 'claude']),
+  label: z.string(),
+  status: z.enum(['ok', 'bad', 'unknown']),
+  text: z.string(),
+});
+
+/** HIVE-129: what the app measures and reports over the tunnel (never follows junctions) */
+export const MachineHealthSchema = z.object({
+  measuredAt: z.string(),
+  worktrees: z.object({ count: z.number().int(), bytes: z.number() }),
+  caches: z.object({ generations: z.number().int(), bytes: z.number(), newestComplete: z.boolean().nullable() }),
+  trash: z.object({ folders: z.number().int(), bytes: z.number() }),
+  disk: z.object({ drive: z.string(), freeBytes: z.number(), totalBytes: z.number() }),
+  lastCleanup: CleanupResultSchema.nullable(),
+  checks: z.array(HealthCheckSchema),
+});
+export type MachineHealth = z.infer<typeof MachineHealthSchema>;
+
+/** `busy`: an agent runs on the machine, nothing was touched */
+export const MachineCleanupResponseSchema = z.object({
+  result: z.enum(['done', 'busy']),
+  activeTickets: z.array(z.string()).optional(),
+  health: MachineHealthSchema.optional(),
+});
+export type MachineCleanupResponse = z.infer<typeof MachineCleanupResponseSchema>;
+
 export const MachineSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -32,6 +72,8 @@ export const MachineSchema = z.object({
   revokedAt: z.string().nullable(),
   /** HIVE-36: machine may receive the server's Claude token over the tunnel */
   claudeTokenEnabled: z.boolean().default(false),
+  /** HIVE-129: last reported health, also while offline */
+  health: MachineHealthSchema.nullable().default(null),
   createdAt: z.string(),
 });
 export type Machine = z.infer<typeof MachineSchema>;
@@ -41,7 +83,7 @@ export type MachineEvent =
   | { name: 'machine.deleted'; data: { id: string } };
 
 /** RPC methods the server may call on a machine. Grows with M4 (agent runs). */
-export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update', 'claude.token']);
+export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update', 'claude.token', 'machine.cleanup']);
 
 /**
  * HIVE-36: server → machine push of the Claude token (`token: null` = discard). Sent only over the tunnel.
