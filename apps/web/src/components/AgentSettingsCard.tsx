@@ -27,7 +27,11 @@ function AgentSettingsForm({ projectKey, initial }: { projectKey: string; initia
   const save = async () => {
     setBusy(true);
     setError(undefined);
-    const body: UpdateAgentSettings = { roles: draft.roles };
+    // HIVE-143: the orchestrator has no trigger column, never send one
+    const roles: UpdateAgentSettings['roles'] = { ...draft.roles };
+    const { triggerColumn: _omit, ...orchestrator } = draft.roles.orchestrator;
+    roles.orchestrator = orchestrator;
+    const body: UpdateAgentSettings = { roles };
     try {
       const saved = await boardApi.updateAgentSettings(projectKey, body);
       qc.setQueryData(['agent-settings', projectKey], saved);
