@@ -427,7 +427,8 @@ test.describe('Releases (HIVE-128)', () => {
       test('Fehler', async ({ page }) => {
         await mockApi(page, { signedIn: true, admin: true, state: 'fehler' });
         await page.goto('/releases');
-        await expect(page.getByRole('alert')).toBeVisible();
+        // Der App-QueryClient wiederholt fehlgeschlagene Abfragen, wie beim Board-Fehlertest oben
+        await expect(page.getByRole('alert')).toBeVisible({ timeout: 30_000 });
         await shot(page, `releases-fehler-${s.name}`);
       });
 
