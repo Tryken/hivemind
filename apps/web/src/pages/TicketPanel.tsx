@@ -35,6 +35,7 @@ import { PermissionCard, isPermissionComment } from '../components/PermissionCar
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { WaitReasonSection } from '../components/WaitReason';
+import { BuildsSection } from '../components/Ci';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -763,6 +764,8 @@ export function TicketPanel({
               </section>
             </>
           )}
+
+          {tab === 'run' && <BuildsSection ticketKey={t.key} projectKey={board.project.key} />}
 
           {tab === 'files' && (
             <>

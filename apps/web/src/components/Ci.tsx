@@ -1,0 +1,142 @@
+import { Link } from 'react-router-dom';
+import { Check, Loader2, Minus, X } from 'lucide-react';
+import type { TicketCiRun, TicketCiState } from '@ab/shared';
+import { useProjectCi, useRunCi, useTicketCi } from '../api/ci';
+import { Button, ErrorState, Skeleton } from '../ui/components';
+import { toast } from '../ui/toast';
+
+const STATE: Record<TicketCiState, { label: string; tone: string; Icon: typeof Check }> = {
+  running: { label: 'CI läuft', tone: 'text-run bg-run-soft', Icon: Loader2 },
+  success: { label: 'CI grün', tone: 'text-done bg-done-soft', Icon: Check },
+  failure: { label: 'CI rot', tone: 'text-error bg-error-soft', Icon: X },
+  none: { label: 'Keine CI', tone: 'text-ink-faint bg-surface-sunken', Icon: Minus },
+};
+
+const time = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
+
+const duration = (sec: number | null) => (sec == null ? null : sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`);
+
+/** Form + colour, never colour alone (circle spinner, tick, cross, dash). */
+export function CiIcon({ state, checkedAt }: { state: TicketCiState; checkedAt?: string | null }) {
+  const { label, tone, Icon } = STATE[state];
+  const at = time(checkedAt ?? null);
+  const text = at ? `${label}, Stand ${at}` : label;
+  return (
+    <span role="img" aria-label={text} title={text} className={`inline-flex h-5 w-5 flex-none items-center justify-center rounded-pill ${tone}`}>
+      <Icon size={14} aria-hidden className={state === 'running' ? 'animate-spin motion-reduce:animate-none' : ''} />
+    </span>
+  );
+}
+
+/** Card icon: nothing without GitHub link or branch lookup result. */
+export function CardCi({ projectKey, ticketKey }: { projectKey: string; ticketKey: string }) {
+  const q = useProjectCi(projectKey);
+  const item = q.data?.linked ? q.data.tickets?.[ticketKey] : undefined;
+  if (!item) return null;
+  return <CiIcon state={item.state} checkedAt={item.checkedAt} />;
+}
+
+function RunRow({ run }: { run: TicketCiRun }) {
+  const state: TicketCiState = run.status !== 'completed' ? 'running' : run.conclusion === 'success' ? 'success' : run.conclusion === 'failure' ? 'failure' : 'none';
+  const bad = state === 'failure';
+  const parts = [state === 'running' ? 'läuft' : (run.conclusion ?? ''), duration(run.durationSec), time(run.at)].filter(Boolean);
+  return (
+    <li className={`flex min-w-0 items-start gap-3 rounded-lg border bg-surface px-4 py-3 ${bad ? 'border-error' : 'border-line'}`}>
+      <CiIcon state={state} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <b className="break-words text-[13px]">{run.name}</b>
+        <small className="break-words text-[12px] text-ink-muted">{parts.join(' · ')}</small>
+        {run.failedStep && <small className="break-words text-[12px] font-semibold text-error">Fehlgeschlagen: {run.failedStep}</small>}
+        {run.url && (
+          <a href={run.url} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center text-[12px] text-accent-text no-underline">
+            Auf GitHub ansehen
+          </a>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** HIVE-132: section "Builds" of the ticket detail. */
+export function BuildsSection({ ticketKey, projectKey }: { ticketKey: string; projectKey: string }) {
+  const q = useTicketCi(ticketKey);
+  const run = useRunCi(ticketKey, projectKey);
+  const start = (workflow: 'CI' | 'Update screenshots', done: string) =>
+    run.mutate({ workflow }, { onSuccess: () => toast.success(done), onError: (e) => toast.error((e as Error).message) });
+
+  let body;
+  if (q.isPending)
+    body = (
+      <div role="status" aria-label="Builds laden" className="flex flex-col gap-2">
+        <Skeleton className="h-16 w-full motion-reduce:animate-none" />
+        <Skeleton className="h-16 w-full motion-reduce:animate-none" />
+      </div>
+    );
+  else if (q.isError) body = <ErrorState message="Builds nicht verfügbar" onRetry={() => void q.refetch()} />;
+  else if (!q.data.linked)
+    body = (
+      <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-line px-4 py-3 text-[13px] text-ink-muted">
+        <b className="text-[14px] text-ink">GitHub nicht verbunden</b>
+        <span>Verbinde das Projekt mit einem Repository, dann siehst du hier die Builds.</span>
+        <Link to={`/p/${projectKey}/settings/github`} className="text-accent-text">
+          Zu den Einstellungen
+        </Link>
+      </div>
+    );
+  else {
+    const d = q.data;
+    body = (
+      <>
+        {d.error && (
+          <div role="alert" className="flex flex-col gap-1 rounded-lg border border-error bg-error-soft px-4 py-3 text-[13px]">
+            <b className="text-error">GitHub nicht erreichbar</b>
+            <span className="break-words text-ink-muted">
+              {d.error}
+              {d.checkedAt ? `. Stand vom ${time(d.checkedAt)}` : ''}
+            </span>
+            <Button className="min-h-[44px] self-start" onClick={() => void q.refetch()}>
+              Erneut versuchen
+            </Button>
+          </div>
+        )}
+        {d.runs.length === 0 && !d.error ? (
+          <div className="flex flex-col gap-1 rounded-lg border border-dashed border-line px-4 py-3 text-[13px] text-ink-muted">
+            <b className="text-[14px] text-ink">Noch keine Läufe</b>
+            <span>{d.branch ? `Auf ${d.branch} ist noch keine CI gelaufen.` : 'Das Ticket hat noch keinen Branch.'}</span>
+          </div>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {d.runs.map((r, i) => (
+              <RunRow key={`${r.name}-${r.at}-${i}`} run={r} />
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
+
+  const enabled = !!q.data?.linked && !!q.data.branch;
+  return (
+    <section aria-label="Builds" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="heading m-0">Builds</h2>
+        {q.data?.state === 'running' && (
+          <span role="status" className="inline-flex items-center gap-1 text-[12px] text-ink-muted">
+            <i aria-hidden className="h-2 w-2 animate-pulse rounded-pill bg-run motion-reduce:animate-none" />
+            Aktualisiert alle 30 s
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" className="min-h-[44px]" disabled={!enabled || run.isPending} onClick={() => start('CI', 'CI gestartet')}>
+          CI starten
+        </Button>
+        <Button className="min-h-[44px]" disabled={!enabled || run.isPending} onClick={() => start('Update screenshots', 'Screenshots werden neu erzeugt')}>
+          Screenshots neu erzeugen
+        </Button>
+      </div>
+      {body}
+    </section>
+  );
+}

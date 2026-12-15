@@ -180,8 +180,15 @@
     {
       "idx": 25,
       "version": "7",
-      "when": 1797362862419,
-      "tag": "0025_ticket_acceptance",
+      "when": 1797364401728,
+      "tag": "0025_github_token_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797368710860,
+      "tag": "0026_ticket_acceptance",
       "breakpoints": true
     }
   ]
