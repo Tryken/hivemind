@@ -320,6 +320,18 @@ describe('runAgentInstall (HIVE-82)', () => {
     expect(s.run).toHaveBeenCalledWith('pnpm add zod', [], expect.objectContaining({ cwd: s.dir, shell: true }));
   });
 
+  it('leaves the shared cache untouched on pnpm add', async () => {
+    const s = setup();
+    const cacheFile = join(s.root, '_deps', 'k', 'node_modules', 'x', 'package.json');
+    s.m.files.set(cacheFile, '{}');
+    s.m.files.set(join(s.dir, 'node_modules', '.hm-linked'), 'k');
+    s.m.dirs.add(join(s.dir, 'node_modules'));
+    const before = [...s.m.files.keys()].filter((f) => f.includes('_deps')).sort();
+    await runAgentInstall(ao(s, 'pnpm add zod'));
+    expect([...s.m.files.keys()].filter((f) => f.includes('_deps')).sort()).toEqual(before);
+    expect(s.m.files.get(cacheFile)).toBe('{}');
+  });
+
   it('serializes two installs', async () => {
     const s = setup();
     let active = 0;
@@ -340,6 +352,10 @@ describe('runAgentInstall (HIVE-82)', () => {
     expect(await runAgentInstall(ao(s, 'pnpm add x'))).toEqual({ code: 1, text: expect.stringContaining('boom') });
     s.run.mockRejectedValueOnce(new ExecTimeout('t'));
     expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/Zeitlimit/);
+    s.run.mockRejectedValueOnce(new ExecTimeout('t', ['a', 'resolved 68']));
+    const t = (await runAgentInstall(ao(s, 'pnpm add x'))).text;
+    expect(t).toMatch(/resolved 68/);
+    expect(t).toMatch(/Netz.*Laufwerk.*Cache wurde nicht verändert/s);
     s.run.mockRejectedValueOnce('kaputt');
     expect((await runAgentInstall(ao(s, 'pnpm add x'))).text).toMatch(/kaputt/);
   });

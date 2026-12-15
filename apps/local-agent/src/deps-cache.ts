@@ -383,7 +383,8 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
       await run(o.command, [], {
         cwd: o.dir,
         shell: true,
-        env: { ...process.env, CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
+        // same import method as the setup install: explicit hardlinks instead of pnpm's probing
+        env: { ...process.env, CI: 'true', ELECTRON_SKIP_BINARY_DOWNLOAD: '1', npm_config_package_import_method: 'hardlink' },
         signal: o.signal,
         timeoutMs: o.timeoutMs ?? INSTALL_TIMEOUT_MS,
         onStall: (line) => note(`pnpm hängt bei: ${line}`),
@@ -391,7 +392,17 @@ export async function runAgentInstall(o: AgentInstallOptions): Promise<{ code: n
       return { code: 0, text: `✓ ${o.command} ok` };
     }, note);
   } catch (e) {
-    if (e instanceof ExecTimeout) return { code: 1, text: `✗ ${o.command}: Zeitlimit erreicht` };
+    if (e instanceof ExecTimeout) {
+      const last = e.tail.length ? ` Letzte Ausgabe: ${e.tail.slice(-3).join(' | ')}.` : '';
+      return {
+        code: 1,
+        text:
+          `✗ ${o.command}: Zeitlimit erreicht.${last} Mögliche Ursachen: Netz oder Registry nicht erreichbar, ` +
+          'pnpm-Store auf einem anderen Laufwerk als der Arbeitsordner (Kopieren statt Hardlinks, langsam), ' +
+          'Virenscanner oder voller Speicher. Der gemeinsame Cache wurde nicht verändert; ein erneuter Versuch ' +
+          'mit demselben Befehl hilft ohne Behebung nicht.',
+      };
+    }
     return { code: 1, text: `✗ ${o.command} fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
