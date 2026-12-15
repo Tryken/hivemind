@@ -211,22 +211,44 @@ export function BeforeAfter({ list, ticketKey, showFeedback }: { list: Attachmen
   );
 }
 
-function Gallery({ list, ticketKey, showFeedback }: { list: Attachment[]; ticketKey: string; showFeedback: boolean }) {
+export function Gallery({ list, ticketKey, showFeedback }: { list: Attachment[]; ticketKey: string; showFeedback: boolean }) {
   const images = list.filter(isImage);
   const [sel, setSel] = useState(0);
   const [open, setOpen] = useState(false);
   const current = images[Math.min(sel, images.length - 1)];
-  if (!current) return null;
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!current)
+    return (
+      <section className="flex flex-col gap-2" aria-label="Bildergalerie">
+        <p className="small m-0 text-ink-muted">Noch keine Bilder.</p>
+      </section>
+    );
   return (
     <section className="flex flex-col gap-2" aria-label="Bildergalerie">
-      <button
-        type="button"
-        aria-label={`${current.fileName} vergrößern`}
-        onClick={() => setOpen(true)}
-        className="cursor-zoom-in border-0 bg-transparent p-0"
-      >
-        <img src={attachmentUrl(current)} alt={current.fileName} className="max-h-72 w-full rounded-md border border-line object-contain" />
-      </button>
+      {failed === current.id ? (
+        <p role="alert" className="small m-0 text-error">
+          Bild konnte nicht geladen werden: {current.fileName}
+        </p>
+      ) : (
+        <>
+          {loaded !== current.id && <Skeleton className="h-72 w-full" />}
+          <button
+            type="button"
+            aria-label={`${current.fileName} vergrößern`}
+            onClick={() => setOpen(true)}
+            className={`cursor-zoom-in border-0 bg-transparent p-0 ${loaded === current.id ? '' : 'sr-only'}`}
+          >
+            <img
+              src={attachmentUrl(current)}
+              alt={current.fileName}
+              onLoad={() => setLoaded(current.id)}
+              onError={() => setFailed(current.id)}
+              className="max-h-72 w-full rounded-md border border-line object-contain"
+            />
+          </button>
+        </>
+      )}
       <div className="flex flex-wrap gap-2">
         {images.map((a, i) => (
           <button
@@ -481,6 +503,12 @@ export function TicketPanel({
                     onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
                   />
                 ),
+              )}
+              {answer.isPending && <Skeleton className="h-4 w-1/2" />}
+              {answer.isError && (
+                <p role="alert" className="small m-0 text-error">
+                  Antwort nicht gesendet: {(answer.error as Error | null)?.message ?? 'Unbekannter Fehler'}
+                </p>
               )}
             </section>
           )}
@@ -746,6 +774,11 @@ export function TicketPanel({
               >
                 Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.length})
               </Button>
+            )}
+            {older.isError && (
+              <p role="alert" className="small m-0 text-error">
+                Ältere Kommentare konnten nicht geladen werden.
+              </p>
             )}
             {older.isPending && (
               <div className="flex flex-col gap-2">

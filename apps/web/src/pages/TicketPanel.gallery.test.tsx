@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import type { Attachment } from '@ab/shared';
 import { mockApi, renderAt } from '../test-utils';
-import { BeforeAfter, Lightbox } from './TicketPanel';
+import { BeforeAfter, Gallery, Lightbox } from './TicketPanel';
 
 const att = (id: string, fileName: string): Attachment => ({
   id,
@@ -24,6 +24,25 @@ describe('Lightbox', () => {
     expect(onIndex).toHaveBeenCalledWith(1);
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('Gallery', () => {
+  it('shows an empty state without images', () => {
+    mockApi({});
+    renderAt(<Gallery list={[]} ticketKey="CBS-1" showFeedback />, '/', '/');
+    expect(screen.getByText('Noch keine Bilder.')).toBeTruthy();
+  });
+
+  it('shows a skeleton until loaded and an error when the image fails', () => {
+    mockApi({});
+    const { container } = renderAt(<Gallery list={list} ticketKey="CBS-1" showFeedback />, '/', '/');
+    expect(container.querySelector('.h-72')).toBeTruthy();
+    const img = screen.getAllByRole('img', { name: 'vorher.png' })[0]!;
+    fireEvent.load(img);
+    expect(container.querySelector('.h-72.w-full:not(img)')).toBeNull();
+    fireEvent.error(img);
+    expect(screen.getByRole('alert').textContent).toContain('vorher.png');
   });
 });
 
