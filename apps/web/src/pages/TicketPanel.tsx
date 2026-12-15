@@ -470,7 +470,7 @@ export function TicketPanel({
           onRetry={() => void detail.refetch()}
         />
       ) : (
-        <div className="flex flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4">
           <Input
             key={t.title}
             defaultValue={t.title}
@@ -484,7 +484,7 @@ export function TicketPanel({
             <section
               role="region"
               aria-labelledby="open-question-title"
-              className="sticky top-0 z-10 flex max-h-[60vh] flex-col gap-2 overflow-y-auto rounded-md border border-wait bg-surface-raised p-3"
+              className="sticky top-0 z-10 flex max-h-[60vh] shrink-0 flex-col gap-2 overflow-y-auto rounded-md border border-wait bg-surface-raised p-3"
             >
               <h2 id="open-question-title" className="heading m-0">
                 Offene Rückfrage
