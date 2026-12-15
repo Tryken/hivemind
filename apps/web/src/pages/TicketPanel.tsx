@@ -25,6 +25,8 @@ import {
 } from '../api/board';
 import { hasOlderComments, nextColumn } from '../board/logic';
 import { MoveMenuButton } from '../components/MoveMenu';
+import { useArchiveFlow } from '../components/ArchiveFlow';
+import { Archive } from 'lucide-react';
 import { AgentRuns } from '../components/AgentRuns';
 import { TokenMeter } from '../components/TokenMeter';
 import { UsagePreview } from '../components/UsagePreview';
@@ -372,6 +374,7 @@ export function TicketPanel({
   const answer = useAnswer(ticketKey);
   const older = useLoadOlderComments(ticketKey);
   const remove = useDeleteTicket(board.project.key);
+  const archiveFlow = useArchiveFlow(board.project.key);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [comment, setComment] = useState('');
@@ -443,6 +446,12 @@ export function TicketPanel({
         )}
         {t && <MoveMenuButton columns={board.columns} columnId={currentColumnId ?? t.columnId} onMove={moveTo} />}
         <span className="flex-1" />
+        {t && !t.archivedAt && (
+          <Button size="sm" className="max-md:!h-11 max-md:!px-4" loading={archiveFlow.pending} onClick={() => archiveFlow.archive(t)}>
+            <Archive size={14} aria-hidden /> Archivieren
+          </Button>
+        )}
+        {archiveFlow.dialog}
         {t && (
           <IconButton
             label="Ticket löschen"

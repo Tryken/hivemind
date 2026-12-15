@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit, ConflictException } from '@nestjs/common';
-import { and, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import {
+  ARCHIVE_RUN_ACTIVE_MESSAGE,
   DEFAULT_ARCHIVE_AFTER_DAYS,
   ArchiveAfterDaysSchema,
   type GlobalSettings,
@@ -8,7 +9,7 @@ import {
   type UpdateGlobalSettingsInput,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { appSettings, boardColumns, projects, tickets } from '../db/schema';
+import { agentRuns, appSettings, boardColumns, projects, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { BoardService, toTicket } from './board.service';
 
@@ -127,20 +128,62 @@ export class ArchiveService implements OnModuleInit, OnModuleDestroy {
     return dto!;
   }
 
+  // ---------- manual archive (HIVE-152) ----------
+  /**
+   * Archives one ticket by hand. The column stays on the ticket, so "Wiederherstellen" puts it back there.
+   * An active run blocks it (409 ARCHIVE_RUN_ACTIVE_MESSAGE) unless `stopRuns` is set; then the runs are stopped
+   * in the same step. The conditional UPDATE keeps a double click from archiving twice.
+   */
+  async archive(key: string, stopRuns = false): Promise<Ticket> {
+    const { ticket, project } = await this.board.ticketByKey(key);
+    if (ticket.archivedAt) throw new ConflictException('Das Ticket ist schon archiviert');
+    const active = await this.db
+      .select({ id: agentRuns.id, machineId: agentRuns.machineId, status: agentRuns.status })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.ticketId, ticket.id), inArray(agentRuns.status, ['queued', 'running', 'waiting'])));
+    if (active.length && !stopRuns) throw new ConflictException(ARCHIVE_RUN_ACTIVE_MESSAGE);
+    const row = await this.db.transaction(async (tx) => {
+      const [r] = await tx
+        .update(tickets)
+        .set({ archivedAt: new Date() })
+        .where(and(eq(tickets.id, ticket.id), isNull(tickets.archivedAt)))
+        .returning();
+      if (r && active.length)
+        await tx
+          .update(agentRuns)
+          .set({ status: 'stopped' })
+          .where(inArray(agentRuns.id, active.map((a) => a.id)));
+      return r;
+    });
+    if (!row) throw new ConflictException('Das Ticket ist schon archiviert');
+    const cancel = active.filter((a): a is { id: string; machineId: string; status: typeof a.status } => a.status === 'running' && !!a.machineId);
+    if (cancel.length) this.events.emit({ name: 'runs.cancel', data: { runs: cancel.map(({ id, machineId }) => ({ id, machineId })) } });
+    await this.densify(ticket.columnId);
+    return this.emit(row, project.key);
+  }
+
   // ---------- restore ----------
-  /** Back to the top of "Fertig", visible again, `doneAt` starts anew. */
-  async restore(key: string): Promise<Ticket> {
+  /**
+   * Back to the top of its column, visible again. `position` (undo of a manual archive) puts it back exactly.
+   * `doneAt` starts anew only for tickets that were done.
+   */
+  async restore(key: string, position = 0): Promise<Ticket> {
     const { ticket, project } = await this.board.ticketByKey(key);
     if (!ticket.archivedAt) throw new ConflictException('Das Ticket ist nicht archiviert');
     const now = new Date();
     const row = await this.db.transaction(async (tx) => {
+      const [{ n }] = (await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(tickets)
+        .where(and(eq(tickets.columnId, ticket.columnId), isNull(tickets.archivedAt)))) as [{ n: number }];
+      const pos = Math.max(0, Math.min(position, n));
       await tx
         .update(tickets)
         .set({ position: sql`${tickets.position} + 1` })
-        .where(and(eq(tickets.columnId, ticket.columnId), isNull(tickets.archivedAt)));
+        .where(and(eq(tickets.columnId, ticket.columnId), isNull(tickets.archivedAt), gte(tickets.position, pos)));
       const [r] = await tx
         .update(tickets)
-        .set({ archivedAt: null, doneAt: now, position: 0, updatedAt: now })
+        .set({ archivedAt: null, doneAt: ticket.doneAt ? now : null, position: pos, updatedAt: now })
         .where(and(eq(tickets.id, ticket.id), isNotNull(tickets.archivedAt)))
         .returning();
       return r;
