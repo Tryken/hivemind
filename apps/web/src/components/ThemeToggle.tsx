@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Monitor, Moon, Sun } from 'lucide-react';
 import { applyTheme, readStoredMode, type ThemeMode } from '../theme';
 
-const OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: 'dark', label: 'Dunkel' },
-  { value: 'light', label: 'Hell' },
-  { value: 'system', label: 'System' },
+const OPTIONS: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
+  { value: 'dark', label: 'Dunkel', icon: Moon },
+  { value: 'light', label: 'Hell', icon: Sun },
+  { value: 'system', label: 'System', icon: Monitor },
 ];
 
 export function ThemeToggle() {
@@ -30,9 +31,12 @@ export function ThemeToggle() {
           role="radio"
           aria-checked={mode === o.value}
           onClick={() => setMode(o.value)}
-          className="relative h-7 px-3 text-[13px] font-medium text-ink-muted transition-colors duration-fast hover:text-ink aria-checked:text-ink"
+          aria-label={o.label}
+          title={o.label}
+          className="relative inline-flex h-7 items-center justify-center px-2 text-[13px] font-medium text-ink-muted transition-colors duration-fast hover:text-ink aria-checked:text-ink sm:px-3"
         >
-          {o.label}
+          <o.icon size={14} className="sm:hidden" aria-hidden />
+          <span className="hidden sm:inline">{o.label}</span>
         </button>
       ))}
     </div>
