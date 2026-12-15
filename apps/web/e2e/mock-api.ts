@@ -37,7 +37,12 @@ const ticket = (n: number, columnId: string, title: string) => ({
   createdAt: now,
   updatedAt: now,
 });
-const tickets = [ticket(1, 'c1', 'Login prüfen'), ticket(2, 'c2', 'Board gestalten'), ticket(3, 'c3', 'Tokens ergänzen')];
+// HIVE-150: the board card shows a dependency as the "wartet auf <blocker>" line (from blockedBy), not as a wait-reason line
+const tickets = [
+  { ...ticket(1, 'c1', 'Login prüfen'), blockedBy: [{ id: 't12', key: 'HIVE-12', title: 'Vorgänger', done: false }] },
+  ticket(2, 'c2', 'Board gestalten'),
+  ticket(3, 'c3', 'Tokens ergänzen'),
+];
 
 export interface MockOptions {
   signedIn: boolean;
