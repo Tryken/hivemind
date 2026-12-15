@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-141: Token-Ablauf</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.dot.ok{background:var(--success,var(--accent))}
+.dot.bad{background:var(--error)}
+.dot.idle{background:var(--ink-muted)}
+.dot.warn{background:var(--accent);outline:2px solid var(--accent-soft)}
+.page{display:flex;flex-direction:column;min-width:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.m .head{padding:var(--space-4)}
+.m .head h1{font-size:20px}
+.body{display:flex;flex-direction:column;gap:var(--space-4);max-width:720px;min-width:0;padding:0 var(--space-8) var(--space-6)}
+.m .body{padding:0 var(--space-4) var(--space-6)}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+.card h3{margin:0;font-size:16px}
+.f{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.hint{font-size:12px;color:var(--ink-muted)}
+.mono{font-family:var(--font-mono)}
+.warnbox{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.okmsg{background:var(--surface-sunken);border-left:3px solid var(--success,var(--accent));border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.btn{height:28px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:13px;white-space:nowrap}
+.btn.o{border-color:var(--error);color:var(--error)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.acc{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1.6fr) minmax(0,.8fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.acc:first-child{border-top:0}
+.acc .n{font-weight:600;font-size:14px}
+.acc .sub{font-size:12px;color:var(--ink-muted)}
+.st{display:inline-flex;align-items:center;gap:var(--space-2);font-size:13px}
+.stc{display:flex;flex-direction:column;gap:var(--space-1)}
+.stc .exp{font-size:12px;color:var(--ink-muted);display:flex;align-items:center;gap:var(--space-2)}
+.stc .exp.w{color:var(--accent-text)}
+.stc .exp.e{color:var(--error)}
+.m .acc{grid-template-columns:1fr;gap:var(--space-2)}
+.grid3{display:flex;gap:var(--space-5);flex-wrap:wrap}
+.grid3>.board{width:360px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-141: Ablaufdatum des GitHub-Tokens</h2>
+<p><b>Karte „GitHub-Accounts“:</b> Unter dem Prüfstatus steht je Account eine zweite Zeile mit dem Ablauf, jeweils Punkt plus Text, nie nur Farbe. Nur Accounts mit gespeichertem Datum zeigen die Zeile; klassische Tokens ohne Ablauf zeigen nichts.</p>
+<p><b>Stufen:</b> (1) Mehr als 14 Tage: „läuft am 30.06.2027 ab“ in Grau, ohne Punkt. (2) 14 Tage oder weniger: Warnung mit Punkt in Akzentfarbe, „läuft am 30.06.2027 ab (noch 9 Tage)“; am letzten Tag „läuft heute ab“. (3) Abgelaufen: Fehlerzustand, roter Punkt, „seit 30.06.2027 abgelaufen“, der Prüfstatus wird „Abgelaufen“. Das Design-System hat kein eigenes Warn-Token, deshalb nutzt die Warnung Akzent (wie die Hinweise in HIVE-139); der Punkt trägt einen Ring, damit er sich vom grünen „Gültig“ unterscheidet.</p>
+<p><b>Prüfergebnis:</b> „Token prüfen“ aktualisiert das Datum; der Text „läuft am … ab“ der Meldung bleibt wie in HIVE-139. Datum im Format TT.MM.JJJJ. Fehlt der Header oder ist das Datum ungültig, bleibt das Feld leer und es erscheint nichts.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Desktop · Karte „GitHub-Accounts“ mit allen Ablaufstufen</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Rechner</div><div class="item on">Servereinstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind</div><h1>Servereinstellungen</h1></div>
+    <div class="body">
+      <div class="card">
+        <div class="f"><h3>GitHub-Accounts</h3><span class="hint">Projekte nutzen einen Account, um Dateien zu lesen und CI-Läufe zu sehen und zu starten.</span></div>
+        <div>
+          <div class="acc"><div class="f"><span class="n">Privat</span><span class="sub mono">svenc</span></div><span class="mono" style="font-size:13px">endet auf …a91f</span>
+            <div class="stc"><span class="st"><span class="dot ok"></span>Gültig</span><span class="exp">läuft am 30.06.2027 ab</span></div>
+            <span class="hint">3 Projekte</span><span class="row"><span class="btn">Token prüfen</span><span class="btn o">Entfernen</span></span></div>
+          <div class="acc"><div class="f"><span class="n">Bot</span><span class="sub mono">hivemind-bot</span></div><span class="mono" style="font-size:13px">endet auf …5e30</span>
+            <div class="stc"><span class="st"><span class="dot ok"></span>Gültig</span><span class="exp w"><span class="dot warn"></span>läuft am 24.12.2026 ab (noch 9 Tage)</span></div>
+            <span class="hint">2 Projekte</span><span class="row"><span class="btn">Token prüfen</span><span class="btn o">Entfernen</span></span></div>
+          <div class="acc"><div class="f"><span class="n">Firma</span><span class="sub mono">cozy-dev</span></div><span class="mono" style="font-size:13px">endet auf …07c2</span>
+            <div class="stc"><span class="st"><span class="dot bad"></span>Abgelaufen</span><span class="exp e"><span class="dot bad"></span>seit 30.11.2026 abgelaufen</span></div>
+            <span class="hint">1 Projekt</span><span class="row"><span class="btn">Token prüfen</span><span class="btn o">Entfernen</span></span></div>
+          <div class="acc"><div class="f"><span class="n">Alt</span><span class="sub mono">svenc-classic</span></div><span class="mono" style="font-size:13px">endet auf …11b4</span>
+            <div class="stc"><span class="st"><span class="dot ok"></span>Gültig</span></div>
+            <span class="hint">0 Projekte</span><span class="row"><span class="btn">Token prüfen</span><span class="btn o">Entfernen</span></span></div>
+        </div>
+        <div class="warnbox">Bot: Das Token läuft in 9 Tagen ab. Erzeuge rechtzeitig ein neues Token, sonst scheitern CI-Abfragen mit 401.</div>
+        <div class="err">Firma: Das Token ist abgelaufen. Ersetze es durch ein neues Token.</div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">Vierter Account „Alt“: klassisches Token ohne Ablauf, daher keine zweite Zeile.</p>
+</div>
+
+<div>
+<h2 class="ab">2 · Handy · Karte mit Warnung (Screenshot-Referenz)</h2>
+<div class="board m">
+  <div class="head"><div class="s">Hivemind</div><h1>Servereinstellungen</h1></div>
+  <div class="body">
+    <div class="card">
+      <div class="f"><h3>GitHub-Accounts</h3></div>
+      <div>
+        <div class="acc"><div class="f"><span class="n">Bot</span><span class="sub mono">hivemind-bot</span></div>
+          <div class="stc"><span class="st"><span class="dot ok"></span>Gültig</span><span class="exp w"><span class="dot warn"></span>läuft am 24.12.2026 ab (noch 9 Tage)</span></div>
+          <span class="mono" style="font-size:13px">endet auf …5e30 · 2 Projekte</span>
+          <span class="row"><span class="btn">Token prüfen</span><span class="btn o">Entfernen</span></span></div>
+        <div class="acc"><div class="f"><span class="n">Firma</span><span class="sub mono">cozy-dev</span></div>
+          <div class="stc"><span class="st"><span class="dot bad"></span>Abgelaufen</span><span class="exp e"><span class="dot bad"></span>seit 30.11.2026 abgelaufen</span></div>
+          <span class="mono" style="font-size:13px">endet auf …07c2 · 1 Projekt</span>
+          <span class="row"><span class="btn">Token prüfen</span><span class="btn o">Entfernen</span></span></div>
+      </div>
+      <div class="warnbox">Bot: Das Token läuft in 9 Tagen ab.</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Prüfergebnis-Meldungen</h2>
+<div class="grid3">
+  <div class="board"><b>Mit Ablauf</b><div class="okmsg">Token gültig: Login svenc, läuft am 30.06.2027 ab.</div></div>
+  <div class="board"><b>Ablauf in 14 Tagen oder weniger</b><div class="warnbox">Token gültig: Login hivemind-bot, läuft am 24.12.2026 ab (noch 9 Tage).</div></div>
+  <div class="board"><b>Ohne Ablauf (Header fehlt oder ungültig)</b><div class="okmsg">Token gültig: Login svenc-classic, 14 Repositories sichtbar.</div></div>
+</div>
+</div>
+
+</body>
+</html>
