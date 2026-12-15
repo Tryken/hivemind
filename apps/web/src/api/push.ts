@@ -10,7 +10,7 @@ export const pushSupported = (): boolean =>
 
 export const ASKED_KEY = 'hivemind.push.asked';
 
-const keyBytes = (b64: string): Uint8Array<ArrayBuffer> => {
+const keyBytes = (b64: string): Uint8Array => {
   const bin = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };

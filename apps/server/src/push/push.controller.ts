@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, Put, Query } from '@nestjs/common';
-import { PushEndpointSchema, PushPrefsInputSchema, PushSubscribeInputSchema, PushUnsubscribeInputSchema } from '@ab/shared';
+import { DEFAULT_PUSH_PREFS, PushEndpointSchema, PushPrefsInputSchema, PushSubscribeInputSchema, PushUnsubscribeInputSchema } from '@ab/shared';
 import { parseBody } from '../common/zod';
 import { PushService } from './push.service';
 
@@ -33,6 +33,6 @@ export class PushController {
   @Put('prefs')
   prefs(@Body() body: unknown) {
     const { endpoint, prefs } = parseBody(PushPrefsInputSchema, body);
-    return this.push.setPrefs(endpoint, prefs);
+    return this.push.setPrefs(endpoint, { ...DEFAULT_PUSH_PREFS, ...prefs });
   }
 }
