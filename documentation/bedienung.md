@@ -60,7 +60,7 @@ Läuft ein Agent auf dem Server (Orchestrator, Berater), braucht er Zugriff auf 
 1. **Token erstellen:** auf GitHub unter Settings › Developer settings › Personal access tokens › **Fine-grained tokens** ein neues Token anlegen.
 2. **Repositories begrenzen:** unter *Repository access* nur die Repositories wählen, die das Projekt braucht (*Only select repositories*).
 3. **Rechte:** *Actions*: Read and write, *Contents*: Read, *Metadata*: Read. Keine Admin-Rechte und keine weiteren Rechte vergeben.
-4. **Account anlegen:** in Hivemind einen Account mit Bezeichnung und Token speichern (nur als Admin). Das Token wird verschlüsselt abgelegt, danach siehst du nur die letzten 4 Zeichen. Mit „Token prüfen“ testest du, ob die Rechte reichen.
+4. **Account anlegen:** in Hivemind einen Account mit Bezeichnung und Token speichern (nur als Admin). Das Token wird verschlüsselt abgelegt, danach siehst du nur die letzten 4 Zeichen. Mit „Token prüfen“ testest du, ob die Rechte reichen. Läuft das Token ab, zeigt „Token prüfen“ das Datum an der Karte („läuft am 30.06.2027 ab“). Ab 14 Tagen vorher erscheint eine Warnung mit Punkt und Text, abgelaufene Token stehen als Fehler da. Token ohne Ablauf (klassische Tokens) zeigen keine Zeile.
 5. **Projekt zuordnen:** in den Projekteinstellungen Account, Repository (`owner/repo`) und Basis-Branch wählen. Das Projekt ist dann an dieses Repository gebunden.
 
 Hinweis: Bestehende Ticket-Branches werden vom lokalen Agenten nicht automatisch per Rebase oder Reset verändert. Eine Rebase-Strategie ist geplant (siehe `docs/decisions.md`).
@@ -108,6 +108,8 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - **Aufbau des Tickets:** Unter dem Titel steht eine offene Rückfrage oder Freigabe als fixierte Karte „Offene Rückfrage“, bis du antwortest. Darunter folgen die Reiter „Verlauf“, „Lauf“ und „Anhänge“. Spalte, Typ, Punkte, Priorität, Tags und Abhängigkeiten stecken in der einklappbaren Zeile „Eigenschaften“.
 - **Anhänge:** „Datei anhängen“ lädt eine Datei hoch (bis 20 MB). Bilder erscheinen als Galerie mit großer Vorschau; ein Klick öffnet die Großansicht. Dort wechselst du mit den Pfeiltasten, Esc schließt sie. Bilder mit „vorher“ und „nachher“ im Namen stehen auch im Verlauf nebeneinander unter dem letzten Agenten-Kommentar. Hat der Agent kein Formular gestellt, antwortest du neben den Bildern mit „Passt“ oder „Änderungen“ (mit Textfeld). Die Antwort landet als Kommentar im Verlauf. Bilder gehen nie an einen Agenten, außer das Ticket nennt sie per `attachment:`-Verweis.
 - **Verlauf:** Kommentare von dir und später von den Agenten, ebenfalls Markdown.
+- **Builds:** Im Reiter „Lauf“ zeigt der Abschnitt „Builds“ die letzten Läufe des Ticket-Branches auf GitHub (Workflow, Ergebnis, Dauer, Link). Bei einem roten Lauf steht der Name des fehlgeschlagenen Schritts dabei. „CI starten“ und „Screenshots neu erzeugen“ starten den Workflow „CI“ beziehungsweise „Update screenshots“ auf dem Branch. Solange ein Lauf aktiv ist, aktualisiert sich die Ansicht alle 30 Sekunden, danach nicht mehr. Der Server speichert die Antworten von GitHub zwischen, ein Seitenaufruf löst also keinen eigenen Abruf aus.
+- **CI-Symbol auf der Karte:** neben dem Schlüssel: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Der Tooltip nennt den Zeitpunkt des Abrufs. Ist das Projekt nicht mit GitHub verbunden, erscheint kein Symbol, und der Abschnitt „Builds“ verweist auf die Projekteinstellungen.
 - Esc oder das X schließt das Panel.
 
 ## Suchen und Tastenkürzel

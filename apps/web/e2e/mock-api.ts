@@ -53,6 +53,10 @@ export interface MockOptions {
   state?: 'leer' | 'fehler' | 'laden';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
+  /** HIVE-141: ISO expiry date of the mocked GitHub token; default none */
+  tokenExpiresAt?: string;
+  /** HIVE-132: CI of the ticket branches; leer = no runs, nicht-verbunden = no GitHub link */
+  ci?: 'normal' | 'leer' | 'nicht-verbunden';
 }
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
@@ -74,7 +78,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
       return json(
         opts.state === 'leer'
           ? []
-          : [{ id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: '1234', checkStatus: 'ok', checkedAt: '2026-01-01T00:00:00.000Z' }],
+          : [{ id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: '1234', checkStatus: 'ok', checkedAt: '2026-01-01T00:00:00.000Z', tokenExpiresAt: opts.tokenExpiresAt ?? null }],
       );
     if (/^\/github\/accounts\/[^/]+\/repos$/.test(path))
       return json({
@@ -88,6 +92,36 @@ export async function mockApi(page: Page, opts: MockOptions) {
         hasMore: false,
       });
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
+    // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
+    if (opts.ci) {
+      const linked = opts.ci !== 'nicht-verbunden';
+      const at = '2026-12-01T09:50:00.000Z';
+      const run = (name: string, conclusion: string | null, failedStep: string | null) => ({
+        name,
+        status: conclusion ? 'completed' : 'in_progress',
+        conclusion,
+        at,
+        url: 'https://github.com/sven/hivemind/actions/runs/1',
+        durationSec: conclusion ? 184 : null,
+        failedStep,
+      });
+      if (path === '/projects/HIVE/ci')
+        return json({
+          linked,
+          tickets: linked
+            ? { 'HIVE-1': { state: 'failure', checkedAt: at }, 'HIVE-2': { state: 'running', checkedAt: at }, 'HIVE-3': { state: 'failure', checkedAt: at } }
+            : {},
+        });
+      if (/^\/tickets\/HIVE-\d+\/ci$/.test(path))
+        return json({
+          linked,
+          branch: linked ? 'HIVE-1-login' : null,
+          state: !linked ? 'none' : opts.ci === 'leer' ? 'none' : 'failure',
+          checkedAt: at,
+          runs: !linked || opts.ci === 'leer' ? [] : [run('CI', 'failure', 'Typecheck'), run('Update screenshots', 'success', null), run('CI', null, null)],
+          error: null,
+        });
+    }
     if (path === '/projects') return json([project]);
     if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
     if (path === '/projects/HIVE/settings')

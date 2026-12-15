@@ -28,6 +28,7 @@ export interface CiRun {
   at: string | null;
   url: string | null;
   failedStep?: string;
+  startedAt?: string;
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -80,6 +81,7 @@ export class GithubCiService {
         at: typeof r.updated_at === 'string' ? r.updated_at : null,
         url: typeof r.html_url === 'string' ? r.html_url : null,
       };
+      if (typeof r.run_started_at === 'string') run.startedAt = r.run_started_at;
       if (run.conclusion === 'failure') run.failedStep = await this.failedStep(repo, token, r.id);
       runs.push(run);
     }
