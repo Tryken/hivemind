@@ -25,6 +25,7 @@ import {
 } from '../api/update';
 import { Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../ui/components';
 import { toast } from '../ui/toast';
+import { GithubAccountsCard } from './GithubAccountsCard';
 
 const CHECK_ERRORS: Record<UpdateCheckError, string> = {
   network: 'GitHub ist nicht erreichbar.',
@@ -459,6 +460,7 @@ export function ServerSettingsPage() {
         <>
           <WeeklyBudgetCard />
           <ProjectsCard />
+          <GithubAccountsCard />
           <UpdateCard />
         </>
       ) : (

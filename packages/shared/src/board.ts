@@ -59,9 +59,13 @@ export const ProjectSchema = z.object({
   reserveReviewSlot: z.boolean().optional(),
   /** HIVE-3: project override of the archive delay in days; null = global value */
   archiveAfterDays: z.number().int().min(1).nullable().optional(),
+  /** HIVE-139: GitHub assignment (account, `owner/name`, base branch); never a token */
+  githubAccountId: z.string().nullable().optional(),
+  githubRepo: z.string().nullable().optional(),
+  githubBaseBranch: z.string().nullable().optional(),
   createdAt: iso,
 });
-export type Project = z.infer<typeof ProjectSchema>;
+export type Project =z.infer<typeof ProjectSchema>;
 /** P-08: the wizard sends everything in one request; machine, repo and limits are optional. */
 export const CreateProjectInputSchema = z.object({
   name: z.string().trim().min(1, 'Gib einen Projektnamen ein').max(80, 'Der Name darf höchstens 80 Zeichen haben'),

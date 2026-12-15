@@ -21,6 +21,7 @@ import { AgentCountControl } from '../components/AgentCountControl';
 import { ModelSettingsCard } from '../components/ModelSettingsCard';
 import { AgentSettingsCard } from '../components/AgentSettingsCard';
 import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
+import { GithubSection } from './GithubSection';
 import { SETTINGS_SECTIONS, isSettingsSection, type SettingsSectionId } from './settings-sections';
 
 const selectClass = 'h-8 rounded-md border border-control-border bg-surface px-2 text-[14px] text-ink';
@@ -565,6 +566,7 @@ function SectionBody({ id, projectKey, guard }: { id: SettingsSectionId; project
   const props = { settings: settings.data, guard };
   if (id === 'allgemein') return <AllgemeinSection {...props} />;
   if (id === 'ordner') return <OrdnerSection {...props} />;
+  if (id === 'github') return <GithubSection {...props} />;
   if (id === 'agenten') return <AgentenSection {...props} />;
   return <BudgetSection {...props} />;
 }

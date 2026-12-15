@@ -163,6 +163,9 @@ export const toProject = (p: ProjectRow): Project => ({
   runLocation: p.runLocation === 'server' ? 'server' : 'local',
   reserveReviewSlot: p.reserveReviewSlot,
   archiveAfterDays: p.archiveAfterDays,
+  githubAccountId: p.githubAccountId,
+  githubRepo: p.githubRepo,
+  githubBaseBranch: p.githubBaseBranch,
   createdAt: p.createdAt.toISOString(),
 });
 const toColumn = (c: ColumnRow): Column => ({
