@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-111: Projekteinstellungen in Abschnitten</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;height:760px;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;height:760px;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.item.focus{outline:2px solid var(--focus-ring);outline-offset:2px}
+.item.danger{color:var(--error)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.page{display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.subnav{display:flex;flex-direction:column;gap:var(--space-1);margin-top:var(--space-3)}
+.wrap{flex:1;display:grid;grid-template-columns:200px 1fr;gap:var(--space-6);padding:0 var(--space-8);min-height:0;overflow:hidden}
+.m .wrap{grid-template-columns:1fr;padding:0 var(--space-4)}
+.tabs{display:flex;gap:var(--space-2);overflow-x:auto;padding-bottom:var(--space-3)}
+.tabs .item{white-space:nowrap;border:1px solid var(--line)}
+.tabs .item.on{border-color:var(--accent)}
+.body{display:flex;flex-direction:column;gap:var(--space-4);max-width:640px;min-width:0;overflow:hidden;padding-bottom:var(--space-6)}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4)}
+.card.dg{border-color:var(--error)}
+.f{display:flex;flex-direction:column;gap:var(--space-1)}
+.f label{font-size:13px;font-weight:600}
+.f .hint{font-size:12px;color:var(--ink-muted)}
+.in{height:32px;border:1px solid var(--control-border,var(--line));background:var(--surface-sunken);border-radius:var(--radius-md);padding:0 var(--space-3);display:flex;align-items:center;font-size:14px}
+.in.mono{font-family:var(--font-mono)}
+.in.focus{outline:2px solid var(--focus-ring)}
+.warn{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.row{display:flex;gap:var(--space-3);align-items:center}
+.sw{width:32px;height:18px;border-radius:9px;background:var(--line);position:relative;flex:none}
+.sw.on{background:var(--accent)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--on-accent)}
+.sw.on::after{left:16px}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.d{background:var(--error);color:var(--on-accent);border-color:var(--error);font-weight:600}
+.btn.o{border-color:var(--error);color:var(--error)}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-8);background:var(--surface-raised);border-top:1px solid var(--line)}
+.d .bar{left:240px}
+.m .bar{padding:var(--space-3) var(--space-4)}
+.bar .t{flex:1;font-size:13px;color:var(--accent-text);display:flex;align-items:center;gap:var(--space-2)}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+.dlg{width:420px;max-width:90%;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4)}
+.dlg h3{margin:0;font-size:16px}
+.empty{align-items:center;text-align:center;padding:var(--space-8);color:var(--ink-muted);font-size:14px}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-111: Projekteinstellungen in Abschnitten</h2>
+<p><b>Aufbau:</b> Unter der Seitenleiste (HIVE-110) eine zweite, schmale Unternavigation mit sechs Abschnitten. Die URL <span class="kbd">/p/KEY/settings/:abschnitt</span> wählt den Abschnitt, <span class="kbd">/settings</span> leitet auf <span class="kbd">allgemein</span>. Auf dem Handy wird sie zu einer waagerechten Tab-Leiste.</p>
+<p><b>Zuordnung der bisher nicht genannten Blöcke (Vorschlag):</b> Modelle je Rolle (ModelSettingsCard) und Agent-Config (AgentConfigCard) → <b>agenten</b>, Rolle für Rolle. Rechner-Einstellung → <b>ordner</b>. Claude-Token für den Server (ServerTokenCard) → <b>ordner</b>, direkt unter „Orchestrator läuft auf“, weil davon die Wahl „Server“ abhängt. Warteschlangen-Priorität, „Platz für Reviews freihalten“ → <b>budget</b> (Limits). Archivieren-nach-Tage, globale Archiv-Einstellung, Projektdokument → <b>allgemein</b>. „Dokumentation neu aufbauen“ → <b>design</b> (Abgleich). Archivieren und Löschen → <b>gefahr</b>.</p>
+<p><b>Speichern:</b> Pro Abschnitt eine feste Leiste unten, sichtbar nur bei ungespeicherten Änderungen. Abschnittswechsel mit Änderungen öffnet den Hinweis (Board 3). Fokus: Pfeil hoch/runter in der Unternavigation, Tab in Formular und Leiste, Esc schließt den Dialog.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Agenten, mit ungespeicherten Änderungen und Warnung bei 0</h2>
+<div class="board d">
+  <nav class="side" aria-label="Projekt">
+    <div class="h">Projekt Cozy</div>
+    <div class="item">Board</div><div class="item">Dokumente</div><div class="item">Chat</div>
+    <div class="item on">Einstellungen</div>
+  </nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Projekteinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte" style="margin:0">
+        <div class="item">Allgemein</div>
+        <div class="item">Ordner und Rechner</div>
+        <div class="item on">Agenten <span class="dot" title="ungespeichert"></span></div>
+        <div class="item">Budget und Limits</div>
+        <div class="item">Design-Abgleich</div>
+        <div class="item danger">Gefahrenzone</div>
+      </nav>
+      <div class="body">
+        <div class="card">
+          <div class="f"><label>Anzahl Agenten</label>
+            <div class="row"><div class="in" style="width:96px">Min 0</div><div class="in" style="width:96px">Max 3</div></div>
+            <span class="hint">Entwickler-Agenten, die gleichzeitig laufen. Min bis Max, höchstens 8.</span></div>
+          <div class="warn">Min 0: Es startet kein Agent von selbst, Tickets bleiben liegen.</div>
+        </div>
+        <div class="card">
+          <div class="f"><label>Entwickler</label><span class="hint">Setzt Tickets im Feature-Branch um.</span></div>
+          <div class="row"><div class="f" style="flex:1"><label>Modell</label><div class="in">Sonnet</div></div><div class="f" style="flex:1"><label>Startet in Spalte</label><div class="in">Bereit</div></div></div>
+        </div>
+        <div class="card">
+          <div class="f"><label>Consultant</label><span class="hint">Verfeinert Stories und schätzt Punkte.</span></div>
+          <div class="row"><div class="f" style="flex:1"><label>Modell</label><div class="in focus">Haiku</div></div><div class="f" style="flex:1"><label>Startet in Spalte</label><div class="in">Neu</div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="bar"><span class="t"><span class="dot"></span>Ungespeicherte Änderungen in Agenten</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Desktop · Gefahrenzone mit Bestätigungsdialog (Fokus im Namensfeld, Esc schließt)</h2>
+<div class="board d">
+  <nav class="side" aria-label="Projekt"><div class="h">Projekt Cozy</div><div class="item">Board</div><div class="item">Dokumente</div><div class="item">Chat</div><div class="item on">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Projekteinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte" style="margin:0">
+        <div class="item">Allgemein</div><div class="item">Ordner und Rechner</div><div class="item">Agenten</div><div class="item">Budget und Limits</div><div class="item">Design-Abgleich</div><div class="item on danger">Gefahrenzone</div>
+      </nav>
+      <div class="body">
+        <div class="card dg">
+          <div class="f"><label>Projekt archivieren</label><span class="hint">Blendet das Projekt aus der Seitenleiste aus. Tickets und Verlauf bleiben, du kannst es wiederherstellen.</span></div>
+          <span class="btn o" style="align-self:flex-start">Projekt archivieren</span>
+        </div>
+        <div class="card dg">
+          <div class="f"><label>Projekt löschen</label><span class="hint">Entfernt Tickets, Kommentare und Dokumente unwiderruflich.</span></div>
+          <span class="btn d" style="align-self:flex-start">Projekt löschen</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-label="Projekt löschen">
+    <h3>Projekt Cozy löschen?</h3>
+    <div class="f"><span class="hint">Das lässt sich nicht rückgängig machen. Tippe zur Bestätigung den Projektschlüssel <b class="kbd">COZY</b>.</span><div class="in focus mono">COZ</div></div>
+    <div class="row" style="justify-content:flex-end"><span class="btn">Abbrechen</span><span class="btn d" style="opacity:.5">Endgültig löschen</span></div>
+  </div></div>
+</div>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Desktop · Hinweis beim Verlassen des Abschnitts</h2>
+<div class="board d">
+  <nav class="side" aria-label="Projekt"><div class="h">Projekt Cozy</div><div class="item">Board</div><div class="item">Dokumente</div><div class="item">Chat</div><div class="item on">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Projekteinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte" style="margin:0">
+        <div class="item">Allgemein</div><div class="item">Ordner und Rechner</div><div class="item on">Agenten <span class="dot"></span></div><div class="item focus">Budget und Limits</div><div class="item">Design-Abgleich</div><div class="item danger">Gefahrenzone</div>
+      </nav>
+      <div class="body"><div class="card"><div class="f"><label>Anzahl Agenten</label><div class="row"><div class="in" style="width:96px">Min 1</div><div class="in" style="width:96px">Max 5</div></div></div></div></div>
+    </div>
+  </div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-label="Ungespeicherte Änderungen">
+    <h3>Ungespeicherte Änderungen</h3>
+    <span class="hint" style="font-size:13px;color:var(--ink-muted)">In „Agenten“ gibt es Änderungen, die noch nicht gespeichert sind.</span>
+    <div class="row" style="justify-content:flex-end;flex-wrap:wrap"><span class="btn">Weiter bearbeiten</span><span class="btn o">Verwerfen und wechseln</span><span class="btn p">Speichern und wechseln</span></div>
+  </div></div>
+</div>
+</div>
+
+<!-- Board 4 -->
+<div>
+<h2 class="ab">4 · Zustände je Abschnitt: Skeleton · Leer · Fehler (Beispiel Budget, Ordner, Design)</h2>
+<div style="display:flex;gap:var(--space-5);flex-wrap:wrap">
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Skeleton · Budget</b>
+    <div class="sk" style="height:20px;width:40%"></div><div class="sk" style="height:32px"></div><div class="sk" style="height:12px;width:70%"></div><div class="sk" style="height:32px"></div>
+  </div>
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Leer · Ordner</b>
+    <div class="card empty"><span>Noch kein Rechner verbunden.</span><span class="hint" style="font-size:12px">Verbinde einen Rechner, damit hier Agenten laufen können.</span><span class="btn p">Rechner verbinden</span></div>
+  </div>
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Fehler · Design</b>
+    <div class="err">Abgleich-Status konnte nicht geladen werden: Server nicht erreichbar.</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span>
+  </div>
+</div>
+<p class="note">Jeder Abschnitt lädt seine Daten getrennt, ein Fehler in einem Abschnitt blockiert die anderen nicht. Gespeichert wird immer nur der geöffnete Abschnitt.</p>
+</div>
+
+<!-- Board 5 -->
+<div>
+<h2 class="ab">5 · Handy · Tab-Leiste statt Unternavigation, Budget 0 mit Warnung</h2>
+<div class="board m">
+  <div class="head" style="padding:var(--space-4)"><div class="s">Hivemind · Cozy</div><h1 style="font-size:20px">Projekteinstellungen</h1></div>
+  <div class="wrap" style="display:flex;flex-direction:column;gap:0;flex:1">
+    <nav class="tabs" aria-label="Abschnitte"><div class="item">Allgemein</div><div class="item">Ordner</div><div class="item">Agenten</div><div class="item on">Budget <span class="dot"></span></div><div class="item">Design</div><div class="item danger">Gefahr</div></nav>
+    <div class="body">
+      <div class="card">
+        <div class="f"><label>Tagesbudget (Tokens)</label><div class="in focus">0</div><span class="hint">Leer = kein Limit. Mit Budget passt sich die Agentenzahl dem Verbrauch an.</span></div>
+        <div class="warn">Budget 0: Agenten starten heute keine Tickets mehr.</div>
+        <div class="row"><div class="sw on"></div><div class="f"><label>Platz für Reviews freihalten</label><span class="hint">Ab 2 Agenten.</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="bar"><span class="t"><span class="dot"></span>Ungespeichert</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+</div>
+</div>
+
+</body>
+</html>
