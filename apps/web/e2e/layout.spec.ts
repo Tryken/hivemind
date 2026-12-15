@@ -1,7 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-/** HIVE-145: the page itself must never scroll past the app shell. */
+/**
+ * HIVE-145: the page itself must never scroll past the app shell.
+ *
+ * GRENZE DIESER PRUEFUNG: Gemessen wurde, dass diese Tests im Mock auch OHNE
+ * den Layout-Fix (App.tsx, MobileBoard.tsx, BoardPage.tsx auf dev-Stand) gruen
+ * laufen. Der Mock reproduziert weder die ~400 px Ueberscroll auf dem Desktop
+ * noch das seitliche Scrollen im schmalen Windows-Fenster. Die Tests sind ein
+ * Regressionsschutz, KEIN Beweis, dass der Fehler behoben ist. Die Ursache
+ * muss in der echten Oberflaeche (DevTools) geprueft werden.
+ */
 const metrics = (page: Page) =>
   page.evaluate(() => {
     const d = document.documentElement;
