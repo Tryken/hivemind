@@ -52,6 +52,7 @@ import { RunTimer } from '../components/RunInfo';
 import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
 import { dropTarget, filterBoard, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
+import { MobileBoard, useIsMobile } from '../board/MobileBoard';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
@@ -422,12 +423,15 @@ function BoardColumn({
   onOpen,
   runs,
   activeId,
+  full = false,
 }: {
   board: Board;
   column: Column;
   onOpen: (t: Ticket) => void;
   runs: Map<string, AgentRun>;
   activeId: string | null;
+  /** HIVE-100: phone layout, the column fills the width. */
+  full?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -441,7 +445,7 @@ function BoardColumn({
     <section
       ref={setNodeRef}
       aria-label={column.name}
-      className={`flex max-h-full w-[288px] flex-none flex-col rounded-lg transition duration-base ease-out ${
+      className={`flex max-h-full ${full ? 'w-full' : 'w-[288px] flex-none'} flex-col rounded-lg transition duration-base ease-out ${
         isOver ? 'bg-accent-soft shadow-[inset_0_0_0_1px_var(--accent)]' : 'bg-surface-sunken'
       }`}
     >
@@ -546,7 +550,10 @@ function BoardSkeleton() {
   return (
     <div className="flex gap-3 p-4" aria-label="Board lädt">
       {[0, 1, 2, 3].map((c) => (
-        <div key={c} className="flex w-[288px] flex-col gap-2 rounded-lg bg-surface-sunken p-2">
+        <div
+          key={c}
+          className={`flex w-[288px] flex-col gap-2 rounded-lg bg-surface-sunken p-2 max-md:w-full ${c > 0 ? 'max-md:hidden' : ''}`}
+        >
           <Skeleton className="m-2 w-24" />
           {[0, 1].map((i) => (
             <div key={i} className="flex flex-col gap-[10px] rounded-lg border border-line bg-surface p-3">
@@ -577,10 +584,15 @@ export function BoardPage() {
   const setTypeFilter = useUi((s) => s.setTypeFilter);
   const tagFilter = useUi((s) => s.tagFilter);
   const filtered = useFilteredBoard(projectKey, tagFilter);
-  const sensors = useSensors(
+  const mobile = useIsMobile();
+  const [mobileColumn, setMobileColumn] = useState<string | null>(null);
+  const desktopSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  // HIVE-100: no drag on phones; tickets move via the move button.
+  const noSensors = useSensors();
+  const sensors = mobile ? noSensors : desktopSensors;
 
   if (board.isPending) return <BoardSkeleton />;
   if (board.isError)
@@ -687,12 +699,23 @@ export function BoardPage() {
           onDragEnd={onDragEnd}
           onDragCancel={() => setActiveId(null)}
         >
-          <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
-            {data.columns.map((c) => (
-              <BoardColumn key={c.id} board={view} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
-            ))}
-            <AddColumn projectKey={data.project.key} />
-          </div>
+          {mobile ? (
+            <MobileBoard board={view} activeId={mobileColumn} onChange={setMobileColumn}>
+              {(columnId) => {
+                const c = data.columns.find((x) => x.id === columnId)!;
+                return (
+                  <BoardColumn board={view} column={c} onOpen={open} runs={runByTicket} activeId={activeId} full />
+                );
+              }}
+            </MobileBoard>
+          ) : (
+            <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
+              {data.columns.map((c) => (
+                <BoardColumn key={c.id} board={view} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
+              ))}
+              <AddColumn projectKey={data.project.key} />
+            </div>
+          )}
           <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
             {active ? <TicketCard ticket={active} run={runByTicket.get(active.id)} dragging /> : null}
           </DragOverlay>
