@@ -1,7 +1,13 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
-import type { InboxItem, InboxItemKind } from '@ab/shared';
-import { useFinishTesting, useInbox } from '../api/inbox';
+import type { Answers, InboxItem, InboxItemKind, StoredQuestion } from '@ab/shared';
+import { inboxKey, useFinishTesting, useInbox } from '../api/inbox';
+import { useTicket } from '../api/board';
+import { useAnswer } from '../api/runs';
+import { QuestionForm } from '../components/QuestionForm';
+import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { ApiError } from '../api/client';
 import { EmptyState, ErrorState, Skeleton } from '../ui/components';
 
@@ -11,8 +17,27 @@ const SECTIONS: { id: string; kinds: InboxItemKind[]; label: string; action: str
   { id: 'testing', kinds: ['testing'], label: 'Bereit zum Testen', action: 'Öffnen', tone: 'done' },
 ];
 
+/** Inline answer: loads the ticket, finds the question comment and renders its form. */
+function InlineAnswer({ ticketKey, commentId }: { ticketKey: string; commentId: string }) {
+  const detail = useTicket(ticketKey);
+  const answer = useAnswer(ticketKey);
+  const qc = useQueryClient();
+  if (detail.isPending) return <Skeleton className="h-16 w-full" />;
+  const c = detail.data?.comments.find((x) => x.id === commentId);
+  if (detail.isError || !c?.question) return <span className="small text-error">Frage konnte nicht geladen werden</span>;
+  const onSubmit = (answers: Answers) =>
+    answer.mutate({ commentId, answers }, { onSuccess: () => void qc.invalidateQueries({ queryKey: inboxKey }) });
+  return isPermissionComment(c) ? (
+    <PermissionCard comment={c} busy={answer.isPending} onSubmit={onSubmit} />
+  ) : (
+    <QuestionForm comment={c as typeof c & { question: StoredQuestion }} busy={answer.isPending} onSubmit={onSubmit} />
+  );
+}
+
 function Card({ item, action, wait }: { item: InboxItem; action: string; wait: boolean }) {
   const finish = useFinishTesting();
+  const [open, setOpen] = useState(false);
+  const commentId = item.kind === 'question' || item.kind === 'permission' ? item.commentId : null;
   const doneColumnId = item.kind === 'testing' ? item.doneColumnId : null;
   return (
     <li
@@ -32,11 +57,24 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
         </button>
       )}
       {finish.isError && <span className="small text-error">Verschieben fehlgeschlagen</span>}
+      {commentId && (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 font-semibold text-on-accent transition duration-fast motion-reduce:transition-none"
+          >
+            {open ? 'Schließen' : action}
+          </button>
+          {open && <InlineAnswer ticketKey={item.ticketKey} commentId={commentId} />}
+        </>
+      )}
       <Link
         to={`/p/${item.projectKey}/t/${item.ticketKey}`}
         className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-line px-4 font-semibold text-ink no-underline transition duration-fast hover:bg-surface-hover motion-reduce:transition-none"
       >
-        {action}
+        {commentId ? 'Ticket öffnen' : action}
       </Link>
     </li>
   );

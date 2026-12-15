@@ -42,7 +42,9 @@ describe('InboxPage', () => {
     renderAt(<InboxPage />, '/posteingang');
     expect(await screen.findByRole('region', { name: 'Rückfragen' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Freigaben' }).textContent).toContain('2');
-    expect(screen.getByRole('link', { name: 'Beantworten' }).getAttribute('href')).toBe('/p/HIVE/t/HIVE-1');
+    expect(screen.getAllByRole('link', { name: 'Ticket öffnen' })[0]!.getAttribute('href')).toBe('/p/HIVE/t/HIVE-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Beantworten' }));
+    expect(await screen.findByText('Frage konnte nicht geladen werden')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Fertig' }));
     await waitFor(() =>
       expect(m.some((c) => c.method === 'POST' && c.path === '/tickets/HIVE-4/move' && JSON.stringify(c.body) === '{"columnId":"d","position":0}')).toBe(true),
