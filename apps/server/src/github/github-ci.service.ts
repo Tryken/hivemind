@@ -1,4 +1,4 @@
-import { BadGatewayException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { decrypt } from '../common/crypto';
 import { CONFIG, type AppConfig } from '../config';
@@ -12,7 +12,10 @@ export const RERUN_NAME = 'Läufe wiederholen';
 export const RELEASE_NAME = 'Release';
 /** The only workflows agents (developer, reviewer, designer) may start. */
 export const AGENT_WORKFLOWS = ['Update screenshots', 'CI'];
-const AGENT_ROLES = ['developer', 'reviewer', 'designer'];
+const INPUT_KEY = /^[A-Za-z0-9_-]{1,40}$/;
+const INPUTS_MAX = 10;
+const INPUT_VALUE_MAX = 200;
+const AGENT_ROLES =['developer', 'reviewer', 'designer'];
 
 /** Who asks: an agent run (role + own ticket) or the orchestrator / Hivemind connector (any branch of the project). */
 export interface CiActor {
@@ -97,16 +100,36 @@ export class GithubCiService {
     inputs?: Record<string, string>,
   ): Promise<{ started: string; branch: string }> {
     checkCiAccess(actor, branch, { name, explicit });
+    const keys = inputs ? Object.keys(inputs) : [];
+    if (inputs) {
+      // HIVE-142: inputs are for the orchestrator only; GitHub itself judges names and `choice` values (HTTP 422)
+      if (actor.role !== 'orchestrator') throw new ForbiddenException('Eingaben darf nur der Orchestrator mitgeben');
+      if (same(name, RERUN_NAME)) throw new BadRequestException('„Läufe wiederholen“ nimmt keine Eingaben');
+      const ok =
+        keys.length <= INPUTS_MAX &&
+        keys.every((k) => INPUT_KEY.test(k) && typeof inputs[k] === 'string' && inputs[k]!.length <= INPUT_VALUE_MAX);
+      if (!ok) {
+        throw new BadRequestException(
+          `Eingaben: höchstens ${INPUTS_MAX} Einträge, Namen aus Buchstaben, Ziffern, _ und -, Werte als Text bis ${INPUT_VALUE_MAX} Zeichen`,
+        );
+      }
+    }
     const { token, repo } = await this.link(actor.projectId);
-    this.log.log(`Start: ${actor.role} · ${actor.ticketKey ?? 'ohne Ticket'} · ${name} · ${branch}`);
+    const shown = keys.length ? ` · Eingaben ${keys.map((k) => `${k}=${inputs![k]}`).join(', ')}` : '';
+    this.log.log(`Start: ${actor.role} · ${actor.ticketKey ?? 'ohne Ticket'} · ${name} · ${branch}${shown}`);
     if (same(name, RERUN_NAME)) return this.rerun(actor, repo, token, branch);
     const list = await this.call(() => this.client.get(`/repos/${repo}/actions/workflows?per_page=100`, token));
     this.expect(list, 'Die Workflows konnten nicht gelesen werden');
     const flows = (list.body as { workflows?: Array<{ id?: number; name?: string }> } | null)?.workflows ?? [];
     const flow = flows.find((w) => typeof w.name === 'string' && same(w.name, name));
     if (!flow) throw new NotFoundException(`Workflow „${name}“ gibt es in ${repo} nicht`);
-    const res = await this.call(() => this.client.post(`/repos/${repo}/actions/workflows/${flow.id}/dispatches`, token, { ref: branch, ...(inputs ? { inputs } : {}) }));
+    const res = await this.call(() => this.client.post(`/repos/${repo}/actions/workflows/${flow.id}/dispatches`, token, keys.length ? { ref: branch, inputs } : { ref: branch }));
     if (res.status === 403) throw new ForbiddenException(CI_NO_ACTIONS_RIGHT);
+    if (res.status === 422 && keys.length) {
+      throw new BadGatewayException(
+        `Der Workflow kennt diese Eingabe nicht oder der Wert ist nicht erlaubt: ${keys.join(', ')}. Prüfe Namen und erlaubte Werte im Workflow „${name}“`,
+      );
+    }
     if (res.status === 422) throw new BadGatewayException(`„${name}“ lässt sich auf ${branch} nicht starten (Branch oder Trigger fehlt)`);
     this.expect(res, 'Der Workflow konnte nicht gestartet werden', 204);
     return { started: name, branch };
