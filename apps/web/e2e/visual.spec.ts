@@ -302,6 +302,58 @@ test.describe('Rückfrage im Ticket-Panel (HIVE-144)', () => {
   });
 });
 
+test.describe('CI-Anzeige (HIVE-132)', () => {
+  const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
+    await mockApi(page, { signedIn: true, ci });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await page.getByRole('tab', { name: 'Lauf' }).click();
+    await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
+  };
+
+  test('Board mit CI-Symbolen', async ({ page }) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Login prüfen')).toBeVisible();
+    await shot(page, 'ci-board');
+  });
+
+  for (const v of ['normal', 'leer', 'nicht-verbunden'] as const) {
+    test(`Builds ${v} Desktop`, async ({ page }) => {
+      await open(page, v);
+      await shot(page, `ci-builds-${v}`);
+    });
+  }
+
+  test('Builds mit reduzierter Bewegung', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, 'normal');
+    await shot(page, 'ci-builds-reduced-motion');
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Board mit CI-Symbolen', async ({ page }) => {
+      await mockApi(page, { signedIn: true, ci: 'normal' });
+      await page.goto('/p/HIVE');
+      await expect(page.getByText('Login prüfen')).toBeVisible();
+      await shot(page, 'ci-board-handy');
+    });
+
+    test('Builds Handy', async ({ page }) => {
+      await open(page, 'normal');
+      await shot(page, 'ci-builds-handy');
+    });
+  });
+
+  test('Posteingang: CI rot bei Bereit zum Testen', async ({ page }) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/posteingang');
+    await expect(page.getByText('Tokens ergänzen')).toBeVisible();
+    await shot(page, 'ci-posteingang');
+  });
+});
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');
