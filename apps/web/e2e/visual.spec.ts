@@ -88,7 +88,8 @@ test.describe('Handy', () => {
   test('Navigation unten', async ({ page }) => {
     await mockApi(page, { signedIn: true });
     await page.goto('/p/HIVE');
-    await expect(page.getByText('Board gestalten')).toBeVisible();
+    // Handy-Board (HIVE-100) zeigt zuerst nur die Spalte „Bereit“.
+    await expect(page.getByText('Login prüfen')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByText('Posteingang')).toBeVisible();
     await shot(page, 'handy-navigation');
   });
