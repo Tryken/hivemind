@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>HIVE-104: Push-Benachrichtigungen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<script src="ds/agentenboard/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--accent-text)}a:hover{color:var(--ink)}
+.card{display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-5);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface)}
+.row{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row-text{flex:1 1 200px;min-width:0}
+.board{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.label{color:var(--ink-muted)}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8);background:var(--bg);color:var(--ink);font-family:var(--font-sans);min-height:1400px;">
+
+  <div>
+    <div class="small label">HIVE-104 · Einstellungen → Benachrichtigungen</div>
+    <h1 class="display" style="margin:0;">Push-Benachrichtigungen</h1>
+  </div>
+
+  <!-- Artboard 1: Normalzustand -->
+  <div style="display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:flex-start;">
+    <section class="board" style="flex:1 1 560px;" aria-label="Benachrichtigungen, aktiv">
+      <div class="small label">1 · Aktiv auf diesem Gerät</div>
+      <x-import component-from-global-scope="AgentenBoard.Tabs" items="{{tabs}}" value="push"></x-import>
+
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;">
+          <div class="row-text">
+            <div class="heading">Push auf diesem Gerät</div>
+            <div class="small label">Nachrichten kommen auch, wenn Hivemind geschlossen ist.</div>
+          </div>
+          <x-import component-from-global-scope="AgentenBoard.Badge" tone="success" icon="check">Aktiv</x-import>
+          <x-import component-from-global-scope="AgentenBoard.Button" variant="secondary" size="sm">Auf diesem Gerät abmelden</x-import>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="heading">Was soll dich benachrichtigen?</div>
+        <div style="display:flex;flex-direction:column;">
+          <sc-for list="{{kinds}}" as="k" hint-placeholder-count="5">
+            <div class="row">
+              <div class="row-text">
+                <div class="body-strong">{{k.title}}</div>
+                <div class="small label">{{k.desc}}</div>
+              </div>
+              <x-import component-from-global-scope="AgentenBoard.Switch" label="{{k.title}}" default-checked="{{yes}}"></x-import>
+            </div>
+          </sc-for>
+        </div>
+        <p class="small label" style="margin:0;">Gilt für alle deine Geräte. Neue Arten sind standardmäßig an.</p>
+      </div>
+
+      <div class="card">
+        <div class="heading">Geräte</div>
+        <sc-for list="{{devices}}" as="d" hint-placeholder-count="2">
+          <div class="row">
+            <div class="row-text">
+              <div class="body-strong">{{d.name}}</div>
+              <div class="small label">{{d.meta}}</div>
+            </div>
+            <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost" size="sm">Entfernen</x-import>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <!-- Artboard 2: Erlaubnis-Dialog -->
+    <section class="board" style="flex:0 1 400px;" aria-label="Erlaubnis-Dialog">
+      <div class="small label">2 · Erlaubnis-Dialog (nach Tipp, nie automatisch)</div>
+      <div style="position:relative;padding:var(--space-6);border-radius:var(--radius-lg);background:var(--scrim);">
+        <div role="dialog" aria-label="Benachrichtigungen erlauben" style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-5);border-radius:var(--radius-lg);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-pop);">
+          <x-import component-from-global-scope="AgentenBoard.EmptyState" icon="message" title="Benachrichtigungen erlauben?" description="Du bekommst eine Nachricht, wenn ein Agent eine Rückfrage hat, etwas freigegeben werden muss, ein Ticket bereit zum Testen ist, ein Fehler auftritt oder das Limit erreicht ist."></x-import>
+          <p class="small label" style="margin:0;">Danach fragt dein Browser noch einmal. Du kannst jede Art später einzeln abschalten.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end;">
+            <x-import component-from-global-scope="AgentenBoard.Button" variant="ghost">Später</x-import>
+            <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="check">Erlauben</x-import>
+          </div>
+        </div>
+      </div>
+
+      <div class="small label" style="margin-top:var(--space-4);">3 · Erlaubnis verweigert</div>
+      <div class="card" style="border-color:var(--danger, var(--line));">
+        <div style="display:flex;gap:var(--space-3);align-items:flex-start;">
+          <x-import component-from-global-scope="AgentenBoard.Badge" tone="danger">Blockiert</x-import>
+          <div class="small" style="min-width:0;">Dein Browser blockiert Benachrichtigungen für Hivemind. Erlaube sie in den Website-Einstellungen und lade die Seite neu.</div>
+        </div>
+      </div>
+
+      <div class="small label" style="margin-top:var(--space-4);">4 · iPhone, nicht installiert</div>
+      <div class="card">
+        <div class="small">Auf dem iPhone (ab iOS 16.4) gehen Push-Nachrichten nur, wenn Hivemind als App auf dem Home-Bildschirm liegt. Tippe auf Teilen und dann auf „Zum Home-Bildschirm“.</div>
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="secondary" size="sm">Anleitung öffnen</x-import>
+      </div>
+    </section>
+  </div>
+
+  <!-- Artboards 5-7: Zustände -->
+  <div style="display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:flex-start;">
+    <section class="board" style="flex:1 1 300px;" aria-label="Laden">
+      <div class="small label">5 · Laden</div>
+      <div class="card" aria-busy="true">
+        <x-import component-from-global-scope="AgentenBoard.Skeleton" variant="card"></x-import>
+        <x-import component-from-global-scope="AgentenBoard.Skeleton" variant="card"></x-import>
+      </div>
+    </section>
+    <section class="board" style="flex:1 1 300px;" aria-label="Leer">
+      <div class="small label">6 · Leer (noch nicht aktiviert)</div>
+      <div class="card">
+        <x-import component-from-global-scope="AgentenBoard.EmptyState" icon="message" title="Push ist aus" description="Aktiviere Push, um bei Rückfragen und fertigen Tickets benachrichtigt zu werden." action="{{enableBtn}}"></x-import>
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="primary" icon="check">Push aktivieren</x-import>
+      </div>
+    </section>
+    <section class="board" style="flex:1 1 300px;" aria-label="Fehler">
+      <div class="small label">7 · Fehler</div>
+      <div class="card">
+        <x-import component-from-global-scope="AgentenBoard.EmptyState" icon="help" title="Einstellungen nicht geladen" description="Der Server hat nicht geantwortet. Deine Auswahl ist unverändert."></x-import>
+        <x-import component-from-global-scope="AgentenBoard.Button" variant="secondary">Erneut versuchen</x-import>
+      </div>
+    </section>
+  </div>
+
+  <!-- Artboard 8: Nachricht auf dem Handy -->
+  <section class="board" style="max-width:400px;" aria-label="Push-Nachricht">
+    <div class="small label">8 · Nachricht auf dem Sperrbildschirm (Tipp öffnet das Ticket)</div>
+    <div class="card" style="gap:var(--space-1);">
+      <div class="small label">Hivemind · jetzt</div>
+      <div class="body-strong">HM-17: Consultant hat eine Rückfrage</div>
+      <div class="small label">Soll der Token pro Story oder pro Run erfasst werden?</div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      yes: true,
+      enableBtn: null,
+      tabs: [{ value: 'general', label: 'Allgemein' }, { value: 'agents', label: 'Agenten' }, { value: 'push', label: 'Benachrichtigungen' }],
+      kinds: [
+        { title: 'Neue Rückfrage', desc: 'Ein Agent braucht eine Antwort von dir.' },
+        { title: 'Neue Freigabe', desc: 'Ein Entwurf oder Plan wartet auf dein Ja.' },
+        { title: 'Bereit zum Testen', desc: 'Ein Ticket ist in der Spalte „Bereit zum Testen“.' },
+        { title: 'Fehler', desc: 'Ein Lauf ist fehlgeschlagen.' },
+        { title: 'Limit erreicht', desc: 'Die Warteschlange pausiert. Höchstens eine Nachricht pro Fenster.' }
+      ],
+      devices: [
+        { name: 'iPhone von Sven (dieses Gerät)', meta: 'Angemeldet seit 12.12.2026' },
+        { name: 'Firefox auf Werkstatt-PC', meta: 'Angemeldet seit 03.12.2026' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
