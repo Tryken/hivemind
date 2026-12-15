@@ -9,7 +9,7 @@ import {
 } from '@ab/shared';
 import { CONFIG, type AppConfig } from '../config';
 import { DB, type Db } from '../db/db';
-import { projects, tickets } from '../db/schema';
+import { machines, projects, tickets } from '../db/schema';
 import { GithubCiService, RELEASE_NAME, type CiActor, type CiRun } from './github-ci.service';
 
 export const RELEASE_BRANCH = 'dev';
@@ -86,20 +86,23 @@ export class ReleasesService {
     return { state: 'unknown', reason: 'Der CI-Status auf dev ist unklar' };
   }
 
-  private running(runs: CiRun[], lastDate: string | null, lastTag: string | null): ReleasesOverview['running'] {
+  private running(runs: CiRun[], lastDate: string | null, lastTag: string | null, appVersions: (string | null)[]): ReleasesOverview['running'] {
     const run = runs.find((r) => r.name === RELEASE_NAME);
     if (!run) return null;
     const active = ACTIVE.includes(run.status);
     const failed = !active && run.conclusion !== null && run.conclusion !== 'success';
     const ok = !active && run.conclusion === 'success';
     const newer = !run.at || !lastDate || run.at >= lastDate;
-    const serverDone = ok && lastTag !== null && lastTag.replace(/^v/, '') === this.config.version;
-    if (!active && !failed && serverDone) return null;
+    const version = lastTag?.replace(/^v/, '') ?? null;
+    const serverDone = ok && version === this.config.version;
+    const appDone = serverDone && appVersions.includes(version);
+    if (!active && !failed && appDone) return null;
     if (!active && !failed && !newer) return null;
     const steps: ReleaseStep[] = [
       { id: 'built', label: 'Gebaut', state: active ? 'active' : failed ? 'failed' : 'done' },
       { id: 'published', label: 'Veröffentlicht', state: ok ? 'done' : 'pending' },
-      { id: 'server', label: 'Server aktualisiert', state: ok ? 'active' : 'pending' },
+      { id: 'server', label: 'Server aktualisiert', state: serverDone ? 'done' : ok ? 'active' : 'pending' },
+      { id: 'app', label: 'App aktualisiert', state: serverDone ? 'active' : 'pending' },
     ];
     return { steps, failed, url: run.url };
   }
@@ -111,7 +114,8 @@ export class ReleasesService {
     const changelog = await this.changelogSince(p.id, p.key, last?.date ? new Date(last.date) : null);
     const { runs } = await this.ci.status(this.actor(p.id), RELEASE_BRANCH);
     const ci = this.ciState(runs);
-    const running = this.running(runs, last?.date ?? null, last?.tag ?? null);
+    const apps = await this.db.select({ appVersion: machines.appVersion }).from(machines);
+    const running = this.running(runs, last?.date ?? null, last?.tag ?? null, apps.map((m) => m.appVersion));
     const busy = running && !running.failed;
     const blocked: ReleasesOverview['blocked'] = busy
       ? { code: 'ci_running', reason: 'Ein Release läuft bereits' }

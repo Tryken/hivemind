@@ -21,6 +21,6 @@ export class ReleasesController {
   @HttpCode(202)
   create(@Body() body: unknown) {
     const input = parseBody(CreateSchema, body);
-    return this.releases.createDev(input.project, input.confirm);
+    return this.releases.createDev(input.project as string, input.confirm);
   }
 }

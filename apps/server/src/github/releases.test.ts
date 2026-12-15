@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { projects } from '../db/schema';
+import { machines, projects } from '../db/schema';
 import type { CiRun } from './github-ci.service';
 import { ReleasesService } from './releases.service';
 
@@ -14,13 +14,14 @@ const T = (id: string, number: number, extra: Record<string, unknown> = {}) => (
   ...extra,
 });
 
-function setup(opts: { runs?: CiRun[]; releases?: unknown; project?: boolean; version?: string; rows?: unknown[] } = {}) {
+function setup(opts: { runs?: CiRun[]; releases?: unknown; project?: boolean; version?: string; rows?: unknown[]; apps?: (string | null)[] } = {}) {
   const rows = opts.rows ?? [T('a', 1), T('b', 2, { type: 'bug' }), T('c', 3), T('d', 4, { parentId: 'c' })];
   const db = {
     select: () => ({
-      from: (t: unknown) => ({
-        where: async () => (t === projects ? (opts.project === false ? [] : [{ id: 'p1', key: 'HIVE' }]) : rows),
-      }),
+      from: (t: unknown) => {
+        if (t === machines) return Promise.resolve((opts.apps ?? ['0.1.0-dev.7']).map((appVersion) => ({ appVersion })));
+        return { where: async () => (t === projects ? (opts.project === false ? [] : [{ id: 'p1', key: 'HIVE' }]) : rows) };
+      },
     }),
   };
   const ci = {
@@ -65,18 +66,20 @@ describe('ReleasesService.overview', () => {
   it('reports a running, failed or finished release', async () => {
     const rel = (p: Partial<CiRun>): CiRun => ({ name: 'Release', status: 'completed', conclusion: 'success', at: '2026-02-02T00:00:00Z', url: 'u', ...p });
     const active = (await setup({ runs: [green, rel({ status: 'in_progress', conclusion: null })] }).svc.overview('HIVE'));
-    expect(active.running?.steps.map((s) => s.state)).toEqual(['active', 'pending', 'pending']);
+    expect(active.running?.steps.map((s) => s.state)).toEqual(['active', 'pending', 'pending', 'pending']);
     expect(active.blocked?.reason).toBe('Ein Release läuft bereits');
     const failed = await setup({ runs: [green, rel({ conclusion: 'failure' })] }).svc.overview('HIVE');
     expect(failed.running?.failed).toBe(true);
     expect(failed.blocked).toBeNull();
     const published = await setup({ runs: [green, rel({})], version: '9' }).svc.overview('HIVE');
-    expect(published.running?.steps.map((s) => s.state)).toEqual(['done', 'done', 'active']);
-    const serverDone = await setup({ runs: [green, rel({})] }).svc.overview('HIVE');
-    expect(serverDone.running).toBeNull();
+    expect(published.running?.steps.map((s) => s.state)).toEqual(['done', 'done', 'active', 'pending']);
+    const appPending = await setup({ runs: [green, rel({})], apps: [null, '0.0.1'] }).svc.overview('HIVE');
+    expect(appPending.running?.steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'active']);
+    const allDone = await setup({ runs: [green, rel({})] }).svc.overview('HIVE');
+    expect(allDone.running).toBeNull();
     const old = await setup({ runs: [green, rel({ at: '2025-01-01T00:00:00Z' })], version: '9' }).svc.overview('HIVE');
     expect(old.running).toBeNull();
-    const noDate = await setup({ runs: [green, rel({ at: null })], releases: [{ tag_name: 'v1.0.0' }], version: '1.0.0' }).svc.overview('HIVE');
+    const noDate = await setup({ runs: [green, rel({ at: null })], releases: [{ tag_name: 'v1.0.0' }], version: '1.0.0', apps: ['1.0.0'] }).svc.overview('HIVE');
     expect(noDate.running).toBeNull();
     const unknownRun = await setup({ runs: [green, rel({ at: null })], releases: [{ tag_name: 'v1.0.0' }], version: '2' }).svc.overview('HIVE');
     expect(unknownRun.running).not.toBeNull();

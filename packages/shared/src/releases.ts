@@ -49,7 +49,7 @@ export function changelogMarkdown(c: Changelog): string {
 export type ReleaseStepState = 'done' | 'active' | 'pending' | 'failed';
 
 export interface ReleaseStep {
-  id: 'built' | 'published' | 'server';
+  id: 'built' | 'published' | 'server' | 'app';
   label: string;
   state: ReleaseStepState;
 }
