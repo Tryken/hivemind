@@ -619,7 +619,7 @@ export function BoardPage() {
   };
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-3 px-4 pt-4">
           <h1 className="title m-0">{data.project.name}</h1>

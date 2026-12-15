@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { AgentRoleSettings, AgentSettings } from '@ab/shared';
 import { mockApi, renderAt, status } from '../test-utils';
+import { toast } from '../ui/toast';
 import { AgentSettingsCard } from './AgentSettingsCard';
 
 const role = (over: Partial<AgentRoleSettings> = {}): AgentRoleSettings => ({
@@ -44,6 +45,22 @@ describe('AgentSettingsCard', () => {
     expect(body.roles.reviewer.enabled).toBe(false);
     expect(body.roles.designer.triggerColumn).toBe('Review');
     expect(body.roles.developer.maxTurns).toBe(60);
+  });
+
+  it('sends no trigger column for the orchestrator and confirms the save', async () => {
+    const calls = mockApi({
+      'GET /projects/CBS/agent-settings': settings,
+      'PATCH /projects/CBS/agent-settings': settings,
+    });
+    mount();
+    fireEvent.change(await screen.findByLabelText('Läuft auf Orchestrator'), { target: { value: 'server' } });
+    fireEvent.change(screen.getByLabelText('Läuft auf Consultant'), { target: { value: 'server' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Agenten speichern' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const body = calls.find((c) => c.method === 'PATCH')!.body as AgentSettings;
+    expect('triggerColumn' in body.roles.orchestrator).toBe(false);
+    expect(body.roles.orchestrator.runLocation).toBe('server');
+    await waitFor(() => expect(toast.items().map((t) => t.title)).toContain('Agenten gespeichert'));
   });
 
   it('shows the server error on save', async () => {

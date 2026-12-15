@@ -463,6 +463,7 @@ export class BoardService implements OnModuleInit {
       const { triggerColumn, ...config } = patch;
       if (Object.keys(config).length) next[role] = { ...stored[role], ...config };
       if (triggerColumn === undefined) continue;
+      if (role === 'orchestrator' && triggerColumn === null) continue; // HIVE-143: old clients send null
       if (role === 'orchestrator') throw new BadRequestException('Der Orchestrator startet nicht über eine Spalte');
       const target = triggerColumn === null ? null : cols.find((col) => col.name === triggerColumn);
       if (triggerColumn !== null && !target) throw new BadRequestException(`Spalte „${triggerColumn}“ gibt es nicht`);
