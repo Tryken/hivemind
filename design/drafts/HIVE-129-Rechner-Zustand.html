@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rechner-Zustand (HIVE-129)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.frame{box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.frame.d{width:720px}.frame.m{width:360px}
+.mh{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);min-width:0}
+.mh b{font-size:15px}
+.badge{display:inline-flex;align-items:center;gap:var(--space-1);font-size:12px;padding:2px var(--space-2);border-radius:var(--radius-pill)}
+.badge:before{content:"";width:6px;height:6px;border-radius:var(--radius-pill);background:currentColor}
+.on{background:var(--done-soft);color:var(--done)}.off{background:var(--surface-hover);color:var(--ink-muted)}
+.mono{font-family:var(--font-mono)}
+.muted{color:var(--ink-muted);font-size:12px}
+/* Abschnitt Zustand */
+.health{display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);min-width:0}
+.hh{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);justify-content:space-between}
+.hh h3{margin:0;font-size:14px}
+.stamp{font-size:12px;color:var(--ink-muted)}
+.h{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:0 0 var(--space-2)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+.m .grid,.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tile{display:flex;flex-direction:column;gap:2px;padding:var(--space-3);border-radius:var(--radius-md);background:var(--surface-sunken);min-width:0}
+.tile .v{font-size:18px;font-weight:600}
+.tile .l{font-size:12px;color:var(--ink-muted);overflow-wrap:anywhere}
+.tile.low{background:var(--error-soft);box-shadow:inset 0 0 0 1px var(--error)}
+.tile.low .v{color:var(--error)}
+.bar{height:6px;border-radius:var(--radius-pill);background:var(--line);overflow:hidden;margin-top:var(--space-1)}
+.bar i{display:block;height:100%;background:var(--accent)}
+.tile.low .bar i{background:var(--error)}
+.warn{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-3);border-radius:var(--radius-md);background:var(--error-soft);border:1px solid var(--error);font-size:13px}
+.warn svg{flex:none;width:16px;height:16px;margin-top:1px;color:var(--error)}
+.warn b{display:block;color:var(--error)}
+.warn span{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.list{display:flex;flex-direction:column;gap:var(--space-1);font-size:13px;margin:0;padding:0;list-style:none}
+.list li{display:flex;gap:var(--space-2);align-items:baseline;min-width:0;overflow-wrap:anywhere}
+.list .k{color:var(--ink-muted);flex:none}
+.err-t{color:var(--error)}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--space-2)}
+.chk{display:flex;align-items:center;gap:var(--space-2);font-size:13px;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);min-width:0}
+.chk .d{flex:none;width:10px;height:10px;border-radius:var(--radius-pill)}
+.chk.ok .d{background:var(--done)}.chk.bad .d{background:var(--error)}.chk.unk .d{background:var(--ink-faint)}
+.chk small{display:block;color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.chk .t{min-width:0}
+.foot{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-3);align-items:center}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn[disabled]{opacity:.5}
+.m .foot .btn{width:100%}
+.inbox{display:flex;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);align-items:flex-start;min-width:0}
+.inbox .dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:var(--radius-pill);background:var(--error)}
+.inbox>div{min-width:0;flex:1 1 12ch;display:flex;flex-direction:column;gap:var(--space-1)}
+.inbox small{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px dashed var(--line);border-radius:var(--radius-lg);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.state.err{border-style:solid;border-color:var(--error);background:var(--error-soft)}
+.state.err b{color:var(--error)}
+.type{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted);width:360px;padding:var(--space-4);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--surface)}
+.type code{font-family:var(--font-mono);color:var(--ink)}
+</style>
+</head>
+<body>
+<!-- HIVE-129: Abschnitt „Zustand“ je Rechner (klappt unter der Zeile auf). Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf. Ampel immer mit Text, nie nur Farbe. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v5M12 18v.01"/></symbol>
+</defs></svg>
+<div class="row" data-theme="dark">
+
+<div class="col">
+<p class="cap">1 · Desktop: Rechner online, Zustand geöffnet, Platz knapp</p>
+<div class="frame d">
+  <div class="mh"><b>Werkstatt-PC</b><span class="badge on">Online</span><span class="muted mono">v0.14.2</span></div>
+  <section class="health" aria-label="Zustand von Werkstatt-PC">
+    <div class="hh"><h3>Zustand</h3><span class="stamp">Gemessen vor 2 Min</span></div>
+    <div class="warn" role="alert"><svg><use href="#i-warn"/></svg><div><b>Nur noch 6,4 GB frei</b><span>Unter 10 GB. Neue Läufe können scheitern. Räume jetzt auf.</span></div></div>
+    <div>
+      <p class="h">Belegter Platz</p>
+      <div class="grid">
+        <div class="tile"><span class="v">110</span><span class="l">Worktrees · 41,2 GB</span></div>
+        <div class="tile"><span class="v">27</span><span class="l">Caches · 18,6 GB<br>Neuester fertig: ja</span></div>
+        <div class="tile"><span class="v">18</span><span class="l">.hm-trash · 7,9 GB</span></div>
+        <div class="tile low"><span class="v">6,4 GB</span><span class="l">frei von 476 GB (C:)</span><div class="bar"><i style="width:99%"></i></div></div>
+      </div>
+    </div>
+    <div>
+      <p class="h">Letztes Aufräumen</p>
+      <ul class="list">
+        <li><span class="k">Wann</span><span>Heute 08:12, beim Start der App</span></li>
+        <li><span class="k">Entfernt</span><span>14 Worktrees, 3 Caches, 6 Papierkorb-Ordner</span></li>
+        <li><span class="k">Übersprungen</span><span>HIVE-118 (Lauf aktiv), Cache 4f2a (wird gerade benutzt)</span></li>
+        <li><span class="k">Fehler</span><span class="err-t">1 Ordner nicht gelöscht: „Zugriff verweigert“ (hm-trash/ab12)</span></li>
+      </ul>
+    </div>
+    <div>
+      <p class="h">Voraussetzungen</p>
+      <div class="checks">
+        <div class="chk ok"><span class="d"></span><div class="t">git<small>2.47.1</small></div></div>
+        <div class="chk ok"><span class="d"></span><div class="t">node<small>22.11.0</small></div></div>
+        <div class="chk ok"><span class="d"></span><div class="t">pnpm<small>9.12.3</small></div></div>
+        <div class="chk bad"><span class="d"></span><div class="t">codegraph<small>Nicht gefunden</small></div></div>
+        <div class="chk ok"><span class="d"></span><div class="t">Claude-Login<small>Angemeldet</small></div></div>
+      </div>
+    </div>
+    <div class="foot"><button class="btn pri">Jetzt aufräumen</button><span class="muted">Läuft nur, wenn kein Agent auf diesem Rechner arbeitet.</span></div>
+  </section>
+</div>
+</div>
+
+<div class="col">
+<p class="cap">2 · Handy (360 px): Kacheln 2 Spalten, Knopf volle Breite</p>
+<div class="frame m">
+  <div class="mh"><b>Werkstatt-PC</b><span class="badge on">Online</span></div>
+  <section class="health">
+    <div class="hh"><h3>Zustand</h3><span class="stamp">vor 2 Min</span></div>
+    <div class="warn" role="alert"><svg><use href="#i-warn"/></svg><div><b>Nur noch 6,4 GB frei</b><span>Unter 10 GB. Räume jetzt auf.</span></div></div>
+    <div class="grid">
+      <div class="tile"><span class="v">110</span><span class="l">Worktrees · 41,2 GB</span></div>
+      <div class="tile"><span class="v">27</span><span class="l">Caches · 18,6 GB · neuester fertig</span></div>
+      <div class="tile"><span class="v">18</span><span class="l">.hm-trash · 7,9 GB</span></div>
+      <div class="tile low"><span class="v">6,4 GB</span><span class="l">frei (C:)</span><div class="bar"><i style="width:99%"></i></div></div>
+    </div>
+    <ul class="list">
+      <li><span class="k">Zuletzt</span><span>Heute 08:12, 23 entfernt</span></li>
+      <li><span class="k">Übersprungen</span><span>2 (Lauf aktiv, Cache in Benutzung)</span></li>
+      <li><span class="k">Fehler</span><span class="err-t">1: Zugriff verweigert</span></li>
+    </ul>
+    <div class="checks">
+      <div class="chk ok"><span class="d"></span><div class="t">git<small>2.47.1</small></div></div>
+      <div class="chk ok"><span class="d"></span><div class="t">node<small>22.11.0</small></div></div>
+      <div class="chk ok"><span class="d"></span><div class="t">pnpm<small>9.12.3</small></div></div>
+      <div class="chk bad"><span class="d"></span><div class="t">codegraph<small>Nicht gefunden</small></div></div>
+      <div class="chk ok"><span class="d"></span><div class="t">Claude-Login<small>Angemeldet</small></div></div>
+    </div>
+    <div class="foot"><button class="btn pri">Jetzt aufräumen</button></div>
+  </section>
+</div>
+</div>
+
+<div class="col">
+<p class="cap">3 · Rechner offline: letzte bekannte Werte, Knopf gesperrt</p>
+<div class="frame m">
+  <div class="mh"><b>Büro-PC</b><span class="badge off">Offline</span></div>
+  <section class="health">
+    <div class="hh"><h3>Zustand</h3><span class="stamp">Stand: gestern 17:40 (vor 15 Std)</span></div>
+    <div class="grid">
+      <div class="tile"><span class="v">12</span><span class="l">Worktrees · 3,1 GB</span></div>
+      <div class="tile"><span class="v">4</span><span class="l">Caches · 5,2 GB · neuester fertig</span></div>
+      <div class="tile"><span class="v">0</span><span class="l">.hm-trash · 0 GB</span></div>
+      <div class="tile"><span class="v">212 GB</span><span class="l">frei von 476 GB (C:)</span><div class="bar"><i style="width:55%"></i></div></div>
+    </div>
+    <ul class="list"><li><span class="k">Zuletzt</span><span>Gestern 17:38, 2 entfernt, keine Fehler</span></li></ul>
+    <div class="foot"><button class="btn pri" disabled>Jetzt aufräumen</button><span class="muted">Rechner ist offline. Aufräumen geht erst nach der Verbindung.</span></div>
+  </section>
+</div>
+</div>
+
+<div class="col">
+<p class="cap">4 · Aufräumen läuft / Lauf aktiv</p>
+<div class="frame m">
+  <section class="health">
+    <div class="hh"><h3>Zustand</h3><span class="stamp">vor 1 Min</span></div>
+    <div class="foot"><button class="btn pri" disabled aria-busy="true">Räumt auf …</button></div>
+    <p class="muted" style="margin:0">Die Werte aktualisieren sich danach von selbst.</p>
+  </section>
+  <section class="health">
+    <div class="foot"><button class="btn pri" disabled>Jetzt aufräumen</button><span class="muted">Gerade arbeitet ein Agent (HIVE-118). Aufräumen ist gesperrt, bis der Lauf endet.</span></div>
+  </section>
+</div>
+</div>
+
+<div class="col">
+<p class="cap">5 · Posteingang: Warnung unter 10 GB</p>
+<div class="frame m">
+  <div class="inbox"><span class="dot"></span><div><b style="font-size:14px">Werkstatt-PC: nur noch 6,4 GB frei</b><small>Unter 10 GB. 110 Worktrees und 27 Caches belegen den Platz.</small></div><button class="btn pri" style="flex:1 1 100%">Rechner ansehen</button></div>
+</div>
+</div>
+
+<div class="col">
+<p class="cap">6 · Zustände: Laden, Leer, Fehler</p>
+<div class="frame m" aria-busy="true">
+  <p class="cap" style="margin:0">Laden (Skeleton hält den Platz)</p>
+  <section class="health"><div class="sk" style="width:30%;height:16px"></div>
+    <div class="grid"><div class="sk" style="height:64px"></div><div class="sk" style="height:64px"></div><div class="sk" style="height:64px"></div><div class="sk" style="height:64px"></div></div>
+    <div class="sk" style="width:80%;height:12px"></div><div class="sk" style="height:44px"></div></section>
+  <p class="cap" style="margin:0">Leer: App meldet noch nichts (alte Version oder nie verbunden)</p>
+  <div class="state"><b>Noch keine Messwerte</b><span>Die App hat noch nichts gemeldet. Aktualisiere die App auf diesem Rechner.</span><button class="btn">App aktualisieren</button></div>
+  <p class="cap" style="margin:0">Fehler</p>
+  <div class="state err" role="alert"><b>Zustand nicht verfügbar</b><span>Server nicht erreichbar.</span><button class="btn">Erneut laden</button></div>
+  <p class="cap" style="margin:0">Aufräumen gescheitert</p>
+  <div class="state err" role="alert"><b>Aufräumen fehlgeschlagen</b><span>1 Ordner nicht gelöscht: „Zugriff verweigert“. Details im Protokoll.</span></div>
+</div>
+</div>
+
+<div class="col">
+<p class="cap">7 · Typen (packages/shared, über den Tunnel)</p>
+<div class="type">
+  <code>worktrees</code><span>count, bytes</span>
+  <code>caches</code><span>generations, bytes, newestComplete</span>
+  <code>trash</code><span>folders, bytes</span>
+  <code>disk</code><span>freeBytes, totalBytes</span>
+  <code>lastCleanup</code><span>at, removed, skipped[{what,reason}], errors[]</span>
+  <code>checks</code><span>git, node, pnpm, codegraph, claude: ok | bad | unknown + Text</span>
+  <code>measuredAt</code><span>Zeitstempel, auch offline angezeigt</span>
+  <code>Warnung</code><span>freeBytes &lt; 10 GB: Hinweis + Posteingang</span>
+</div>
+</div>
+
+</div>
+</body>
+</html>
