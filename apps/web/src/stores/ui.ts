@@ -24,11 +24,25 @@ function writeCollapsed(v: boolean) {
   }
 }
 
+export interface NewTicketDraft {
+  title?: string;
+  text?: string;
+  projectKey?: string;
+  /** true when the content came from another app via the PWA share target */
+  shared?: boolean;
+  /** shared screenshots/images */
+  files?: File[];
+}
+
 /** UI-only state (CLAUDE.md: Zustand for panels and overlays). Server data stays in TanStack Query. */
 interface UiState {
   paletteOpen: boolean;
   bellOpen: boolean;
   sidebarCollapsed: boolean;
+  /** HIVE-126: "Neues Ticket" dialog; `draft` prefills it (e.g. from the share target) */
+  newTicket: NewTicketDraft | null;
+  openNewTicket: (draft?: NewTicketDraft) => void;
+  closeNewTicket: () => void;
   setPalette: (open: boolean) => void;
   setBell: (open: boolean) => void;
   /** HIVE-30: board filter by ticket type */
@@ -46,6 +60,9 @@ export const useUi = create<UiState>((set, get) => ({
   paletteOpen: false,
   bellOpen: false,
   sidebarCollapsed: readCollapsed(),
+  newTicket: null,
+  openNewTicket: (draft = {}) => set({ newTicket: draft, paletteOpen: false }),
+  closeNewTicket: () => set({ newTicket: null }),
   setPalette: (paletteOpen) => set({ paletteOpen, bellOpen: false }),
   setBell: (bellOpen) => set({ bellOpen }),
   typeFilter: 'all',
