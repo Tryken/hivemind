@@ -1,5 +1,5 @@
 {
-  "id": "6ae29584-750f-4d5d-8a70-80ba43621b40",
+  "id": "d2ba9888-ac2c-42cd-ad12-2ae002d533be",
   "prevId": "9fc2005a-7b1a-4f6f-97d9-3ae45ac8aa39",
   "version": "7",
   "dialect": "postgresql",
@@ -338,6 +338,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'normal'"
         }
       },
       "indexes": {
@@ -695,12 +702,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "health": {
-          "name": "health",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",

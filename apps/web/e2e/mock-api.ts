@@ -45,6 +45,8 @@ const tickets = [
 ];
 
 export interface MockOptions {
+  /** HIVE-131: board with a backlog column and drafts */
+  backlog?: boolean;
   signedIn: boolean;
   mfa?: boolean;
   /** answers /auth/me with role admin (server settings are admin only) */
@@ -191,6 +193,19 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/projects') return json([project]);
+    if (opts.backlog && path === '/projects/HIVE/board') {
+      // HIVE-131: board with a backlog column (kind "backlog"), drafts in it
+      const drafts = [
+        { ...ticket(21, 'c0', 'Dark Mode prüfen'), storyPoints: 3, description: 'Text\n\n- [ ] Kriterium' },
+        { ...ticket(22, 'c0', 'Export als CSV'), storyPoints: null, description: '', tags: ['idee'] },
+        { ...ticket(23, 'c0', 'Onboarding überarbeiten'), storyPoints: 5 },
+      ];
+      return json({
+        project,
+        columns: [{ id: 'c0', projectId: 'p1', name: 'Backlog', position: -1, triggerRole: null, kind: 'backlog' }, ...columns],
+        tickets: opts.state === 'leer' ? [] : [...drafts, ...tickets],
+      });
+    }
     if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
     if (path === '/projects/HIVE/settings')
       return json({

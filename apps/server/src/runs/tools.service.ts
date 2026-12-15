@@ -296,7 +296,7 @@ export class AgentToolsService implements OnModuleInit {
         };
         const created: string[] = [];
         for (const t of list) {
-          const col = colByName(t.column ?? 'Neu') ?? board.columns[0]!;
+          const col = colByName(t.column ?? 'Neu') ?? board.columns.find((c) => c.kind !== 'backlog')!;
           const ticket = await this.board.createTicket(project.key, {
             title: t.title,
             description: t.description,

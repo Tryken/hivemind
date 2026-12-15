@@ -32,7 +32,7 @@ export function CiIcon({ state, checkedAt }: { state: TicketCiState; checkedAt?:
 /** Card icon: nothing without GitHub link or branch lookup result. */
 export function CardCi({ projectKey, ticketKey }: { projectKey: string; ticketKey: string }) {
   const q = useProjectCi(projectKey);
-  const item = q.data?.linked ? q.data.tickets[ticketKey] : undefined;
+  const item = q.data?.linked ? q.data.tickets?.[ticketKey] : undefined;
   if (!item) return null;
   return <CiIcon state={item.state} checkedAt={item.checkedAt} />;
 }
