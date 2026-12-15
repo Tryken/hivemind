@@ -12,6 +12,8 @@ import {
   type TicketType,
 } from '@ab/shared';
 import { Dependencies } from '../components/Dependencies';
+import { Acceptance } from '../components/Acceptance';
+import { INBOX_REVIEW_COLUMN_NAME, isDoneColumn } from '@ab/shared';
 import {
   useAddComment,
   useDeleteTicket,
@@ -649,6 +651,13 @@ export function TicketPanel({
           )}
             </div>
           </details>
+
+          {tab === 'history' && column?.name === INBOX_REVIEW_COLUMN_NAME && (
+            <Acceptance
+              ticketKey={t.key}
+              doneColumnId={board.columns.find((c) => isDoneColumn(c.name))?.id}
+            />
+          )}
 
           {tab === 'history' && (detail.data.children?.length ?? 0) > 0 && (
             <section className="flex flex-col gap-2" aria-label="Unter-Tickets">
