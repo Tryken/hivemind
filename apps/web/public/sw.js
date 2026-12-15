@@ -31,8 +31,42 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const SHARE_CACHE = 'hivemind-share';
+
+/** HIVE-126: query string of the form page; only text fields, files are stashed separately (max 10 images). */
+function shareQuery(form, fileCount) {
+  const q = new URLSearchParams();
+  for (const k of ['title', 'text', 'url']) {
+    const v = form.get(k);
+    if (typeof v === 'string' && v.trim()) q.set(k, v.slice(0, 5000));
+  }
+  if (fileCount > 0) q.set('files', String(fileCount));
+  return q.toString();
+}
+
+/** Stores shared images in the cache and answers with a redirect to the form (303 so the browser uses GET). */
+async function handleShare(request) {
+  const form = await request.formData();
+  const files = form.getAll('media').filter((f) => typeof f !== 'string' && f.type.startsWith('image/')).slice(0, 10);
+  const cache = await caches.open(SHARE_CACHE);
+  await Promise.all(
+    files.map((f, i) =>
+      cache.put(
+        `/__share/file/${i}`,
+        new Response(f, { headers: { 'content-type': f.type, 'x-file-name': encodeURIComponent(f.name || '') } }),
+      ),
+    ),
+  );
+  const qs = shareQuery(form, files.length);
+  return Response.redirect(`/teilen${qs ? `?${qs}` : ''}`, 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method === 'POST' && new URL(request.url).pathname === '/teilen') {
+    event.respondWith(handleShare(request).catch(() => Response.redirect('/teilen', 303)));
+    return;
+  }
   if (!isCacheable(request, self.location.origin)) return;
   // Network first so a new deploy is never masked by a stale shell; cache is the offline fallback.
   event.respondWith(
@@ -86,4 +120,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-if (typeof module !== 'undefined') module.exports = { isCacheable, CACHE, parsePush };
+if (typeof module !== 'undefined') module.exports = { isCacheable, CACHE, parsePush, shareQuery };

@@ -61,6 +61,8 @@ export interface MockOptions {
   ci?: 'normal' | 'leer' | 'nicht-verbunden';
   /** HIVE-128: Releases page state; default = ready to release */
   releases?: 'normal' | 'blockiert' | 'laeuft';
+  /** HIVE-129: one online machine with reported health */
+  machines?: boolean;
 }
 
 /** viel: one very long column plus filled neighbours (HIVE-145) */
@@ -102,7 +104,43 @@ export async function mockApi(page: Page, opts: MockOptions) {
         total: 2,
         hasMore: false,
       });
+    // HIVE-129: machine with reported health
+    if (opts.machines && path === '/machines')
+      return json([
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Arbeitsrechner',
+          online: true,
+          appVersion: '1.0.0',
+          lastSeenAt: '2026-01-01T00:00:00.000Z',
+          revokedAt: null,
+          claudeTokenEnabled: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          health: {
+            measuredAt: new Date().toISOString(),
+            worktrees: { count: 110, bytes: 42 * 1024 ** 3 },
+            caches: { generations: 27, bytes: 18 * 1024 ** 3, newestComplete: true },
+            trash: { folders: 18, bytes: 6 * 1024 ** 3 },
+            disk: { drive: 'C:', freeBytes: 8 * 1024 ** 3, totalBytes: 500 * 1024 ** 3 },
+            lastCleanup: {
+              at: new Date().toISOString(),
+              trigger: 'start',
+              removed: { worktrees: 3, caches: 1, trash: 2 },
+              skipped: [{ what: 'HIVE-5', reason: 'Lauf aktiv' }],
+              errors: [],
+            },
+            checks: [
+              { id: 'git', label: 'git', status: 'ok', text: '2.45' },
+              { id: 'node', label: 'node', status: 'ok', text: '22.1' },
+              { id: 'pnpm', label: 'pnpm', status: 'ok', text: '9.0' },
+              { id: 'codegraph', label: 'codegraph', status: 'bad', text: 'fehlt' },
+              { id: 'claude', label: 'Claude-Login', status: 'ok', text: 'angemeldet' },
+            ],
+          },
+        },
+      ]);
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
+    if (path === '/projects/HIVE/pause-all' && route.request().method() === 'POST') return json({ paused: true, stopped: 2 });
     // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
     if (opts.ci) {
       const linked = opts.ci !== 'nicht-verbunden';

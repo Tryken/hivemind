@@ -1,6 +1,9 @@
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Search } from 'lucide-react';
+import { useEffect } from 'react';
+import { ChevronRight, Plus, Search } from 'lucide-react';
+import { NewTicketDialog } from './components/NewTicketDialog';
+import { parseShare, takeSharedFiles } from './share';
 import { authApi, useAuthStatus, useMe } from './api/auth';
 import { ApiError } from './api/client';
 import { useLiveEvents } from './live/useLiveEvents';
@@ -35,6 +38,7 @@ function Shell() {
   const navigate = useNavigate();
   const { projectKey } = useParams();
   const openPalette = useUi((s) => s.setPalette);
+  const openNewTicket = useUi((s) => s.openNewTicket);
   useLiveEvents(true);
 
   const logout = async () => {
@@ -60,6 +64,14 @@ function Shell() {
         <span className="flex-1" />
         <button
           type="button"
+          onClick={() => openNewTicket()}
+          aria-label="Neues Ticket"
+          className="inline-flex h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-2 text-[13px] text-on-accent transition duration-fast hover:brightness-105 md:h-[30px] md:min-w-0 md:px-3"
+        >
+          <Plus size={16} aria-hidden /> <span className="hidden md:inline">Neues Ticket</span>
+        </button>
+        <button
+          type="button"
           onClick={() => openPalette(true)}
           aria-label="Suchen"
           className="inline-flex h-[30px] shrink-0 items-center gap-2 rounded-md border border-line bg-surface-sunken px-2 sm:px-3 text-[13px] text-ink-muted transition duration-fast hover:text-ink"
@@ -75,6 +87,7 @@ function Shell() {
       </main>
       </div>
       <CommandPalette />
+      <NewTicketDialog />
       <PushPrompt />
     </div>
   );
@@ -107,6 +120,23 @@ export function Home() {
   return phone ? <Navigate to="/posteingang" replace /> : <ProjectsPage />;
 }
 
+/** HIVE-126: share target landing page (behind login, so the share survives a login detour via `state.from`). */
+export function SharePage() {
+  const { search } = useLocation();
+  const open = useUi((s) => s.openNewTicket);
+  useEffect(() => {
+    const shared = parseShare(search);
+    let live = true;
+    void takeSharedFiles(shared.files)
+      .catch(() => [])
+      .then((files) => live && open({ title: shared.title, text: shared.text, files, shared: true }));
+    return () => {
+      live = false;
+    };
+  }, [search, open]);
+  return <Navigate to="/posteingang" replace />;
+}
+
 export function App() {
   return (
     <>
@@ -118,6 +148,7 @@ export function App() {
           <Route path="/" element={<Home />} />
           <Route path="/projekte" element={<ProjectsPage />} />
           <Route path="/posteingang" element={<InboxPage />} />
+          <Route path="/teilen" element={<SharePage />} />
           <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
           <Route path="/settings/server"element={<ServerSettingsPage />} />

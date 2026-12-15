@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Download, Monitor, Plus, Radio, Ban, Pencil } from 'lucide-react';
-import { RegisterMachineInputSchema, type Machine } from '@ab/shared';
+import { Check, Download, HardDrive, Monitor, Plus, Radio, Ban, Pencil, TriangleAlert } from 'lucide-react';
+import { LOW_DISK_BYTES, RegisterMachineInputSchema, type Machine } from '@ab/shared';
+import { MachineHealth } from './MachineHealth';
 import { machinesApi, sortMachines, useMachineMutation, useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { useServerToken } from '../api/server-token';
@@ -85,6 +86,7 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
       ? 'Auf dem Server ist kein Claude-Token hinterlegt. Der Rechner bleibt bei seiner eigenen Anmeldung.'
       : 'Der Server gibt seinen Claude-Token an diesen Rechner weiter. Er bleibt nur im Arbeitsspeicher.';
   const [editing, setEditing] = useState(false);
+  const [health, setHealth] = useState(false);
   const [pinging, setPinging] = useState(false);
   const [updating, setUpdating] = useState(false);
   const rename = useMachineMutation(machinesApi.rename);
@@ -135,7 +137,9 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
   };
 
   const revoked = !!m.revokedAt;
+  const lowDisk = !!m.health && m.health.disk.freeBytes < LOW_DISK_BYTES;
   return (
+    <>
     <tr className={revoked ? 'opacity-60' : undefined}>
       <th scope="row" className="border-b border-line px-4 py-3 text-left font-medium">
         {editing ? (
@@ -200,12 +204,29 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
             >
               App aktualisieren
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={lowDisk ? <TriangleAlert size={14} className="text-error" /> : <HardDrive size={14} />}
+              aria-expanded={health}
+              onClick={() => setHealth((v) => !v)}
+            >
+              Zustand
+            </Button>
             <IconButton label="Umbenennen" icon={<Pencil size={14} />} onClick={() => setEditing(true)} />
             <IconButton label="Sperren" icon={<Ban size={14} />} onClick={doRevoke} />
           </div>
         )}
       </td>
     </tr>
+    {health && !revoked && (
+      <tr>
+        <td colSpan={6} className="border-b border-line bg-surface-sunken px-4 py-3">
+          <MachineHealth m={m} />
+        </td>
+      </tr>
+    )}
+    </>
   );
 }
 

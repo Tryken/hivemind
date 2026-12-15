@@ -1,10 +1,15 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import {
   AppUpdateResultSchema,
+  LOW_DISK_BYTES,
+  MachineCleanupResponseSchema,
+  MachineHealthSchema,
   MachineInfoSchema,
   type AppUpdateResult,
   type Machine,
+  type MachineCleanupResponse,
+  type MachineHealth,
   type MachineInfo,
   type PingResult,
   type UpdateMachineInput,
@@ -14,6 +19,7 @@ import { DB, type Db } from '../db/db';
 import { machines } from '../db/schema';
 import { sha256 } from '../common/crypto';
 import { EventsService } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MachineHub } from './machine-hub';
 
 type Row = typeof machines.$inferSelect;
@@ -50,9 +56,38 @@ export class MachinesService {
     @Inject(DB) private readonly db: Db,
     private readonly events: EventsService,
     private readonly tokens: TokenService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {
     // HIVE-36: a changed or deleted server token reaches running apps without restart
     this.tokens.onChange(() => void this.pushTokenToAll());
+    // HIVE-129: the app reports its health at connect, periodically and after a tidy-up
+    this.registerHandler('machine.health.report', async (machineId, params) => {
+      await this.storeHealth(machineId, MachineHealthSchema.parse(params));
+      return { ok: true };
+    });
+  }
+
+  /** HIVE-129: saves the report; a drop below 10 GB free (not already low) adds one inbox entry. */
+  async storeHealth(id: string, health: MachineHealth): Promise<Machine | null> {
+    const [before] = await this.db.select().from(machines).where(eq(machines.id, id));
+    if (!before) return null;
+    const [row] = await this.db.update(machines).set({ health }).where(eq(machines.id, id)).returning();
+    const wasLow = before.health ? before.health.disk.freeBytes < LOW_DISK_BYTES : false;
+    if (health.disk.freeBytes < LOW_DISK_BYTES && !wasLow) {
+      const gb = (health.disk.freeBytes / 1024 ** 3).toFixed(1).replace('.', ',');
+      await this.notifications
+        ?.create('failed', `${before.name}: nur noch ${gb} GB frei`, null)
+        .catch(() => undefined);
+    }
+    return row ? this.publish(row) : null;
+  }
+
+  /** HIVE-129: "Jetzt aufräumen"; the app refuses while an agent runs. */
+  async cleanup(id: string): Promise<MachineCleanupResponse> {
+    await this.get(id);
+    const r = MachineCleanupResponseSchema.parse(await this.hub.call(id, 'machine.cleanup', undefined, 10 * 60_000));
+    if (r.health) await this.storeHealth(id, r.health);
+    return r;
   }
 
   /**
@@ -91,6 +126,7 @@ export class MachinesService {
       lastSeenAt: iso(row.lastSeenAt),
       revokedAt: iso(row.revokedAt),
       claudeTokenEnabled: row.claudeTokenEnabled,
+      health: row.health ?? null,
       createdAt: row.createdAt.toISOString(),
     };
   }
