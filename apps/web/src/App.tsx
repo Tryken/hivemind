@@ -16,6 +16,7 @@ import { BoardPage } from './pages/BoardPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { ArchivePage } from './pages/ArchivePage';
 import { ServerSettingsPage } from './pages/ServerSettingsPage';
+import { ReleasesPage } from './pages/ReleasesPage';
 import { MachinesPage } from './pages/MachinesPage';
 import { ChatPage } from './pages/ChatPage';
 import { DocsPage } from './pages/DocsPage';
@@ -149,7 +150,8 @@ export function App() {
           <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
           <Route path="/settings/server"element={<ServerSettingsPage />} />
-          <Route path="/machines" element={<MachinesPage />} />
+          <Route path="/releases" element={<ReleasesPage />} />
+          <Route path="/machines"element={<MachinesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />

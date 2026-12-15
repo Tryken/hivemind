@@ -135,6 +135,14 @@ export class GithubCiService {
     return { started: name, branch };
   }
 
+  /** HIVE-128: read-only GET against the linked repository (`/repos/<repo>` is prepended); body of a 200 answer. */
+  async read(projectId: string, path: string): Promise<unknown> {
+    const { token, repo } = await this.link(projectId);
+    const res = await this.call(() => this.client.get(`/repos/${repo}${path}`, token));
+    this.expect(res, 'GitHub konnte nicht gelesen werden');
+    return res.body;
+  }
+
   private async rerun(actor: CiActor, repo: string, token: string, branch: string) {
     const res = await this.call(() => this.client.get(`/repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=10`, token));
     this.expect(res, 'Die Läufe konnten nicht gelesen werden');
