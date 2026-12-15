@@ -231,6 +231,25 @@ export async function mockApi(page: Page, opts: MockOptions) {
       'HIVE-1': { type: 'dependency', text: 'wartet auf HIVE-12', detail: 'Der Vorgänger ist noch nicht in „Fertig“.', ticketKey: 'HIVE-12' },
       'HIVE-2': { type: 'stuck', text: 'hängt seit 23 Min, kein Lauf', detail: 'Kein Lauf, obwohl das Ticket in „In Arbeit“ liegt.', since: now },
     };
+    if (path === '/usage')
+      return json({
+        days: 30,
+        scope: 'project',
+        totals: { input: 420000, output: 130000, cache: 900000, runs: 14 },
+        perDay: [1, 2, 3, 4, 5, 6, 7].map((d) => ({ day: `2026-12-0${d}`, input: 50000 + d * 9000, output: 15000 + d * 2000, cache: 100000 + d * 20000 })),
+        tickets: [
+          { key: 'HIVE-5', title: 'Verbrauchsseite', points: 8, tokens: 210000, runs: 5, returns: 2, done: true },
+          { key: 'HIVE-2', title: 'Board gestalten', points: 5, tokens: 90000, runs: 3, returns: 0, done: true },
+        ],
+        scatter: [
+          { key: 'HIVE-5', points: 8, tokens: 210000 },
+          { key: 'HIVE-2', points: 5, tokens: 90000 },
+        ],
+        pointStats: [{ points: 5, count: 1, median: null }],
+        roles: [{ role: 'developer', name: 'developer', tokens: 400000, runs: 8 }],
+        models: [{ name: 'claude-sonnet', tokens: 550000, runs: 14 }],
+        budget: { dailyTokens: 120000, weeklyTokens: 600000 },
+      });
     if (path === '/projects/HIVE/wait-reasons') return json(opts.state === 'leer' ? {} : waits);
     if (path === '/inbox/stuck')
       return json(
