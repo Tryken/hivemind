@@ -29,6 +29,6 @@ const loadAgentSdk: SdkLoader = async () =>
     { provide: SERVER_SDK, useValue: loadAgentSdk },
     { provide: QUEUE_CLOCK, useValue: () => Date.now() },
   ],
-  exports: [RunsService, QueueService, RunControlService, ChatService],
+  exports: [RunsService, QueueService, RunControlService, ChatService, AgentToolsService],
 })
 export class RunsModule {}

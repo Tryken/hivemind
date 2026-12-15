@@ -240,6 +240,68 @@ test.describe('Wartegrund (HIVE-124)', () => {
   });
 });
 
+/** HIVE-144: number of vertically scrolling elements (overflowing, scrollable) */
+const scrollers = (page: Page) =>
+  page.evaluate(() => {
+    const own = [...document.querySelectorAll('*')].filter((el) => {
+      const o = getComputedStyle(el).overflowY;
+      return (o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+    });
+    const doc = document.documentElement.scrollHeight > window.innerHeight ? 1 : 0;
+    return { count: own.length + doc, doc };
+  });
+
+test.describe('Rückfrage im Ticket-Panel (HIVE-144)', () => {
+  const open = async (page: Page, rueckfrage: 'normal' | 'hoch') => {
+    await mockApi(page, { signedIn: true, rueckfrage });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    const block = page.getByRole('region', { name: 'Offene Rückfrage' });
+    await expect(block).toBeVisible();
+    return block;
+  };
+
+  test('Desktop: gleiche Höhe in allen Tabs, ein Scrollbalken', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const block = await open(page, 'normal');
+    const heights: number[] = [];
+    for (const tab of ['Verlauf', 'Lauf', 'Anhänge']) {
+      await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+      heights.push((await block.boundingBox())!.height);
+    }
+    expect(heights[1]).toBeCloseTo(heights[0]!, 0);
+    expect(heights[2]).toBeCloseTo(heights[0]!, 0);
+    expect(heights[0]).toBeGreaterThan(100);
+    await page.getByRole('tab', { name: /^Verlauf/ }).click();
+    const s = await scrollers(page);
+    expect(s.doc).toBe(0);
+    expect(s.count).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+    await shot(page, 'rueckfrage-verlauf-desktop');
+  });
+
+  test('Desktop: sehr hohe Rückfrage scrollt ab 60vh, Antwort erreichbar', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const block = await open(page, 'hoch');
+    expect((await block.boundingBox())!.height).toBeLessThanOrEqual(900 * 0.6 + 1);
+    const send = block.getByRole('button').last();
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport();
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Rückfrage lesbar, kein zweiter Scrollbalken', async ({ page }) => {
+      const block = await open(page, 'normal');
+      expect((await block.boundingBox())!.height).toBeGreaterThan(100);
+      const s = await scrollers(page);
+      expect(s.doc).toBe(0);
+      expect(s.count).toBe(1);
+      await shot(page, 'rueckfrage-verlauf-handy');
+    });
+  });
+});
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');

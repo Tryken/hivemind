@@ -46,6 +46,8 @@ export interface MockOptions {
   admin?: boolean;
   /** leer: no tickets, fehler: data requests fail with 500, laden: data requests never answer */
   state?: 'leer' | 'fehler' | 'laden';
+  /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
+  rueckfrage?: 'normal' | 'hoch';
 }
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
@@ -128,6 +130,43 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/settings') return json({ archiveAfterDays: 14 });
+    if (opts.rueckfrage && path === '/tickets/HIVE-1' && route.request().method() === 'GET') {
+      const at = '2026-01-01T00:00:00.000Z';
+      const count = opts.rueckfrage === 'hoch' ? 12 : 1;
+      const history = Array.from({ length: 40 }, (_, i) => ({
+        id: `h${i}`,
+        ticketId: '1',
+        authorRole: 'developer',
+        authorName: 'Developer',
+        body: `Kommentar ${i + 1}: ${'Langer Verlaufstext. '.repeat(6)}`,
+        question: null,
+        answers: null,
+        createdAt: at,
+      }));
+      return json({
+        ticket: tickets[0],
+        comments: [
+          ...history,
+          {
+            id: 'q1',
+            ticketId: '1',
+            authorRole: 'consultant',
+            authorName: 'Consultant',
+            body: 'Frage',
+            question: {
+              title: 'Login prüfen',
+              returnColumnId: 'c1',
+              questions: Array.from({ length: count }, (_, i) => ({ id: `q${i}`, type: 'text', label: `Frage ${i + 1}?` })),
+            },
+            answers: null,
+            createdAt: at,
+          },
+        ],
+        attachments: [],
+        children: [],
+        parentKey: null,
+      });
+    }
     if (path === '/tickets/HIVE-1' && route.request().method() === 'GET' && route.request().headers()['referer']?.includes('/posteingang'))
       return json({
         ticket: tickets[0],

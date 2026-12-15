@@ -469,6 +469,7 @@ export class BoardService implements OnModuleInit {
       const { triggerColumn, ...config } = patch;
       if (Object.keys(config).length) next[role] = { ...stored[role], ...config };
       if (triggerColumn === undefined) continue;
+      if (role === 'orchestrator' && triggerColumn === null) continue; // HIVE-143: old clients send null
       if (role === 'orchestrator') throw new BadRequestException('Der Orchestrator startet nicht über eine Spalte');
       const target = triggerColumn === null ? null : cols.find((col) => col.name === triggerColumn);
       if (triggerColumn !== null && !target) throw new BadRequestException(`Spalte „${triggerColumn}“ gibt es nicht`);
@@ -1077,7 +1078,7 @@ export class BoardService implements OnModuleInit {
   }
 
   /** F-08: answers are stored on the question, echoed as a comment, and the ticket goes back to the agent. */
-  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers): Promise<Comment> {
+  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers, authorName?: string): Promise<Comment> {
     const { ticket } = await this.ticketByKey(key);
     const [row] = await this.db
       .select()
@@ -1111,7 +1112,7 @@ export class BoardService implements OnModuleInit {
         .set({ status: 'stopped', finishedAt: new Date() })
         .where(and(eq(agentRuns.ticketId, ticket.id), eq(agentRuns.status, 'waiting')));
     }
-    await this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, text);
+    await this.addComment(key, { role: 'human', name: authorName ?? user?.username ?? 'Du' }, text);
     await this.clearSystemTags(key);
     if (question.returnColumnId && !aborted) {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, question.returnColumnId));

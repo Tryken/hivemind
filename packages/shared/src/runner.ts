@@ -1,6 +1,8 @@
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
+  ORCHESTRATOR_OPS,
+  orchestratorOpMethod,
   RunStartSchema,
   budgetStopLimit,
   budgetUsage,
@@ -413,6 +415,7 @@ const ORCHESTRATOR_TOOLS = [
   'doc_toc',
   'ci_status',
   'run_workflow',
+  ...Object.keys(ORCHESTRATOR_OPS), // HIVE-148: same tools as the MCP connector
 ];
 export const orchestratorToolNames = ORCHESTRATOR_TOOLS.map((t) => `mcp__board__${t}`);
 
@@ -1057,6 +1060,9 @@ export class RunManager {
         'Start a GitHub workflow on a branch by name (workflow_dispatch). Name "Läufe wiederholen" re-runs the failed jobs of the newest failed run. Start "Release" only when the user explicitly asked for it (then explicit=true).',
         { name: s, branch: s, explicit: z.boolean().optional() },
         (a) => call('ci.run_workflow', a),
+      ),
+      ...Object.entries(ORCHESTRATOR_OPS).map(([name, [description, shape]]) =>
+        sdk.tool(name, description, shape, (a) => call(orchestratorOpMethod(name), a)),
       ),
     ];
   }
