@@ -48,6 +48,50 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('button', { name: 'Mehr' })).toBeNull();
   });
 
+  it('groups the desktop sidebar and collapses a group (HIVE-110)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(screen.getByRole('button', { name: 'Projekt' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Arbeitsplatz' })).toBeTruthy();
+    expect(screen.getByText('Konto')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Posteingang' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Agenten' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Arbeitsplatz' }));
+    expect(screen.queryByRole('link', { name: 'Agenten' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Arbeitsplatz' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('links aria-controls to a real group, shows Docs sub-items and moves focus with arrows', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/p/HIVE/docs', '/p/:projectKey/docs');
+    const btn = screen.getByRole('button', { name: 'Arbeitsplatz' });
+    expect(document.getElementById(btn.getAttribute('aria-controls') ?? '')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Entscheidungen' }).getAttribute('href')).toBe('/p/HIVE/docs#docs-entscheidungen');
+    const docs = screen.getByRole('link', { name: 'Docs' });
+    docs.focus();
+    fireEvent.keyDown(docs, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Inhalt' }));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(docs);
+    fireEvent.click(screen.getByRole('button', { name: 'Konto' }));
+    expect(screen.getByRole('button', { name: 'Konto' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Abmelden' })).toBeNull();
+  });
+
+  it('shows a retry button when the server is unreachable', async () => {
+    stubWidth(1200);
+    mockApi({
+      'GET /auth/me': () => ({ username: 'sven', totpEnabled: false }),
+      'GET /health': () => status(500),
+      'GET /queue': () => ({ pausedUntil: null, running: 0, queued: 0 }),
+    });
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('Server nicht erreichbar')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Erneut versuchen' })).toBeTruthy();
+  });
+
   it('opens the more sheet; Escape closes it and returns focus to Mehr', async () => {
     stubWidth(400);
     api(() => ({ pausedUntil: null, running: 0, queued: 0 }));

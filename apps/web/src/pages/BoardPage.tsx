@@ -26,7 +26,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'react-router-dom';
 import { isLocalMove } from '../board/localMoves';
 import { useMutation } from '@tanstack/react-query';
-import { Archive, BookOpen, Lock, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Trash2 } from 'lucide-react';
+import { Lock, MessageSquare, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import {
   openBlockers,
   SYSTEM_TAGS,
@@ -645,30 +645,6 @@ export function BoardPage() {
             className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
           >
             <MessageSquare size={14} /> Orchestrator
-          </Link>
-          <Link
-            to={`/p/${data.project.key}/archive`}
-            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
-          >
-            <Archive size={14} /> Archiv
-          </Link>
-          <Link
-            to={`/p/${data.project.key}/docs`}
-            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
-          >
-            <BookOpen size={14} /> Docs
-          </Link>
-          <Link
-            to={`/p/${data.project.key}/design`}
-            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
-          >
-            <Palette size={14} /> Design
-          </Link>
-          <Link
-            to={`/p/${data.project.key}/settings`}
-            className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
-          >
-            <Settings size={14} /> Einstellungen
           </Link>
         </div>
         <TagFilterBar
