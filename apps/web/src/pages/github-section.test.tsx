@@ -7,7 +7,7 @@ import { mockApi, renderAt, status } from '../test-utils';
 import { GithubSection } from './GithubSection';
 import { GithubAccountsCard } from './GithubAccountsCard';
 
-const account = { id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: 'a91f', checkStatus: 'ok', checkedAt: null };
+const account = { id: '11111111-1111-4111-8111-111111111111', label: 'Privat', login: 'sven', tokenTail: 'a91f', checkStatus: 'ok', checkedAt: null, tokenExpiresAt: null };
 const repos = { items: [{ fullName: 'sven/hive', defaultBranch: 'main' }, { fullName: 'sven/other', defaultBranch: 'trunk' }], hasMore: true };
 const REPOS = 'GET /github/accounts/:id/repos\\?perPage=50.*';
 

@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import type { Project, Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
 import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -15,6 +15,7 @@ import { DocsService } from '../docs/docs.service';
 import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
+import { McpToolsService } from './mcp-tools.service';
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
@@ -555,5 +556,71 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('list_open_questions')).toEqual([]);
     expect((await inject('GET', '/api/oauth/grants')).json()[0].projects).toEqual([]);
     await client.close();
+  });
+
+  describe('orchestrator tools (HIVE-148)', () => {
+    const op = (projectId: string, name: string, args: Record<string, unknown> = {}) =>
+      app.get(McpToolsService).orchestratorOp(projectId, name, { runId: 'r', ...args });
+
+    it('moves, comments as Orchestrator and answers free-text and choice questions', async () => {
+      const board = app.get(BoardService);
+      const t = await board.createTicket('COZY', { title: 'Eins' });
+      const cols = (await board.board('COZY')).columns.map((c) => c.name);
+      const target = cols.find((c) => c !== 'Neu')!;
+      await op(cozy.id, 'move_ticket', { ticket: t.key, column: target });
+      const b = (await op(cozy.id, 'get_board')) as { columns: { name: string; tickets: { key: string }[] }[] };
+      expect(b.columns.find((c) => c.name === target)!.tickets.map((x) => x.key)).toContain(t.key);
+
+      await op(cozy.id, 'comment_ticket', { ticket: t.key, text: 'Hallo' });
+      const db = app.get<Db>(DB);
+      const rows = await db.select().from(comments);
+      expect(rows.find((r) => r.body === 'Hallo')).toMatchObject({ authorName: 'Orchestrator', authorRole: 'orchestrator' });
+
+      await board.addComment(t.key, { role: 'developer', name: 'Entwickler' }, 'Frage', {
+        title: 'Frage',
+        questions: [
+          { id: 'a', type: 'text', label: 'Warum?' },
+          { id: 'b', type: 'single', label: 'Welche?', options: [{ value: 'x', label: 'X' }] },
+        ],
+      } as never);
+      expect(((await op(cozy.id, 'list_open_questions')) as unknown[]).length).toBe(1);
+      await op(cozy.id, 'answer_question', { ticket: t.key, answers: { a: 'weil', b: 'x' } });
+      expect(await op(cozy.id, 'list_open_questions')).toEqual([]);
+    });
+
+    it('starts the agent of the target column when moving a ticket', async () => {
+      const board = app.get(BoardService);
+      const t = await board.createTicket('COZY', { title: 'Mit Agent' });
+      const target = (await board.board('COZY')).columns.find((c) => c.name !== 'Neu')!;
+      const db = app.get<Db>(DB);
+      await db.update(boardColumns).set({ triggerRole: 'developer' }).where(eq(boardColumns.id, target.id));
+      // the intake column already queued a consultant run; clear it so only the move can start an agent
+      await vi.waitFor(async () => expect(await db.select().from(agentRuns).where(eq(agentRuns.ticketId, t.id))).toHaveLength(1));
+      await db.delete(agentRuns).where(eq(agentRuns.ticketId, t.id));
+      await op(cozy.id, 'move_ticket', { ticket: t.key, column: target.name });
+      await vi.waitFor(async () => {
+        const rows = await db.select().from(agentRuns).where(eq(agentRuns.ticketId, t.id));
+        expect(rows.map((r) => r.role + ':' + r.status)).toEqual(['developer:queued']);
+      });
+    });
+
+    it('refuses to answer permission questions and keeps them open', async () => {
+      const board = app.get(BoardService);
+      const t = await board.createTicket('COZY', { title: 'Zwei' });
+      await board.addComment(t.key, { role: 'developer', name: 'Entwickler' }, 'Befehl', {
+        title: 'Befehl',
+        questions: [{ id: 'decision', type: 'single', label: 'Erlauben?', options: [{ value: 'once', label: 'Ja' }] }],
+        permission: { command: 'pnpm test', reason: 'Tests' },
+      } as never);
+      await expect(op(cozy.id, 'answer_question', { ticket: t.key, answers: { decision: 'once' } })).rejects.toThrow(/nur der Nutzer/);
+      expect(((await op(cozy.id, 'list_open_questions')) as unknown[]).length).toBe(1);
+    });
+
+    it('stays inside its project and has no destructive tools', async () => {
+      const foreign = await app.get(BoardService).createTicket('GEH', { title: 'Fremd' });
+      await expect(op(cozy.id, 'comment_ticket', { ticket: foreign.key, text: 'x' })).rejects.toThrow();
+      for (const name of ['delete_ticket', 'delete_column', 'update_server', 'update_app', 'server_settings'])
+        await expect(op(cozy.id, name)).rejects.toThrow(/Unbekanntes Werkzeug/);
+    });
   });
 });
