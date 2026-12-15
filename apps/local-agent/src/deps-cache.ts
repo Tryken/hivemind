@@ -203,6 +203,17 @@ export async function unlinkModules(wt: string, dirs: string[], fs: Fs = realFs)
   for (const d of dirs) await fs.rm(join(wt, d, 'node_modules'));
 }
 
+/**
+ * Removes every node_modules of a worktree (root, apps/*, packages/*). They hold junctions into the shared
+ * cache, and `git worktree remove` follows junctions on Windows: it would delete the cache's package files
+ * (direct dependencies end up as empty folders, every later run finds the cache "beschädigt" and rebuilds it).
+ * Node removes a junction itself and never its target, so the folders go before git touches the worktree.
+ */
+export async function removeAllModules(wt: string, fs: Fs = realFs): Promise<void> {
+  const dirs = ['', ...['apps', 'packages'].flatMap((g) => fs.list(join(wt, g)).map((n) => join(g, n)))];
+  await unlinkModules(wt, dirs, fs);
+}
+
 export interface SetupOptions {
   dir: string;
   git: Git;
