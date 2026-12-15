@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { RichMarkdown } from '../components/RichMarkdown';
 import { ArrowLeft, FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
@@ -64,22 +64,185 @@ export function pickBeforeAfter(list: Attachment[]): { before: Attachment; after
   return before && after ? { before, after } : null;
 }
 
-function BeforeAfter({ list }: { list: Attachment[] }) {
+/** HIVE-112: modal image viewer. Esc closes, arrows page, Tab stays inside the dialog. */
+export function Lightbox({
+  images,
+  index,
+  onIndex,
+  onClose,
+}: {
+  images: Attachment[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>('button')?.focus();
+    return () => previous?.focus?.();
+  }, []);
+  const current = images[index];
+  if (!current) return null;
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onClose();
+    } else if (e.key === 'ArrowRight' && index < images.length - 1) onIndex(index + 1);
+    else if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
+    else if (e.key === 'Tab') {
+      const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  };
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Bildansicht: ${current.fileName}`}
+      onKeyDown={onKey}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-4"
+    >
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled={index === 0} onClick={() => onIndex(index - 1)}>
+          Zurück
+        </Button>
+        <span className="small text-white">
+          {index + 1} / {images.length} · {current.fileName}
+        </span>
+        <Button size="sm" disabled={index === images.length - 1} onClick={() => onIndex(index + 1)}>
+          Weiter
+        </Button>
+        <Button size="sm" variant="primary" onClick={onClose}>
+          Schließen
+        </Button>
+      </div>
+      <img src={attachmentUrl(current)} alt={current.fileName} className="max-h-[80vh] max-w-full rounded-md object-contain" />
+    </div>
+  );
+}
+
+/** HIVE-112: "Passt" / "Änderungen"; the answer goes into the history as a comment. */
+function Feedback({ ticketKey }: { ticketKey: string }) {
+  const addComment = useAddComment(ticketKey);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  return (
+    <div className="flex flex-col gap-2" role="group" aria-label="Rückmeldung zu den Bildern">
+      <div className="flex gap-2">
+        <Button size="sm" variant="primary" loading={addComment.isPending} onClick={() => addComment.mutate('Passt.')}>
+          Passt
+        </Button>
+        <Button size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          Änderungen
+        </Button>
+      </div>
+      {open && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim())
+              addComment.mutate(`Änderungen: ${text.trim()}`, {
+                onSuccess: () => {
+                  setText('');
+                  setOpen(false);
+                },
+              });
+          }}
+        >
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={3}
+            aria-label="Gewünschte Änderungen"
+            placeholder="Was soll anders sein?"
+          />
+          <Button type="submit" size="sm" variant="primary" className="self-end" disabled={!text.trim()}>
+            Änderungen senden
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function BeforeAfter({ list, ticketKey, showFeedback }: { list: Attachment[]; ticketKey: string; showFeedback: boolean }) {
+  const [open, setOpen] = useState<number | null>(null);
   const pair = pickBeforeAfter(list);
   if (!pair) return null;
+  const items = [
+    ['Vorher', pair.before],
+    ['Nachher', pair.after],
+  ] as const;
   return (
     <section className="flex flex-col gap-2" aria-label="Vorher und nachher">
       <h2 className="heading m-0">Vorher / Nachher</h2>
       <div className="grid grid-cols-2 gap-2">
-        {([['Vorher', pair.before], ['Nachher', pair.after]] as const).map(([label, a]) => (
+        {items.map(([label, a], i) => (
           <figure key={a.id} className="m-0 flex flex-col gap-1">
             <figcaption className="small text-ink-muted">{label}</figcaption>
-            <a href={attachmentUrl(a)} target="_blank" rel="noreferrer">
+            <button
+              type="button"
+              aria-label={`${label} vergrößern`}
+              onClick={() => setOpen(i)}
+              className="cursor-zoom-in border-0 bg-transparent p-0"
+            >
               <img src={attachmentUrl(a)} alt={`${label}: ${a.fileName}`} loading="lazy" className="w-full rounded-md border border-line" />
-            </a>
+            </button>
           </figure>
         ))}
       </div>
+      {showFeedback && <Feedback ticketKey={ticketKey} />}
+      {open !== null && (
+        <Lightbox images={items.map(([, a]) => a)} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
+      )}
+    </section>
+  );
+}
+
+function Gallery({ list, ticketKey, showFeedback }: { list: Attachment[]; ticketKey: string; showFeedback: boolean }) {
+  const images = list.filter(isImage);
+  const [sel, setSel] = useState(0);
+  const [open, setOpen] = useState(false);
+  const current = images[Math.min(sel, images.length - 1)];
+  if (!current) return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Bildergalerie">
+      <button
+        type="button"
+        aria-label={`${current.fileName} vergrößern`}
+        onClick={() => setOpen(true)}
+        className="cursor-zoom-in border-0 bg-transparent p-0"
+      >
+        <img src={attachmentUrl(current)} alt={current.fileName} className="max-h-72 w-full rounded-md border border-line object-contain" />
+      </button>
+      <div className="flex flex-wrap gap-2">
+        {images.map((a, i) => (
+          <button
+            key={a.id}
+            type="button"
+            aria-label={`Bild ${i + 1}: ${a.fileName}`}
+            aria-pressed={a === current}
+            onClick={() => setSel(i)}
+            className={`h-12 w-12 cursor-pointer overflow-hidden rounded-sm border bg-surface-sunken p-0 ${a === current ? 'border-accent' : 'border-line'}`}
+          >
+            <img src={attachmentUrl(a)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          </button>
+        ))}
+      </div>
+      {showFeedback && <Feedback ticketKey={ticketKey} />}
+      {open && <Lightbox images={images} index={Math.min(sel, images.length - 1)} onIndex={setSel} onClose={() => setOpen(false)} />}
     </section>
   );
 }
@@ -212,6 +375,9 @@ export function TicketPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, onClose, next?.id, t?.id]);
 
+  const comments = detail.data?.comments ?? [];
+  const openForms = comments.filter((c) => c.question && !c.answers);
+  const lastAgentIdx = comments.reduce((acc, c, i) => (c.authorRole !== 'human' ? i : acc), -1);
   const saveTitle = (value: string) => {
     if (t && value.trim() && value !== t.title) update.mutate({ title: value.trim() });
   };
@@ -290,6 +456,65 @@ export function TicketPanel({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
           />
+          {openForms.length > 0 && (
+            <section
+              role="region"
+              aria-labelledby="open-question-title"
+              className="sticky top-0 z-10 flex max-h-[60vh] flex-col gap-2 overflow-y-auto rounded-md border border-wait bg-surface-raised p-3"
+            >
+              <h2 id="open-question-title" className="heading m-0">
+                Offene Rückfrage
+              </h2>
+              {openForms.map((c) =>
+                isPermissionComment(c) ? (
+                  <PermissionCard
+                    key={c.id}
+                    comment={c}
+                    busy={answer.isPending}
+                    onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
+                  />
+                ) : (
+                  <QuestionForm
+                    key={c.id}
+                    comment={c as typeof c & { question: StoredQuestion }}
+                    busy={answer.isPending}
+                    onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
+                  />
+                ),
+              )}
+            </section>
+          )}
+
+          <div role="tablist" aria-label="Ticket-Bereiche" className="flex gap-1 border-b border-line">
+            {(
+              [
+                ['history', 'Verlauf', detail.data.comments.length],
+                ['run', 'Lauf', undefined],
+                ['files', 'Anhänge', detail.data.attachments.length],
+              ] as const
+            ).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                onClick={() => setTab(value)}
+                className={`small -mb-px cursor-pointer border-0 border-b-2 bg-transparent px-3 py-2 transition duration-fast ${
+                  tab === value ? 'border-accent text-ink' : 'border-transparent text-ink-muted hover:text-ink'
+                }`}
+              >
+                {label}
+                {count ? <span className="ml-1 text-ink-muted">{count}</span> : null}
+              </button>
+            ))}
+          </div>
+
+          <details className="rounded-md border border-line bg-surface px-3 py-2">
+            <summary className="small cursor-pointer text-ink-muted">
+              Eigenschaften: {column?.name ?? '–'} · {t.type === 'bug' ? 'Bug' : 'Story'} · {t.storyPoints ?? '–'} Punkte ·{' '}
+              {PRIORITIES.find(([v]) => v === t.priority)?.[1] ?? '–'}
+            </summary>
+            <div className="mt-3 flex flex-col gap-5">
           <div className="grid grid-cols-2 gap-3" aria-label="Status">
             {(
               [
@@ -379,26 +604,6 @@ export function TicketPanel({
             </dd>
           </dl>
 
-          {detail.data.comments
-            .filter((c) => c.question && !c.answers)
-            .map((c) =>
-              isPermissionComment(c) ? (
-                <PermissionCard
-                  key={c.id}
-                  comment={c}
-                  busy={answer.isPending}
-                  onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
-                />
-              ) : (
-                <QuestionForm
-                  key={c.id}
-                  comment={c as typeof c & { question: StoredQuestion }}
-                  busy={answer.isPending}
-                  onSubmit={(answers) => answer.mutate({ commentId: c.id, answers })}
-                />
-              ),
-            )}
-
 <Dependencies ticketKey={t.key} />
           {detail.data.parentKey && (
             <p className="small m-0 text-ink-muted">
@@ -412,8 +617,10 @@ export function TicketPanel({
               </button>
             </p>
           )}
+            </div>
+          </details>
 
-          {(detail.data.children?.length ?? 0) > 0 && (
+          {tab === 'history' && (detail.data.children?.length ?? 0) > 0 && (
             <section className="flex flex-col gap-2" aria-label="Unter-Tickets">
               <div className="flex items-center justify-between">
                 <h2 className="heading m-0">Unter-Tickets</h2>
@@ -452,6 +659,7 @@ export function TicketPanel({
             </section>
           )}
 
+          {(tab === 'history' || editing) && (
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <h2 className="heading m-0">Beschreibung</h2>
@@ -500,30 +708,7 @@ export function TicketPanel({
               <p className="small m-0 text-ink-muted">Noch keine Beschreibung. Markdown wird unterstützt.</p>
             )}
           </section>
-
-          <div role="tablist" aria-label="Ticket-Bereiche" className="flex gap-1 border-b border-line">
-            {(
-              [
-                ['history', 'Verlauf', detail.data.comments.length],
-                ['run', 'Lauf', undefined],
-                ['files', 'Anhänge', detail.data.attachments.length],
-              ] as const
-            ).map(([value, label, count]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={tab === value}
-                onClick={() => setTab(value)}
-                className={`small -mb-px cursor-pointer border-0 border-b-2 bg-transparent px-3 py-2 transition duration-fast ${
-                  tab === value ? 'border-accent text-ink' : 'border-transparent text-ink-muted hover:text-ink'
-                }`}
-              >
-                {label}
-                {count ? <span className="ml-1 text-ink-muted">{count}</span> : null}
-              </button>
-            ))}
-          </div>
+          )}
 
           {tab === 'run' && (
             <>
@@ -542,7 +727,7 @@ export function TicketPanel({
 
           {tab === 'files' && (
             <>
-              <BeforeAfter list={detail.data.attachments} />
+              <Gallery list={detail.data.attachments} ticketKey={t.key} showFeedback={openForms.length === 0} />
               <Attachments ticketKey={t.key} list={detail.data.attachments} />
             </>
           )}
@@ -568,9 +753,9 @@ export function TicketPanel({
                 <Skeleton className="h-4 w-1/2" />
               </div>
             )}
-            {detail.data.comments.map((c) => (
+            {detail.data.comments.map((c, idx) => (
+              <Fragment key={c.id}>
               <motion.div
-                key={c.id}
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="flex gap-[10px]"
@@ -596,6 +781,10 @@ export function TicketPanel({
                   )}
                 </div>
               </motion.div>
+              {idx === lastAgentIdx && (
+                <BeforeAfter list={detail.data.attachments} ticketKey={t.key} showFeedback={openForms.length === 0} />
+              )}
+              </Fragment>
             ))}
             <form onSubmit={submitComment} className="flex flex-col gap-2">
               <Textarea
