@@ -591,7 +591,7 @@ describe('MCP connector (OAuth + tools)', () => {
     it('starts the agent of the target column when moving a ticket', async () => {
       const board = app.get(BoardService);
       const t = await board.createTicket('COZY', { title: 'Mit Agent' });
-      const target = (await board.board('COZY')).columns.find((c) => c.name !== 'Neu')!;
+      const target = (await board.board('COZY')).columns.find((c) => c.name !== 'Neu' && c.kind !== 'backlog')!;
       const db = app.get<Db>(DB);
       await db.update(boardColumns).set({ triggerRole: 'developer' }).where(eq(boardColumns.id, target.id));
       // the intake column already queued a consultant run; clear it so only the move can start an agent
