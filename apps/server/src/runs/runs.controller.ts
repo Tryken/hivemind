@@ -2,8 +2,11 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, Use
 import { z } from 'zod';
 import {
   AnswersSchema,
+  DEFAULT_USAGE_DAYS,
   DailyBudgetActionSchema,
   RunnableRoleSchema,
+  type UsagePreview,
+  type UsageReport,
   SetWeeklyBudgetInputSchema,
   type ActiveRun,
   type AgentRun,
@@ -18,6 +21,7 @@ import { BoardService } from '../board/board.service';
 import { RunsService } from './runs.service';
 import { QueueService } from './queue.service';
 import { RunControlService } from './run-control.service';
+import { UsageService } from './usage.service';
 
 @Controller()
 export class RunsController {
@@ -26,6 +30,7 @@ export class RunsController {
     private readonly queue: QueueService,
     private readonly board: BoardService,
     private readonly control: RunControlService,
+    private readonly usage: UsageService,
   ) {}
 
   @Get('queue')
@@ -43,6 +48,18 @@ export class RunsController {
   @UseGuards(AdminGuard)
   dailyBudget(@Body() body: unknown): Promise<QueueState> {
     return this.queue.dailyOverride(parseBody(DailyBudgetActionSchema, body));
+  }
+
+  /** HIVE-127: token usage per day/ticket/role; `project` omitted = whole workplace */
+  @Get('usage')
+  usageReport(@Query('project') project?: string, @Query('days') days?: string): Promise<UsageReport> {
+    const n = Math.trunc(Number(days));
+    return this.usage.report(n >= 1 && n <= 365 ? n : DEFAULT_USAGE_DAYS, project || undefined);
+  }
+
+  @Get('tickets/:key/usage-preview')
+  usagePreview(@Param('key') key: string): Promise<UsagePreview> {
+    return this.usage.preview(key);
   }
 
   @Get('projects/:key/runs')

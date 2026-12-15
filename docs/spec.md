@@ -55,4 +55,4 @@ F-53 Install docs: server/Portainer, Nginx sample, connect machine, update, back
 
 ## Pages
 
-P-01 Board (HIVE-131: no backlog column, "Backlog N" link to the backlog list view `/p/:key/backlog`; on mobile under "Mehr") · P-02 Ticket panel · P-03 Question form (in ticket) · P-04 Orchestrator chat · P-05 Notifications · P-06 Command palette · P-07 Login/2FA · P-08 Projects + create wizard · P-09 Project settings (agents, columns, limits, run location, doc) · P-10 Machines · P-11 Token usage · P-12 Docs view · P-13 Mobile views.
+P-01 Board (HIVE-131: no backlog column, "Backlog N" link to the backlog list view `/p/:key/backlog`; on mobile under "Mehr") · P-02 Ticket panel · P-03 Question form (in ticket) · P-04 Orchestrator chat · P-05 Notifications · P-06 Command palette · P-07 Login/2FA · P-08 Projects + create wizard · P-09 Project settings (agents, columns, limits, run location, doc) · P-10 Machines · P-11 Token usage (route `/p/:key/usage` and `/usage`: per day, per ticket, points vs tokens with median from 3 finished tickets, by role/model; preview before start in the ticket, HIVE-127) · P-12 Docs view · P-13 Mobile views.

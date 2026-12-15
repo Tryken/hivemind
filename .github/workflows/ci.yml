@@ -4,6 +4,7 @@ on:
     branches: [dev, main, 'HIVE-*']
   workflow_dispatch:
   pull_request:
+  workflow_dispatch:
 env:
   TURBO_TELEMETRY_DISABLED: 1
 jobs:
@@ -23,7 +24,9 @@ jobs:
       - run: pnpm --filter @ab/web build && pnpm --filter @ab/server build
 
   # HIVE-35: Screenshot-Tests (Linux-Referenzen unter apps/web/e2e/__screenshots__/linux)
+  # HIVE-151: Auf dev zählt nur der Lauf nach update-screenshots (workflow_dispatch); der Push-Lauf hätte alte Referenzen.
   screenshots:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
