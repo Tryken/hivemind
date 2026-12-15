@@ -363,6 +363,13 @@ test.describe('Abnahme (HIVE-125)', () => {
         await shot(page, `abnahme-fehler-${v.name.toLowerCase()}`);
       });
 
+      test('Abnahme-Komponente Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, abnahmeFehler: true });
+        await page.goto('/posteingang');
+        await expect(page.getByText('Abnahme konnte nicht geladen werden')).toBeVisible();
+        await shot(page, `abnahme-komponente-fehler-${v.name.toLowerCase()}`);
+      });
+
       test('Posteingang Skeleton', async ({ page }) => {
         await mockApi(page, { signedIn: true, abnahme: true, state: 'laden' });
         await page.goto('/posteingang');

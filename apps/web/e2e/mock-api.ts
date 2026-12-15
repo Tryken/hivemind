@@ -50,6 +50,8 @@ export interface MockOptions {
   rueckfrage?: 'normal' | 'hoch';
   /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
   abnahme?: boolean;
+  /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
+  abnahmeFehler?: boolean;
 }
 
 const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
@@ -98,6 +100,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
       if (opts.abnahme) return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
       return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
     }
+    if (opts.abnahme && opts.abnahmeFehler && path === '/tickets/HIVE-3') return json({ message: 'Interner Fehler' }, 500);
     if (opts.abnahme && path === '/tickets/HIVE-3' && route.request().method() === 'GET')
       return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
     if (path === '/projects/HIVE/settings')
