@@ -44,15 +44,37 @@ describe('backlog column (HIVE-131)', () => {
     expect(t.columnId).toBe(b.columns.find((c) => c.name === 'Neu')!.id);
   });
 
-  it('a backlog ticket fires no run and no notification', async () => {
+  const draft = async () => {
     const b = await board();
-    const backlog = b.columns[0]!;
-    const t = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'Entwurf', columnId: backlog.id });
-    expect(t.columnId).toBe(backlog.id);
+    const t = await json<Ticket>('POST', '/projects/COZY/tickets', { title: 'Entwurf', columnId: b.columns[0]!.id });
     await new Promise((r) => setTimeout(r, 50));
+    return t;
+  };
+
+  it('a backlog ticket starts no agent run', async () => {
+    const t = await draft();
     const runs = await json<unknown[]>('GET', `/tickets/${t.key}/runs`).catch(() => []);
     expect(runs).toEqual([]);
+  });
+
+  it('a backlog ticket is not taken into the queue', async () => {
+    await draft();
+    const q = await json<{ queued: number; running: number }>('GET', '/queue');
+    expect(q.queued).toBe(0);
+    expect(q.running).toBe(0);
+  });
+
+  it('a backlog ticket is not in the inbox', async () => {
+    const t = await draft();
+    const inbox = await json<{ items: { ticketKey: string }[] }>('GET', '/inbox');
+    expect(inbox.items.some((i) => i.ticketKey === t.key)).toBe(false);
+  });
+
+  it('a backlog ticket creates no notification', async () => {
+    await draft();
     expect(events.some((e) => e.name === 'notification.created')).toBe(false);
+    const list = await json<unknown[]>('GET', '/notifications');
+    expect(list).toEqual([]);
   });
 
   it('refuses "Bereit" from the backlog without description and criteria, allows "Neu"', async () => {

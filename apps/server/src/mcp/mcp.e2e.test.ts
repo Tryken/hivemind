@@ -246,6 +246,25 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it('creates in and moves from/to the backlog column through the tools (HIVE-131)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const boardSvc = app.get(BoardService);
+    const backlog = (await boardSvc.columnByName(cozy.id, 'Backlog'))!;
+    const neu = (await boardSvc.columnByName(cozy.id, 'Neu'))!;
+    const draft = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Idee', column: 'Backlog' });
+    const plain = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Normal' });
+    const ids = async (key: string) => (await boardSvc.ticketByKey(key)).ticket.columnId;
+    expect(await ids(draft.key)).toBe(backlog.id);
+    expect(await ids(plain.key)).toBe(neu.id);
+    const work = (await boardSvc.columnByName(cozy.id, 'In Arbeit'))!;
+    await call('move_ticket', { ticket: draft.key, column: 'In Arbeit' });
+    expect(await ids(draft.key)).toBe(work.id);
+    await call('move_ticket', { ticket: draft.key, column: 'Backlog' });
+    expect(await ids(draft.key)).toBe(backlog.id);
+    await client.close();
+  });
+
   it('works the board through the MCP tools, limited to the allowed projects', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
