@@ -14,8 +14,10 @@ export const GithubAccountSchema = z.object({
   tokenTail: z.string().length(4),
   checkStatus: GithubCheckStatusSchema,
   checkedAt: z.string().nullable(),
+  /** HIVE-141: ISO date when the token expires; null when GitHub reported none */
+  tokenExpiresAt: z.string().nullable(),
 });
-export type GithubAccount = z.infer<typeof GithubAccountSchema>;
+export type GithubAccount= z.infer<typeof GithubAccountSchema>;
 
 /** Input when creating an account (token only ever flows in). */
 export const GithubAccountInputSchema = z.object({
@@ -95,6 +97,44 @@ export const CiStatusOutputSchema = z.object({
   runs: z.array(CiRunSchema),
 });
 export type CiStatusOutput = z.infer<typeof CiStatusOutputSchema>;
+
+/** HIVE-132: CI display in the board (card icon, "Builds" section) */
+export const TICKET_CI_STATES = ['running', 'success', 'failure', 'none'] as const;
+export const TicketCiStateSchema = z.enum(TICKET_CI_STATES);
+export type TicketCiState = z.infer<typeof TicketCiStateSchema>;
+
+export const TicketCiRunSchema = z.object({
+  name: z.string(),
+  status: z.string(),
+  conclusion: z.string().nullable(),
+  at: z.string().nullable(),
+  url: z.string().nullable(),
+  durationSec: z.number().int().nullable(),
+  failedStep: z.string().nullable(),
+});
+export type TicketCiRun = z.infer<typeof TicketCiRunSchema>;
+
+/** `linked=false`: project has no GitHub link. `error` set when GitHub could not be read (runs = last known). */
+export const TicketCiSchema = z.object({
+  linked: z.boolean(),
+  branch: z.string().nullable(),
+  state: TicketCiStateSchema,
+  checkedAt: z.string().nullable(),
+  runs: z.array(TicketCiRunSchema),
+  error: z.string().nullable(),
+});
+export type TicketCi = z.infer<typeof TicketCiSchema>;
+
+/** Per ticket key: the small card icon */
+export const ProjectCiSchema = z.object({
+  linked: z.boolean(),
+  tickets: z.record(z.object({ state: TicketCiStateSchema, checkedAt: z.string().nullable() })),
+});
+export type ProjectCi = z.infer<typeof ProjectCiSchema>;
+
+export const TICKET_CI_WORKFLOWS = ['CI', 'Update screenshots'] as const;
+export const TicketCiRunInputSchema = z.object({ workflow: z.enum(TICKET_CI_WORKFLOWS) });
+export type TicketCiRunInput = z.infer<typeof TicketCiRunInputSchema>;
 
 /** MCP tool `run_workflow` */
 export const RunWorkflowInputSchema = z.object({
