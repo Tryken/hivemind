@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
+  Bell,
   Bot,
   BookOpen,
   FolderKanban,
@@ -332,7 +333,8 @@ export function Sidebar({ onLogout }: { onLogout: () => void }) {
           <AdminOnly>
             <NavItem label="Server" icon={<Server size={16} className="shrink-0" />} collapsed={compact} to="/settings/server" active={at('/settings/server')} />
           </AdminOnly>
-          <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
+          <NavItem label="Benachrichtigungen" icon={<Bell size={16} className="shrink-0" />} collapsed={compact} to="/settings/notifications" active={at('/settings/notifications')} />
+          <NavItem label="Sicherheit"icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
           <button
             type="button"
             onClick={onLogout}

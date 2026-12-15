@@ -77,6 +77,17 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 
 Die Glocke oben rechts zeigt ungelesene Einträge, z. B. wenn ein Agent eine Frage hat oder ein Ticket bereit zum Testen ist. Ein Klick springt ins Ticket und markiert den Eintrag als gelesen.
 
+### Push-Nachrichten aufs Handy
+
+Hivemind kann dir Nachrichten schicken, auch wenn die App geschlossen ist: bei neuer Rückfrage, neuer Freigabe, Ticket in „Bereit zum Testen“, Fehler und erreichtem Limit. Du brauchst dafür kein Apple-Konto.
+
+- **Aktivieren:** Beim ersten Öffnen fragt Hivemind einmal, ob es Benachrichtigungen schicken darf. Tippe auf „Aktivieren“ und bestätige die Erlaubnis des Browsers. Später geht es jederzeit unter „Benachrichtigungen“ in der Seitenleiste.
+- **Pro Gerät:** Jedes Gerät meldest du einzeln an. „Auf diesem Gerät abmelden“ entfernt es wieder.
+- **Einstellungen:** Rückfragen, Freigaben, „Bereit zum Testen“, Fehler und Limit schaltest du einzeln ab. Standard: alle an. Meldungen zum Limit kommen höchstens alle 10 Minuten.
+- **Tippen auf die Nachricht** öffnet direkt das Ticket.
+- **iPhone:** Push geht ab iOS 16.4, aber nur, wenn du Hivemind zum Home-Bildschirm hinzugefügt hast (Teilen › Zum Home-Bildschirm) und von dort öffnest. In Safari selbst gibt es keine Push-Nachrichten.
+- **Erlaubnis abgelehnt?** Erlaube Benachrichtigungen für Hivemind in den Einstellungen des Browsers oder Handys und lade die Seite neu.
+
 ## Projekteinstellungen
 
 Auf dem Board oben rechts „Einstellungen“:

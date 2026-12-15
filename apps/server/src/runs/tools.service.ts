@@ -353,7 +353,12 @@ export class AgentToolsService implements OnModuleInit {
       await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
     // HIVE-22: the board says why the ticket waits; the answer (or any move out of the column) clears it again
     await this.board.setSystemTag(key, permission ? 'Freigabe' : 'Rückfrage', true);
-    await this.notifications.create('question', `${author.name} fragt: ${question.title}`, ticket.id);
+    await this.notifications.create(
+      'question',
+      `${author.name} fragt: ${question.title}`,
+      ticket.id,
+      permission ? 'approval' : 'question',
+    );
   }
 
   private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {

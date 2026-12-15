@@ -6,6 +6,7 @@ import { ApiError } from './api/client';
 import { useLiveEvents } from './live/useLiveEvents';
 import { LoginPage, SetupPage } from './auth/AuthPages';
 import { SecurityPage } from './auth/SecurityPage';
+import { NotificationSettingsPage, PushPrompt } from './pages/NotificationSettingsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { BoardPage } from './pages/BoardPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
@@ -69,6 +70,7 @@ function Shell() {
       </main>
       </div>
       <CommandPalette />
+      <PushPrompt />
     </div>
   );
 }
@@ -103,7 +105,8 @@ export function App() {
         <Route element={<RequireAuth />}>
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/settings/security" element={<SecurityPage />} />
-          <Route path="/settings/server" element={<ServerSettingsPage />} />
+          <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
+          <Route path="/settings/server"element={<ServerSettingsPage />} />
           <Route path="/machines" element={<MachinesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
