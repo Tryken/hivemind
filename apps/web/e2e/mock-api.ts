@@ -82,6 +82,19 @@ export async function mockApi(page: Page, opts: MockOptions) {
         roles: { orchestrator: r(null, 'server'), consultant: r('Neu'), developer: r('Bereit'), reviewer: r('Review'), designer: r('Design') },
       });
     }
+    if (path === '/inbox') {
+      const at = '2026-01-01T00:00:00.000Z';
+      return json({
+        items:
+          opts.state === 'leer'
+            ? []
+            : [
+                { kind: 'question', ticketKey: 'HIVE-1', projectKey: 'HIVE', title: 'Login prüfen', createdAt: at, commentId: 'c1' },
+                { kind: 'approval', ticketKey: 'HIVE-2', projectKey: 'HIVE', title: 'Board gestalten', createdAt: at, columnId: 'c2', columnName: 'Freigabe' },
+                { kind: 'testing', ticketKey: 'HIVE-3', projectKey: 'HIVE', title: 'Tokens ergänzen', createdAt: at, columnId: 'c3', columnName: 'Bereit zum Testen', doneColumnId: 'c4' },
+              ],
+      });
+    }
     if (path === '/settings') return json({ archiveAfterDays: 14 });
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);
