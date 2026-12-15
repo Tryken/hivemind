@@ -1,21 +1,37 @@
 import { z } from 'zod';
 
-/** F-45: cross-project inbox. */
-export const INBOX_SECTIONS = ['questions', 'approvals', 'testing'] as const;
-export const InboxSectionSchema = z.enum(INBOX_SECTIONS);
-export type InboxSection = z.infer<typeof InboxSectionSchema>;
-
-export const InboxItemSchema = z.object({
-  section: InboxSectionSchema,
-  ticketKey: z.string(),
-  projectKey: z.string(),
-  title: z.string(),
-  /** Question text or approval hint; null for tickets ready to test. */
-  detail: z.string().nullable(),
-  /** Agent role that asked or produced the item. */
-  role: z.string().nullable(),
+/** Fields every inbox entry shares. */
+const InboxBaseSchema = z.object({
+  ticketKey: z.string().min(1),
+  projectKey: z.string().min(1),
+  title: z.string().min(1),
+  createdAt: z.string().datetime({ offset: true }),
 });
-export type InboxItem = z.infer<typeof InboxItemSchema>;
 
-export const InboxResponseSchema = z.object({ items: z.array(InboxItemSchema) });
-export type InboxResponse = z.infer<typeof InboxResponseSchema>;
+/** Agent asked a question: refers to the comment (see `Comment.id`) holding the question form. */
+export const InboxQuestionItemSchema = InboxBaseSchema.extend({
+  kind: z.literal('question'),
+  commentId: z.string().min(1),
+});
+
+/** Ticket waits for approval in a wait column. */
+export const InboxApprovalItemSchema = InboxBaseSchema.extend({
+  kind: z.literal('approval'),
+  columnId: z.string().min(1),
+  columnName: z.string().min(1),
+});
+
+/** Ticket waits for a manual test in a column. */
+export const InboxTestingItemSchema = InboxBaseSchema.extend({
+  kind: z.literal('testing'),
+  columnId: z.string().min(1),
+  columnName: z.string().min(1),
+});
+
+export const InboxItemSchema = z.discriminatedUnion('kind', [
+  InboxQuestionItemSchema,
+  InboxApprovalItemSchema,
+  InboxTestingItemSchema,
+]);
+export type InboxItem = z.infer<typeof InboxItemSchema>;
+export type InboxItemKind = InboxItem['kind'];
