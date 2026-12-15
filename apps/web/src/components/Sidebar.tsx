@@ -5,8 +5,10 @@ import {
   BookOpen,
   FolderKanban,
   Gauge,
+  Inbox,
   LayoutDashboard,
   LogOut,
+  Menu,
   MessageSquare,
   Monitor,
   PanelLeftClose,
@@ -25,7 +27,7 @@ import { Skeleton } from '../ui/components';
 const SIDEBAR_ID = 'hauptnavigation';
 
 /** True while the window is narrower than the overlay threshold. */
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   const query = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(NARROW_QUERY).matches;
   const [narrow, setNarrow] = useState(query);
   useEffect(() => {
@@ -247,42 +249,134 @@ export function ServerStatus({ collapsed = false }: { collapsed?: boolean }) {
   );
 }
 
-export function Sidebar({ onLogout }: { onLogout: () => void }) {
+const tabClass = (active: boolean) =>
+  [
+    'flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[12px] no-underline transition duration-fast ease-out',
+    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring motion-reduce:transition-none',
+    active ? 'font-medium text-accent' : 'text-ink-muted hover:text-ink',
+  ].join(' ');
+
+function MoreItem({ label, icon, to, active, onClick }: { label: string; icon: ReactNode; to: string; active: boolean; onClick: () => void }) {
+  return (
+    <Link to={to} onClick={onClick} aria-current={active ? 'page' : undefined} className={`${itemClass(active, false)} h-12`}>
+      {icon}
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
+
+/** Handy (unter 768 px): Leiste unten statt Seitenleiste, „Mehr“ öffnet ein Blatt. */
+function MobileNav({ onLogout }: { onLogout: () => void }) {
   const { projectKey } = useParams();
   const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const base = projectKey ? `/p/${projectKey}` : '';
+  const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
+  const at = (path: string) => pathname === path;
+  const close = () => {
+    setOpen(false);
+    moreRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        moreRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const tab = (label: string, icon: ReactNode, to: string | null, active: boolean) =>
+    to ? (
+      <Link to={to} aria-current={active ? 'page' : undefined} className={tabClass(active)} onClick={() => setOpen(false)}>
+        {icon}
+        {label}
+      </Link>
+    ) : (
+      <span aria-disabled="true" title="Projekt wählen" className={`${tabClass(false)} cursor-default opacity-50`}>
+        {icon}
+        {label}
+      </span>
+    );
+  const item = (label: string, icon: ReactNode, to: string, active: boolean) => (
+    <MoreItem label={label} icon={icon} to={to} active={active} onClick={() => setOpen(false)} />
+  );
+
+  return (
+    <>
+      {open && <div aria-hidden className="fixed inset-0 z-30 bg-scrim" onClick={close} />}
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Mehr"
+          className="fixed inset-x-0 bottom-16 z-40 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-t-lg border-t border-line bg-surface p-3 shadow-panel"
+        >
+          {item('Agenten', <Bot size={18} className="shrink-0" />, '/agents', at('/agents'))}
+          {item('Rechner', <Monitor size={18} className="shrink-0" />, '/machines', at('/machines'))}
+          {projectKey && item('Dokumentation', <BookOpen size={18} className="shrink-0" />, `${base}/docs`, at(`${base}/docs`))}
+          {projectKey && item('Projekteinstellungen', <Settings size={18} className="shrink-0" />, `${base}/settings`, at(`${base}/settings`))}
+          {item('Sicherheit', <ShieldCheck size={18} className="shrink-0" />, '/settings/security', at('/settings/security'))}
+          <AdminOnly>{item('Server', <Server size={18} className="shrink-0" />, '/settings/server', at('/settings/server'))}</AdminOnly>
+          <button type="button" onClick={onLogout} className={`${itemClass(false, false)} h-12 w-full`}>
+            <LogOut size={18} className="shrink-0" />
+            <span className="truncate">Abmelden</span>
+          </button>
+          <hr className="my-1 border-line" />
+          <div aria-label="Token-Verbrauch" className="flex flex-col gap-2 py-1">
+            <span className="px-2 text-[12px] font-medium text-ink">Token-Verbrauch</span>
+            <TokenWindow collapsed={false} />
+            <ServerStatus />
+          </div>
+        </div>
+      )}
+      <nav
+        id={SIDEBAR_ID}
+        aria-label="Hauptnavigation"
+        className="relative z-40 flex h-16 shrink-0 items-stretch border-t border-line bg-surface"
+      >
+        {tab('Posteingang', <Inbox size={20} aria-hidden />, '/', at('/'))}
+        {tab('Board', <LayoutDashboard size={20} aria-hidden />, projectKey ? base : null, isBoard)}
+        {tab('Chat', <MessageSquare size={20} aria-hidden />, projectKey ? `${base}/chat` : null, at(`${base}/chat`))}
+        <button
+          ref={moreRef}
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          className={tabClass(open)}
+        >
+          <Menu size={20} aria-hidden />
+          Mehr
+        </button>
+      </nav>
+    </>
+  );
+}
+
+export function Sidebar({ onLogout }: { onLogout: () => void }) {
   const narrow = useNarrow();
+  return narrow ? <MobileNav onLogout={onLogout} /> : <DesktopSidebar onLogout={onLogout} />;
+}
+
+function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
+  const { projectKey } = useParams();
+  const { pathname } = useLocation();
   const storedCollapsed = useUi((s) => s.sidebarCollapsed);
   const toggle = useUi((s) => s.toggleSidebar);
-  const setCollapsed = useUi((s) => s.setSidebarCollapsed);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const overlay = narrow && !storedCollapsed;
-  // Narrow windows show the compact rail; the expanded state floats above the content.
-  const collapsed = narrow ? false : storedCollapsed;
-  const railOnly = narrow && storedCollapsed;
-  const compact = collapsed || railOnly;
+  const collapsed = storedCollapsed;
+  const compact = collapsed;
 
   const base = projectKey ? `/p/${projectKey}` : '';
   const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
   const at = (path: string) => pathname === path;
 
-  const close = () => {
-    setCollapsed(true);
-    toggleRef.current?.focus();
-  };
-
-  useEffect(() => {
-    if (!overlay) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setCollapsed(true);
-        toggleRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [overlay, setCollapsed]);
-
-  const p = (label: string, icon: ReactNode, to: string, active: boolean) =>
+  const p =(label: string, icon: ReactNode, to: string, active: boolean) =>
     projectKey ? (
       <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
     ) : (
@@ -291,8 +385,7 @@ export function Sidebar({ onLogout }: { onLogout: () => void }) {
 
   return (
     <>
-      {overlay && <div aria-hidden className="fixed inset-0 z-30 bg-scrim" onClick={close} />}
-      <div className={`relative shrink-0 ${narrow ? 'w-sidebar-collapsed' : ''}`}>
+      <div className="relative shrink-0">
         <nav
           id={SIDEBAR_ID}
           aria-label="Hauptnavigation"
@@ -300,7 +393,6 @@ export function Sidebar({ onLogout }: { onLogout: () => void }) {
             'flex h-full flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2',
             'transition-[width] duration-base ease-out motion-reduce:transition-none',
             compact ? 'w-sidebar-collapsed' : 'w-sidebar',
-            overlay ? 'fixed inset-y-0 left-0 z-40 shadow-panel' : '',
           ].join(' ')}
         >
           <div className={`flex items-center gap-2 ${compact ? 'flex-col' : 'justify-between'} px-1 pb-2`}>

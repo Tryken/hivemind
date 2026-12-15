@@ -295,6 +295,8 @@ export class BoardService implements OnModuleInit {
       this.db
         .select({
           createdAt: tickets.updatedAt,
+          columnId: boardColumns.id,
+          columnName: boardColumns.name,
           projectId: projects.id,
           projectKey: projects.key,
           projectName: projects.name,
