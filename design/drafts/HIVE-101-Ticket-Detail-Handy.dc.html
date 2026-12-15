@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Handy: Ticket-Detail als Vollbild (HIVE-101)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans)}
+.row{display:flex;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column}
+.phone{width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);overflow:hidden;position:relative;border:1px solid var(--line);border-radius:var(--radius-xl)}
+.top{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-4) var(--space-4) var(--space-3)}
+.top h1{margin:0;flex-grow:1;font-size:15px;font-family:var(--font-mono);font-weight:500;color:var(--ink-muted)}
+.back{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink);margin-left:calc(var(--space-2) * -1);background:transparent;border:0}
+.scroll{flex-grow:1;min-height:0;overflow:auto;padding:0 var(--space-4) var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.scroll>*{flex-shrink:0}
+.pill{display:inline-flex;align-items:center;padding:2px var(--space-2);border-radius:var(--radius-pill);font-size:12px;background:var(--surface-sunken);color:var(--ink-muted)}
+.pill.run{background:var(--run-soft);color:var(--run)}
+.pill.wait{background:var(--wait-soft);color:var(--wait)}
+.card{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card)}
+.card.wait{border-color:var(--wait)}
+.sec{font-size:12px;color:var(--ink-muted);text-transform:uppercase;letter-spacing:.06em}
+.meta{font-size:13px;color:var(--ink-muted)}
+.opt{min-height:48px;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--control-border);font-size:15px}
+.opt.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.opt i{width:18px;height:18px;border-radius:var(--radius-pill);border:2px solid var(--control-border);box-sizing:border-box;flex:none}
+.opt.on i{border-color:var(--accent);background:var(--accent)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:transparent;color:var(--ink);font:inherit;font-weight:600;display:inline-flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box}
+.btn.p{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.bar2{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4) var(--space-5);border-top:1px solid var(--line);background:var(--surface)}
+.sheet{position:absolute;inset:0;background:var(--scrim);display:flex;flex-direction:column;justify-content:flex-end}
+.in{background:var(--surface-raised);border-radius:var(--radius-xl) var(--radius-xl) 0 0;padding:var(--space-3) var(--space-4) var(--space-6);display:flex;flex-direction:column;gap:var(--space-1);box-shadow:var(--shadow-pop)}
+.grab{width:36px;height:4px;border-radius:var(--radius-pill);background:var(--control-border);align-self:center;margin-bottom:var(--space-2)}
+.item{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-size:15px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font-family:inherit;padding:0;text-align:left}
+.item.on{color:var(--accent-text);font-weight:600}
+.item:last-child{border:0}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md)}
+.err{flex-grow:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-3);padding:var(--space-6);text-align:center}
+@media (prefers-reduced-motion:no-preference){.sk{animation:p 1.4s ease-in-out infinite}}
+@keyframes p{50%{opacity:.5}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol></defs></svg>
+<div class="row" data-theme="dark">
+
+  <div class="col"><p class="cap">1 · Detail (Vollbild unter Handy-Breite)</p>
+    <div class="phone">
+      <header class="top"><button class="back" aria-label="Zurück zum Board"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg></button><h1>HIVE-98</h1><span class="pill run">In Arbeit</span></header>
+      <div class="scroll">
+        <span style="font-size:20px;font-weight:600">Handy: Entwürfe für Posteingang, Board, Ticket-Detail und Navigation</span>
+        <div style="display:flex;gap:var(--space-2);flex-wrap:wrap"><span class="pill">Designer</span><span class="pill">3 SP</span><span class="pill">mobil</span></div>
+        <div class="card"><span class="sec">Beschreibung</span><span class="meta" style="color:var(--ink)">Hivemind soll auf dem Handy gut bedienbar sein. Zuerst Entwürfe, nach Freigabe wird gebaut.</span></div>
+        <div class="card"><span class="sec">Verlauf</span><span class="meta"><b style="color:var(--ink)">Designer</b> · vor 2 Min.<br>Entwürfe liegen in design/drafts.</span></div>
+        <div class="card"><span class="sec">Anhänge</span><span class="meta">Keine Anhänge. Screenshots der Agenten landen hier.</span></div>
+      </div>
+      <div class="bar2"><button class="btn p">Weiter nach Review</button><button class="btn">Verschieben nach …</button></div>
+    </div>
+  </div>
+
+  <div class="col"><p class="cap">2 · Rückfrage beantworten</p>
+    <div class="phone">
+      <header class="top"><button class="back" aria-label="Zurück zum Board"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg></button><h1>HIVE-17</h1><span class="pill wait">Rückfrage offen</span></header>
+      <div class="scroll">
+        <span style="font-size:20px;font-weight:600">Token pro Story erfassen</span>
+        <div class="card wait"><span class="sec">Rückfrage vom Berater</span><span style="font-size:15px">Worauf sollen die Tokens summiert werden?</span>
+          <div class="opt on"><i></i>Pro Ticket</div><div class="opt"><i></i>Pro Agentenlauf</div><div class="opt"><i></i>Pro Projekt und Woche</div></div>
+      </div>
+      <div class="bar2"><button class="btn p">Rückfrage beantworten</button><button class="btn">Verschieben nach …</button></div>
+    </div>
+  </div>
+
+  <div class="col"><p class="cap">3 · Verschieben nach (Blatt)</p>
+    <div class="phone">
+      <header class="top"><button class="back" aria-label="Zurück zum Board"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg></button><h1>HIVE-98</h1><span class="pill run">In Arbeit</span></header>
+      <div class="sheet"><div class="in" role="dialog" aria-label="Verschieben nach"><span class="grab"></span>
+        <button class="item">Backlog</button><button class="item on">In Arbeit <span>aktuell</span></button><button class="item">Review</button><button class="item">Freigabe</button><button class="item">Bereit zum Testen</button></div></div>
+    </div>
+  </div>
+
+  <div class="col"><p class="cap">4 · Laden (Skeleton)</p>
+    <div class="phone" aria-busy="true">
+      <header class="top"><button class="back" aria-label="Zurück zum Board"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg></button><h1>HIVE-98</h1></header>
+      <div class="scroll"><div class="sk" style="height:var(--space-6);width:80%"></div><div class="sk" style="height:var(--space-4);width:40%"></div><div class="sk" style="height:120px"></div><div class="sk" style="height:80px"></div></div>
+    </div>
+  </div>
+
+  <div class="col"><p class="cap">5 · Fehler</p>
+    <div class="phone">
+      <header class="top"><button class="back" aria-label="Zurück zum Board"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg></button><h1>HIVE-98</h1></header>
+      <div class="err" role="alert"><span style="font-size:17px;font-weight:600;color:var(--error)">Ticket nicht geladen</span><span style="font-size:14px;color:var(--ink-muted)">Die Verbindung zum Server ist abgebrochen. Prüfe dein Netz und versuche es erneut.</span><button class="btn p" style="width:auto;padding:0 var(--space-5)">Erneut laden</button><button class="btn" style="width:auto;padding:0 var(--space-5)">Zurück zum Board</button></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
