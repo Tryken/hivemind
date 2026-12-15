@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   AskUserInputSchema,
   DEFAULT_AGENT_CONFIG,
@@ -934,6 +935,17 @@ describe('RunManager orchestrator', () => {
       'ci.run_workflow',
       ...Object.keys(ORCHESTRATOR_OPS).map((n) => `orch.${n}`),
     ]);
+  });
+
+  it('HIVE-148: keeps the added orchestrator tool definitions small', () => {
+    let chars = 0;
+    for (const [name, [description, shape]] of Object.entries(ORCHESTRATOR_OPS))
+      chars +=
+        name.length +
+        description.length +
+        Object.entries(shape).reduce((s, [k, v]) => s + k.length + 30 + ((v as z.ZodTypeAny).description?.length ?? 0), 0);
+    console.log(`HIVE-148 ORCHESTRATOR_OPS: ${Object.keys(ORCHESTRATOR_OPS).length} tools, ${chars} chars, ca. ${Math.ceil(chars / 4)} tokens`);
+    expect(chars).toBeLessThan(3500); // measured: 2657 chars, ca. 665 tokens
   });
 
   it('sends no reply when the run failed or had no text', async () => {
