@@ -41,6 +41,26 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+test.describe('Handy', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('Navigation unten', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await expect(page.getByText('Board gestalten')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByText('Posteingang')).toBeVisible();
+    await shot(page, 'handy-navigation');
+  });
+
+  test('Mehr-Blatt', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Mehr' }).click();
+    await expect(page.getByRole('dialog', { name: 'Mehr' })).toBeVisible();
+    await shot(page, 'handy-mehr');
+  });
+});
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');
