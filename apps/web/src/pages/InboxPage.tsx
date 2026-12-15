@@ -10,6 +10,7 @@ import { QuestionForm } from '../components/QuestionForm';
 import { PermissionCard, isPermissionComment } from '../components/PermissionCard';
 import { ApiError } from '../api/client';
 import { EmptyState, ErrorState, Skeleton } from '../ui/components';
+import { toast } from '../ui/toast';
 
 const SECTIONS: { id: string; kinds: InboxItemKind[]; label: string; action: string; tone: string }[] = [
   { id: 'question', kinds: ['question'], label: 'Rückfragen', action: 'Beantworten', tone: 'wait' },
@@ -26,7 +27,13 @@ function InlineAnswer({ ticketKey, commentId }: { ticketKey: string; commentId: 
   const c = detail.data?.comments.find((x) => x.id === commentId);
   if (detail.isError || !c?.question) return <span className="small text-error">Frage konnte nicht geladen werden</span>;
   const onSubmit = (answers: Answers) =>
-    answer.mutate({ commentId, answers }, { onSuccess: () => void qc.invalidateQueries({ queryKey: inboxKey }) });
+    answer.mutate(
+      { commentId, answers },
+      {
+        onSuccess: () => void qc.invalidateQueries({ queryKey: inboxKey }),
+        onError: () => toast.error('Antwort konnte nicht gesendet werden'),
+      },
+    );
   return isPermissionComment(c) ? (
     <PermissionCard comment={c} busy={answer.isPending} onSubmit={onSubmit} />
   ) : (
@@ -56,7 +63,6 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
           Fertig
         </button>
       )}
-      {finish.isError && <span className="small text-error">Verschieben fehlgeschlagen</span>}
       {commentId && (
         <>
           <button
