@@ -27,24 +27,26 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
       # HIVE-130: Referenzen immer vollständig neu erzeugen, damit keine veralteten Bilder bleiben
-      # HIVE-151: Anzahl der bisherigen Referenzen merken, um verlorene Bilder zu erkennen
-      - name: Count existing references
-        run: echo "REF_COUNT=$(git ls-files 'apps/web/e2e/__screenshots__/linux/*.png' | wc -l)" >> "$GITHUB_ENV"
       - run: rm -rf apps/web/e2e/__screenshots__/linux
       - id: gen
         run: pnpm --filter @ab/web e2e:update
         continue-on-error: true
-      # HIVE-151: Fehlgeschlagene Tests dürfen keine Referenzen löschen: fehlen Bilder, alten Stand
-      # wiederherstellen, nichts committen und den Lauf rot machen.
+      # HIVE-151: Fehlgeschlagene Tests dürfen keine Referenzen löschen. Erwartet wird mindestens die Anzahl
+      # aus apps/web/e2e/references-min.txt (steigt automatisch mit neuen Bildern). Fehlen Bilder, wird der
+      # alte Stand wiederhergestellt, nichts committet und der Lauf rot. Entfernt ein Ticket absichtlich
+      # Bilder oder Tests, senkt es die Zahl in der Datei im selben Commit.
       - name: Guard missing references
         run: |
+          min_file=apps/web/e2e/references-min.txt
+          min=$(cat "$min_file" 2>/dev/null || echo 0)
           now=$(find apps/web/e2e/__screenshots__/linux -name '*.png' 2>/dev/null | wc -l)
-          echo "Referenzen vorher: ${REF_COUNT}, jetzt: ${now}"
-          if [ "${now}" -lt "${REF_COUNT}" ]; then
+          echo "Erwartet mindestens: ${min}, erzeugt: ${now}"
+          if [ "${now}" -lt "${min}" ]; then
             git checkout -- apps/web/e2e/__screenshots__/linux
-            echo "::error::Es fehlen $((REF_COUNT - now)) Referenzbilder (Tests fehlgeschlagen). Kein Commit." >&2
+            echo "::error::Es fehlen $((min - now)) Referenzbilder (Tests fehlgeschlagen). Kein Commit. Bei absichtlichem Entfernen die Zahl in ${min_file} senken." >&2
             exit 1
           fi
+          echo "${now}" > "$min_file"
       # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets
       - run: pnpm --filter @ab/web exec node e2e/render-drafts.mjs
       - name: Commit references
@@ -53,7 +55,7 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add apps/web/e2e/__screenshots__/linux design/drafts
+          git add apps/web/e2e/__screenshots__/linux design/drafts apps/web/e2e/references-min.txt
           committed=0
           if ! git diff --cached --quiet; then
             git commit -m "Screenshot-Referenzen (Linux) für ${GITHUB_REF_NAME}"
