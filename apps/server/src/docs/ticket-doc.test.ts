@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardEvent } from '@ab/shared';
+import { RepoReadError } from '../github/github-repo-reader';
 import { DocsRebuildService } from './docs-rebuild.service';
 import { DocsService } from './docs.service';
 import { DocsViewService, StubDocSearch } from './docs-view.service';
@@ -204,6 +205,65 @@ describe('DocsRebuildService', () => {
       svc.start('p');
       await settle();
       expect(svc.state('p')).toMatchObject({ status: 'failed', error: 'Rechner weg', repo: { status: 'failed' } });
+    });
+  });
+
+  describe('repo docs from GitHub (HIVE-133)', () => {
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+    const make = (reader: unknown, machine: { online: boolean; call: ReturnType<typeof vi.fn> }) => {
+      const docs = { index: vi.fn(async () => ({ sections: 1 })) };
+      const board = { projectById: vi.fn(async () => ({ machineId: 'm1', repoPath: '/r', agentConfig: { baseBranch: 'main' } })) };
+      const machines = { hub: { isOnline: () => machine.online, call: machine.call } };
+      const svc = new DocsRebuildService({ rebuild: vi.fn(async () => 0) } as never, docs as never, board as never, machines as never, reader as never);
+      return { svc, docs };
+    };
+
+    it('indexes docs/ and documentation/ from GitHub with the machine offline', async () => {
+      const snapshot = vi.fn(async (_p: string, _r: string, folder: string, accept: (r: string) => boolean) => {
+        expect(accept('x.md')).toBe(true);
+        expect(accept('x.png')).toBe(false);
+        expect(accept('../x.md')).toBe(false);
+        expect(accept('/x.md')).toBe(false);
+        expect(accept('a\\x.md')).toBe(false);
+        return { commit: 'abc123', files: [{ path: 'x.md', sha: `${folder.length}`.padEnd(40, '0'), size: 3 }] };
+      });
+      const reader = { snapshot, blob: vi.fn(async () => Buffer.from('# X')) };
+      const call = vi.fn();
+      const { svc, docs } = make(reader, { online: false, call });
+      svc.start('p');
+      await settle();
+      expect(call).not.toHaveBeenCalled();
+      expect(docs.index).toHaveBeenCalledWith('p', [
+        { path: 'docs/x.md', content: '# X' },
+        { path: 'documentation/x.md', content: '# X' },
+      ]);
+      expect(svc.state('p')).toMatchObject({ status: 'done', repo: { status: 'done', source: 'github', ref: 'main', commit: 'abc123' } });
+    });
+
+    it.each([
+      ['rate limit', new RepoReadError('GitHub-Limit erreicht'), 'GitHub-Limit erreicht'],
+      ['network error', new Error('ECONNRESET'), 'GitHub konnte nicht gelesen werden'],
+    ])('falls back to the machine on %s', async (_n, err, reason) => {
+      const reader = { snapshot: vi.fn(async () => Promise.reject(err)), blob: vi.fn() };
+      const call = vi.fn(async () => ({ files: [{ path: 'docs/a.md', content: '# A' }], skipped: 0 }));
+      const { svc, docs } = make(reader, { online: true, call });
+      svc.start('p');
+      await settle();
+      expect(docs.index).toHaveBeenCalledWith('p', [{ path: 'docs/a.md', content: '# A' }]);
+      expect(svc.state('p')).toMatchObject({
+        status: 'done',
+        repo: { status: 'done', source: 'machine', fallbackReason: reason },
+      });
+    });
+
+    it('skips when GitHub fails and there is no machine', async () => {
+      const reader = { snapshot: vi.fn(async () => Promise.reject(new RepoReadError('kein Token'))), blob: vi.fn() };
+      const { svc } = make(reader, { online: false, call: vi.fn() });
+      const board = { projectById: vi.fn(async () => ({ machineId: null, repoPath: null, agentConfig: null })) };
+      (svc as never as { board: unknown }).board = board;
+      svc.start('p');
+      await settle();
+      expect(svc.state('p')).toMatchObject({ status: 'done', repo: { status: 'skipped', fallbackReason: 'kein Token' } });
     });
   });
 });

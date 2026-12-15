@@ -13,6 +13,7 @@ import { NotificationSettingsPage, PushPrompt } from './pages/NotificationSettin
 import { ProjectsPage } from './pages/ProjectsPage';
 import { InboxPage } from './pages/InboxPage';
 import { BoardPage } from './pages/BoardPage';
+import { BacklogPage } from './pages/BacklogPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { ArchivePage } from './pages/ArchivePage';
 import { ServerSettingsPage } from './pages/ServerSettingsPage';
@@ -155,6 +156,8 @@ export function App() {
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
+          <Route path="/p/:projectKey/backlog" element={<BacklogPage />} />
+          <Route path="/p/:projectKey/backlog/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/settings/:section?" element={<ProjectSettingsPage />} />
           <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />

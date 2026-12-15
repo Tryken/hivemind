@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BoardModule } from '../board/board.module';
+import { GithubModule } from '../github/github.module';
 import { MachinesModule } from '../machines/machines.module';
 import { CONFIG, type AppConfig } from '../config';
 import { GRAPH, type GraphPort } from './doc-graph.repository';
@@ -17,7 +18,7 @@ const unavailable: GraphPort = {
 };
 
 @Module({
-  imports: [BoardModule, MachinesModule],
+  imports: [BoardModule, MachinesModule, GithubModule],
   controllers: [DocsController],
   providers: [
     DocsService,

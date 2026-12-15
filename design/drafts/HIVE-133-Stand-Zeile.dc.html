@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Stand-Zeile Quelle GitHub (HIVE-133)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0;gap:var(--space-3)}
+.frame{box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl);overflow:hidden}
+.frame.desk{width:640px}
+.frame.phone{width:360px}
+/* Stand-Zeile: Chips + Knopf, bricht um */
+.stand{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-muted)}
+.stand>*{min-width:0}
+.stand .txt{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-2);align-items:center;overflow-wrap:anywhere}
+.stand code{font-family:var(--font-mono);color:var(--ink)}
+.stand .sep{color:var(--ink-faint)}
+.src{display:inline-flex;align-items:center;gap:var(--space-1);padding:0 var(--space-2);border-radius:var(--radius-pill);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:600;line-height:20px}
+.src svg{width:12px;height:12px}
+.src.fb{background:var(--wait-soft);border-color:var(--wait);color:var(--wait)}
+.stand .btn{margin-left:auto}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.phone .stand .btn{margin-left:0;width:100%}
+/* Hinweise */
+.note{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-2) var(--space-4);font-size:12px;border-bottom:1px solid var(--line);min-width:0}
+.note svg{flex:none;width:14px;height:14px;margin-top:1px}
+.note span{min-width:0;overflow-wrap:anywhere}
+.note.warn{background:var(--wait-soft);color:var(--wait)}
+.note.err{background:var(--error-soft);color:var(--error)}
+.note.info{background:var(--run-soft);color:var(--ink)}
+.body{padding:var(--space-4);display:flex;gap:var(--space-3);flex-wrap:wrap}
+.tile{flex:1 1 8rem;height:80px;border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface)}
+/* Zustände */
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.type{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted);width:360px;max-width:100%;padding:var(--space-4);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--surface)}
+.type code{font-family:var(--font-mono);color:var(--ink)}
+</style>
+</head>
+<body>
+<!-- HIVE-133: Stand-Zeile in Design und Docs. Quelle GitHub (Normalfall) oder Rechner (Rückfall). Nur Tokens, Tippflächen 44 px, bei 360 px bricht die Zeile um. Symbole: Oktokatze-Ersatz = Verzweigung (GitHub), Rechner, Warnung. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/></symbol>
+    <symbol id="i-pc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v5M12 18v.01"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Design, Desktop: Quelle GitHub (Basis-Branch)</p>
+    <div class="frame desk">
+      <div class="stand">
+        <span class="txt"><span>Stand:</span><code>dev</code><span class="sep">·</span><code>a1b2c3d</code><span class="sep">·</span><span>vor 3 Min</span><span class="sep">·</span><span class="src"><svg><use href="#i-branch"/></svg>Quelle GitHub</span></span>
+        <button class="btn">Jetzt abgleichen</button>
+      </div>
+      <div class="body"><div class="tile"></div><div class="tile"></div><div class="tile"></div></div>
+    </div>
+    <p class="cap">2 · Entwurf vom Ticket-Branch (Ticket in „Design“ oder „Freigabe“), ohne Merge</p>
+    <div class="frame desk">
+      <div class="stand">
+        <span class="txt"><span>Stand:</span><code>HIVE-133-design-und-repo…</code><span class="sep">·</span><code>e4f5a6b</code><span class="sep">·</span><span>vor 1 Min</span><span class="sep">·</span><span class="src"><svg><use href="#i-branch"/></svg>Quelle GitHub</span></span>
+        <button class="btn">Jetzt abgleichen</button>
+      </div>
+      <div class="note info"><svg><use href="#i-branch"/></svg><span>Entwurf liegt nur auf dem Ticket-Branch, noch nicht in dev.</span></div>
+      <div class="body"><div class="tile"></div><div class="tile"></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Handy, 360 px: Zeile bricht um, Knopf volle Breite</p>
+    <div class="frame phone">
+      <div class="stand">
+        <span class="txt"><span>Stand:</span><code>dev</code><span class="sep">·</span><code>a1b2c3d</code><span class="sep">·</span><span>vor 3 Min</span><span class="sep">·</span><span class="src"><svg><use href="#i-branch"/></svg>Quelle GitHub</span></span>
+        <button class="btn">Jetzt abgleichen</button>
+      </div>
+      <div class="body"><div class="tile"></div><div class="tile"></div></div>
+    </div>
+    <p class="cap">4 · Rückfall: Quelle Rechner, mit Grund</p>
+    <div class="frame phone">
+      <div class="stand">
+        <span class="txt"><span>Stand:</span><code>dev</code><span class="sep">·</span><code>9f8e7d6</code><span class="sep">·</span><span>vor 12 Min</span><span class="sep">·</span><span class="src fb"><svg><use href="#i-pc"/></svg>Quelle Rechner</span></span>
+        <button class="btn">Jetzt abgleichen</button>
+      </div>
+      <div class="note warn" role="status"><svg><use href="#i-warn"/></svg><span>GitHub-Limit erreicht, bis 17:30. Die Dateien kommen vom Rechner „Büro-PC“.</span></div>
+      <div class="note warn" role="status"><svg><use href="#i-warn"/></svg><span>Kein GitHub-Zugang eingerichtet. Die Dateien kommen vom Rechner.</span></div>
+    </div>
+    <p class="cap">5 · Abweichung zwischen GitHub und Rechner</p>
+    <div class="frame phone">
+      <div class="stand">
+        <span class="txt"><span>Stand:</span><code>dev</code><span class="sep">·</span><code>a1b2c3d</code><span class="sep">·</span><span>vor 3 Min</span><span class="sep">·</span><span class="src"><svg><use href="#i-branch"/></svg>Quelle GitHub</span></span>
+        <button class="btn">Jetzt abgleichen</button>
+      </div>
+      <div class="note warn" role="status"><svg><use href="#i-warn"/></svg><span>Dein Rechner steht auf <code style="font-family:var(--font-mono)">c0ffee1</code>, 2 Commits hinter dev. Angezeigt wird der Stand von GitHub.</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">6 · Zustände der Stand-Zeile</p>
+    <div class="frame phone" aria-busy="true">
+      <p class="cap" style="margin:var(--space-2) var(--space-4) 0">Laden (Skeleton hält den Platz)</p>
+      <div class="stand" role="status" aria-label="Stand laden"><div class="sk" style="width:60%;height:14px"></div><div class="sk" style="width:100%;height:44px"></div></div>
+      <p class="cap" style="margin:var(--space-2) var(--space-4) 0">Leer: noch nie abgeglichen</p>
+      <div class="stand"><span class="txt"><span>Noch nicht abgeglichen.</span></span><button class="btn">Jetzt abgleichen</button></div>
+      <p class="cap" style="margin:var(--space-2) var(--space-4) 0">Fehler: ein Satz, Rückfall greift, Knopf zum Wiederholen</p>
+      <div class="stand"><span class="txt"><span>Stand:</span><code>dev</code><span class="sep">·</span><code>9f8e7d6</code><span class="sep">·</span><span class="src fb"><svg><use href="#i-pc"/></svg>Quelle Rechner</span></span></div>
+      <div class="note err" role="alert"><svg><use href="#i-warn"/></svg><span>Abgleich mit GitHub fehlgeschlagen: keine Verbindung. Es gilt der Stand vom Rechner.</span></div>
+      <div class="state"><button class="btn">Erneut versuchen</button></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">7 · Texte und Regeln</p>
+    <div class="type">
+      <code>Quelle GitHub</code><span>Normalfall, Chip neutral</span>
+      <code>Quelle Rechner</code><span>Rückfall, Chip in Warnfarbe plus Grund in einem Satz</span>
+      <code>Stand</code><span>Branch · Kurz-Hash · relative Zeit</span>
+      <code>Auslöser</code><span>Öffnen (max. 1× pro Minute), Merge auf Basis, Knopf</span>
+      <code>Docs</code><span>gleiche Zeile über dem Themenbaum</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
