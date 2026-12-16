@@ -570,9 +570,9 @@ export class McpToolsService implements OnModuleInit {
       const p = await this.project(who, a.project);
       return this.docs.search(p.id, a.query);
     }, true);
-    tool('expand_doc', 'Details zu einem Treffer aus search_docs.', { project: projectArg, id: z.string().min(1).max(200) }, async (a) => {
+    tool('expand_doc', 'Details zu einem Treffer aus search_docs. Text höchstens 1500 Zeichen pro Aufruf: bei truncated=true mit offset=nextOffset weiterlesen; children listet Unterabschnitte.', { project: projectArg, id: z.string().min(1).max(200), offset: z.number().int().min(0).optional() }, async (a) => {
       const p = await this.project(who, a.project);
-      const node = await this.docs.expand(p.id, a.id);
+      const node = await this.docs.expand(p.id, a.id, { offset: a.offset });
       if (!node) throw new NotFoundException('Eintrag nicht gefunden');
       return node;
     }, true);

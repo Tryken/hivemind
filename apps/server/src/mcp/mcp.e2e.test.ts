@@ -560,7 +560,10 @@ describe('MCP connector (OAuth + tools)', () => {
     docs.toc = async (_p: string, depth?: number) => ({ depth: depth ?? 2, topics: [] });
     expect(await call('doc_toc', { project: 'COZY', depth: 3 })).toMatchObject({ depth: 3 });
     docs.search =async () => [{ id: 'd1', title: 'Entscheidung', score: 0.9 }];
-    docs.expand = async (_p: string, id: string) => (id === 'd1' ? { node: { id: 'd1' }, related: [] } : null);
+    docs.expand = async (_p: string, id: string, o?: { offset?: number }) =>
+      id === 'd1' ? { node: { id: 'd1' }, related: [], offset: o?.offset } : null;
+    expect((await client.listTools()).tools.find((x) => x.name === 'expand_doc')!.inputSchema.properties).toHaveProperty('offset');
+    expect(await call('expand_doc', { project: 'COZY', id: 'd1', offset: 1500 })).toMatchObject({ offset: 1500 });
     expect(await call('search_docs', { project: 'COZY', query: 'Login' })).toEqual([expect.objectContaining({ id: 'd1' })]);
     expect(await call('expand_doc', { project: 'COZY', id: 'd1' })).toMatchObject({ node: { id: 'd1' } });
     await expect(call('expand_doc', { project: 'COZY', id: 'nope' })).rejects.toThrow(/nicht gefunden/);
