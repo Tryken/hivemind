@@ -341,8 +341,10 @@ export const AgentRunSchema = z.object({
   createdAt: z.string(),
   /** HIVE-24: live numbers of the running attempt */
   live: RunLiveSchema.nullable().optional(),
+  /** HIVE-178: the log of this run is still stored (only set in `GET /tickets/:key/runs`) */
+  activityAvailable: z.boolean().optional(),
 });
-export type AgentRun = z.infer<typeof AgentRunSchema>;
+export type AgentRun= z.infer<typeof AgentRunSchema>;
 
 /** HIVE-24: one line of the "Agenten" overview (all projects). */
 export const ActiveRunSchema = AgentRunSchema.extend({
