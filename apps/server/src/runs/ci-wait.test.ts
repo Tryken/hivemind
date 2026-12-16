@@ -78,6 +78,14 @@ describe('CiWaitService.start', () => {
     expect(board.setSystemTag).toHaveBeenCalledWith('HIVE-7', CI_WAIT_TAG, true);
   });
 
+  it.each(['designer', 'reviewer'])('allows the %s: tag set, role stored', async (role) => {
+    const { svc, board, sets } = make();
+    const res = await svc.start({ role, ticketKey: 'HIVE-7', projectId: 'p1' } as never, 'HIVE-7-x');
+    expect(res.ok).toBe(true);
+    expect(sets[0]).toMatchObject({ assignedRole: role });
+    expect(board.setSystemTag).toHaveBeenCalledWith('HIVE-7', CI_WAIT_TAG, true);
+  });
+
   it('rejects other roles, missing ticket and missing commit', async () => {
     const m = make();
     await expect(m.svc.start({ role: 'consultant', ticketKey: 'HIVE-7', projectId: 'p1' } as never, 'HIVE-7-x')).rejects.toThrow();
