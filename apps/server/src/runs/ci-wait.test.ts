@@ -204,7 +204,7 @@ describe('CiWebhookController', () => {
   const sign = (s: string) => `sha256=${createHmac('sha256', s).update(body).digest('hex')}`;
   function ctl(secret: string | undefined) {
     const wait = { onSha: vi.fn(async () => undefined) };
-    return { wait, c: new CiWebhookController({ githubWebhookSecret: secret } as never, wait as never) };
+    return { wait, c: new CiWebhookController({ githubWebhookSecret: secret } as never, wait as never, { onPush: vi.fn() } as never) };
   }
   const req = (sig: string | undefined, event: string, raw: Buffer | null = Buffer.from(body)) =>
     ({ headers: { 'x-hub-signature-256': sig, 'x-github-event': event }, rawBody: raw ?? undefined }) as never;
