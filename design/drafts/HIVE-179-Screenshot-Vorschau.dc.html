@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>HIVE-179: Screenshot-Vorschau und Meldung</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface-sunken);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:0 0 var(--space-2)}
+.row{display:flex;gap:var(--space-6);flex-wrap:wrap;align-items:flex-start}
+.panel{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);overflow:hidden;position:relative;border:1px solid var(--line);border-radius:var(--radius-xl);height:640px;max-width:100%}
+.panel.d{width:720px}
+.panel.m{width:390px}
+.head{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) var(--space-5) var(--space-2)}
+.m .head{padding:var(--space-3) var(--space-4) var(--space-2)}
+.head .key{font-family:var(--font-mono);font-size:13px;color:var(--ink-muted)}
+.head h1{margin:0;font-size:20px;font-weight:600;flex-grow:1;min-width:0}
+.m .head h1{font-size:17px}
+.tabs{display:flex;gap:var(--space-1);padding:0 var(--space-5);border-bottom:1px solid var(--line)}
+.m .tabs{padding:0 var(--space-4)}
+.tab{min-height:44px;padding:0 var(--space-4);background:transparent;border:0;border-bottom:2px solid transparent;color:var(--ink-muted);font:inherit;font-size:14px}
+.tab[aria-selected=true]{color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.body{flex-grow:1;min-height:0;overflow:hidden;padding:var(--space-4) var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.m .body{padding:var(--space-3) var(--space-4)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card)}
+.card .top{display:flex;align-items:center;gap:var(--space-2);min-height:32px}
+.meta{font-size:13px;color:var(--ink-muted);flex-grow:1;min-width:0}
+.meta b{color:var(--ink)}
+.txt{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.pill{display:inline-flex;align-items:center;padding:2px var(--space-2);border-radius:var(--radius-pill);font-size:12px;background:var(--surface-sunken);color:var(--ink-muted)}
+/* Vorschaubilder im Kommentar */
+.thumbs{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.thumb{display:block;position:relative;width:160px;max-width:100%;aspect-ratio:16/10;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface-sunken);overflow:hidden;text-decoration:none;color:var(--ink)}
+.thumb.focus{outline:2px solid var(--focus-ring);outline-offset:2px}
+.m .thumb{width:calc(50% - var(--space-1))}
+.shot{position:absolute;inset:0;background:linear-gradient(var(--surface-raised) 0 22%,var(--surface) 22%);}
+.shot::before{content:"";position:absolute;left:10%;top:34%;width:55%;height:10%;border-radius:var(--radius-pill);background:var(--line)}
+.shot::after{content:"";position:absolute;left:10%;top:52%;width:75%;height:26%;border-radius:var(--radius-md);background:var(--accent-soft)}
+.thumb .cnt{position:absolute;right:var(--space-1);bottom:var(--space-1);padding:2px var(--space-2);border-radius:var(--radius-pill);background:var(--surface);border:1px solid var(--line);font-size:12px;color:var(--ink)}
+.thumb.sk{border-style:solid}
+@media (prefers-reduced-motion:no-preference){.thumb.sk{animation:p 1.4s ease-in-out infinite}}
+@keyframes p{50%{opacity:.5}}
+.thumb.na{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-1);font-size:12px;color:var(--ink-muted);text-align:center;padding:var(--space-2)}
+.thumb.na i{font-style:normal;font-size:18px}
+.hint{font-size:12px;color:var(--ink-muted)}
+.hint a{color:var(--accent-text);text-decoration:underline;min-height:44px;display:inline-flex;align-items:center}
+/* Benachrichtigungen */
+.nlist{width:360px;max-width:100%;padding:var(--space-2);border-radius:var(--radius-lg);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-pop);display:flex;flex-direction:column;gap:2px}
+.nhead{display:flex;align-items:center;padding:var(--space-2) var(--space-2) var(--space-1);font-weight:600;font-size:14px}
+.nhead span{flex-grow:1}
+.nhead button{min-height:44px;background:transparent;border:0;color:var(--accent-text);font:inherit;font-size:13px;font-weight:600}
+.nitem{display:flex;gap:var(--space-3);align-items:center;min-height:56px;padding:var(--space-2);border-radius:var(--radius-md);text-decoration:none;color:var(--ink)}
+.nitem.focus{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.nitem .ic{flex:none;width:32px;height:32px;border-radius:var(--radius-md);background:var(--accent-soft);color:var(--accent-text);display:inline-flex;align-items:center;justify-content:center}
+.nitem .t{flex-grow:1;min-width:0;font-size:14px;line-height:1.4}
+.nitem .t small{display:block;font-size:12px;color:var(--ink-muted)}
+.nitem .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.nitem.read .t{color:var(--ink-muted)}
+.toast{position:absolute;left:var(--space-4);right:var(--space-4);top:var(--space-4);display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-3) var(--space-2) var(--space-4);min-height:52px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);z-index:2}
+.toast .msg{flex-grow:1;font-size:14px;min-width:0}
+.btn{min-height:44px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid transparent;background:transparent;color:var(--accent-text);font:inherit;font-weight:600;font-size:14px;display:inline-flex;align-items:center}
+/* Anhänge-Bereich */
+.att{display:flex;flex-wrap:wrap;gap:var(--space-3)}
+.attc{width:calc(50% - var(--space-2));min-width:0;display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-2);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface)}
+.attc .thumb{width:100%}
+.attc.hl{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.attc .fn{font-size:13px;overflow-wrap:anywhere}
+.attc .sz{font-size:12px;color:var(--ink-muted)}
+.sec{font-size:13px;font-weight:600;margin:0}
+.m .attc{width:100%}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 style="margin:0 0 var(--space-3);font-size:16px;color:var(--ink)">HIVE-179: Screenshot-Vorschau im Kommentar und Meldung bei neuen Screenshots</h2>
+<p><b>Vorschaubilder:</b> Ein Kommentar mit Screenshots zeigt unter dem Text eine Reihe Vorschaubilder (Seitenverhältnis 16:10, auf dem Desktop 160 px, auf dem Handy zwei pro Zeile). Das serverseitig erzeugte Bild ist höchstens 320 px breit; die Anzeige skaliert es nie größer. Ab drei Bildern zeigt das letzte sichtbare die Zahl „+N“; es sind höchstens vier Bilder sichtbar, der Rest steht im Anhänge-Bereich. Kommentare ohne Screenshots bleiben unverändert (siehe HIVE-153).</p>
+<p><b>Sprung:</b> Jedes Vorschaubild ist ein Link auf <b>#anhaenge</b> des Tickets. Der Tab „Anhänge“ wird gewählt, der angeklickte Anhang liegt im Blick und trägt kurz eine Akzentumrandung (bei reduzierter Bewegung ohne Animation, sie bleibt statisch). Zielfläche mindestens 44 px; Alternativtext „Screenshot 1 von 2: <Dateiname>, öffnet Anhänge“. Der Anker ist stabil, Meldungen und Kommentare nutzen dieselbe URL.</p>
+<p><b>Meldung:</b> Beim Upload entsteht eine In-App-Benachrichtigung „Neue Screenshots an HIVE-17“ (mit Anzahl, Ticketname und Zeit). Ein Klick öffnet das Ticket im Anhänge-Bereich und markiert die Meldung gelesen. Zusätzlich erscheint, wenn Sven gerade in der App ist, der bekannte Toast mit dem Knopf „Anhänge öffnen“. Kein E-Mail, kein Push.</p>
+<p><b>Zustände:</b> Vorschaubild wird erzeugt: Skelett. Kein Vorschaubild (ältere Anhänge oder Fehler): Platzhalter mit Dateiname, der Link funktioniert weiter. Laden schlägt fehl: Platzhalter plus Satz „Vorschau nicht verfügbar“.</p>
+</section>
+
+<div class="row">
+<div>
+<p class="cap">1 · Desktop · Verlauf: Kommentar mit 2 Screenshots, erstes Bild fokussiert; darunter Text-Kommentar unverändert</p>
+<section class="panel d" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1><span class="pill">Test</span></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Entwickler</b> · vor 3 Min.</span></div><span class="txt">Die Verbrauchsseite ist fertig. Anbei die Ansicht auf dem Desktop und dem Handy.</span>
+      <div class="thumbs"><a class="thumb focus" href="#anhaenge" aria-label="Screenshot 1 von 2: verbrauch-desktop.png, öffnet Anhänge"><span class="shot"></span></a><a class="thumb" href="#anhaenge" aria-label="Screenshot 2 von 2: verbrauch-handy.png, öffnet Anhänge"><span class="shot"></span></a></div>
+      <span class="hint">2 Screenshots · <a href="#anhaenge">Alle Anhänge ansehen</a></span></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · gestern</span></div><span class="txt">Bitte Verbrauch sichtbar machen.</span></div>
+  </div>
+</section>
+</div>
+
+<div>
+<p class="cap">2 · Handy · Verlauf: zwei Bilder pro Zeile, +N bei mehr als vier</p>
+<section class="panel m" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Entwickler</b> · vor 3 Min.</span></div><span class="txt">Die Verbrauchsseite ist fertig.</span>
+      <div class="thumbs"><a class="thumb" href="#anhaenge" aria-label="Screenshot 1 von 6, öffnet Anhänge"><span class="shot"></span></a><a class="thumb" href="#anhaenge" aria-label="Screenshot 2 von 6, öffnet Anhänge"><span class="shot"></span></a><a class="thumb" href="#anhaenge" aria-label="Screenshot 3 von 6, öffnet Anhänge"><span class="shot"></span></a><a class="thumb" href="#anhaenge" aria-label="Screenshot 4 von 6 und 2 weitere, öffnet Anhänge"><span class="shot"></span><span class="cnt">+2</span></a></div>
+      <span class="hint">6 Screenshots · <a href="#anhaenge">Alle Anhänge ansehen</a></span></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · gestern</span></div><span class="txt">Bitte Verbrauch sichtbar machen.</span></div>
+  </div>
+</section>
+</div>
+</div>
+
+<div class="row">
+<div>
+<p class="cap">3 · Desktop · Benachrichtigungen: neue Meldung ungelesen, Fokus auf Eintrag</p>
+<div class="nlist" data-theme="dark" role="region" aria-label="Benachrichtigungen">
+  <div class="nhead"><span>Benachrichtigungen</span><button>Alle gelesen</button></div>
+  <a class="nitem focus" href="#anhaenge"><i class="ic" aria-hidden="true">▣</i><span class="t">Neue Screenshots an HIVE-17<small>2 Bilder · Token pro Story erfassen · vor 3 Min.</small></span><i class="dot" aria-label="Ungelesen"></i></a>
+  <a class="nitem" href="#"><i class="ic" aria-hidden="true">?</i><span class="t">Berater hat eine Rückfrage<small>HIVE-12 · vor 1 Std.</small></span><i class="dot" aria-label="Ungelesen"></i></a>
+  <a class="nitem read" href="#"><i class="ic" aria-hidden="true">✓</i><span class="t">Bereit zum Testen<small>HIVE-11 · gestern</small></span></a>
+</div>
+</div>
+
+<div>
+<p class="cap">4 · Handy · Toast bei offener App mit Knopf „Anhänge öffnen“</p>
+<section class="panel m" data-theme="dark" style="height:320px" aria-label="Board">
+  <div class="toast" role="status" aria-live="polite"><span class="msg">2 neue Screenshots an HIVE-17</span><a class="btn" href="#anhaenge">Anhänge öffnen</a></div>
+  <div class="body" style="padding-top:calc(var(--space-8) * 2)"><div class="card"><div class="top"><span class="meta"><b>HIVE-17</b> · Test</span></div><span class="txt">Token pro Story erfassen</span></div></div>
+</section>
+</div>
+</div>
+
+<div class="row">
+<div>
+<p class="cap">5 · Desktop · Nach Klick: Tab „Anhänge“, angeklickter Anhang hervorgehoben</p>
+<section class="panel d" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1><span class="pill">Test</span></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="false">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="true">Anhänge</button></div>
+  <div class="body" id="anhaenge">
+    <h2 class="sec">Anhänge (2)</h2>
+    <div class="att">
+      <div class="attc hl"><a class="thumb" href="#anhaenge" aria-label="verbrauch-desktop.png öffnen"><span class="shot"></span></a><span class="fn">verbrauch-desktop.png</span><span class="sz">184 KB</span></div>
+      <div class="attc"><a class="thumb" href="#anhaenge" aria-label="verbrauch-handy.png öffnen"><span class="shot"></span></a><span class="fn">verbrauch-handy.png</span><span class="sz">96 KB</span></div>
+    </div>
+  </div>
+</section>
+</div>
+
+<div>
+<p class="cap">6 · Handy · Zustände: Vorschau wird erzeugt, nicht verfügbar (älterer Anhang)</p>
+<section class="panel m" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Entwickler</b> · gerade eben</span></div><span class="txt">Neue Ansicht angehängt.</span>
+      <div class="thumbs"><span class="thumb sk" role="img" aria-label="Vorschau wird erzeugt"></span><a class="thumb na" href="#anhaenge" aria-label="alt-ansicht.png, Vorschau nicht verfügbar, öffnet Anhänge"><i aria-hidden="true">▣</i><span>alt-ansicht.png</span></a></div>
+      <span class="hint">Vorschau nicht verfügbar · <a href="#anhaenge">Anhänge öffnen</a></span></div>
+  </div>
+</section>
+</div>
+</div>
+
+<div>
+<p class="cap">7 · Desktop · Hell: Verlauf mit Vorschaubildern und Meldung</p>
+<div class="row">
+<section class="panel d" data-theme="light" style="height:420px" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Entwickler</b> · vor 3 Min.</span></div><span class="txt">Die Verbrauchsseite ist fertig.</span>
+      <div class="thumbs"><a class="thumb" href="#anhaenge" aria-label="Screenshot 1 von 2, öffnet Anhänge"><span class="shot"></span></a><a class="thumb" href="#anhaenge" aria-label="Screenshot 2 von 2, öffnet Anhänge"><span class="shot"></span></a></div></div>
+  </div>
+</section>
+<div class="nlist" data-theme="light">
+  <div class="nhead"><span>Benachrichtigungen</span><button>Alle gelesen</button></div>
+  <a class="nitem" href="#anhaenge"><i class="ic" aria-hidden="true">▣</i><span class="t">Neue Screenshots an HIVE-17<small>2 Bilder · vor 3 Min.</small></span><i class="dot" aria-label="Ungelesen"></i></a>
+  <a class="nitem read" href="#"><i class="ic" aria-hidden="true">✓</i><span class="t">Bereit zum Testen<small>HIVE-11 · gestern</small></span></a>
+</div>
+</div>
+</div>
+
+</body>
+</html>
