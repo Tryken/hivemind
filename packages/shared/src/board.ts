@@ -15,6 +15,13 @@ const iso = z.string();
 
 /** HIVE-3: tickets rest this many days in "Fertig" before they are archived (whole number ≥ 1). */
 export const DEFAULT_ARCHIVE_AFTER_DAYS = 14;
+/** HIVE-152: manual archive; `stopRuns` confirms stopping an active agent. */
+export const ArchiveTicketInputSchema = z.object({ stopRuns: z.boolean().optional() });
+export type ArchiveTicketInput = z.infer<typeof ArchiveTicketInputSchema>;
+/** HIVE-152: restore; `position` puts the ticket back exactly (undo of archiving). */
+export const RestoreTicketInputSchema = z.object({ position: z.number().int().min(0).max(1_000_000).optional() });
+/** The server answers 409 with this message while an agent works on the ticket and `stopRuns` is not set. */
+export const ARCHIVE_RUN_ACTIVE_MESSAGE = 'Ein Agent arbeitet noch an diesem Ticket';
 export const ArchiveAfterDaysSchema = z.number().int('Ganze Zahl eingeben').min(1, 'Mindestens 1 Tag').max(3650);
 export const GlobalSettingsSchema = z.object({ archiveAfterDays: ArchiveAfterDaysSchema });
 export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;

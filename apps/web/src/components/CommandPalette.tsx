@@ -57,6 +57,7 @@ export function CommandPalette() {
   const items = useMemo<Item[]>(() => {
     const go = (to: string) => () => navigate(to);
     const list: Item[] = [
+      { group: 'Aktionen', label: 'Neues Ticket', icon: Plus, run: () => useUi.getState().openNewTicket() },
       { group: 'Aktionen', label: 'Projekt anlegen', icon: Plus, run: go('/?neu=1') },
       { group: 'Aktionen', label: 'Sicherheit und Zwei-Faktor', icon: ShieldCheck, run: go('/settings/security') },
       { group: 'Aktionen', label: 'Rechner verwalten', icon: Monitor, run: go('/machines') },

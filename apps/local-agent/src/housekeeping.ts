@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join, parse, resolve } from 'node:path';
+import type { CleanupResult } from '@ab/shared';
 import { cleanupCaches, DEPS_DIR, removeAllModules } from './deps-cache';
 import { git, worktreePath, type Git } from './git';
 
@@ -17,6 +18,8 @@ export interface HousekeepingDeps {
   remove?: (path: string) => Promise<void>;
   cleanCaches?: (root: string) => Promise<string[]>;
   log: (msg: string) => void;
+  /** HIVE-129: reports a worktree that was left alone on purpose */
+  skip?: (what: string, reason: string) => void;
 }
 
 const realList = (dir: string): string[] => {
@@ -50,11 +53,17 @@ export async function cleanupMergedWorktrees(
   }
   const removed: string[] = [];
   for (const branch of names) {
-    if (active.has(branch)) continue;
+    if (active.has(branch)) {
+      d.skip?.(branch, 'Lauf aktiv');
+      continue;
+    }
     const dir = worktreePath(repoPath, branch);
     try {
       await run(repoPath, ['merge-base', '--is-ancestor', branch, `origin/${base}`]);
-      if ((await run(dir, ['status', '--porcelain'])).trim()) continue; // uncommitted work
+      if ((await run(dir, ['status', '--porcelain'])).trim()) {
+        d.skip?.(branch, 'ungespeicherte Änderungen'); // uncommitted work
+        continue;
+      }
       await detach(dir); // junctions into the cache: git would follow them and empty it
       await run(repoPath, ['worktree', 'remove', '--force', dir]);
       await run(repoPath, ['branch', '-D', branch]);
@@ -83,24 +92,53 @@ export async function emptyTrash(driveRoot: string, d: HousekeepingDeps): Promis
   return failed;
 }
 
-/** App start: never throws. */
+/** App start or button (HIVE-129): never throws; says what was removed, skipped and what failed. */
 export async function runHousekeeping(
   repos: Record<string, string>,
   active: ReadonlySet<string>,
   d: HousekeepingDeps,
-): Promise<void> {
+  trigger: CleanupResult['trigger'] = 'start',
+): Promise<CleanupResult> {
+  const result: CleanupResult = {
+    at: new Date().toISOString(),
+    trigger,
+    removed: { worktrees: 0, caches: 0, trash: 0 },
+    skipped: [],
+    errors: [],
+  };
+  const dd: HousekeepingDeps = {
+    ...d,
+    skip: (what, reason) => result.skipped.push({ what, reason }),
+    log: (m) => {
+      d.log(m);
+    },
+  };
   const roots = new Set<string>();
   for (const [repo, base] of Object.entries(repos)) {
     const wtRoot = dirname(worktreePath(repo, basename(repo)));
     roots.add(parse(resolve(repo)).root);
     try {
-      const gone = await cleanupMergedWorktrees(repo, base, active, d);
+      const gone = await cleanupMergedWorktrees(repo, base, active, dd);
+      result.removed.worktrees += gone.length;
       if (gone.length) d.log(`${gone.length} Worktrees gemergter Branches aufgeräumt (${basename(repo)})`);
       const caches = await (d.cleanCaches ?? ((r: string) => cleanupCaches(r)))(wtRoot);
+      result.removed.caches += caches.length;
       if (caches.length) d.log(`${caches.length} alte Abhängigkeits-Caches entfernt (${basename(repo)})`);
     } catch (e) {
-      d.log(`Aufräumen fehlgeschlagen (${basename(repo)}): ${e instanceof Error ? e.message : String(e)}`);
+      const msg = `Aufräumen fehlgeschlagen (${basename(repo)}): ${e instanceof Error ? e.message : String(e)}`;
+      d.log(msg);
+      result.errors.push(msg);
     }
   }
-  for (const r of roots) await emptyTrash(r, d).catch(() => undefined);
+  for (const r of roots) {
+    const before = (d.list ?? realList)(join(r, TRASH_DIR)).length;
+    try {
+      const failed = await emptyTrash(r, d);
+      result.removed.trash += before - failed.length;
+      for (const f of failed) result.errors.push(`Nicht gelöscht: ${f}`);
+    } catch (e) {
+      result.errors.push(`${TRASH_DIR}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return result;
 }

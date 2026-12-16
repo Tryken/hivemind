@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Neues Ticket, Teilen und Rückgängig (HIVE-126)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.phone{position:relative;width:360px;min-height:640px;box-sizing:border-box;display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl);overflow:hidden}
+.bar{display:flex;align-items:center;gap:var(--space-2);min-height:44px}
+.bar h1{flex:1;margin:0;font-size:16px;min-width:0}
+.ib{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink)}
+.ib.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.ib svg,.fab svg{width:20px;height:20px}
+.fab{position:absolute;right:var(--space-4);bottom:var(--space-4);width:56px;height:56px;border-radius:var(--radius-pill);display:grid;place-items:center;background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-card);border:0}
+.card{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);min-width:0}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+/* Formular */
+.sheet{display:flex;flex-direction:column;gap:var(--space-3)}
+.f{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.f label{font-size:12px;color:var(--ink-muted)}
+.in{min-height:44px;box-sizing:border-box;width:100%;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+textarea.in{padding:var(--space-3);min-height:96px;resize:vertical}
+.in.bad{border-color:var(--error)}
+.err{font-size:12px;color:var(--error)}
+.seg{display:flex;gap:var(--space-2)}
+.seg span{flex:1;min-height:44px;display:grid;place-items:center;border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);font-size:13px;font-weight:600}
+.seg span.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+.thumb{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);min-width:0}
+.thumb i{flex:none;width:44px;height:44px;border-radius:var(--radius-sm);background:var(--surface-sunken);display:block}
+.thumb span{flex:1;min-width:0;font-size:12px;color:var(--ink-muted);overflow-wrap:anywhere}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn[disabled]{opacity:.6}
+.acts{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.acts .btn.pri{flex:1}
+.hint{font-size:12px;color:var(--ink-faint);margin:0}
+.banner{padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);font-size:13px;display:flex;flex-direction:column;gap:var(--space-1)}
+.banner.err{background:var(--error-soft);border:1px solid var(--error);color:var(--ink)}
+.banner.err b{color:var(--error)}
+.banner.ok{background:var(--success-soft);border:1px solid var(--success)}
+.banner.info{background:var(--run-soft);border:1px solid var(--run)}
+.dlg{width:480px;max-width:100%;box-sizing:border-box;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3);background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-xl);box-shadow:var(--shadow-card)}
+.dlg h2{margin:0;font-size:16px}
+/* Toast */
+.toast{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-card);position:relative;overflow:hidden;min-width:0}
+.toast span{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.toast .btn{min-height:44px;border:0;background:transparent;color:var(--accent-text);padding:0 var(--space-3)}
+.toast .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.toast .t{position:absolute;left:0;bottom:0;height:3px;background:var(--accent);width:60%;animation:run 8s linear forwards}
+@keyframes run{from{width:100%}to{width:0}}
+.toast.warn{border-color:var(--error);background:var(--error-soft)}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}.toast .t{animation:none}}
+.cmd{width:360px;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--surface-raised);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-1)}
+.cmd div{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:0 var(--space-3);border-radius:var(--radius-md);font-size:14px}
+.cmd div.sel{background:var(--accent-soft)}
+.cmd small{margin-left:auto;color:var(--ink-faint);font-family:var(--font-mono)}
+.cmd .g{min-height:0;font-size:12px;color:var(--ink-faint);padding:var(--space-2) var(--space-3) 0}
+.spec{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted);width:360px;padding:var(--space-4);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--surface)}
+.spec code{font-family:var(--font-mono);color:var(--ink)}
+</style>
+</head>
+<body>
+<!-- HIVE-126: Neues Ticket (Formular), Einstiege (Plus, schwebender Knopf, Befehlspalette), Teilen-Ziel, Rückgängig-Toast. Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Einstieg Handy: Plus in der Kopfzeile (Posteingang, Board)</p>
+    <div class="phone">
+      <div class="bar"><h1>Posteingang</h1><button class="ib pri" aria-label="Neues Ticket"><svg><use href="#i-plus"/></svg></button></div>
+      <div class="card"><span class="key">HIVE-121</span><span class="title">Frage zu Rechnungs-Export</span></div>
+      <div class="card"><span class="key">HIVE-123</span><span class="title">Tooltip-Fokus korrigieren</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Einstieg Board: schwebender Knopf (Handy), Kopfzeilen-Knopf (Desktop)</p>
+    <div class="phone">
+      <div class="bar"><h1>Board Hivemind</h1></div>
+      <div class="card"><span class="key">HIVE-110</span><span class="title">Seitenleiste gruppieren</span></div>
+      <div class="card"><span class="key">HIVE-111</span><span class="title">Projekteinstellungen</span></div>
+      <button class="fab" aria-label="Neues Ticket"><svg><use href="#i-plus"/></svg></button>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Formular (Handy, Vollbild-Blatt)</p>
+    <div class="phone">
+      <div class="bar"><h1>Neues Ticket</h1><button class="btn">Abbrechen</button></div>
+      <div class="sheet">
+        <div class="f"><label for="a">Projekt</label><select class="in" id="a"><option>Hivemind</option></select></div>
+        <div class="f"><label for="b">Titel</label><input class="in" id="b" value="Login-Knopf springt auf Handy"></div>
+        <div class="f"><label for="c">Text (optional)</label><textarea class="in" id="c">Beim Öffnen springt der Knopf nach unten.</textarea>
+          <p class="hint">Diktat: Mikrofon-Taste auf der Handy-Tastatur.</p></div>
+        <div class="f"><label>Typ</label><div class="seg" role="radiogroup" aria-label="Typ"><span class="on" role="radio" aria-checked="true">Story</span><span role="radio" aria-checked="false">Bug</span></div></div>
+        <div class="f"><label>Bild</label><div class="thumb"><i></i><span>screenshot-2026-12-15.png · 212 KB</span><button class="ib" aria-label="Bild entfernen">×</button></div></div>
+        <div class="acts"><button class="btn pri">Ticket anlegen</button></div>
+        <p class="hint">Landet in „Neu“, der Consultant verfeinert es.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Formular (Desktop-Dialog) mit Validierung</p>
+    <div class="dlg" role="dialog" aria-label="Neues Ticket">
+      <h2>Neues Ticket</h2>
+      <div class="f"><label for="d">Titel</label><input class="in bad" id="d" aria-invalid="true" aria-describedby="e1" value=""><span class="err" id="e1">Gib einen Titel ein.</span></div>
+      <div class="f"><label>Text (optional)</label><textarea class="in"></textarea></div>
+      <div class="acts"><button class="btn">Abbrechen</button><button class="btn pri">Ticket anlegen</button></div>
+    </div>
+    <p class="cap" style="margin-top:var(--space-4)">Zustände: Laden, Fehler, Erfolg</p>
+    <div class="dlg">
+      <div class="acts"><button class="btn pri" disabled aria-busy="true">Wird angelegt …</button></div>
+      <div class="sk" style="height:12px;width:60%"></div>
+      <div class="banner err" role="alert"><b>Ticket nicht angelegt</b><span>Der Server ist nicht erreichbar. Deine Eingaben bleiben erhalten.</span><div class="acts"><button class="btn">Erneut versuchen</button></div></div>
+      <div class="banner ok" role="status"><b>HIVE-141 angelegt</b><span>Liegt in „Neu“.</span><div class="acts"><button class="btn">Ticket öffnen</button><button class="btn">Weiteres anlegen</button></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · Teilen-Ziel: Formular vorbefüllt, Hinweis oben</p>
+    <div class="phone">
+      <div class="bar"><h1>Neues Ticket</h1></div>
+      <div class="banner info" role="status"><b>Aus anderer App geteilt</b><span>Prüfe Titel und Text, dann leg das Ticket an.</span></div>
+      <div class="sheet">
+        <div class="f"><label>Titel</label><input class="in" value="Fehler beim Speichern"></div>
+        <div class="f"><label>Text (optional)</label><textarea class="in">https://app.example/fehler/42 – Speichern bricht ab.</textarea></div>
+        <div class="f"><label>Bild</label><div class="thumb"><i></i><span>Screenshot_20261215.png</span></div></div>
+        <div class="acts"><button class="btn pri">Ticket anlegen</button></div>
+      </div>
+    </div>
+    <p class="cap" style="margin-top:var(--space-4)">Nicht angemeldet: Login, danach weiter zum Formular</p>
+    <div class="banner info"><b>Bitte melde dich an</b><span>Dein geteilter Inhalt bleibt erhalten und öffnet sich nach der Anmeldung.</span></div>
+  </div>
+
+  <div class="col">
+    <p class="cap">6 · Befehlspalette: Eintrag „Neues Ticket“</p>
+    <div class="cmd" role="listbox" aria-label="Befehlspalette">
+      <div class="g">Aktionen</div>
+      <div class="sel" role="option" aria-selected="true"><svg width="20" height="20"><use href="#i-plus"/></svg>Neues Ticket<small>N</small></div>
+      <div role="option">Alle anhalten</div>
+      <div class="g">Tickets</div>
+      <div role="option">HIVE-121 Rechnungs-Export</div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">7 · Rückgängig-Toast (8 s, Balken zeigt Restzeit, Tab erreicht den Knopf)</p>
+    <div class="col" style="gap:var(--space-3);width:360px">
+      <div class="toast" role="status"><span>HIVE-121 nach „Review“ verschoben</span><button class="btn">Rückgängig</button><i class="t"></i></div>
+      <div class="toast" role="status"><span>HIVE-121 archiviert</span><button class="btn">Rückgängig</button><i class="t"></i></div>
+      <div class="toast" role="status"><span>Alle Agenten angehalten (3 Läufe)</span><button class="btn">Rückgängig</button><i class="t"></i></div>
+      <div class="toast" role="status"><span>Kommentar gelöscht</span><button class="btn">Rückgängig</button><i class="t"></i></div>
+      <p class="cap" style="margin:0">Konflikt: Agent hat das Ticket zwischenzeitlich bewegt</p>
+      <div class="toast warn" role="alert"><span><b>Nicht rückgängig gemacht.</b> HIVE-121 liegt inzwischen in „In Arbeit“ (Agent hat es bewegt). Nichts wurde überschrieben.</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">8 · Technik</p>
+    <div class="spec">
+      <code>share_target</code><span>POST /share, multipart: title, text, url, Bild (image/*)</span>
+      <code>Handler</code><span>speichert Inhalt, leitet auf /neu?teilen=… (nach Login weiter)</span>
+      <code>Toast</code><span>8 s, pausiert bei Fokus oder Hover, Esc schließt</span>
+      <code>Rückgängig</code><span>prüft Spalte und Position vorher, sonst Meldung</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

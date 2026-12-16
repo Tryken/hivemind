@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { USER_ROLES, type RunLive } from '@ab/shared';
+import { USER_ROLES, type MachineHealth, type RunLive } from '@ab/shared';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -60,6 +60,8 @@ export const machines = pgTable('machines', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   /** HIVE-36: per machine opt-in for receiving the server's Claude token over the tunnel */
   claudeTokenEnabled: boolean('claude_token_enabled').notNull().default(false),
+  /** HIVE-129: last health the app reported (shown while the machine is offline) */
+  health: jsonb('health').$type<MachineHealth>(),
   createdAt: createdAt(),
 });
 
