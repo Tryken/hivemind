@@ -232,6 +232,18 @@ export class BoardController {
     return this.board.commentsBefore(key, parseBody(z.string().uuid(), before));
   }
 
+  /** HIVE-153: soft delete, undo within COMMENT_UNDO_MS */
+  @Delete('tickets/:key/comments/:id')
+  deleteComment(@Param('key') key: string, @Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.board.deleteComment(key, parseBody(z.string().uuid(), id), req.session!);
+  }
+
+  @Post('tickets/:key/comments/:id/restore')
+  @HttpCode(200)
+  restoreComment(@Param('key') key: string, @Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.board.restoreComment(key, parseBody(z.string().uuid(), id), req.session!);
+  }
+
   @Post('tickets/:key/comments')
   addComment(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown) {
     return this.board.addHumanComment(key, req.session!.userId, parseBody(CreateCommentInputSchema, body));

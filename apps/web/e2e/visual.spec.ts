@@ -402,6 +402,48 @@ test.describe('Rückfrage im Ticket-Panel (HIVE-144)', () => {
   });
 });
 
+test.describe('Kommentar löschen (HIVE-153)', () => {
+  const views = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const v of views) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+      const open = async (page: Page, kommentare: 'normal' | 'fehler') => {
+        await mockApi(page, { signedIn: true, kommentare });
+        await page.goto('/p/HIVE/t/HIVE-1');
+        await expect(page.getByText('Bitte auch den Handy-Fall prüfen.')).toBeVisible();
+      };
+
+      test('Menü', async ({ page }) => {
+        await open(page, 'normal');
+        await expect(page.getByRole('button', { name: 'Kommentar-Aktionen' })).toHaveCount(1);
+        await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Löschen' })).toBeVisible();
+        await shot(page, `kommentar-menue-${v.name}`);
+      });
+
+      test('Toast und Protokolleintrag', async ({ page }) => {
+        await open(page, 'normal');
+        await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
+        await page.getByRole('menuitem', { name: 'Löschen' }).click();
+        await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+        await expect(page.getByText('Bitte auch den Handy-Fall prüfen.')).toHaveCount(0);
+        await shot(page, `kommentar-entfernt-${v.name}`);
+      });
+
+      test('Fehlerzustand', async ({ page }) => {
+        await open(page, 'fehler');
+        await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
+        await page.getByRole('menuitem', { name: 'Löschen' }).click();
+        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+        await shot(page, `kommentar-fehler-${v.name}`);
+      });
+    });
+  }
+});
+
 test.describe('Abnahme (HIVE-125)', () => {
   const views = [
     { name: 'Desktop', viewport: { width: 1280, height: 800 } },

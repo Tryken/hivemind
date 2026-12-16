@@ -1,5 +1,5 @@
 {
-  "id": "ac23564d-a356-4dbe-a2a4-08950c74d3d1",
+  "id": "892f1e97-f704-4599-aea4-df51c4b3374f",
   "prevId": "07289c78-0214-44d9-9313-408467b3b82d",
   "version": "7",
   "dialect": "postgresql",
@@ -545,6 +545,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_by": {
+          "name": "deleted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1802,43 +1820,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "last_head_sha": {
-          "name": "last_head_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_count": {
-          "name": "error_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "loop_reason": {
-          "name": "loop_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_sha": {
-          "name": "loop_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_since": {
-          "name": "loop_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "acceptance": {
           "name": "acceptance",
