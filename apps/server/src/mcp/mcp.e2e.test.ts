@@ -393,6 +393,29 @@ describe('MCP connector (OAuth + tools)', () => {
     await client.close();
   });
 
+  it('lists stalled tickets (HIVE-180)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const created = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Haengt' });
+    await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    expect(await call('list_stalled_tickets', { project: 'COZY' })).toEqual([]);
+    const db = app.get<Db>(DB);
+    await db.update(agentRuns).set({ status: 'done', finishedAt: new Date() });
+    await db.update(tickets).set({ updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await call('comment_ticket', { ticket: created.key, text: 'letzter Stand' });
+    await db.update(tickets).set({ updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await db.update(agentRuns).set({ finishedAt: new Date(Date.now() - 20 * 60_000) });
+    const list = await call<{ ticket: string; column: string; minutes: number; lastRun: unknown; lastComment: { text: string } }[]>(
+      'list_stalled_tickets',
+      { project: 'COZY' },
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ ticket: created.key, minutes: expect.any(Number), lastComment: { text: 'letzter Stand' } });
+    expect(list[0]!.minutes).toBeGreaterThanOrEqual(15);
+    await expect(call('list_stalled_tickets', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    await client.close();
+  });
+
   it('tells what the agents are doing right now', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
