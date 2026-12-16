@@ -218,6 +218,10 @@ describe('agent permissions', () => {
     expect(run('rm -rf tmp-test.ts')).toBe('deny');
     expect(run('rm tmp-test.ts other.ts')).toBe('deny');
     expect(run('rm *.ts')).toBe('deny');
+    // without an injected path module the platform one is used
+    const plain: PermissionContext = { ...c, path: undefined, createdFiles: new Set<string>() };
+    expect(decide(plain, 'Write', { file_path: 'p.txt' })).toEqual(ok);
+    expect(decide(plain, 'Bash', { command: 'rm p.txt' }).behavior).toBe('allow');
     expect(run('rm sub/')).toBe('deny');
     expect(run('rm ../outside.txt')).toBe('deny');
     expect(run('rm /etc/passwd')).toBe('deny');
