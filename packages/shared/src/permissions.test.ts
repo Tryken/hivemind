@@ -225,6 +225,13 @@ describe('agent permissions', () => {
     expect(run('rm node_modules/a.js')).toBe('deny');
     expect(decide({ ...c, createdFiles: undefined }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
     expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
+    expect(decide({ ...c, role: 'designer' }, 'Artifact', {}).behavior).toBe('allow');
+    expect(decide(c, 'Artifact', {}).behavior).toBe('deny');
+    // native path module (no ctx.path)
+    const { path: _np, ...base } = c;
+    const n: PermissionContext = { ...base, root: process.cwd(), createdFiles: new Set<string>() };
+    expect(decide(n, 'Write', { file_path: 'nat.txt' })).toEqual(ok);
+    expect(decide(n, 'Bash', { command: 'rm nat.txt' }).behavior).toBe('allow');
   });
 
   it('reviewer may run commands but not edit files', () => {
