@@ -178,6 +178,24 @@ describe('Sidebar', () => {
     expect(screen.getByRole('progressbar', { name: '5h-Fenster' }).getAttribute('aria-valuenow')).toBeNull();
   });
 
+  it('shows when the windows were last updated and marks old values', async () => {
+    const at = (ms: number) => ({
+      pausedUntil: null,
+      running: 0,
+      queued: 0,
+      windows: { seven_day: { utilization: 51, resetsAt: null } },
+      windowsUpdatedAt: new Date(Date.now() - ms).toISOString(),
+    });
+    api(() => at(60_000));
+    const { unmount } = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    const fresh = await screen.findByTestId('windows-updated-at');
+    expect(fresh.textContent).toMatch(/^Stand \d\d:\d\d$/);
+    unmount();
+    api(() => at(2 * 60 * 60_000));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect((await screen.findByTestId('windows-updated-at')).textContent).toMatch(/, veraltet$/);
+  });
+
   it('keeps the limit text when a window is reached and explains the weekly budget', async () => {
     api(() => ({
       pausedUntil: '2026-01-06T08:00:00.000Z',
