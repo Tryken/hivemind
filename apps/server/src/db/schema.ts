@@ -238,6 +238,74 @@ export const appSettings = pgTable('app_settings', {
   value: jsonb('value').notNull(),
 });
 
+/** HIVE-206: server-wide agent library. `builtinRole` links the four default agents to the old role keys. */
+export const agents = pgTable('agents', {
+  id: id(),
+  name: text('name').notNull().unique(),
+  builtinRole: text('builtin_role').unique(),
+  /** current base prompt; earlier versions live in `agent_prompt_versions` */
+  basePrompt: text('base_prompt').notNull().default(''),
+  /** model rule: { model, modelTiers: [{ minPoints, model }] } */
+  modelRule: jsonb('model_rule').$type<{ model: string; modelTiers: { minPoints: number; model: string }[] }>().notNull(),
+  /** permission levels: { tools, commands, maxTurns, maxTokensPerTicket } */
+  permissions: jsonb('permissions')
+    .$type<{ tools: string[]; commands: string[]; maxTurns: number; maxTokensPerTicket: number }>()
+    .notNull(),
+  runLocation: text('run_location').notNull().default('local'),
+  /** slots kept free for this agent / maximum parallel runs (null = no maximum) */
+  slotReserve: integer('slot_reserve').notNull().default(0),
+  slotMax: integer('slot_max'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** HIVE-206: every saved base prompt; earlier versions are kept */
+export const agentPromptVersions = pgTable(
+  'agent_prompt_versions',
+  {
+    id: id(),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    prompt: text('prompt').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('agent_prompt_versions_idx').on(t.agentId, t.version)],
+);
+
+/** HIVE-206: an agent used in a project */
+export const projectAgents = pgTable(
+  'project_agents',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(true),
+  },
+  (t) => [uniqueIndex('project_agents_idx').on(t.projectId, t.agentId)],
+);
+
+/** HIVE-206: column prompt of a project agent (one per column) */
+export const projectAgentColumnPrompts = pgTable(
+  'project_agent_column_prompts',
+  {
+    id: id(),
+    projectAgentId: uuid('project_agent_id')
+      .notNull()
+      .references(() => projectAgents.id, { onDelete: 'cascade' }),
+    columnId: uuid('column_id')
+      .notNull()
+      .references(() => boardColumns.id, { onDelete: 'cascade' }),
+    prompt: text('prompt').notNull().default(''),
+  },
+  (t) => [uniqueIndex('project_agent_column_prompts_idx').on(t.projectAgentId, t.columnId)],
+);
+
 export const comments = pgTable(
   'comments',
   {
