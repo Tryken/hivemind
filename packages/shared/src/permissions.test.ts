@@ -225,6 +225,10 @@ describe('agent permissions', () => {
     expect(run('rm node_modules/a.js')).toBe('deny');
     expect(decide({ ...c, createdFiles: undefined }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
     expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
+    // default path module (no `path` in the context): must not throw
+    const noPath = { ...c, path: undefined };
+    expect(['allow', 'deny']).toContain(decide(noPath, 'Write', { file_path: 'q.txt' }).behavior);
+    expect(['allow', 'deny']).toContain(decide(noPath, 'Bash', { command: 'rm q.txt' }).behavior);
   });
 
   it('reviewer may run commands but not edit files', () => {
