@@ -145,6 +145,14 @@ describe('BoardPage', () => {
     fireEvent.click(screen.getByText('CBS-1'));
   });
 
+  it('links the project name to the project list (HIVE-175)', async () => {
+    const b = makeBoard();
+    mockApi({ 'GET /projects/CBS/board': () => b });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    const link = await screen.findByRole('link', { name: b.project.name });
+    expect(link.getAttribute('href')).toBe('/projekte');
+  });
+
   it('loads more tickets of a long column', async () => {
     const b = { ...makeBoard(), hidden: { b: 2 } };
     let fail = true;

@@ -53,6 +53,22 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Projekte' }).getAttribute('href')).toBe('/projekte');
   });
 
+  it('leads the phone Board tab to the last board (HIVE-175)', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    localStorage.setItem('ab.lastBoard', 'CBS');
+    renderAt(<Sidebar onLogout={() => undefined} />, '/posteingang');
+    expect(screen.getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/p/CBS');
+  });
+
+  it('leads the desktop Board entry to the last board without a project (HIVE-175)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    localStorage.setItem('ab.lastBoard', 'CBS');
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(screen.getByRole('link', { name: /Board/ }).getAttribute('href')).toBe('/p/CBS');
+  });
+
   it('keeps Board and Chat on the project inside a project (HIVE-134)', async () => {
     stubWidth(400);
     api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
