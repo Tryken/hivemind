@@ -1,6 +1,8 @@
-import { useRef } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { ImagePlus, Palette } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ImagePlus, Palette } from 'lucide-react';
+import { useIsMobile } from '../board/MobileBoard';
+import { ZoomPane } from './ZoomPane';
 import type { DesignDraft, DesignStand } from '@ab/shared';
 import { ApiError } from '../api/client';
 import { useDesignList, useDesignSyncNow,useDesignTokens, useDraftHtml, useUploadScreenshot } from '../api/design';
@@ -16,7 +18,7 @@ const THUMB_SCALE = 0.2;
  * Drafts are untrusted: `sandbox="allow-scripts"` WITHOUT `allow-same-origin` gives the frame an opaque
  * origin, so it can neither read our cookies/storage nor call the API as the user.
  */
-function DraftFrame({ project, path, scale, title, gitRef }: { project: string; path: string; scale?: number; title: string; gitRef?: string | null }) {
+function DraftFrame({ project, path, scale, title, gitRef, fixed }: { project: string; path: string; scale?: number; title: string; gitRef?: string | null; fixed?: boolean }) {
   const q = useDraftHtml(project, path, gitRef);
   if (q.isPending) return <Skeleton className="h-full w-full" />;
   if (q.isError) return <p className="small m-0 p-2 text-error">{message(q.error)}</p>;
@@ -26,16 +28,67 @@ function DraftFrame({ project, path, scale, title, gitRef }: { project: string; 
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       srcDoc={q.data.html}
-      tabIndex={scale ? -1 : 0}
+      tabIndex={scale || fixed ? -1 : 0}
       className="border-0 bg-white"
       style={
-        scale
-          ? { width: FRAME.width, height: FRAME.height, transform: `scale(${scale})`, transformOrigin: 'top left', pointerEvents: 'none' }
-          : { width: '100%', height: '100%' }
+        fixed
+          ? { width: FRAME.width, height: FRAME.height, pointerEvents: 'none' }
+          : scale
+            ? { width: FRAME.width, height: FRAME.height, transform: `scale(${scale})`, transformOrigin: 'top left', pointerEvents: 'none' }
+            : { width: '100%', height: '100%' }
       }
     />
   );
   return frame;
+}
+
+/** HIVE-165: phone card, full width, with preview, name, ticket and date. */
+function MobileCard({ project, draft, gitRef, onOpen }: { project: string; draft: DesignDraft; gitRef?: string | null; onOpen: () => void }) {
+  const date = (draft as DesignDraft & { updatedAt?: string }).updatedAt;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full min-w-0 flex-col gap-2 rounded-lg border border-line bg-surface p-2 text-left"
+    >
+      <div className="relative aspect-[8/5] w-full overflow-hidden rounded-md border border-line bg-surface-sunken">
+        {draft.previewUrl ? (
+          <img src={draft.previewUrl} alt={`Vorschau ${draft.id}`} className="h-full w-full object-cover object-top" />
+        ) : (
+          <div className="pointer-events-none origin-top-left" style={{ width: FRAME.width, height: FRAME.height, transform: 'scale(var(--thumb, 0.28))' }}>
+            <DraftFrame project={project} path={draft.path} fixed title={`Vorschau ${draft.id}`} gitRef={gitRef} />
+          </div>
+        )}
+      </div>
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="text-ink">{draft.name}</span>
+        <span className="mono text-ink-muted">{draft.id}</span>
+        {date && <span className="small ml-auto text-ink-muted">{new Date(date).toLocaleDateString('de-DE')}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** HIVE-165: full-screen viewer; fitted to width on open, pinch / pan / double-tap inside the pane only. */
+function MobileViewer({ project, draft, gitRef, onBack }: { project: string; draft: DesignDraft; gitRef?: string | null; onBack: () => void }) {
+  return (
+    <div role="dialog" aria-label={`Entwurf ${draft.id}`} className="fixed inset-0 z-50 flex flex-col bg-canvas">
+      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-2 pb-2" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+        <button type="button" aria-label="Zurück zur Liste" onClick={onBack} className="flex h-11 w-11 items-center justify-center rounded-md text-ink">
+          <ArrowLeft size={20} />
+        </button>
+        <h2 className="heading m-0 min-w-0 flex-1 truncate">
+          <span className="mono text-ink-muted">{draft.id}</span> {draft.name}
+        </h2>
+      </header>
+      <ZoomPane width={FRAME.width} height={FRAME.height}>
+        <DraftFrame project={project} path={draft.path} fixed title={`Entwurf ${draft.id}`} gitRef={gitRef} />
+      </ZoomPane>
+      <footer className="small shrink-0 border-t border-line bg-surface px-4 pt-2 text-ink-muted" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
+        Zwei Finger zoomen, ein Finger verschiebt, Doppeltippen wechselt den Zoom.
+      </footer>
+    </div>
+  );
 }
 
 function Thumb({ project, draft, gitRef }: { project: string; draft: DesignDraft; gitRef?: string | null }) {
@@ -181,6 +234,9 @@ export function DesignPage() {
   const [params, setParams] = useSearchParams();
   const gitRef = params.get('ref');
   const list = useDesignList(projectKey, gitRef);
+  const mobile = useIsMobile();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<'entwuerfe' | 'system'>('entwuerfe');
 
   if (list.isPending)
     return (
@@ -213,6 +269,48 @@ export function DesignPage() {
       </div>
     );
   const selected = drafts.find((d) => d.id === params.get('d')) ?? drafts[0]!;
+
+  if (mobile) {
+    const opened = drafts.find((d) => d.id === params.get('d'));
+    const base: Record<string, string> = gitRef ? { ref: gitRef } : {};
+    const back = () => {
+      // Opening pushed a history entry, so going back returns to the list; a deep link just clears it.
+      if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
+      else setParams(base, { replace: true });
+    };
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden">
+        {status}
+        <div role="tablist" aria-label="Bereich" className="flex shrink-0 gap-2 border-b border-line px-4 py-2">
+          {(['entwuerfe', 'system'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`h-11 flex-1 rounded-md border px-3 ${tab === t ? 'border-accent text-ink' : 'border-line text-ink-muted'}`}
+            >
+              {t === 'entwuerfe' ? 'Entwürfe' : 'Design-System'}
+            </button>
+          ))}
+        </div>
+        {tab === 'entwuerfe' ? (
+          <nav aria-label="Entwürfe" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            {drafts.map((d) => (
+              <MobileCard key={d.path} project={projectKey} draft={d} gitRef={gitRef} onOpen={() => setParams({ ...base, d: d.id })} />
+            ))}
+          </nav>
+        ) : (
+          <section aria-label="Design-System" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <h3 className="heading m-0">Design-Tokens (nur lesbar)</h3>
+            <Tokens project={projectKey} />
+          </section>
+        )}
+        {opened && <MobileViewer project={projectKey} draft={opened} gitRef={gitRef} onBack={back} />}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
