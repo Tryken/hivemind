@@ -197,6 +197,13 @@
       "when": 1797369667650,
       "tag": "0027_machine_health",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797414652262,
+      "tag": "0028_icy_exiles",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,9 @@ import {
   MachineCleanupResponseSchema,
   MachineHealthSchema,
   MachineInfoSchema,
+  MachineLogPushSchema,
+  MACHINE_LOG_MAX_BYTES,
+  type StoredMachineLog,
   type AppUpdateResult,
   type Machine,
   type MachineCleanupResponse,
@@ -16,7 +19,7 @@ import {
 } from '@ab/shared';
 import { TokenService } from '../runner/token.service';
 import { DB, type Db } from '../db/db';
-import { machines } from '../db/schema';
+import { machineLogs, machines } from '../db/schema';
 import { sha256 } from '../common/crypto';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -63,6 +66,11 @@ export class MachinesService {
     // HIVE-129: the app reports its health at connect, periodically and after a tidy-up
     this.registerHandler('machine.health.report', async (machineId, params) => {
       await this.storeHealth(machineId, MachineHealthSchema.parse(params));
+      return { ok: true };
+    });
+    // HIVE-155: log lines the app pushes (only if "Protokoll an den Server senden" is on there)
+    this.registerHandler('machine.log.push', async (machineId, params) => {
+      await this.appendLog(machineId, MachineLogPushSchema.parse(params).lines);
       return { ok: true };
     });
   }
@@ -208,6 +216,39 @@ export class MachinesService {
   async updateApp(id: string, requireAutoUpdate = true): Promise<AppUpdateResult> {
     await this.get(id);
     return AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', { requireAutoUpdate }, 5 * 60_000));
+  }
+
+  /**
+   * HIVE-155: appends pushed log entries; keeps at most 10 MB per machine, oldest entries out first.
+   * Entries are already masked by the app.
+   */
+  async appendLog(id: string, lines: string[]): Promise<void> {
+    if (!lines.length) return;
+    const [row] = await this.db.select().from(machineLogs).where(eq(machineLogs.machineId, id));
+    let text = (row?.text ? `${row.text}\n` : '') + lines.join('\n');
+    if (Buffer.byteLength(text) > MACHINE_LOG_MAX_BYTES) {
+      const tail = Buffer.from(text).subarray(-MACHINE_LOG_MAX_BYTES).toString('utf8');
+      // cut at the first complete entry (entries start with a timestamp, continuation lines with spaces)
+      const m = /\n(?=\d{4}-\d\d-\d\dT)/.exec(tail);
+      text = m ? tail.slice(m.index + 1) : tail;
+    }
+    await this.db
+      .insert(machineLogs)
+      .values({ machineId: id, text, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: machineLogs.machineId, set: { text, updatedAt: new Date() } });
+  }
+
+  /** HIVE-155: the stored log (last `limit` entries), also while the machine is offline. */
+  async storedLog(id: string, limit = 200): Promise<StoredMachineLog> {
+    await this.get(id);
+    const [row] = await this.db.select().from(machineLogs).where(eq(machineLogs.machineId, id));
+    if (!row) return { lines: [], updatedAt: null };
+    const entries: string[] = [];
+    for (const l of row.text.split('\n')) {
+      if (l.startsWith('  ') && entries.length) entries[entries.length - 1] += `\n${l}`;
+      else if (l) entries.push(l);
+    }
+    return { lines: entries.slice(-limit), updatedAt: row.updatedAt.toISOString() };
   }
 
   async info(id: string): Promise<MachineInfo> {
