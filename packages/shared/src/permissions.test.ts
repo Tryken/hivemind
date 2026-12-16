@@ -238,10 +238,11 @@ describe('agent permissions', () => {
     expect(decide(n, 'Bash', { command: 'rm nat.txt' }).behavior).toBe('allow');
   });
 
-  it('uses the native path module when none is given', () => {
-    const c: PermissionContext = { ...dev, path: undefined, root: process.cwd(), createdFiles: new Set(), fileExists: () => false };
-    expect(decide(c, 'Write', { file_path: 'native.txt' })).toEqual(ok);
-    expect(decide(c, 'Bash', { command: 'rm native.txt' })).toEqual(ok);
+  it('HIVE-161: rm of own files works with the default path module', () => {
+    const c: PermissionContext = { ...dev, path: undefined, root: process.cwd(), baseBranch: 'dev', pushTarget: 'HIVE-1-x', createdFiles: new Set<string>() };
+    expect(decide(c, 'Write', { file_path: 'own.txt' })).toEqual(ok);
+    expect(decide(c, 'Bash', { command: 'rm own.txt' }).behavior).toBe('allow');
+    expect(decide(c, 'Bash', { command: 'rm other.txt' }).behavior).toBe('deny');
   });
 
   it('reviewer may run commands but not edit files', () => {
