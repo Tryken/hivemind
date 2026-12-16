@@ -15,6 +15,7 @@ import { RunControlService } from './run-control.service';
 import { UsageService } from './usage.service';
 import { CiWaitService } from './ci-wait.service';
 import { CiWebhookController } from './ci-webhook.controller';
+import { ScreenshotAttachService } from './screenshot-attach.service';
 
 const loadAgentSdk: SdkLoader = async () =>
   (await import('@anthropic-ai/claude-agent-sdk')) as unknown as Awaited<ReturnType<SdkLoader>>;
@@ -24,6 +25,7 @@ const loadAgentSdk: SdkLoader = async () =>
   controllers: [RunsController, ChatController, CiWebhookController],
   providers: [
     CiWaitService,
+    ScreenshotAttachService,
     RunsService,
     ChatService,
     QueueService,
