@@ -662,7 +662,11 @@ export function BoardPage() {
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-3 px-4 pt-4">
-          <h1 className="title m-0">{data.project.name}</h1>
+          <h1 className="title m-0">
+            <Link to="/projekte" title="Projektauswahl öffnen" className="text-ink no-underline hover:underline">
+              {data.project.name}
+            </Link>
+          </h1>
           <span className="mono text-ink-muted">{data.project.key}</span>
           {queue.data?.pausedUntil && (
             <span role="status" className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">

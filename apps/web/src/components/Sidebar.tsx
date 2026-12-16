@@ -526,8 +526,9 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
   const base = projectKey ? `/p/${projectKey}` : '';
   const at = (path: string) => pathname === path;
 
+  const lastBoard = getLastBoard();
   const p = (label: string, icon: ReactNode, to: string, active: boolean) =>
-    projectKey ? (
+    projectKey || (label === 'Board' && lastBoard) ? (
       <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
     ) : (
       <DisabledItem label={label} icon={icon} collapsed={compact} />
@@ -576,7 +577,7 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
               const active = it.isActive(pathname, base, !!projectKey);
               return (
                 <Fragment key={it.label}>
-                  {p(it.label, it.icon(16), it.to, active)}
+                  {p(it.label, it.icon(16), it.label === 'Board' && !projectKey && lastBoard ? `/p/${lastBoard}` : it.to, active)}
                   {it.sub && projectKey && active && !compact && (
                     <ul aria-label={`${it.label}: Bereiche`} className="m-0 ml-4 flex list-none flex-col gap-1 border-l border-line p-0 pl-2">
                       {it.sub.map((s) => {
