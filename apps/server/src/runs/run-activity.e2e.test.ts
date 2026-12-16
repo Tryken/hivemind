@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { MACHINE_TOKEN_PREFIX, type ActiveRun, type AgentRun, type BoardEvent, type RunActivity } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, projects, runActivity } from '../db/schema';
@@ -139,6 +139,32 @@ describe('run activity', () => {
     await db.update(agentRuns).set({ status: 'done', finishedAt: new Date('2026-01-01') });
     await runs.purgeActivity(new Date('2026-03-01').getTime());
     expect(await db.select().from(runActivity)).toHaveLength(0);
+  });
+
+  it('HIVE-178: keeps the logs of the newest 5 runs per ticket', async () => {
+    const db = app.get<Db>(DB);
+    const [first] = await db.select().from(agentRuns);
+    const ids = [first!.id];
+    await db.update(agentRuns).set({ status: 'done', finishedAt: new Date(), createdAt: new Date('2026-01-01') });
+    await db.insert(runActivity).values({ runId: first!.id, at: new Date(), kind: 'read', summary: 'a' });
+    for (let i = 1; i < 6; i++) {
+      await db.insert(agentRuns).values({
+        ticketId: first!.ticketId, projectId: first!.projectId, role: 'developer', model: 'sonnet', status: 'done',
+        finishedAt: new Date(), createdAt: new Date(Date.now() + i * 1000),
+      });
+    }
+    await db.delete(agentRuns).where(ne(agentRuns.status, 'done')); // runs the board queued meanwhile
+    const all = await db.select().from(agentRuns);
+    for (const r of all) if (r.id !== first!.id) { ids.push(r.id); await db.insert(runActivity).values({ runId: r.id, at: new Date(), kind: 'read', summary: 'b' }); }
+    await app.get(RunsService).pruneActivity(first!.ticketId!);
+    const runs = (await req('GET', '/tickets/HM-1/runs')).json() as AgentRun[];
+    expect(runs).toHaveLength(6);
+    expect(runs.filter((r) => r.activityAvailable)).toHaveLength(5);
+    expect(runs.find((r) => r.id === first!.id)!.activityAvailable).toBe(false);
+    const gone = await req('GET', `/runs/${first!.id}/activity`);
+    expect(gone.statusCode).toBe(404);
+    expect(gone.json().message).toBe('Protokoll nicht mehr vorhanden');
+    expect((await req('GET', `/runs/${ids[1]}/activity`)).statusCode).toBe(200);
   });
 
   it('HIVE-38: stores what the app found in agents.yaml and shows the source of every value', async () => {
