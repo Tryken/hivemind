@@ -274,6 +274,8 @@ export const TicketSchema = z.object({
   parentId: z.string().nullable().optional(),
   /** HIVE-125: acceptance marks per criterion */
   acceptance: AcceptanceStateSchema.optional(),
+  /** HIVE-184: epic this ticket belongs to; absent/null = none (old data) */
+  epicId: z.string().nullable().optional(),
 });
 export type Ticket =z.infer<typeof TicketSchema>;
 

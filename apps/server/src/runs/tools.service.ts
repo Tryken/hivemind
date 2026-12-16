@@ -374,11 +374,12 @@ export class AgentToolsService implements OnModuleInit {
         return await this.docs.search(projectId, query, limit);
       }
       if (method === 'docs.toc') return await this.docs.toc(projectId, (input as { depth?: number }).depth);
-      const r = await this.docs.expand(projectId, (input as { id: string }).id);
+      const { id, offset } = input as { id: string; offset?: number };
+      const r = await this.docs.expand(projectId, id, { offset });
       if (!r) throw new NotFoundException('Eintrag nicht gefunden');
       return r;
     } catch (e) {
-      if (e instanceof NotFoundException) throw e;
+      if (e instanceof NotFoundException || e instanceof BadRequestException) throw e;
       throw new ServiceUnavailableException(
         'Die Dokumentation ist gerade nicht erreichbar (Graph-Datenbank). Versuche es später erneut.',
       );
@@ -424,7 +425,8 @@ export class AgentToolsService implements OnModuleInit {
         return this.docs.search(run.projectId, query, limit);
       }
       case 'docs.expand': {
-        const r = await this.docs.expand(run.projectId, (input as { id: string }).id);
+        const { id, offset } = input as { id: string; offset?: number };
+        const r = await this.docs.expand(run.projectId, id, { offset });
         if (!r) throw new NotFoundException('Eintrag nicht gefunden');
         return r;
       }

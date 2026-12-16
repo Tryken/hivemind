@@ -1068,8 +1068,8 @@ export class RunManager {
       ),
       sdk.tool(
         'expand_doc',
-        'Load one entry from search_docs: its text and direct neighbours (features, tickets, code symbols, decisions).',
-        { id: s },
+        'Load one entry from search_docs: its text (max 1500 chars per call; if truncated=true call again with offset=nextOffset), direct neighbours and children (subsections).',
+        { id: s, offset: z.number().int().min(0).optional() },
         (a) => call('docs.expand', a),
       ),
       sdk.tool(
@@ -1212,8 +1212,8 @@ export class RunManager {
       ),
       sdk.tool(
         'expand_doc',
-        'Load one search_docs entry with its text and neighbours.',
-        { id: s },
+        'Load one search_docs entry: text (max 1500 chars per call; if truncated=true call again with offset=nextOffset), neighbours and children (subsections).',
+        { id: s, offset: z.number().int().min(0).optional() },
         (a) => call('docs.expand', a),
       ),
       sdk.tool(
