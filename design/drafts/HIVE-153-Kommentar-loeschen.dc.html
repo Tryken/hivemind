@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>HIVE-153: Kommentar löschen mit Rückgängig-Toast</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface-sunken);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:0 0 var(--space-2)}
+.row{display:flex;gap:var(--space-6);flex-wrap:wrap;align-items:flex-start}
+.panel{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);overflow:hidden;position:relative;border:1px solid var(--line);border-radius:var(--radius-xl);height:620px;max-width:100%}
+.panel.d{width:720px}
+.panel.m{width:390px}
+.head{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) var(--space-5) var(--space-2)}
+.m .head{padding:var(--space-3) var(--space-4) var(--space-2)}
+.head .key{font-family:var(--font-mono);font-size:13px;color:var(--ink-muted)}
+.head h1{margin:0;font-size:20px;font-weight:600;flex-grow:1;min-width:0}
+.m .head h1{font-size:17px}
+.tabs{display:flex;gap:var(--space-1);padding:0 var(--space-5);border-bottom:1px solid var(--line)}
+.m .tabs{padding:0 var(--space-4)}
+.tab{min-height:44px;padding:0 var(--space-4);background:transparent;border:0;border-bottom:2px solid transparent;color:var(--ink-muted);font:inherit;font-size:14px}
+.tab[aria-selected=true]{color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.body{flex-grow:1;min-height:0;overflow:hidden;padding:var(--space-4) var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.m .body{padding:var(--space-3) var(--space-4)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);position:relative}
+.card .top{display:flex;align-items:center;gap:var(--space-2);min-height:32px}
+.meta{font-size:13px;color:var(--ink-muted);flex-grow:1;min-width:0}
+.meta b{color:var(--ink)}
+.txt{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.kebab{min-width:44px;min-height:44px;margin:calc(var(--space-3) * -1) calc(var(--space-2) * -1) calc(var(--space-3) * -1) 0;background:transparent;border:0;border-radius:var(--radius-md);color:var(--ink-muted);font-size:18px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.kebab.focus,.item.focus{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.menu{position:absolute;right:var(--space-2);top:calc(var(--space-6) + var(--space-3));min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-pop);padding:var(--space-1);z-index:2;display:flex;flex-direction:column}
+.item{min-height:44px;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);border-radius:var(--radius-md);font-size:14px;background:transparent;border:0;color:var(--ink);font-family:inherit;text-align:left}
+.item.del{color:var(--error)}
+.item[aria-disabled=true]{color:var(--ink-muted);opacity:.7}
+.hintline{font-size:12px;color:var(--ink-muted);padding:0 var(--space-3) var(--space-2)}
+.log{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-1) var(--space-4);font-size:13px;color:var(--ink-muted);min-height:32px}
+.log i{width:8px;height:8px;border-radius:50%;border:2px solid var(--ink-muted);flex:none}
+.log .t{margin-left:auto;font-size:12px;white-space:nowrap}
+.tomb{border-style:dashed;background:transparent;box-shadow:none;color:var(--ink-muted);font-size:13px;font-style:italic}
+.pill{display:inline-flex;align-items:center;padding:2px var(--space-2);border-radius:var(--radius-pill);font-size:12px;background:var(--surface-sunken);color:var(--ink-muted)}
+.pill.wait{background:var(--wait-soft);color:var(--wait)}
+.toast{position:absolute;left:var(--space-4);right:var(--space-4);bottom:var(--space-4);display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-3) var(--space-2) var(--space-4);min-height:52px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);overflow:hidden}
+.toast.err{border-color:var(--error);background:var(--error-soft)}
+.toast .msg{flex-grow:1;font-size:14px;min-width:0}
+.toast.err .msg{color:var(--error)}
+.toast .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--accent);width:60%}
+.btn{min-height:44px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid transparent;background:transparent;color:var(--accent-text);font:inherit;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+.btn.focus{outline:2px solid var(--focus-ring);outline-offset:2px}
+.btn.o{border-color:var(--control-border);color:var(--ink)}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md)}
+@media (prefers-reduced-motion:no-preference){.sk{animation:p 1.4s ease-in-out infinite}}
+@keyframes p{50%{opacity:.5}}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 style="margin:0 0 var(--space-3);font-size:16px;color:var(--ink)">HIVE-153: Kommentar löschen, mit Rückgängig-Toast</h2>
+<p><b>Aktionsmenü:</b> Nur eigene menschliche Kommentare (Admin: alle menschlichen) haben rechts oben im Kopf der Karte ein Menü-Symbol (Zielfläche 44 px) mit „Löschen“ in Fehlerfarbe. Kommentare von Agenten und fremde Kommentare zeigen kein Menü. Eine offene Rückfrage zeigt das Menü mit dem deaktivierten Eintrag „Löschen“ und der Zeile „Erst nach der Antwort löschbar“, damit der Grund sichtbar bleibt.</p>
+<p><b>Löschen:</b> Kein Bestätigungsdialog, stattdessen sofort der Rückgängig-Toast aus HIVE-126 (8 Sekunden, Fortschrittsstreifen unten, Knopf „Rückgängig“). Der Kommentar verschwindet aus der Liste, der Protokolleintrag „Kommentar entfernt“ erscheint an seiner Stelle ohne Text. Der Fokus springt auf „Rückgängig“ im Toast; Esc schließt den Toast, ohne wiederherzustellen. Bei reduzierter Bewegung bleibt der Streifen statisch und der Toast steht weiter 8 Sekunden.</p>
+<p><b>Rückgängig:</b> Der Kommentar steht wieder an exakt derselben Stelle; der Protokolleintrag verschwindet. Nach Ablauf gibt es keinen Weg zurück, der Text ist dann endgültig gelöscht; das Protokoll behält nur „Kommentar entfernt“ mit Zeit und Person.</p>
+<p><b>Fehler:</b> Schlägt das Löschen fehl, bleibt der Kommentar stehen. Ein Fehler-Toast (Fehlerfarbe, role=alert) nennt den Grund und bietet „Erneut versuchen“; er schließt sich nicht automatisch.</p>
+</section>
+
+<div>
+<p class="cap">1 · Desktop · Menü am eigenen Kommentar geöffnet (Fokus auf „Löschen“)</p>
+<section class="panel d" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1><span class="pill">Entwurf</span></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Berater</b> · vor 4 Min.</span></div><span class="txt">Ich brauche eine Entscheidung zur Summenbildung, bevor ich die Story schneide.</span></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · vor 2 Min.</span><button class="kebab focus" aria-label="Aktionen für deinen Kommentar" aria-haspopup="menu" aria-expanded="true">⋯</button></div><span class="txt">Bitte Verbrauch pro Ticket summieren, nicht pro Lauf.</span>
+      <div class="menu" role="menu"><button class="item del focus" role="menuitem">Löschen</button></div></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · gestern</span><button class="kebab" aria-label="Aktionen für deinen Kommentar">⋯</button></div><span class="txt">Bitte Verbrauch sichtbar machen.</span></div>
+  </div>
+</section>
+</div>
+
+<div class="row">
+<div>
+<p class="cap">2 · Desktop · Nach „Löschen“: Protokoll „Kommentar entfernt“ und Rückgängig-Toast (Fokus auf Knopf)</p>
+<section class="panel d" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Berater</b> · vor 4 Min.</span></div><span class="txt">Ich brauche eine Entscheidung zur Summenbildung, bevor ich die Story schneide.</span></div>
+    <div class="log"><i></i><span>Kommentar entfernt · Sven</span><span class="t">gerade eben</span></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · gestern</span><button class="kebab" aria-label="Aktionen für deinen Kommentar">⋯</button></div><span class="txt">Bitte Verbrauch sichtbar machen.</span></div>
+  </div>
+  <div class="toast" role="status" aria-live="polite"><span class="msg">Kommentar gelöscht</span><button class="btn focus">Rückgängig</button><span class="bar"></span></div>
+</section>
+</div>
+
+<div>
+<p class="cap">3 · Handy · Verlauf mit Menü an eigenem Kommentar, Agenten-Kommentar ohne Menü</p>
+<section class="panel m" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Entwickler</b> · vor 4 Min.</span></div><span class="txt">Wo soll die Summe angezeigt werden?</span></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · vor 2 Min.</span><button class="kebab focus" aria-label="Aktionen für deinen Kommentar" aria-expanded="true">⋯</button></div><span class="txt">Bitte Verbrauch pro Ticket summieren.</span>
+      <div class="menu" role="menu" style="right:var(--space-1)"><button class="item del focus" role="menuitem">Löschen</button></div></div>
+    <div class="card"><div class="top"><span class="meta"><b>Berater</b> · Rückfrage, offen</span><button class="kebab" aria-label="Aktionen">⋯</button></div><span class="txt">Worauf sollen die Tokens summiert werden?</span>
+      <div class="menu" role="menu" style="top:calc(var(--space-6) + var(--space-3));right:var(--space-1);display:none"></div></div>
+  </div>
+</section>
+</div>
+</div>
+
+<div class="row">
+<div>
+<p class="cap">4 · Handy · Nach „Löschen“ mit Toast unten</p>
+<section class="panel m" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Entwickler</b> · vor 4 Min.</span></div><span class="txt">Wo soll die Summe angezeigt werden?</span></div>
+    <div class="log"><i></i><span>Kommentar entfernt · Sven</span><span class="t">gerade eben</span></div>
+  </div>
+  <div class="toast" role="status" aria-live="polite"><span class="msg">Kommentar gelöscht</span><button class="btn focus">Rückgängig</button><span class="bar"></span></div>
+</section>
+</div>
+
+<div>
+<p class="cap">5 · Handy · Offene Rückfrage: „Löschen“ deaktiviert mit Grund</p>
+<section class="panel m" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1><span class="pill wait">Rückfrage</span></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button></div>
+  <div class="body">
+    <div class="card" style="border-color:var(--wait)"><div class="top"><span class="meta"><b>Sven</b> · Rückfrage, offen</span><button class="kebab focus" aria-label="Aktionen" aria-expanded="true">⋯</button></div><span class="txt">Worauf sollen die Tokens summiert werden?</span>
+      <div class="menu" role="menu" style="right:var(--space-1)"><button class="item" role="menuitem" aria-disabled="true">Löschen</button><span class="hintline">Erst nach der Antwort löschbar</span></div></div>
+  </div>
+</section>
+</div>
+
+<div>
+<p class="cap">6 · Handy · Fehlerzustand: Löschen schlägt fehl</p>
+<section class="panel m" data-theme="dark" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · vor 2 Min.</span><button class="kebab" aria-label="Aktionen für deinen Kommentar">⋯</button></div><span class="txt">Bitte Verbrauch pro Ticket summieren.</span></div>
+  </div>
+  <div class="toast err" role="alert"><span class="msg">Der Kommentar konnte nicht gelöscht werden. Die Verbindung ist abgebrochen.</span><button class="btn o focus">Erneut versuchen</button></div>
+</section>
+</div>
+</div>
+
+<div>
+<p class="cap">7 · Desktop · Hell: Verlauf nach Löschen und nach Fristablauf (Toast weg, Protokoll bleibt)</p>
+<section class="panel d" data-theme="light" aria-label="Ticket HIVE-17">
+  <header class="head"><span class="key">HIVE-17</span><h1>Token pro Story erfassen</h1></header>
+  <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Verlauf</button><button class="tab" role="tab" aria-selected="false">Lauf</button><button class="tab" role="tab" aria-selected="false">Anhänge</button></div>
+  <div class="body">
+    <div class="card"><div class="top"><span class="meta"><b>Berater</b> · vor 4 Min.</span></div><span class="txt">Ich brauche eine Entscheidung zur Summenbildung, bevor ich die Story schneide.</span></div>
+    <div class="log"><i></i><span>Kommentar entfernt · Sven</span><span class="t">vor 1 Min.</span></div>
+    <div class="card tomb"><span>Verweis auf einen entfernten Kommentar (HIVE-17): Kommentar entfernt</span></div>
+    <div class="card"><div class="top"><span class="meta"><b>Sven</b> · gestern</span><button class="kebab" aria-label="Aktionen für deinen Kommentar">⋯</button></div><span class="txt">Bitte Verbrauch sichtbar machen.</span></div>
+  </div>
+</section>
+</div>
+
+</body>
+</html>

@@ -246,6 +246,10 @@ export const comments = pgTable(
     question: jsonb('question'),
     answers: jsonb('answers'),
     createdAt: createdAt(),
+    /** HIVE-153: soft delete; after the undo window the text is wiped, the row stays as log entry */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: text('deleted_by'),
+    purgedAt: timestamp('purged_at', { withTimezone: true }),
   },
   (t) => [index('comments_ticket_idx').on(t.ticketId)],
 );

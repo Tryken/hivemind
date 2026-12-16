@@ -257,11 +257,18 @@ export class McpToolsService implements OnModuleInit {
     );
     tool(
       'get_run_activity',
-      'Protokoll des letzten Laufs eines Tickets: was der Agent gesagt, gelesen, geändert und ausgeführt hat. detail=true liefert auch Diffs und Ausgaben (gekürzt).',
-      { ticket: ticketArg, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() },
+      'Protokoll des letzten Laufs eines Tickets (oder mit runId eines früheren Laufs; die Protokolle der letzten 5 Läufe bleiben erhalten): was der Agent gesagt, gelesen, geändert und ausgeführt hat. detail=true liefert auch Diffs und Ausgaben (gekürzt).',
+      {
+        ticket: ticketArg,
+        last: z.number().int().min(1).max(200).optional(),
+        detail: z.boolean().optional(),
+        runId: z.string().optional(),
+      },
       async (a) => {
         await this.ticket(who, a.ticket);
-        const run = (await this.runs.forTicket(a.ticket))[0];
+        const all = await this.runs.forTicket(a.ticket);
+        const run = a.runId ? all.find((r) => r.id === a.runId) : all[0];
+        if (a.runId && !run) throw new Error('Lauf nicht gefunden: Die runId gehört zu keinem Lauf dieses Tickets');
         if (!run) return { run: null, entries: [] };
         const entries = (await this.runs.activity(run.id, 0, 2000)).slice(-(a.last ?? 40));
         return {
