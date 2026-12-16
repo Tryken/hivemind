@@ -1,0 +1,2 @@
+::error::test-results/visual-Neues-Ticket-HIVE-1-8c404-nach-„Alle-anhalten“-Handy-/rueckgaengig-toast-handy-actual.png 390x844: 17613 Pixel, x 0-389, y-Bereiche 79-116, 129-149, 163-173, 187-230, 266-277, 297-411, 812-814
+::error::test-results/visual-Rechner-Zustand-Handy-aufgeklappt/handy-machines-zustand-actual.png 518x844: 17765 Pixel, x 25-364, y-Bereiche 329-354, 384-779
