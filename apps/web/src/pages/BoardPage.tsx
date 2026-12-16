@@ -73,7 +73,7 @@ import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
 import { WaitReasonLine } from '../components/WaitReason';
 import { useProjectWaitReasons } from '../api/waitReasons';
-import { CardCi } from '../components/Ci';
+import { CardCi, CardCiWait } from '../components/Ci';
 import { useArchiveFlow } from '../components/ArchiveFlow';
 import { Archive } from 'lucide-react';
 
@@ -183,6 +183,7 @@ export function TicketCard({
       {archiveFlow.dialog}
       <div className="body-strong">{ticket.title}</div>
       {waitReason && waitReason.type !== 'dependency' && <WaitReasonLine reason={waitReason} />}
+      {projectKey && <CardCiWait projectKey={projectKey} ticketKey={ticket.key} />}
       {open.length > 0 && (
         <div
           className="flex items-center gap-1 text-[12px] text-wait"
