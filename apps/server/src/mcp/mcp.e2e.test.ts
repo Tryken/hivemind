@@ -456,6 +456,9 @@ describe('MCP connector (OAuth + tools)', () => {
     await app.get(MachinesService).handleRequest(machine.id, 'machine.log.push', { lines: ['2026-12-16T10:00:00.000Z ERROR Absturz\n  at x'] });
     expect(await call('machine_info', { machine: 'pc' })).toMatchObject({ storedLog: { lines: ['2026-12-16T10:00:00.000Z ERROR Absturz\n  at x'] } });
     expect((await inject('GET', `/api/machines/${machine.id}/log`)).json().lines).toHaveLength(1);
+    // other errors than a failed tunnel call are not swallowed
+    vi.spyOn(app.get(MachinesService), 'info').mockRejectedValueOnce(new Error('kaputt'));
+    await expect(call('machine_info', { machine: 'pc' })).rejects.toThrow(/kaputt/);
     await expect(call('update_app', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     vi.spyOn(app.get(MachinesService), 'updateApp').mockResolvedValueOnce({ result: 'disabled' });
     expect(await call('update_app', { machine: 'pc' })).toEqual({ machine: 'PC', result: 'disabled' });
