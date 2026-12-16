@@ -143,4 +143,11 @@ describe('systemPrompt', () => {
     expect(p).toContain('"Bereit zum Testen"');
     expect(p).not.toContain('{{');
   });
+
+  it('HIVE-161: consultant marks unprovable criteria, reviewer does not block on them', () => {
+    expect(systemPrompt('consultant', '')).toContain('Abnahme durch Sven');
+    const r = systemPrompt('reviewer', '', { baseBranch: 'main' });
+    expect(r).toContain('Abnahme durch Sven');
+    expect(r).toContain('Prüfanleitung');
+  });
 });
