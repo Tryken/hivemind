@@ -65,6 +65,8 @@ function showUpdate(s) {
 document.getElementById('check').addEventListener('click', () => window.hivemind.checkUpdate());
 document.getElementById('install').addEventListener('click', () => window.hivemind.installUpdate());
 window.hivemind.onUpdate(showUpdate);
+document.getElementById('open-log').addEventListener('click', () => window.hivemind.openLog(false));
+document.getElementById('open-log-dir').addEventListener('click', () => window.hivemind.openLog(true));
 
 // Prerequisites section (HIVE-27). Built with textContent only, no innerHTML.
 const prereqBox = document.getElementById('prereq');

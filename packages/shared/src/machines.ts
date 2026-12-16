@@ -111,6 +111,8 @@ export const MachineInfoSchema = z.object({
     .object({ serverUrl: z.string(), machineName: z.string(), autostart: z.boolean(), autoUpdate: z.boolean().optional() })
     .optional(),
   machineTokenSet: z.boolean().optional(),
+  /** HIVE-155: last app log lines (masked) and the last warnings/errors */
+  log: z.object({ tail: z.array(z.string()), errors: z.array(z.string()) }).optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfoSchema>;
 

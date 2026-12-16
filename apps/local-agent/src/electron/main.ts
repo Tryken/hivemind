@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { AppLog } from '../app-log';
 import { autoUpdater } from 'electron-updater';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncDesign } from '../design-sync';
@@ -43,6 +44,29 @@ let win: BrowserWindow | null = null;
 let state: ConnectionState = 'unconfigured';
 let runningAgents = 0;
 let pendingUpdate: UpdateInfo | null = null;
+
+/** HIVE-155: app log in <userData>/logs, max 10 MB; the run flag shows whether the last exit was clean */
+const applog = new AppLog(join(app.getPath('userData'), 'logs'));
+const runFlag = join(app.getPath('userData'), 'running.flag');
+try {
+  if (existsSync(runFlag)) applog.warn('Letzter Lauf der App wurde nicht sauber beendet (Absturz, Abschuss oder Stromausfall)');
+  writeFileSync(runFlag, new Date().toISOString());
+} catch {
+  /* flag is best effort */
+}
+applog.info(`App gestartet · Version ${app.getVersion()} · ${platform()} · ${app.isPackaged ? 'installiert' : 'Entwicklung'}`);
+process.on('uncaughtException', (e) => applog.error('Unbehandelte Ausnahme', e));
+process.on('unhandledRejection', (e) => applog.error('Unbehandelte Ablehnung', e));
+app.on('render-process-gone', (_e, _wc, d) => applog.error(`Renderer-Absturz: ${d.reason} (Code ${d.exitCode})`));
+app.on('child-process-gone', (_e, d) => applog.error(`Prozess ${d.type} beendet: ${d.reason} (Code ${d.exitCode})`));
+app.on('will-quit', () => {
+  applog.info('App beendet (sauber)');
+  try {
+    unlinkSync(runFlag);
+  } catch {
+    /* already gone */
+  }
+});
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -124,6 +148,7 @@ setInterval(() => void syncAllDesigns(), DESIGN_SYNC_INTERVAL_MS).unref();
 
 function setState(next: ConnectionState) {
   const wasOnline = state === 'online';
+  if (next !== state) applog.info(`Server: ${next === 'online' ? 'verbunden' : `getrennt (${next})`}`);
   state = next;
   if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
   if (next === 'online' && !wasOnline) {
@@ -209,9 +234,15 @@ const runner = new RunManager({
   },
   // fresh worktrees get their dependencies before the agent starts (HIVE: Worktree sofort startklar)
   ensureWorktree: async (repo, branch, base, note, signal) => {
-    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, note, signal);
-    const problem = await setupDeps(await depsOptions(dir, repo, base, note, signal));
+    // HIVE-155: setup notes (cache hit, install, timeout, removed locks) go to the app log
+    const logged = (text: string) => {
+      applog.info(`Arbeitsordner ${branch}: ${text}`);
+      note?.(text);
+    };
+    const dir = await ensureWorktree(repo, branch, base, undefined, undefined, logged, signal);
+    const problem = await setupDeps(await depsOptions(dir, repo, base, logged, signal));
     if (problem) {
+      applog.warn(`Arbeitsordner ${branch}: ${problem}`);
       console.warn(problem);
       note?.(problem);
     }
@@ -229,6 +260,7 @@ const runner = new RunManager({
   filterScript: outputFilter,
   claudePath: () => claudeExecutable((id) => require.resolve(id)),
   log: (m) => console.warn(m),
+  event: (m, level) => applog.write(level ?? 'INFO', m),
   onChange: (n) => {
     const wasBusy = runningAgents > 0;
     runningAgents = n;
@@ -270,6 +302,8 @@ function startTunnel() {
           autoUpdate: settings.autoUpdate,
         },
         machineTokenSet: token.length > 0,
+        // HIVE-155: last log lines and errors, masked, so a crash can be looked at without access to the PC
+        log: { tail: applog.tail(40), errors: applog.tail(20, true) },
       }),
       'claude.token': (params) => {
         setClaudeToken((params as { token?: unknown } | undefined)?.token);
@@ -450,6 +484,7 @@ function openSettings() {
 
 /** silent NSIS install (no installer window), app restarts afterwards */
 function installSilently() {
+  applog.info('Update: wird installiert, App startet neu');
   autoUpdater.quitAndInstall(true, true);
 }
 
@@ -477,11 +512,18 @@ function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = false;
   // a pre-release build also offers newer pre-releases (electron-updater default), a release only releases
-  autoUpdater.on('checking-for-update', () => setUpdatePhase({ phase: 'checking' }));
-  autoUpdater.on('update-not-available', () => setUpdatePhase({ phase: 'none' }));
-  autoUpdater.on('update-available', (info) =>
-    setUpdatePhase({ phase: 'downloading', version: info.version, percent: 0 }),
-  );
+  autoUpdater.on('checking-for-update', () => {
+    applog.info('Update: geprüft');
+    setUpdatePhase({ phase: 'checking' });
+  });
+  autoUpdater.on('update-not-available', () => {
+    applog.info('Update: keine neuere Version');
+    setUpdatePhase({ phase: 'none' });
+  });
+  autoUpdater.on('update-available', (info) => {
+    applog.info(`Update: Version ${info.version} wird heruntergeladen`);
+    setUpdatePhase({ phase: 'downloading', version: info.version, percent: 0 });
+  });
   autoUpdater.on('download-progress', (p) =>
     setUpdatePhase({ phase: 'downloading', version: pendingVersion(), percent: p.percent }),
   );
@@ -489,6 +531,11 @@ function setupUpdater() {
   autoUpdater.on('update-downloaded', (info) => {
     setUpdatePhase({ phase: 'ready', version: info.version });
     const decision = decideUpdate(app.getVersion(), info, runningAgents, undefined, settings.autoUpdate);
+    applog.info(
+      `Update: Version ${info.version} heruntergeladen · ${
+        decision === 'ignore' ? 'abgelehnt (nicht neuer oder übersprungen)' : decision === 'wait-for-agents' ? 'wartet auf laufende Agenten' : decision === 'install' ? 'wird installiert' : 'Nachfrage an den Nutzer'
+      }`,
+    );
     if (decision === 'prompt') void promptUpdate(info);
     if (decision === 'install') installSilently();
     if (decision === 'wait-for-agents') pendingUpdate = info;
@@ -503,6 +550,7 @@ let retryTimer: NodeJS.Timeout | undefined;
 /** 404 on latest.yml/installer = release still uploading: not an error, retry in 10 minutes. */
 function reportUpdateError(err: Error) {
   const message = err.message.split('\n')[0]!;
+  applog.error(`Update fehlgeschlagen${isReleasePending(err.message) ? ' (Release noch nicht fertig)' : ''}`, err);
   if (!isReleasePending(err.message)) return setUpdatePhase({ phase: 'error', message });
   setUpdatePhase({ phase: 'pending' });
   clearTimeout(retryTimer);
@@ -552,6 +600,10 @@ export function onAgentsIdle() {
   else void promptUpdate(next);
 }
 
+ipcMain.handle('log:open', async (_e, folder: unknown) => {
+  const target = folder === true || !existsSync(applog.file) ? dirname(applog.file) : applog.file;
+  await shell.openPath(target);
+});
 ipcMain.handle('text:copy', (_e, text: unknown) => {
   if (typeof text === 'string' && text.length <= 200) clipboard.writeText(text);
 });
