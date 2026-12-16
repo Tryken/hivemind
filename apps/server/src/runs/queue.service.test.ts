@@ -768,3 +768,34 @@ describe('QueueService edge cases', () => {
     });
   });
 });
+
+describe('saved rate windows', () => {
+  const build = (db: unknown) => {
+    const runs = { queued: vi.fn(async () => []), countAllRunning: vi.fn(async () => 0) };
+    const q = new QueueService(db as never, () => 5000, runs as never, {} as never, {} as never, { emit: vi.fn(), subscribe: vi.fn() } as never, {} as never, {} as never, {} as never);
+    Object.assign(q as unknown as Record<string, unknown>, { budgetLoaded: true, budgetValue: null });
+    return q;
+  };
+  it('restores windows saved without a time', async () => {
+    const db = { select: () => ({ from: () => ({ where: async () => [{ value: { windows: { seven_day: { utilization: 3, resetsAt: null } } } }] }) }) };
+    const s = await build(db).state();
+    expect(s.windows).toEqual({ seven_day: { utilization: 3, resetsAt: null } });
+    expect(s.windowsUpdatedAt).toBeNull();
+  });
+  it('keeps working when loading or saving fails', async () => {
+    const db = {
+      select: () => {
+        throw 'kaputt';
+      },
+      insert: () => {
+        throw new Error('voll');
+      },
+    };
+    const q = build(db);
+    vi.spyOn(q as never, 'publishState' as never).mockResolvedValue(undefined as never);
+    await q.reportWindows({ seven_day: { utilization: 9, resetsAt: null } });
+    const s = await q.state();
+    expect(s.windows?.seven_day?.utilization).toBe(9);
+    expect(s.windowsUpdatedAt).toBe(new Date(5000).toISOString());
+  });
+});
