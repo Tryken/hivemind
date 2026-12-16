@@ -51,7 +51,7 @@ function Shell() {
     <div className="flex h-screen h-dvh flex-col-reverse overflow-hidden md:flex-row">
       <Sidebar onLogout={() => void logout()} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] md:pt-2">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-2 pt-[calc(0.5rem+var(--safe-top))] md:pt-2">
         {projectKey && (
           <>
             <span className="text-[12px] text-ink-faint">Projekt</span>
