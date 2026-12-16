@@ -60,7 +60,7 @@ Der Graph hilft Agenten, Doku und frühere Entscheidungen gezielt zu finden, sta
 
 ## Agenten (M4)
 
-- **Warteschlange auf dem Server:** Tickets in Spalten mit Agent erzeugen Läufe. Der Server verteilt sie an den Rechner des Projekts, beachtet „Agenten gleichzeitig“, die Projektpause und das 5-Stunden-Limit (Pause bis zum Reset, dann weiter). Geht ein Rechner offline, kommen seine Läufe zurück in die Warteschlange.
+- **Warteschlange auf dem Server:** Tickets in Spalten mit Agent erzeugen Läufe. Der Server verteilt sie an den Rechner des Projekts, beachtet „Agenten gleichzeitig“, die Projektpause und das 5-Stunden-Limit (Pause bis zum Reset, dann weiter). Geht ein Rechner offline, kommen seine Läufe zurück in die Warteschlange. Reihenfolge: Orchestrator-Chats zuerst, dann Priorität 1 zuerst (Spaltenrang, Alter), dann alle übrigen nach Spaltenrang, Ticket-Priorität und Alter. Schloss, Pausen und Limits werden dadurch nicht umgangen.
 - **Läufe auf dem Rechner:** Jeder Lauf ist eine frische Sitzung mit dem Claude Agent SDK. Kontext: kurze Rollenanweisung, Projektdokument, Ticket mit den letzten Kommentaren. Kein Chatverlauf, das Ticket ist das Gedächtnis.
 - **Board-Werkzeuge** laufen als MCP-Server in der App und gehen über den Tunnel zum Server.
 - **Rechte:** Jeder Werkzeugaufruf wird geprüft (`apps/local-agent/src/permissions.ts`, 100 % getestet): nur freigegebene Werkzeuge, nur im Arbeitsordner, gesperrte Ordner, Befehle nur per Freigabeliste ohne Verkettung, kein `git push`.
