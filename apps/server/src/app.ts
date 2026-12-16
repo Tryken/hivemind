@@ -19,7 +19,7 @@ export async function createApp(config: AppConfig, db: Db): Promise<NestFastifyA
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register(config, db),
     new FastifyAdapter({ trustProxy: true, bodyLimit: 1024 * 1024 }),
-    { logger: config.env === 'test' ? false : ['error', 'warn', 'log'], abortOnError: false },
+    { logger: config.env === 'test' ? false : ['error', 'warn', 'log'], abortOnError: false, rawBody: true },
   );
   app.setGlobalPrefix('api');
   app.useWebSocketAdapter(new WsAdapter(app));

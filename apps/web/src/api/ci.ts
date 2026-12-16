@@ -25,8 +25,9 @@ export const useProjectCi = (projectKey: string) =>
     refetchInterval: (q) => (Object.values(q.state.data?.tickets ?? {}).some((t) => t.state === 'running') ? CI_POLL_MS : false),
   });
 
-export const useTicketCi = (ticketKey: string) =>
+export const useTicketCi = (ticketKey: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ciKeys.ticket(ticketKey),
     queryFn: () => ciApi.forTicket(ticketKey),
     refetchInterval: (q) => (q.state.data?.state === 'running' ? CI_POLL_MS : false),

@@ -62,6 +62,7 @@ describe('InboxPage', () => {
           { ...base, kind: 'testing', ticketKey: 'HIVE-4', title: 'Test', columnId: 't', columnName: 'Bereit zum Testen', doneColumnId: 'd' },
         ],
       }),
+      'GET /tickets/:key': () => ({ ticket: { key: 'HIVE-4', description: '', blockedBy: [] }, comments: [], attachments: [] }),
       'POST /tickets/:key/move': () => ({}),
     });
     renderAt(<InboxPage />, '/posteingang');
@@ -70,7 +71,7 @@ describe('InboxPage', () => {
     expect(screen.getAllByRole('link', { name: 'Ticket öffnen' })[0]!.getAttribute('href')).toBe('/p/HIVE/t/HIVE-1');
     fireEvent.click(screen.getByRole('button', { name: 'Beantworten' }));
     expect(await screen.findByText('Frage konnte nicht geladen werden')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Fertig' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bestanden' }));
     await waitFor(() =>
       expect(m.some((c) => c.method === 'POST' && c.path === '/tickets/HIVE-4/move' && JSON.stringify(c.body) === '{"columnId":"d","position":0}')).toBe(true),
     );

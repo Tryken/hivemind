@@ -14,6 +14,9 @@ import type {
   Project,
   ModelSettings,
   ProjectSettings,
+  ReportBugInput,
+  ReportBugResult,
+  SetAcceptanceInput,
   Ticket,
   TicketDetail,
   UpdateProjectInput,
@@ -47,10 +50,22 @@ export const boardApi = {
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
   updateTicket: (ticketKey: string, input: UpdateTicketInput) =>
     api<Ticket>(`/tickets/${ticketKey}`, { method: 'PATCH', body: input }),
-  moveTicket: (ticketKey: string, columnId: string, position: number) =>
-    api<Ticket>(`/tickets/${ticketKey}/move`, { method: 'POST', body: { columnId, position } }),
+  moveTicket: (ticketKey: string, columnId: string, position: number, confirmOpenBugs?: boolean) =>
+    api<Ticket>(`/tickets/${ticketKey}/move`, {
+      method: 'POST',
+      body: confirmOpenBugs ? { columnId, position, confirmOpenBugs } : { columnId, position },
+    }),
+  /** HIVE-125 */
+  setAcceptance: (ticketKey: string, input: SetAcceptanceInput) =>
+    api<Ticket>(`/tickets/${ticketKey}/acceptance`, { method: 'PUT', body: input }),
+  reportBug: (ticketKey: string, input: ReportBugInput) =>
+    api<ReportBugResult>(`/tickets/${ticketKey}/report-bug`, { method: 'POST', body: input }),
   addComment: (ticketKey: string, body: string) =>
     api<Comment>(`/tickets/${ticketKey}/comments`, { method: 'POST', body: { body } }),
+  /** HIVE-153 */
+  deleteComment: (ticketKey: string, id: string) => api<Comment>(`/tickets/${ticketKey}/comments/${id}`, { method: 'DELETE' }),
+  restoreComment: (ticketKey: string, id: string) =>
+    api<Comment>(`/tickets/${ticketKey}/comments/${id}/restore`, { method: 'POST' }),
   commentsBefore: (ticketKey: string, beforeId: string) =>
     api<Comment[]>(`/tickets/${ticketKey}/comments?before=${beforeId}`),
   createColumn: (projectKey: string, name: string) =>
@@ -251,6 +266,31 @@ export function useAddComment(ticketKey: string) {
       ),
     onError: (err) => toast.error('Kommentar nicht gespeichert', (err as Error).message),
   });
+}
+
+const replaceComment = (qc: QueryClient, ticketKey: string, c: Comment) =>
+  qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), (d) =>
+    d ? { ...d, comments: d.comments.map((x) => (x.id === c.id ? c : x)) } : d,
+  );
+
+/** HIVE-153: soft delete with undo toast (8 s); a failure keeps the comment and offers a retry. */
+export function useDeleteComment(ticketKey: string) {
+  const qc = useQueryClient();
+  const run = (id: string): void => {
+    boardApi.deleteComment(ticketKey, id).then(
+      (c) => {
+        replaceComment(qc, ticketKey, c);
+        toast.undo('Kommentar entfernt', () => {
+          boardApi.restoreComment(ticketKey, id).then(
+            (r) => replaceComment(qc, ticketKey, r),
+            (err: Error) => toast.error('Wiederherstellen fehlgeschlagen', err.message),
+          );
+        });
+      },
+      (err: Error) => toast.error('Kommentar nicht gelöscht', err.message, () => run(id)),
+    );
+  };
+  return run;
 }
 
 /** M3b: older comments prepended to the cached ticket; "has more" = loaded < commentCount. */

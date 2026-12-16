@@ -197,6 +197,41 @@
       "when": 1797369667650,
       "tag": "0027_machine_health",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797414652262,
+      "tag": "0028_icy_exiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797416289879,
+      "tag": "0029_ticket_ci_wait",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797417214383,
+      "tag": "0030_overconfident_the_call",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797421170498,
+      "tag": "0031_mighty_senator_kelly",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797434743681,
+      "tag": "0032_agent_library",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,8 @@ import {
   UpdateAgentSettingsSchema,
   MoveTicketInputSchema,
   SetDependencyInputSchema,
+  SetAcceptanceInputSchema,
+  ReportBugInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
@@ -174,6 +176,19 @@ export class BoardController {
     return this.board.moveTicket(key, parseBody(MoveTicketInputSchema, body));
   }
 
+  /** HIVE-125: tick or skip one acceptance criterion */
+  @Put('tickets/:key/acceptance')
+  setAcceptance(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.setAcceptance(key, parseBody(SetAcceptanceInputSchema, body));
+  }
+
+  /** HIVE-125: "Fehler melden" during acceptance */
+  @Post('tickets/:key/report-bug')
+  @HttpCode(200)
+  reportBug(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.board.reportBug(key, req.session!.userId, parseBody(ReportBugInputSchema, body));
+  }
+
   /** HIVE-39: dissolves a split; sub-tickets stay and lose their link. */
   @Post('tickets/:key/unsplit')
   @HttpCode(200)
@@ -208,6 +223,18 @@ export class BoardController {
   @Get('tickets/:key/comments')
   comments(@Param('key') key: string, @Query('before') before?: string) {
     return this.board.commentsBefore(key, parseBody(z.string().uuid(), before));
+  }
+
+  /** HIVE-153: soft delete, undo within COMMENT_UNDO_MS */
+  @Delete('tickets/:key/comments/:id')
+  deleteComment(@Param('key') key: string, @Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.board.deleteComment(key, parseBody(z.string().uuid(), id), req.session!);
+  }
+
+  @Post('tickets/:key/comments/:id/restore')
+  @HttpCode(200)
+  restoreComment(@Param('key') key: string, @Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.board.restoreComment(key, parseBody(z.string().uuid(), id), req.session!);
   }
 
   @Post('tickets/:key/comments')

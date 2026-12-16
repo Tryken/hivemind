@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   isDoneColumn,
   openBlockers,
@@ -12,8 +12,20 @@ import {
   type WaitReasons,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, machines, projects, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, projects, tickets } from '../db/schema';
 import { computeWaitReason } from './wait-reason';
+
+/** HIVE-180: a ticket in an agent column without run or wait reason for STUCK_AFTER_MINUTES. */
+export interface StalledTicket {
+  ticket: string;
+  projectKey: string;
+  title: string;
+  column: string;
+  since: string;
+  minutes: number;
+  lastRun: { role: string; status: string; at: string } | null;
+  lastComment: { by: string; text: string } | null;
+}
 import { BoardService } from '../board/board.service';
 import { MachinesService } from '../machines/machines.service';
 import { RunsService, queueReason, toRun } from './runs.service';
@@ -36,7 +48,11 @@ export class RunControlService {
    * `force` (HIVE-31): a person overrides the dependency lock once. Only counts while predecessors are open; it is
    * written to the ticket history with time and user and reset by the queue when the next run starts.
    */
-  async start(ticketKey: string, role: RunnableRole, force?: { userId: string }): Promise<{ queued: boolean }> {
+  async start(
+    ticketKey: string,
+    role: RunnableRole,
+    force?: { userId: string },
+  ): Promise<{ queued: boolean; message?: string }> {
     const { ticket } = await this.board.ticketByKey(ticketKey);
     if (force) {
       const open = await this.board.openBlockerKeys(ticket.id);
@@ -50,7 +66,14 @@ export class RunControlService {
     }
     const run = await this.runs.enqueue(ticket.id, role);
     await this.queue.tick();
-    return { queued: !!run };
+    if (run) return { queued: true };
+    // say why nothing started instead of always "already running"
+    const siblings = role === 'developer' ? await this.board.openSiblingKeys(ticket) : [];
+    if (siblings.length)
+      return { queued: false, message: `Wartet auf ${siblings.join(', ')}. Es startet von selbst, sobald der Vorgänger fertig ist.` };
+    if (!(await this.runs.hasOpenRun(ticket.id)))
+      return { queued: false, message: 'Diese Rolle ist in den Projekteinstellungen ausgeschaltet.' };
+    return { queued: false, message: 'Für dieses Ticket läuft schon ein Agent.' };
   }
 
   async stop(id: string): Promise<AgentRun> {
@@ -135,12 +158,14 @@ export class RunControlService {
     const columns = new Map(
       (await this.db.select().from(boardColumns).where(inArray(boardColumns.projectId, ids))).map((c) => [c.id, c]),
     );
-    const rows = (
-      await this.db
-        .select()
-        .from(tickets)
-        .where(and(inArray(tickets.projectId, ids), isNull(tickets.archivedAt)))
-    ).filter((t) => {
+    const all = await this.db
+      .select()
+      .from(tickets)
+      .where(and(inArray(tickets.projectId, ids), isNull(tickets.archivedAt)));
+    // sub-tickets wait for siblings (dependsOn); an umbrella ticket with sub-tickets is never worked on itself
+    const byId = new Map(all.map((t) => [t.id, t]));
+    const umbrellas = new Set(all.flatMap((t) => (t.parentId ? [t.parentId] : [])));
+    const rows = all.filter((t) => {
       const c = columns.get(t.columnId);
       return !!c && !isDoneColumn(c.name) && (!ticketKeyFilter || `${project.get(t.projectId)!.key}-${t.number}` === ticketKeyFilter.toUpperCase());
     });
@@ -166,9 +191,22 @@ export class RunControlService {
       if (r.status === 'running' && r.role !== 'orchestrator') running.set(r.projectId, (running.get(r.projectId) ?? 0) + 1);
     const rank = new Map((await this.runs.queuedRanked()).map((q, i) => [q.run.id, i + 1]));
     const now = Date.now();
-    const result: { key: string; projectKey: string; title: string; reason: WaitReason }[] = [];
+    const result: {
+      key: string;
+      projectKey: string;
+      title: string;
+      reason: WaitReason;
+      ticketId: string;
+      columnName: string;
+      lastRun: StalledTicket['lastRun'];
+    }[] = [];
     for (const t of rows) {
+      if (umbrellas.has(t.id)) continue;
       const p = project.get(t.projectId)!;
+      const siblings = (t.dependsOn ?? [])
+        .map((id) => byId.get(id))
+        .filter((d): d is NonNullable<typeof d> => !!d && !d.doneAt)
+        .map((d) => `${p.key}-${d.number}`);
       const col = columns.get(t.columnId)!;
       const run = active.get(t.id);
       const finished = last.get(t.id);
@@ -177,7 +215,7 @@ export class RunControlService {
         columnName: col.name,
         triggerRole: col.triggerRole,
         isDoneColumn: false,
-        openBlockers: blockers.get(t.id) ?? [],
+        openBlockers: [...(blockers.get(t.id) ?? []), ...siblings],
         forced: t.forceStart,
         activeRun: run
           ? {
@@ -188,10 +226,45 @@ export class RunControlService {
           : null,
         lastRun: finished ? { role: finished.role, status: finished.status, at: (finished.finishedAt ?? finished.createdAt).getTime() } : null,
         idleSince: t.updatedAt.getTime(),
+        parked: p.paused || t.systemTags.length > 0,
       });
-      if (reason) result.push({ key: `${p.key}-${t.number}`, projectKey: p.key, title: t.title, reason });
+      if (reason)
+        result.push({
+          key: `${p.key}-${t.number}`,
+          projectKey: p.key,
+          title: t.title,
+          reason,
+          ticketId: t.id,
+          columnName: col.name,
+          lastRun: finished ? { role: finished.role, status: finished.status, at: (finished.finishedAt ?? finished.createdAt).toISOString() } : null,
+        });
     }
     return result;
+  }
+
+  /** HIVE-180: stuck tickets with column, minutes without a run, last run and last comment (inbox alarm, MCP tool). */
+  async stalled(projectKey?: string): Promise<StalledTicket[]> {
+    const out: StalledTicket[] = [];
+    for (const x of (await this.waitContext(projectKey)).filter((y) => y.reason.type === 'stuck')) {
+      const [c] = await this.db
+        .select({ by: comments.authorName, body: comments.body })
+        .from(comments)
+        .where(eq(comments.ticketId, x.ticketId))
+        .orderBy(desc(comments.createdAt))
+        .limit(1);
+      const since = x.reason.since ?? new Date().toISOString();
+      out.push({
+        ticket: x.key,
+        projectKey: x.projectKey,
+        title: x.title,
+        column: x.columnName,
+        since,
+        minutes: Math.floor((Date.now() - new Date(since).getTime()) / 60_000),
+        lastRun: x.lastRun,
+        lastComment: c ? { by: c.by, text: c.body.slice(0, 300) } : null,
+      });
+    }
+    return out;
   }
 
   /** HIVE-24: every queued, running or waiting run with ticket, project, machine and why it waits. */

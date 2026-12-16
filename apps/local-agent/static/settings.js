@@ -65,6 +65,8 @@ function showUpdate(s) {
 document.getElementById('check').addEventListener('click', () => window.hivemind.checkUpdate());
 document.getElementById('install').addEventListener('click', () => window.hivemind.installUpdate());
 window.hivemind.onUpdate(showUpdate);
+document.getElementById('open-log').addEventListener('click', () => window.hivemind.openLog(false));
+document.getElementById('open-log-dir').addEventListener('click', () => window.hivemind.openLog(true));
 
 // Prerequisites section (HIVE-27). Built with textContent only, no innerHTML.
 const prereqBox = document.getElementById('prereq');
@@ -138,6 +140,7 @@ async function init() {
   for (const f of fields) form.elements[f].value = s[f] ?? '';
   form.elements.autostart.checked = s.autostart;
   form.elements.autoUpdate.checked = Boolean(s.autoUpdate);
+  form.elements.logToServer.checked = Boolean(s.logToServer);
   const version = await window.hivemind.version();
   document.getElementById('version').textContent = '';
   document.getElementById('app-version').textContent = version;
@@ -151,6 +154,7 @@ form.addEventListener('submit', async (e) => {
   const input = Object.fromEntries(fields.map((f) => [f, form.elements[f].value]));
   input.autostart = form.elements.autostart.checked;
   input.autoUpdate = form.elements.autoUpdate.checked;
+  input.logToServer = form.elements.logToServer.checked;
   const result = await window.hivemind.save(input);
   for (const el of document.querySelectorAll('.error'))
     el.textContent = result.ok ? '' : (result.errors[el.dataset.for] ?? '');

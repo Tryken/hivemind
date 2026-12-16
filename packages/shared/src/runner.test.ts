@@ -40,7 +40,7 @@ function fakeSdk(script: Script) {
   const seen: { options?: Record<string, unknown> } = {};
   let tools: Record<string, Tool> = {};
   const sdk: SdkLike = {
-    tool: (name, _d, _s, handler) => ({ name, handler }),
+    tool: (name, _d, schema, handler) => ({ name, schema, handler }),
     createSdkMcpServer: (o) => {
       tools = Object.fromEntries((o.tools as Tool[]).map((t) => [t.name, t]));
       return { name: o.name };
@@ -563,9 +563,13 @@ describe('RunManager', () => {
       t += 60_000;
       expect(await mgr.pollUsage()).toBeNull(); // throttled
       expect(usage).toHaveBeenCalledTimes(1);
+      // after a (re)connect the server has no windows: force skips the gate
+      expect(await mgr.pollUsage(true)).not.toBeNull();
+      expect(usage).toHaveBeenCalledTimes(2);
+      usage.mockClear();
       t += 5 * 60_000;
       expect(await mgr.pollUsage()).not.toBeNull();
-      expect(usage).toHaveBeenCalledTimes(2);
+      expect(usage).toHaveBeenCalledTimes(1);
 
       const bad = idle(undefined);
       const req2 = vi.fn();
@@ -612,6 +616,32 @@ describe('RunManager', () => {
     });
     s.mgr.start(start());
     expect(((await s.finished).error as string).length).toBe(2000);
+  });
+
+  it('HIVE-155: event hook logs start and end with ticket, role and result, never agent output', async () => {
+    const events: [string, string | undefined][] = [];
+    let s = setup(async function* () {
+      yield { type: 'assistant', message: { content: [{ type: 'text', text: 'GEHEIME-AUSGABE' }] } };
+      yield { type: 'result', subtype: 'success', is_error: false, usage: {}, result: 'GEHEIME-AUSGABE' };
+    });
+    (s.mgr as unknown as { deps: { event: unknown } }).deps.event = (m: string, l?: string) => events.push([m, l]);
+    s.mgr.start(start());
+    await s.finished;
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events[0]![0]).toMatch(/^Lauf gestartet: HM-1 · consultant · r1$/);
+    expect(events[1]![0]).toMatch(/^Lauf beendet: HM-1 · consultant · \d+s · Ergebnis done$/);
+    expect(JSON.stringify(events)).not.toContain('GEHEIME');
+
+    events.length = 0;
+    s = setup(async function* () {
+      yield { type: 'result', subtype: 'error_max_turns', is_error: true, usage: {}, errors: [] };
+    });
+    (s.mgr as unknown as { deps: { event: unknown } }).deps.event = (m: string, l?: string) => events.push([m, l]);
+    s.mgr.start(start());
+    await s.finished;
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events[1]).toEqual([expect.stringContaining('Lauf Fehler: HM-1 · consultant'), 'ERROR']);
+    expect(events[1]![0]).toContain('error_max_turns');
   });
 
   it('HIVE-64: stops retrying run.finished when the server closed the run', async () => {
@@ -902,6 +932,7 @@ describe('RunManager orchestrator', () => {
         expect.arrayContaining(['mcp__board__search_docs', 'mcp__board__expand_doc']),
       );
       expect(Object.keys(tools)).toEqual(expect.arrayContaining(['search_docs', 'expand_doc']));
+      expect(Object.keys((tools.expand_doc as unknown as { schema: object }).schema)).toContain('offset');
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });

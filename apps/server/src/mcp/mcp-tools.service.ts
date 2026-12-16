@@ -28,6 +28,7 @@ import { ChatService } from '../runs/chat.service';
 import type { McpPrincipal } from '../oauth/oauth.service';
 import { ArchiveService } from '../board/archive.service';
 import { MachinesService } from '../machines/machines.service';
+import { MachineRpcError } from '../machines/machine-hub';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
 import { DocsRebuildService } from '../docs/docs-rebuild.service';
@@ -256,11 +257,18 @@ export class McpToolsService implements OnModuleInit {
     );
     tool(
       'get_run_activity',
-      'Protokoll des letzten Laufs eines Tickets: was der Agent gesagt, gelesen, geändert und ausgeführt hat. detail=true liefert auch Diffs und Ausgaben (gekürzt).',
-      { ticket: ticketArg, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() },
+      'Protokoll des letzten Laufs eines Tickets (oder mit runId eines früheren Laufs; die Protokolle der letzten 5 Läufe bleiben erhalten): was der Agent gesagt, gelesen, geändert und ausgeführt hat. detail=true liefert auch Diffs und Ausgaben (gekürzt).',
+      {
+        ticket: ticketArg,
+        last: z.number().int().min(1).max(200).optional(),
+        detail: z.boolean().optional(),
+        runId: z.string().optional(),
+      },
       async (a) => {
         await this.ticket(who, a.ticket);
-        const run = (await this.runs.forTicket(a.ticket))[0];
+        const all = await this.runs.forTicket(a.ticket);
+        const run = a.runId ? all.find((r) => r.id === a.runId) : all[0];
+        if (a.runId && !run) throw new Error('Lauf nicht gefunden: Die runId gehört zu keinem Lauf dieses Tickets');
         if (!run) return { run: null, entries: [] };
         const entries = (await this.runs.activity(run.id, 0, 2000)).slice(-(a.last ?? 40));
         return {
@@ -273,6 +281,24 @@ export class McpToolsService implements OnModuleInit {
             ...(e.ok === false ? { ok: false } : {}),
           })),
         };
+      },
+      true,
+    );
+    tool(
+      'list_stalled_tickets',
+      'Tickets im Stillstand: in einer Agenten-Spalte seit 15 Min ohne Lauf und ohne Wartegrund (nicht geparkt). Mit Key, Spalte, Dauer, letztem Lauf und letztem Kommentar.',
+      { project: projectArg },
+      async (a) => {
+        await this.project(who, a.project);
+        return (await this.control.stalled(a.project)).map((s) => ({
+          ticket: s.ticket,
+          title: s.title,
+          column: s.column,
+          since: s.since,
+          minutes: s.minutes,
+          lastRun: s.lastRun,
+          lastComment: s.lastComment,
+        }));
       },
       true,
     );
@@ -507,12 +533,17 @@ export class McpToolsService implements OnModuleInit {
     );
     tool(
       'machine_info',
-      'Fragt einen Rechner direkt (per Name): App-Version, System, Einstellungen der App. Vom Maschinen-Token nur, ob er gesetzt ist.',
+      'Fragt einen Rechner direkt (per Name): App-Version, System, Einstellungen der App und die letzten Protokollzeilen (log.tail, log.errors). Vom Maschinen-Token nur, ob er gesetzt ist. Ist der Rechner offline oder die App abgestürzt, kommt stattdessen das auf dem Server gespeicherte Protokoll (storedLog), falls die App-Option „Protokoll an den Server senden“ an ist.',
       { machine: z.string().min(1).max(80) },
       async (a) => {
         const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
         if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
-        return { name: m.name, ...(await this.machines.info(m.id)) };
+        try {
+          return { name: m.name, ...(await this.machines.info(m.id)) };
+        } catch (e) {
+          if (!(e instanceof MachineRpcError)) throw e;
+          return { name: m.name, online: false, reason: e.message, storedLog: await this.machines.storedLog(m.id, 60) };
+        }
       },
       true,
     );
@@ -557,9 +588,9 @@ export class McpToolsService implements OnModuleInit {
       const p = await this.project(who, a.project);
       return this.docs.search(p.id, a.query);
     }, true);
-    tool('expand_doc', 'Details zu einem Treffer aus search_docs.', { project: projectArg, id: z.string().min(1).max(200) }, async (a) => {
+    tool('expand_doc', 'Details zu einem Treffer aus search_docs. Text höchstens 1500 Zeichen pro Aufruf: bei truncated=true mit offset=nextOffset weiterlesen; children listet Unterabschnitte.', { project: projectArg, id: z.string().min(1).max(200), offset: z.number().int().min(0).optional() }, async (a) => {
       const p = await this.project(who, a.project);
-      const node = await this.docs.expand(p.id, a.id);
+      const node = await this.docs.expand(p.id, a.id, { offset: a.offset });
       if (!node) throw new NotFoundException('Eintrag nicht gefunden');
       return node;
     }, true);

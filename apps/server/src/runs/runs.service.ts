@@ -63,6 +63,8 @@ export const queueReason = (q: {
 
 export const ACTIVITY_MAX_PER_RUN = 2000;
 export const ACTIVITY_KEEP_DAYS = 30;
+/** HIVE-178: logs of this many newest runs per ticket are kept */
+export const RUN_ACTIVITY_KEEP = 5;
 type ActivityRow = typeof runActivity.$inferSelect;
 export const toActivity = (a: ActivityRow): RunActivity => ({
   id: a.id,
@@ -90,6 +92,15 @@ export class RunsService {
   }
 
   /** Queues a run unless the ticket already has one queued, running or waiting for an answer. */
+  /** A queued or running run of the ticket exists. */
+  async hasOpenRun(ticketId: string): Promise<boolean> {
+    const [open] = await this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
+    return !!open;
+  }
+
   async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
@@ -121,7 +132,22 @@ export class RunsService {
       .values({ ticketId, projectId: ticket.projectId, role, model: pickModel(config, role, ticket.storyPoints), status: 'queued' })
       .returning();
     await this.db.update(tickets).set({ assignedRole: role }).where(eq(tickets.id, ticketId));
+    await this.pruneActivity(ticketId);
     return toRun(this.publish(row!));
+  }
+
+  /** HIVE-178: only the logs of the newest RUN_ACTIVITY_KEEP runs of a ticket stay; open runs are never touched. */
+  async pruneActivity(ticketId: string): Promise<void> {
+    const rows = await this.db
+      .select({ id: agentRuns.id, status: agentRuns.status })
+      .from(agentRuns)
+      .where(eq(agentRuns.ticketId, ticketId))
+      .orderBy(desc(agentRuns.createdAt));
+    const old = rows
+      .slice(RUN_ACTIVITY_KEEP)
+      .filter((r) => r.status !== 'queued' && r.status !== 'running' && r.status !== 'waiting')
+      .map((r) => r.id);
+    if (old.length > 0) await this.db.delete(runActivity).where(inArray(runActivity.runId, old));
   }
 
   /**
@@ -195,7 +221,17 @@ export class RunsService {
       .from(agentRuns)
       .where(eq(agentRuns.ticketId, ticket.id))
       .orderBy(desc(agentRuns.createdAt));
-    return rows.map(toRun);
+    const withLog = new Set(
+      rows.length === 0
+        ? []
+        : (
+            await this.db
+              .selectDistinct({ runId: runActivity.runId })
+              .from(runActivity)
+              .where(inArray(runActivity.runId, rows.map((r) => r.id)))
+          ).map((x) => x.runId),
+    );
+    return rows.map((r) => ({ ...toRun(r), activityAvailable: withLog.has(r.id) }));
   }
 
   /** Latest run per ticket that still matters for the board (queued, running, waiting). */
@@ -529,7 +565,11 @@ export class RunsService {
 
   /** Log of a run, oldest first; `after` continues from a known line. */
   async activity(runId: string, after = 0, limit = 500, before?: number): Promise<RunActivity[]> {
-    await this.get(runId);
+    const run = await this.get(runId);
+    if (run.status !== 'queued' && run.status !== 'running' && run.status !== 'waiting') {
+      const [any] = await this.db.select({ id: runActivity.id }).from(runActivity).where(eq(runActivity.runId, runId)).limit(1);
+      if (!any) throw new NotFoundException('Protokoll nicht mehr vorhanden');
+    }
     if (before !== undefined) {
       // HIVE-52: the newest `limit` lines older than `before` (0 = from the end), still oldest first
       const older = await this.db

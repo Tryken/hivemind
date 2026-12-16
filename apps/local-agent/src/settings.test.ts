@@ -10,7 +10,14 @@ const valid = {
 describe('settings', () => {
   it('accepts valid input and trims the trailing slash', () => {
     const r = validateSettings(valid);
-    expect(r).toEqual({ ok: true, settings: { ...valid, serverUrl: 'https://hm.example.de', autoUpdate: false } });
+    expect(r).toEqual({ ok: true, settings: { ...valid, serverUrl: 'https://hm.example.de', autoUpdate: false, logToServer: false } });
+  });
+
+  it('keeps the log-to-server option, default off', () => {
+    expect(defaultSettings('pc').logToServer).toBe(false);
+    expect(parseStored('{"logToServer":true}', 'pc').logToServer).toBe(true);
+    const r = validateSettings({ ...valid, logToServer: true });
+    expect(r.ok && r.settings.logToServer).toBe(true);
   });
 
   it('allows plain http only for localhost', () => {

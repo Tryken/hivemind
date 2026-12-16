@@ -92,7 +92,7 @@ export class RunsController {
 
   /** Manual start, e.g. "Agent starten" in the ticket panel. */
   @Post('tickets/:key/runs')
-  start(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown): Promise<{ queued: boolean }> {
+  start(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown): Promise<{ queued: boolean; message?: string }> {
     const { role, force } = parseBody(z.object({ role: RunnableRoleSchema, force: z.boolean().optional() }), body);
     return this.control.start(key, role, force ? { userId: req.session!.userId } : undefined);
   }

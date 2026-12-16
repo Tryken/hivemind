@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Check, Loader2, Minus, X } from 'lucide-react';
+import { Check, Hourglass, Loader2, Minus, X } from 'lucide-react';
 import type { TicketCiRun, TicketCiState } from '@ab/shared';
 import { useProjectCi, useRunCi, useTicketCi } from '../api/ci';
 import { Button, ErrorState, Skeleton } from '../ui/components';
@@ -35,6 +35,65 @@ export function CardCi({ projectKey, ticketKey }: { projectKey: string; ticketKe
   const item = q.data?.linked ? q.data.tickets?.[ticketKey] : undefined;
   if (!item) return null;
   return <CiIcon state={item.state} checkedAt={item.checkedAt} />;
+}
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+/** HIVE-169: card state "Wartet auf CI" (branch, start time). Only fetches while the project reports a running CI. */
+export function CardCiWait({ projectKey, ticketKey }: { projectKey: string; ticketKey: string }) {
+  const project = useProjectCi(projectKey);
+  const running = project.data?.linked === true && project.data.tickets?.[ticketKey]?.state === 'running';
+  const q = useTicketCi(ticketKey, running);
+  if (!running) return null;
+  if (q.isPending)
+    return (
+      <div role="status" aria-label="CI-Status lädt" aria-busy="true">
+        <Skeleton className="h-14 w-full motion-reduce:animate-none" />
+      </div>
+    );
+  if (q.isError || q.data.error)
+    return (
+      <div className="flex flex-col items-start gap-1" onClick={(e) => e.stopPropagation()}>
+        <div role="alert" className="flex w-full min-w-0 items-start gap-2 rounded-md bg-error-soft px-3 py-2">
+          <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-pill bg-error-soft text-error">
+            <X size={14} aria-hidden />
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <b className="text-[12px] text-error">CI-Status nicht abrufbar</b>
+            <small className="break-words text-[12px] text-ink-muted">GitHub antwortet nicht.</small>
+          </div>
+        </div>
+        <button type="button" className="min-h-[44px] cursor-pointer text-[12px] text-accent-text" onClick={() => void q.refetch()}>
+          Erneut laden
+        </button>
+      </div>
+    );
+  const run = q.data.runs.find((r) => r.status !== 'completed');
+  if (!run)
+    return (
+      <div className="flex w-full min-w-0 items-start gap-2 rounded-md bg-surface-sunken px-3 py-2">
+        <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-pill bg-surface-sunken text-ink-faint">
+          <Minus size={14} aria-hidden />
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <b className="text-[12px] text-ink-muted">Kein Lauf</b>
+          <small className="break-words text-[12px] text-ink-muted">Für diesen Branch läuft keine CI.</small>
+        </div>
+      </div>
+    );
+  const since = run.at ? `Gestartet um ${clock(run.at)}` : 'Gestartet';
+  return (
+    <div role="status" className="flex w-full min-w-0 items-start gap-2 rounded-md bg-wait-soft px-3 py-2">
+      <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-pill bg-wait-soft text-wait">
+        <Hourglass size={14} aria-hidden />
+      </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <b className="text-[12px] text-wait">Wartet auf CI</b>
+        {q.data.branch && <span className="mono break-words text-[12px] text-ink">{q.data.branch}</span>}
+        <small className="text-[12px] text-ink-muted">{since}</small>
+      </div>
+    </div>
+  );
 }
 
 function RunRow({ run }: { run: TicketCiRun }) {

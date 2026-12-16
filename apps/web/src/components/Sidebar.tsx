@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import { getLastBoard } from '../lib/lastBoard';
 import {
   Archive,
   ListTodo,
@@ -225,6 +226,22 @@ function WindowRow({ label, w, reached, line }: { label: string; w: RateWindow; 
   );
 }
 
+/** values older than this are marked as outdated */
+const STALE_AFTER_MS = 30 * 60_000;
+
+/** When the machine last reported the windows; the server keeps the last values across restarts. */
+function UpdatedAt({ at }: { at: string }) {
+  const ms = new Date(at).getTime();
+  const stale = Date.now() - ms > STALE_AFTER_MS;
+  const today = new Date(ms).toDateString() === new Date().toDateString();
+  const label = `Stand ${dayTime(ms, !today)}${stale ? ', veraltet' : ''}`;
+  return (
+    <span className={stale ? 'text-wait' : ''} data-testid="windows-updated-at">
+      {label}
+    </span>
+  );
+}
+
 /** 5h window and weekly budget: derived from the queue/limit state. */
 export function TokenWindow({ collapsed }: { collapsed: boolean }) {
   const { data, isPending, isError } = useQueue();
@@ -301,6 +318,7 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
       return (
         <div role="status" className="flex flex-col gap-1 px-2 text-[12px] text-ink-muted">
           {rows}
+          {data.windowsUpdatedAt && <UpdatedAt at={data.windowsUpdatedAt} />}
           {budget && <span className="text-wait">{budget}</span>}
           {data.usageNote && <span className="text-wait">{data.usageNote}</span>}
           {!budget && tone === 'text-wait' && !five && !week && <span className={tone}>{text}</span>}
@@ -384,6 +402,7 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const base = projectKey ? `/p/${projectKey}` : '';
+  const lastBoard = getLastBoard();
   const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
   const at = (path: string) => pathname === path;
   const close = () => {
@@ -462,7 +481,13 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
         className="relative z-40 flex h-16 shrink-0 items-stretch border-t border-line bg-surface"
       >
         {tab('Posteingang', <Inbox size={20} aria-hidden />, '/posteingang', at('/posteingang'))}
-        {tab('Board', <LayoutDashboard size={20} aria-hidden />, projectKey ? base : '/projekte', isBoard, !projectKey)}
+        {tab(
+          'Board',
+          <LayoutDashboard size={20} aria-hidden />,
+          projectKey ? base : lastBoard ? `/p/${lastBoard}` : '/projekte',
+          isBoard,
+          !projectKey && !lastBoard,
+        )}
         {tab(
           'Chat',
           <MessageSquare size={20} aria-hidden />,
@@ -518,8 +543,9 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
   const base = projectKey ? `/p/${projectKey}` : '';
   const at = (path: string) => pathname === path;
 
+  const lastBoard = getLastBoard();
   const p = (label: string, icon: ReactNode, to: string, active: boolean) =>
-    projectKey ? (
+    projectKey || (label === 'Board' && lastBoard) ? (
       <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
     ) : (
       <DisabledItem label={label} icon={icon} collapsed={compact} />
@@ -568,7 +594,7 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
               const active = it.isActive(pathname, base, !!projectKey);
               return (
                 <Fragment key={it.label}>
-                  {p(it.label, it.icon(16), it.to, active)}
+                  {p(it.label, it.icon(16), it.label === 'Board' && !projectKey && lastBoard ? `/p/${lastBoard}` : it.to, active)}
                   {it.sub && projectKey && active && !compact && (
                     <ul aria-label={`${it.label}: Bereiche`} className="m-0 ml-4 flex list-none flex-col gap-1 border-l border-line p-0 pl-2">
                       {it.sub.map((s) => {

@@ -65,6 +65,15 @@ export const machines = pgTable('machines', {
   createdAt: createdAt(),
 });
 
+/** HIVE-155: log the app sent (option "Protokoll an den Server senden"), at most 10 MB per machine */
+export const machineLogs = pgTable('machine_logs', {
+  machineId: uuid('machine_id')
+    .primaryKey()
+    .references(() => machines.id, { onDelete: 'cascade' }),
+  text: text('text').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** F-16: one row per instance (id = 1). The Claude token is stored AES-GCM encrypted, never in clear. */
 export const serverSettings = pgTable('server_settings', {
   id: integer('id').primaryKey().default(1),
@@ -187,6 +196,12 @@ export const tickets = pgTable(
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
     forceStart: boolean('force_start').notNull().default(false),
+    /** HIVE-125: acceptance marks (criterion text → checked | skipped) */
+    acceptance: jsonb('acceptance').$type<Record<string, 'checked' | 'skipped'>>().notNull().default({}),
+    /** HIVE-158a: state "Wartet auf CI" – branch and commit being checked, start of the 45-min limit */
+    ciBranch: text('ci_branch'),
+    ciSha: text('ci_sha'),
+    ciWaitStartedAt: timestamp('ci_wait_started_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),
@@ -215,6 +230,74 @@ export const appSettings = pgTable('app_settings', {
   value: jsonb('value').notNull(),
 });
 
+/** HIVE-206: server-wide agent library. `builtinRole` links the four default agents to the old role keys. */
+export const agents = pgTable('agents', {
+  id: id(),
+  name: text('name').notNull().unique(),
+  builtinRole: text('builtin_role').unique(),
+  /** current base prompt; earlier versions live in `agent_prompt_versions` */
+  basePrompt: text('base_prompt').notNull().default(''),
+  /** model rule: { model, modelTiers: [{ minPoints, model }] } */
+  modelRule: jsonb('model_rule').$type<{ model: string; modelTiers: { minPoints: number; model: string }[] }>().notNull(),
+  /** permission levels: { tools, commands, maxTurns, maxTokensPerTicket } */
+  permissions: jsonb('permissions')
+    .$type<{ tools: string[]; commands: string[]; maxTurns: number; maxTokensPerTicket: number }>()
+    .notNull(),
+  runLocation: text('run_location').notNull().default('local'),
+  /** slots kept free for this agent / maximum parallel runs (null = no maximum) */
+  slotReserve: integer('slot_reserve').notNull().default(0),
+  slotMax: integer('slot_max'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** HIVE-206: every saved base prompt; earlier versions are kept */
+export const agentPromptVersions = pgTable(
+  'agent_prompt_versions',
+  {
+    id: id(),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    prompt: text('prompt').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('agent_prompt_versions_idx').on(t.agentId, t.version)],
+);
+
+/** HIVE-206: an agent used in a project */
+export const projectAgents = pgTable(
+  'project_agents',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(true),
+  },
+  (t) => [uniqueIndex('project_agents_idx').on(t.projectId, t.agentId)],
+);
+
+/** HIVE-206: column prompt of a project agent (one per column) */
+export const projectAgentColumnPrompts = pgTable(
+  'project_agent_column_prompts',
+  {
+    id: id(),
+    projectAgentId: uuid('project_agent_id')
+      .notNull()
+      .references(() => projectAgents.id, { onDelete: 'cascade' }),
+    columnId: uuid('column_id')
+      .notNull()
+      .references(() => boardColumns.id, { onDelete: 'cascade' }),
+    prompt: text('prompt').notNull().default(''),
+  },
+  (t) => [uniqueIndex('project_agent_column_prompts_idx').on(t.projectAgentId, t.columnId)],
+);
+
 export const comments = pgTable(
   'comments',
   {
@@ -231,6 +314,10 @@ export const comments = pgTable(
     question: jsonb('question'),
     answers: jsonb('answers'),
     createdAt: createdAt(),
+    /** HIVE-153: soft delete; after the undo window the text is wiped, the row stays as log entry */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: text('deleted_by'),
+    purgedAt: timestamp('purged_at', { withTimezone: true }),
   },
   (t) => [index('comments_ticket_idx').on(t.ticketId)],
 );

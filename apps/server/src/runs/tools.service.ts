@@ -44,6 +44,7 @@ import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
 import { DocsService } from '../docs/docs.service';
 import { GithubCiService } from '../github/github-ci.service';
+import { CiWaitService } from './ci-wait.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = {
   consultant: 'Consultant',
@@ -94,6 +95,7 @@ export class AgentToolsService implements OnModuleInit {
     private readonly serverRunner: ServerRunnerService,
     private readonly docs: DocsService,
     private readonly ci: GithubCiService,
+    private readonly ciWait: CiWaitService,
   ) {}
 
   private orchestratorOps: OrchestratorOpsRunner | null = null;
@@ -148,13 +150,14 @@ export class AgentToolsService implements OnModuleInit {
       await this.board.saveAgentsFile(run.projectId, state);
       return { ok: true };
     }
-    if (method === 'ci.status' || method === 'ci.run_workflow') {
+    if (method === 'ci.status' || method === 'ci.run_workflow' || method === 'ci.wait') {
       // HIVE-138: the access rule (role, own ticket branch, workflow) lives in GithubCiService; no token passes the tunnel
       const actor = {
         role: run.role,
         ticketKey: run.ticketId ? await this.runs.ticketKeyOf(run) : null,
         projectId: run.projectId,
       };
+      if (method === 'ci.wait') return this.ciWait.start(actor, (parsed.data as unknown as { branch: string }).branch);
       if (method === 'ci.status') return this.ci.status(actor, (parsed.data as unknown as { branch: string }).branch);
       const w = parsed.data as unknown as { name: string; branch: string; explicit?: boolean };
       return this.ci.run(actor, w.name, w.branch, w.explicit);
@@ -321,14 +324,14 @@ export class AgentToolsService implements OnModuleInit {
       }
       case 'board.start_agent': {
         const { ticket, role } = input as { ticket: string; role: RunnableRole };
-        const { ticket: row } = await this.board.ticketByKey(ticket);
+        const { ticket: row } = await this.board.ticketByKey(await this.ownTicketKey(run.projectId, ticket));
         const queued = await this.runs.enqueue(row.id, role);
         await this.queue.tick();
         return { queued: !!queued };
       }
       default: {
         const { ticket } = input as { ticket: string };
-        const { ticket: row } = await this.board.ticketByKey(ticket);
+        const { ticket: row } = await this.board.ticketByKey(await this.ownTicketKey(run.projectId, ticket));
         return { stopped: await this.runs.stopForTicket(row.id) };
       }
     }
@@ -349,11 +352,12 @@ export class AgentToolsService implements OnModuleInit {
         return await this.docs.search(projectId, query, limit);
       }
       if (method === 'docs.toc') return await this.docs.toc(projectId, (input as { depth?: number }).depth);
-      const r = await this.docs.expand(projectId, (input as { id: string }).id);
+      const { id, offset } = input as { id: string; offset?: number };
+      const r = await this.docs.expand(projectId, id, { offset });
       if (!r) throw new NotFoundException('Eintrag nicht gefunden');
       return r;
     } catch (e) {
-      if (e instanceof NotFoundException) throw e;
+      if (e instanceof NotFoundException || e instanceof BadRequestException) throw e;
       throw new ServiceUnavailableException(
         'Die Dokumentation ist gerade nicht erreichbar (Graph-Datenbank). Versuche es später erneut.',
       );
@@ -399,7 +403,8 @@ export class AgentToolsService implements OnModuleInit {
         return this.docs.search(run.projectId, query, limit);
       }
       case 'docs.expand': {
-        const r = await this.docs.expand(run.projectId, (input as { id: string }).id);
+        const { id, offset } = input as { id: string; offset?: number };
+        const r = await this.docs.expand(run.projectId, id, { offset });
         if (!r) throw new NotFoundException('Eintrag nicht gefunden');
         return r;
       }

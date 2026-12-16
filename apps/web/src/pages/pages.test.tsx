@@ -145,6 +145,14 @@ describe('BoardPage', () => {
     fireEvent.click(screen.getByText('CBS-1'));
   });
 
+  it('links the project name to the project list (HIVE-175)', async () => {
+    const b = makeBoard();
+    mockApi({ 'GET /projects/CBS/board': () => b });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    const link = await screen.findByRole('link', { name: b.project.name });
+    expect(link.getAttribute('href')).toBe('/projekte');
+  });
+
   it('loads more tickets of a long column', async () => {
     const b = { ...makeBoard(), hidden: { b: 2 } };
     let fail = true;
@@ -264,7 +272,14 @@ describe('BoardPage', () => {
 
     fireEvent.change(screen.getByLabelText('Kommentar'), { target: { value: 'Bitte auch beim Szenenwechsel' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kommentieren' }));
-    expect(await screen.findByText('Bitte auch beim Szenenwechsel')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Kommentar') as HTMLTextAreaElement).value).toBe(''));
+    const newest = await screen.findByText('Bitte auch beim Szenenwechsel');
+    // HIVE-163: newest comment on top, the input above the list
+    const older = screen.getByText('fast');
+    expect(newest.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByLabelText('Kommentar').compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     const patches = calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
     expect(patches).toEqual(
@@ -280,10 +295,51 @@ describe('BoardPage', () => {
     await screen.findByTestId('elsewhere');
   });
 
+  it('hints at a new comment instead of jumping when scrolled down', async () => {
+    const b = makeBoard();
+    mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => detail(b),
+      'POST /tickets/:key/comments': (body) => ({
+        id: 'c3',
+        ticketId: '1',
+        authorRole: 'human',
+        authorName: 'sven',
+        body: (body as { body: string }).body,
+        createdAt: '2026-12-10T12:00:00Z',
+      }),
+    });
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollTop', 'get').mockReturnValue(100);
+    const scrollTo = vi.fn();
+    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+    try {
+      renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+      await screen.findByRole('heading', { name: 'Ziel' });
+      fireEvent.change(screen.getByLabelText('Kommentar'), { target: { value: 'Noch einer' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Kommentieren' }));
+      const hint = await screen.findByRole('button', { name: '1 neuer Kommentar oben' });
+      fireEvent.click(hint);
+      await waitFor(() => expect(screen.queryByRole('button', { name: '1 neuer Kommentar oben' })).toBeNull());
+      expect(scrollTo).toHaveBeenCalled();
+    } finally {
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+      spy.mockRestore();
+    }
+  });
+
   it('shows errors for a missing board and a failing ticket', async () => {
+    localStorage.clear();
     mockApi({ 'GET /projects/CBS/board': () => status(404, 'Projekt nicht gefunden') });
     renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
     expect(await screen.findByText('Projekt nicht gefunden')).toBeTruthy();
+  });
+
+  it('clears a stale last board and falls back to the project list', async () => {
+    localStorage.setItem('ab.lastBoard', 'CBS');
+    mockApi({ 'GET /projects/CBS/board': () => status(404, 'Projekt nicht gefunden') });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    await waitFor(() => expect(localStorage.getItem('ab.lastBoard')).toBeNull());
+    expect(screen.queryByText('Projekt nicht gefunden')).toBeNull();
   });
 
   it('shows a ticket error and an empty board hint', async () => {

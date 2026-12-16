@@ -2,23 +2,65 @@ name: Update screenshots
 # HIVE-35: erzeugt die Linux-Referenzbilder der Screenshot-Tests und committet sie auf den gewählten Branch.
 # Läuft automatisch bei jedem Push auf einen Ticket-Branch, der die Oberfläche ändert (Agenten haben kein Linux-Playwright).
 # Pushes dieses Workflows (GITHUB_TOKEN) lösen ihn nicht erneut aus.
+# HIVE-156: Dispatch immer von dev (--ref dev) mit Input branch=HIVE-xx. Getestet wird der Ticket-Branch, die
+# Werkzeuge (Playwright-Config, render-drafts.mjs) kommen von dev, damit es auch auf alten Branches geht.
 on:
   workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Ticket-Branch (HIVE-*), auf den die Referenzen committet werden'
+        required: true
+        type: string
   push:
     # HIVE-151: auch auf dev, sonst veralten die Referenzen nach jedem Merge
     branches: ['HIVE-*', dev]
     paths: ['apps/web/**', 'packages/ui/**', 'design/**']
 concurrency:
-  group: screenshots-${{ github.ref }}
+  group: screenshots-${{ inputs.branch || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: write
   actions: write
+env:
+  TARGET_BRANCH: ${{ inputs.branch || github.ref_name }}
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
+      - name: Check branch name
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then
+            if [ -z "${INPUT_BRANCH}" ]; then
+              echo "::error::Input branch fehlt. Korrekter Aufruf: gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-xx" >&2; exit 1
+            fi
+            if [ "${GITHUB_REF_NAME}" != dev ]; then
+              echo "::error::Ref ${GITHUB_REF_NAME} ist falsch, der Workflow läuft von dev. Korrekter Aufruf: gh workflow run update-screenshots.yml --ref dev -f branch=${INPUT_BRANCH}" >&2; exit 1
+            fi
+          fi
+          case "${TARGET_BRANCH}" in
+            HIVE-*|dev) ;;
+            *) echo "::error::Branch ${TARGET_BRANCH} ist nicht erlaubt (nur HIVE-* oder dev)" >&2; exit 1 ;;
+          esac
+        env:
+          INPUT_BRANCH: ${{ inputs.branch }}
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+      # Werkzeuge von dev, damit alte Ticket-Branches ohne Workflow-Dateien funktionieren
+      - uses: actions/checkout@v4
+        if: ${{ inputs.branch != '' }}
+        with:
+          ref: dev
+          path: dev-tools
+      - name: Use tools from dev
+        if: ${{ inputs.branch != '' }}
+        run: |
+          cp dev-tools/apps/web/playwright.config.ts apps/web/playwright.config.ts
+          cp dev-tools/apps/web/e2e/render-drafts.mjs apps/web/e2e/render-drafts.mjs
+          rm -rf dev-tools
+          # nur lokal, nie committen
+          echo "apps/web/playwright.config.ts" >> .git/info/exclude
+          git update-index --assume-unchanged apps/web/playwright.config.ts
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -58,14 +100,14 @@ jobs:
           git add apps/web/e2e/__screenshots__/linux design/drafts apps/web/e2e/references-min.txt
           committed=0
           if ! git diff --cached --quiet; then
-            git commit -m "Screenshot-Referenzen (Linux) für ${GITHUB_REF_NAME}"
+            git commit -m "Screenshot-Referenzen (Linux) für ${TARGET_BRANCH}"
             committed=1
           fi
           # HIVE-138: der Entwickler kann zwischenzeitlich gepusht haben: vor dem Push rebasen, bis zu 3 Versuche
           pushed=0
           if [ "$committed" = 1 ]; then
             for attempt in 1 2 3; do
-              if git pull --rebase origin "${GITHUB_REF_NAME}" && git push; then pushed=1; break; fi
+              if git pull --rebase --autostash origin "${TARGET_BRANCH}" && git push origin "HEAD:${TARGET_BRANCH}"; then pushed=1; break; fi
               git rebase --abort 2>/dev/null || true
               sleep $((attempt * 3))
             done
@@ -75,7 +117,7 @@ jobs:
             fi
           fi
           # HIVE-151: Pushes mit GITHUB_TOKEN starten keine Workflows; auf dev die CI daher gezielt neu starten
-          if [ "$pushed" = 1 ] && [ "${GITHUB_REF_NAME}" = dev ]; then
+          if [ "$pushed" = 1 ] && [ "${TARGET_BRANCH}" = dev ]; then
             gh workflow run ci.yml --ref dev
           fi
       # HIVE-150: Referenzen sind committet (nichts geht verloren); ein echter Testfehler macht den Lauf rot

@@ -17,6 +17,8 @@ export const SettingsSchema = z.object({
   autostart: z.boolean(),
   /** HIVE-49 developer setting: install new versions without asking, once no agent runs (default off) */
   autoUpdate: z.boolean().default(false),
+  /** HIVE-155: send the app log (masked) to the server, so it can be read while the PC is off (default off) */
+  logToServer: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -25,6 +27,7 @@ export const defaultSettings = (hostname: string): Settings => ({
   machineName: hostname,
   autostart: true,
   autoUpdate: false,
+  logToServer: false,
 });
 
 export type SettingsResult = { ok: true; settings: Settings } | { ok: false; errors: Record<string, string> };

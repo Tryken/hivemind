@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -45,6 +46,11 @@ import {
   DEFAULT_COLUMNS,
   readyBlocker,
   applyBugTemplate,
+  bugDescription,
+  parseCriteria,
+  type ReportBugInput,
+  type ReportBugResult,
+  type SetAcceptanceInput,
   LEGACY_WAIT_COLUMN_NAME,
   WAIT_COLUMN_NAME,
   isWaitColumnName,
@@ -75,6 +81,10 @@ import {
   type Attachment,
   type ModelSettings,
   type ModelSettingsSchema,
+  COMMENT_DELETE_DENIAL_TEXT,
+  COMMENT_UNDO_MS,
+  CONNECTOR_AUTHOR,
+  commentDeleteDenial,
   type TargetAgents,
   targetAgentCount,
 } from '@ab/shared';
@@ -200,16 +210,20 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   doneAt: t.doneAt?.toISOString() ?? null,
   archivedAt: t.archivedAt?.toISOString() ?? null,
   parentId: t.parentId ?? null,
+  acceptance: t.acceptance ?? {},
 });
 export const toComment = (c: CommentRow): Comment => ({
   id: c.id,
   ticketId: c.ticketId,
   authorRole: c.authorRole,
   authorName: c.authorName,
-  body: c.body,
-  summary: c.summary,
-  question: (c.question as StoredQuestion | null) ?? null,
-  answers: (c.answers as Answers | null) ?? null,
+  // HIVE-153: removed comments never leave the server with their text
+  body: c.deletedAt ? '' : c.body,
+  summary: c.deletedAt ? null : c.summary,
+  question: c.deletedAt ? null : ((c.question as StoredQuestion | null) ?? null),
+  answers: c.deletedAt ? null : ((c.answers as Answers | null) ?? null),
+  deletedAt: c.deletedAt?.toISOString() ?? null,
+  deletedBy: c.deletedAt ? c.deletedBy : null,
   createdAt: c.createdAt.toISOString(),
 });
 
@@ -689,6 +703,7 @@ export class BoardService implements OnModuleInit {
 
   async ticketDetail(key: string): Promise<TicketDetail> {
     const { ticket, project } = await this.ticketByKey(key);
+    await this.purgeExpiredComments(ticket.id);
     const list = (
       await this.db
         .select()
@@ -768,6 +783,18 @@ export class BoardService implements OnModuleInit {
       .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
       .where(inArray(tickets.id, t.dependsOn));
     return rows.some((r) => !isDoneColumn(r.name));
+  }
+
+  /** Keys of sub-ticket siblings (dependsOn) that are not done yet. */
+  async openSiblingKeys(t: TicketRow): Promise<string[]> {
+    if (t.dependsOn.length === 0) return [];
+    const rows = await this.db
+      .select({ number: tickets.number, name: boardColumns.name, key: projects.key })
+      .from(tickets)
+      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(inArray(tickets.id, t.dependsOn));
+    return rows.filter((r) => !isDoneColumn(r.name)).map((r) => ticketKey(r.key, r.number));
   }
 
   async hasChildren(ticketId: string): Promise<boolean> {
@@ -941,6 +968,13 @@ export class BoardService implements OnModuleInit {
     const toDone = isDoneColumn(target.name);
     if (toDone && !wasDone && (await this.childrenOf(ticket.id)).some((k) => !isDoneColumn(k.columnName)))
       throw new ConflictException('Das Ticket hat noch offene Unter-Tickets und wird mit dem letzten fertig');
+    if (toDone && !wasDone && !input.confirmOpenBugs) {
+      const bugs = (await this.blockers(key)).filter((b) => b.type === 'bug' && !b.done);
+      if (bugs.length)
+        throw new ConflictException(
+          `Offene Fehler hängen am Ticket: ${bugs.map((b) => b.key).join(', ')}. Bestätige, um es trotzdem abzuschließen`,
+        );
+    }
     const doneAt = toDone ? (wasDone ? (ticket.doneAt ?? new Date()) : new Date()) : null;
     const moved = await this.db.transaction(async (tx) => {
       await tx
@@ -1026,6 +1060,77 @@ export class BoardService implements OnModuleInit {
   async addHumanComment(key: string, userId: string, input: CreateCommentInput): Promise<Comment> {
     const [user] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId));
     return this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, input.body);
+  }
+
+  /** HIVE-153: wipes text of removed comments whose undo window is over (the row stays as log entry). */
+  async purgeExpiredComments(ticketId?: string): Promise<void> {
+    const limit = new Date(Date.now() - COMMENT_UNDO_MS);
+    const where = and(
+      isNull(comments.purgedAt),
+      lt(comments.deletedAt, limit),
+      ticketId ? eq(comments.ticketId, ticketId) : undefined,
+    );
+    await this.db
+      .update(comments)
+      .set({ body: '', summary: null, question: null, answers: null, purgedAt: new Date() })
+      .where(where);
+  }
+
+  private async commentAccess(
+    key: string,
+    commentId: string,
+    user: { userId: string; role: string },
+  ): Promise<{ row: CommentRow; ticket: TicketRow; project: ProjectRow; username: string }> {
+    const { ticket, project } = await this.ticketByKey(key);
+    await this.purgeExpiredComments(ticket.id);
+    const [row] = await this.db
+      .select()
+      .from(comments)
+      .where(and(eq(comments.id, commentId), eq(comments.ticketId, ticket.id)));
+    if (!row) throw new NotFoundException('Kommentar nicht gefunden');
+    const [u] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, user.userId));
+    return { row, ticket, project, username: u?.username ?? '' };
+  }
+
+  private async publishComment(row: CommentRow, ticket: TicketRow, project: ProjectRow): Promise<Comment> {
+    const comment = toComment(row);
+    this.events.emit({ name: 'comment.updated', data: { ...comment, projectId: project.id } });
+    await this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+    return comment;
+  }
+
+  /** HIVE-153: soft delete; only the human author (or an admin); agents and open questions are refused. */
+  async deleteComment(key: string, commentId: string, user: { userId: string; role: string }): Promise<Comment> {
+    const { row, ticket, project, username } = await this.commentAccess(key, commentId, user);
+    const denial = commentDeleteDenial(toComment(row), { username, role: user.role });
+    if (denial === 'foreign') throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.foreign);
+    if (denial === 'agent') throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.agent);
+    if (denial) throw new ConflictException(COMMENT_DELETE_DENIAL_TEXT[denial]);
+    const [updated] = await this.db
+      .update(comments)
+      .set({ deletedAt: new Date(), deletedBy: username || 'Du' })
+      .where(eq(comments.id, row.id))
+      .returning();
+    const timer = setTimeout(() => void this.purgeExpiredComments(ticket.id).catch(() => undefined), COMMENT_UNDO_MS + 500);
+    timer.unref?.();
+    return this.publishComment(updated!, ticket, project);
+  }
+
+  /** HIVE-153: undo within the window; same authorisation as deleting. */
+  async restoreComment(key: string, commentId: string, user: { userId: string; role: string }): Promise<Comment> {
+    const { row, ticket, project, username } = await this.commentAccess(key, commentId, user);
+    if (!row.deletedAt) throw new ConflictException('Der Kommentar ist nicht entfernt');
+    if (row.purgedAt || Date.now() - row.deletedAt.getTime() > COMMENT_UNDO_MS)
+      throw new ConflictException('Die Frist zum Wiederherstellen ist abgelaufen');
+    if (row.authorRole !== 'human') throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.agent);
+    if (user.role !== 'admin' && row.authorName !== username && row.authorName !== CONNECTOR_AUTHOR)
+      throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.foreign);
+    const [updated] = await this.db
+      .update(comments)
+      .set({ deletedAt: null, deletedBy: null })
+      .where(eq(comments.id, row.id))
+      .returning();
+    return this.publishComment(updated!, ticket, project);
   }
 
   /** Comment from a person or an agent; `question` turns it into a question form (F-08). */
@@ -1261,7 +1366,10 @@ export class BoardService implements OnModuleInit {
   }
 
   async countComments(ticketId: string): Promise<number> {
-    const [{ n }] = (await this.db.select({ n: count() }).from(comments).where(eq(comments.ticketId, ticketId))) as [
+    const [{ n }] = (await this.db
+      .select({ n: count() })
+      .from(comments)
+      .where(and(eq(comments.ticketId, ticketId), isNull(comments.deletedAt)))) as [
       { n: number },
     ];
     return Number(n);
@@ -1279,6 +1387,48 @@ export class BoardService implements OnModuleInit {
     return full!;
   }
 
+  // ---------- HIVE-125: acceptance ----------
+
+  /** Ticks or skips one criterion; only criteria that exist in the description count. */
+  async setAcceptance(key: string, input: SetAcceptanceInput): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    if (!parseCriteria(ticket.description).includes(input.criterion))
+      throw new UnprocessableEntityException('Dieses Kriterium gibt es im Ticket nicht');
+    const next = { ...(ticket.acceptance ?? {}) };
+    if (input.state) next[input.criterion] = input.state;
+    else delete next[input.criterion];
+    const [row] = await this.db.update(tickets).set({ acceptance: next }).where(eq(tickets.id, ticket.id)).returning();
+    const [full] = await this.withBlockers([toTicket(row!, project.key, await this.countComments(ticket.id))]);
+    this.events.emit({ name: 'ticket.upserted', data: full! });
+    return full!;
+  }
+
+  /**
+   * "Fehler melden": a bug ticket (same project, first column) that blocks the origin, or back to "Bereit"
+   * with the finding as comment. Images are attachments of the bug ticket (uploaded afterwards), never part of the text.
+   */
+  async reportBug(key: string, userId: string, input: ReportBugInput): Promise<ReportBugResult> {
+    const { project } = await this.ticketByKey(key);
+    if (input.returnToDev) {
+      const cols = await this.columnsOf(project.id);
+      const dev = cols.find((c) => c.name.trim().toLowerCase() === 'bereit');
+      if (!dev) throw new UnprocessableEntityException('Es gibt keine Spalte „Bereit“');
+      await this.addHumanComment(key, userId, {
+        body: `**Fehler in der Abnahme**\n\nWas passiert: ${input.happened}\n\nWas erwartet: ${input.expected}`,
+      });
+      const moved = await this.moveTicket(key, { columnId: dev.id, position: 0 });
+      return { ticket: moved, bug: null };
+    }
+    const bug = await this.createTicket(project.key, {
+      title: `Fehler in ${key}: ${input.happened.split('\n')[0]!.slice(0, 120)}`,
+      description: bugDescription(key, input.happened, input.expected),
+      type: 'bug',
+      priority: 2,
+    });
+    const origin = await this.addDependency(key, bug.key);
+    return { ticket: origin, bug };
+  }
+
   // ---------- HIVE-31: dependencies ("blocked by") ----------
 
   /** Fills `blockedBy` (all predecessors with status) for a batch of tickets in one query. */
@@ -1291,6 +1441,7 @@ export class BoardService implements OnModuleInit {
         id: blocker.id,
         number: blocker.number,
         title: blocker.title,
+        type: blocker.type,
         doneAt: blocker.doneAt,
         projectKey: projects.key,
       })
@@ -1306,7 +1457,7 @@ export class BoardService implements OnModuleInit {
       .orderBy(asc(ticketDependencies.createdAt), asc(blocker.number));
     const byTicket = new Map<string, TicketBlocker[]>();
     for (const r of rows) {
-      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt };
+      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt, type: r.type };
       byTicket.set(r.ticketId, [...(byTicket.get(r.ticketId) ?? []), entry]);
     }
     return list.map((t) => ({ ...t, blockedBy: byTicket.get(t.id) ?? [] }));

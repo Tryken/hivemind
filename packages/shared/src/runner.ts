@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -53,7 +54,7 @@ export function disallowedToolsFor(role: string, codegraphOk: boolean): string[]
   if (role === 'orchestrator') return [];
   const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
     .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
-    .concat(['ci_status', 'run_workflow'])
+    .concat(['ci_status', 'run_workflow', 'wait_for_ci'])
     .filter((t) => !boardToolsFor(role).includes(t))
     .map((t) => `mcp__board__${t}`);
   return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
@@ -199,6 +200,8 @@ export interface RunnerDeps {
   now?: () => number;
   /** HIVE-79: log line sink (e.g. usage poll failures) */
   log?: (message: string) => void;
+  /** HIVE-155: one line per run event (start, end, error) for the app log; never agent output */
+  event?: (message: string, level?: 'INFO' | 'WARN' | 'ERROR') => void;
   /** HIVE-40: path of the output filter script (written by the local app); noisy commands run through it */
   filterScript?: () => string | undefined;
 }
@@ -345,6 +348,7 @@ const BOARD_TOOLS = [
   'record_decision',
   'ci_status',
   'run_workflow',
+  'wait_for_ci',
 ];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
 /** HIVE-60: each role only gets the board tools it needs; the developer gets all */
@@ -362,7 +366,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'search_docs',
     'expand_doc',
   ],
-  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'ci_status', 'run_workflow'],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'ci_status', 'run_workflow', 'wait_for_ci'],
 };
 export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
 export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
@@ -569,8 +573,20 @@ export class RunManager {
     const entry = { abort: new AbortController(), reason: null as Stop | null, label: p.ticketKey || p.role };
     this.active.set(p.runId, entry);
     this.deps.onChange?.(this.active.size);
-    void this.execute(p, entry)
-      .catch((e: unknown) => console.warn(`[runner ${p.runId}]`, e))
+    const t0 = (this.deps.now ?? Date.now)();
+    this.deps.event?.(`Lauf gestartet: ${p.ticketKey || '-'} · ${p.role} · ${p.runId}`);
+    void this.execute(p, entry, (status, error) => {
+      const secs = Math.round(((this.deps.now ?? Date.now)() - t0) / 1000);
+      const what = status === 'stopped' ? 'gestoppt' : status === 'failed' ? 'Fehler' : status === 'done' ? 'beendet' : `abgebrochen (${status})`;
+      this.deps.event?.(
+        `Lauf ${what}: ${p.ticketKey || '-'} · ${p.role} · ${secs}s · Ergebnis ${status}${error ? ` · ${error.split('\n')[0]}` : ''}`,
+        status === 'failed' ? 'ERROR' : 'INFO',
+      );
+    })
+      .catch((e: unknown) => {
+        this.deps.event?.(`Lauf abgestürzt: ${p.ticketKey || '-'} · ${p.role}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, 'ERROR');
+        console.warn(`[runner ${p.runId}]`, e);
+      })
       .finally(() => {
         // HIVE-64: a dropped run was removed already; a re-queued run with the same id must stay
         if (this.active.get(p.runId) !== entry) return;
@@ -586,10 +602,11 @@ export class RunManager {
    */
   private lastUsagePoll = -Infinity;
 
-  async pollUsage(): Promise<RateWindows | null> {
+  /** `force`: ignore the 5-minute gate (e.g. right after (re)connecting, when the server has no windows). */
+  async pollUsage(force = false): Promise<RateWindows | null> {
     const now = (this.deps.now ?? Date.now)();
     // HIVE-79: also while agents run, but at most every 5 minutes
-    if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
+    if (!force && this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
     this.lastUsagePoll = now;
     try {
       const { windows, note } = await this.fetchUsage();
@@ -680,6 +697,7 @@ export class RunManager {
   private async execute(
     start: RunStart,
     entry: { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string },
+    ended?: (status: RunFinished['status'], error?: string) => void,
   ): Promise<void> {
     let p = start;
     const usage: RunUsage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
@@ -775,6 +793,8 @@ export class RunManager {
         pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
         baseBranch: p.baseBranch,
         viewImages: p.viewImages,
+        createdFiles: new Set<string>(), // HIVE-161: files this run created (rm allowed for exactly these)
+        fileExists: (f: string) => existsSync(f),
       };
       const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
         const verdict = decide(ctx, name, input);
@@ -799,7 +819,11 @@ export class RunManager {
         const command = serializeTurbo(input.command);
         // HIVE-40: tests, lint, build and install answer with summary + failures only
         const script = this.deps.filterScript?.();
-        if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+        if (script && isNoisy(command)) {
+          // HIVE-160: pnpm verify runs serially for minutes; give the Bash call the maximum time limit
+          const timeout = /^pnpm\s+(?:run\s+)?verify(?:\s|$)/.test(command.trim()) ? { timeout: 600_000 } : {};
+          return { behavior: 'allow', updatedInput: { ...input, ...timeout, command: wrapCommand(command, script) } };
+        }
         return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
       };
       const messages = sdk.query({
@@ -935,6 +959,7 @@ export class RunManager {
       rec.system(`Lauf beendet: ${STATUS_TEXT[status]}${error ? ` · ${error.split('\n')[0]}` : ''}`);
       await rec.flush(true);
     }
+    ended?.(status, error);
     if (entry.dropped) return;
     await this.deliver(
       {
@@ -1039,8 +1064,8 @@ export class RunManager {
       ),
       sdk.tool(
         'expand_doc',
-        'Load one entry from search_docs: its text and direct neighbours (features, tickets, code symbols, decisions).',
-        { id: s },
+        'Load one entry from search_docs: its text (max 1500 chars per call; if truncated=true call again with offset=nextOffset), direct neighbours and children (subsections).',
+        { id: s, offset: z.number().int().min(0).optional() },
         (a) => call('docs.expand', a),
       ),
       sdk.tool(
@@ -1183,8 +1208,8 @@ export class RunManager {
       ),
       sdk.tool(
         'expand_doc',
-        'Load one search_docs entry with its text and neighbours.',
-        { id: s },
+        'Load one search_docs entry: text (max 1500 chars per call; if truncated=true call again with offset=nextOffset), neighbours and children (subsections).',
+        { id: s, offset: z.number().int().min(0).optional() },
         (a) => call('docs.expand', a),
       ),
       sdk.tool(
@@ -1198,6 +1223,12 @@ export class RunManager {
         'Start the GitHub workflow "Update screenshots" or "CI" on the branch of your own ticket (HIVE-*).',
         { name: s, branch: s },
         (a) => call('ci.run_workflow', a),
+      ),
+      sdk.tool(
+        'wait_for_ci',
+        'After pushing: wait for the CI checks of your ticket branch. Sets the tag "Wartet auf CI"; end your run right after the call. The server restarts you once when all checks are done and comments the result.',
+        { branch: s },
+        (a) => call('ci.wait', a),
       ),
       sdk.tool(
         'record_decision',
