@@ -426,6 +426,8 @@ export const QueueStateSchema = z.object({
   queued: z.number().int(),
   /** HIVE-65: last known rate windows of the Claude account */
   windows: RateWindowsSchema.optional(),
+  /** when a machine last reported known values (ISO); the server keeps the last values across restarts */
+  windowsUpdatedAt: z.string().nullable().optional(),
   /** HIVE-87: why no usage is available (e.g. token without profile scope); null/absent = fine */
   usageNote: z.string().nullable().optional(),
   /** HIVE-65: agents pause from this weekly percentage on (weekly cap); null = off */

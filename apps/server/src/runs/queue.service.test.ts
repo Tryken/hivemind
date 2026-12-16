@@ -459,7 +459,7 @@ describe('QueueService edge cases', () => {
     await q.pause(null, 'update'); // second call is a no-op
     expect(notifications.create).toHaveBeenCalledTimes(1);
     expect(notifications.create).toHaveBeenCalledWith('limit', 'Warteschlange pausiert für das Server-Update', null);
-    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, usageNote: null, weeklyBudget: null, daily: null });
+    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, windowsUpdatedAt: null, usageNote: null, weeklyBudget: null, daily: null });
     const before = (r.queued as ReturnType<typeof vi.fn>).mock.calls.length;
     await q.tick();
     expect(r.queued).toHaveBeenCalledTimes(before); // the pass returned early, no run was looked at
@@ -595,7 +595,7 @@ describe('QueueService edge cases', () => {
       await q.reportWindows(week(90));
       expect(await q.weeklyBudget()).toBeNull();
       expect((await q.setWeeklyBudget(80)).pausedReason).toBe('budget');
-      expect(settings.saved[0]).toEqual({ id: 1, weeklyBudget: 80 });
+      expect(settings.saved.filter((x) => (x as { key?: string }).key !== 'usage_windows')[0]).toEqual({ id: 1, weeklyBudget: 80 });
       expect((await q.setWeeklyBudget(null)).pausedReason).toBeNull();
     });
   });

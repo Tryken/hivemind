@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -791,6 +792,8 @@ export class RunManager {
         pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
         baseBranch: p.baseBranch,
         viewImages: p.viewImages,
+        createdFiles: new Set<string>(), // HIVE-161: files this run created (rm allowed for exactly these)
+        fileExists: (f: string) => existsSync(f),
       };
       const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
         const verdict = decide(ctx, name, input);
