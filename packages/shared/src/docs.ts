@@ -36,7 +36,12 @@ export const DocToolSchemas = {
     query: z.string().trim().min(1).max(500),
     limit: z.number().int().min(1).max(DOC_LIMITS.topK).optional(),
   }),
-  'docs.expand': z.object({ runId: z.string(), id: z.string().trim().min(1).max(200) }),
+  'docs.expand': z.object({
+    runId: z.string(),
+    id: z.string().trim().min(1).max(200),
+    /** HIVE-189: character offset to continue reading a cut section (default 0) */
+    offset: z.number().optional(),
+  }),
   /** HIVE-71: table of contents (topic tree) cut at `depth`. */
   'docs.toc': z.object({ runId: z.string(), depth: z.number().int().min(1).max(4).optional() }),
   'docs.record_decision': RecordDecisionInputSchema.extend({ runId: z.string() }),

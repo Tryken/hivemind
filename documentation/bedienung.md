@@ -40,6 +40,8 @@ Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (ein
 - **Entwickler hat abgegeben:** Das Ticket wartet in „Bereit zum Testen“ auf die Rückgabe.
 - **Hängt seit n Min:** kein Lauf seit mehr als 15 Minuten, rot markiert, „Neu starten“.
 
+**Stillstands-Alarm:** Hängt ein Ticket in einer Agenten-Spalte 15 Minuten ohne Lauf und ohne Wartegrund, meldet es sich einmal im Posteingang (Ticket, Spalte, Zeitpunkt, letzter Lauf, letzter Kommentar). Als geparkt gelten und melden sich nicht: offene Sperre, offene Rückfrage oder Freigabe, Rechner offline, Limit oder Tagesbudget, Warteschlange, „Bereit zum Testen“, „Wartet auf CI“ und pausierte Projekte. Über den Connector listet `list_stalled_tickets(project)` die Tickets im Stillstand.
+
 Ohne Wartegrund entfällt die Zeile. Der Server aktualisiert die Gründe alle 30 Sekunden.
 
 Beim Laden siehst du Platzhalter, ohne offene Punkte einen Leerzustand und bei einem Fehler eine Meldung mit Wiederholen. Spezifikation: F-45.
@@ -229,6 +231,8 @@ Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestra
 - **Agenten starten oder stoppen**, wenn du ihn darum bittest.
 - **Dieselben Werkzeuge wie der Connector** (für das eigene Projekt): Tickets verschieben (`move_ticket`, Spalten mit Agent starten ihn) und kommentieren (`comment_ticket`, Autor „Orchestrator“), offene Rückfragen lesen und beantworten (`list_open_questions`, `answer_question`), laufende Läufe und ihr Protokoll (`list_runs`, `get_run_activity`), Warteschlange, Board, Projekt, Suche, Rechner, Versionen und Benachrichtigungen lesen, Agentenzahl, Pausen (`pause_project`, `pause_all`, `resume_all`), Spalten, Tagesbudget und Doku-Neuaufbau steuern sowie CI-Läufe ansehen und Workflows starten.
 - **Das tut er nie:** Tickets oder Spalten löschen, Server oder App aktualisieren, Servereinstellungen ändern. Das bleibt bei dir, denn Text aus Tickets landet im Chat und darf so etwas nicht auslösen. Auch Freigaben (z. B. ein Shell-Befehl eines Agenten) und Budget-Rückfragen beantwortest nur du: `answer_question` lehnt sie ab, die Frage bleibt offen.
+
+**Doku lesen:** Mit `expand_doc` liest der Orchestrator (wie Agenten und Connector) einen Doku-Abschnitt in Stücken von höchstens 1500 Zeichen. Ist der Text länger, steht in der Antwort `truncated: true`, `totalLength` (Gesamtlänge) und `nextOffset`; mit `offset` = `nextOffset` liest er weiter, bis `nextOffset` leer (`null`) ist. `children` nennt die Unterabschnitte (`id`, Titel, max. 20). Ein ungültiger `offset` (negativ oder hinter dem Ende) wird abgelehnt.
 
 Er antwortet kurz und verlinkt die Tickets. Er sieht bei jeder Nachricht nur das Projektdokument, eine kurze Board-Übersicht und die letzten Nachrichten, sein Kontext bleibt also klein. Er läuft auf dem Rechner des Projekts (Modell Opus), braucht also wie die anderen Agenten den Claude-Login dort, oder auf dem Server, wenn du das in den Projekteinstellungen gewählt hast. Er antwortet auch, wenn das Projekt pausiert ist, und zählt nicht zum Limit „Agenten gleichzeitig“.
 

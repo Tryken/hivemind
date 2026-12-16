@@ -40,7 +40,7 @@ function fakeSdk(script: Script) {
   const seen: { options?: Record<string, unknown> } = {};
   let tools: Record<string, Tool> = {};
   const sdk: SdkLike = {
-    tool: (name, _d, _s, handler) => ({ name, handler }),
+    tool: (name, _d, schema, handler) => ({ name, schema, handler }),
     createSdkMcpServer: (o) => {
       tools = Object.fromEntries((o.tools as Tool[]).map((t) => [t.name, t]));
       return { name: o.name };
@@ -932,6 +932,7 @@ describe('RunManager orchestrator', () => {
         expect.arrayContaining(['mcp__board__search_docs', 'mcp__board__expand_doc']),
       );
       expect(Object.keys(tools)).toEqual(expect.arrayContaining(['search_docs', 'expand_doc']));
+      expect(Object.keys((tools.expand_doc as unknown as { schema: object }).schema)).toContain('offset');
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });
