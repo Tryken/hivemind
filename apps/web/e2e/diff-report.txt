@@ -1,0 +1,2 @@
+::error::test-results/visual-Neues-Ticket-HIVE-1-8c404-nach-„Alle-anhalten“-Handy-/rueckgaengig-toast-handy-actual.png 390x844: 17592 Pixel, x 0-389, y-Bereiche 79-116, 129-149, 163-173, 187-230, 266-277, 297-411, 723-726, 812-814
+::error::test-results/visual-Rückfrage-im-Ticket-cfbf8-allen-Tabs-ein-Scrollbalken/rueckfrage-verlauf-desktop-actual.png 1440x900: 90620 Pixel, x 945-1415, y-Bereiche 148-185, 193-223, 227-242, 249-280, 289-361, 367-445, 453-466, 472-502, 509-519, 546-575, 590-672, 685-697, 704-716, 727-754, 761-784, 792-806, 811-837, 844-856, 866-877, 885-899
