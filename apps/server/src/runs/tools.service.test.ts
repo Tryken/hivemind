@@ -239,6 +239,20 @@ describe('orchestrator ticket tools (HIVE-32)', () => {
     expect(board.updateTicket).not.toHaveBeenCalled();
   });
 
+  it('never starts or stops agents on tickets of other projects', async () => {
+    const { svc, runs } = prep('other');
+    const calls = { enqueue: vi.fn(), stopForTicket: vi.fn() };
+    Object.assign(runs, calls);
+    await expect(
+      svc.handle('m', 'board.start_agent', { runId: 'r1', ticket: 'HM-32', role: 'developer' }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(svc.handle('m', 'board.stop_agent', { runId: 'r1', ticket: 'HM-32' })).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(calls.enqueue).not.toHaveBeenCalled();
+    expect(calls.stopForTicket).not.toHaveBeenCalled();
+  });
+
   it('updates validated fields', async () => {
     const { svc, board } = prep();
     const r = await svc.handle('m', 'board.edit_ticket', { runId: 'r1', ticket: 'hm-32', title: 'Neu', priority: 1 });
