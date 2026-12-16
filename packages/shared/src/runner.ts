@@ -851,7 +851,7 @@ export class RunManager {
           // decide(), the output filter, serializeTurbo and the install lock. "ask" sends every Bash call there.
           hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [askBeforeBash] }] },
           // HIVE-54: few test workers per command
-          env: { ...process.env, BASH_MAX_TIMEOUT_MS: '1800000', ...AGENT_TEST_ENV, ...AGENT_CLI_ENV, ...(p.role === 'designer' ? DESIGNER_ENV : {}) },
+          env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV, ...(p.role === 'designer' ? DESIGNER_ENV : {}) },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
           // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
