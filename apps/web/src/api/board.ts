@@ -14,6 +14,9 @@ import type {
   Project,
   ModelSettings,
   ProjectSettings,
+  ReportBugInput,
+  ReportBugResult,
+  SetAcceptanceInput,
   Ticket,
   TicketDetail,
   UpdateProjectInput,
@@ -48,8 +51,16 @@ export const boardApi = {
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
   updateTicket: (ticketKey: string, input: UpdateTicketInput) =>
     api<Ticket>(`/tickets/${ticketKey}`, { method: 'PATCH', body: input }),
-  moveTicket: (ticketKey: string, columnId: string, position: number) =>
-    api<Ticket>(`/tickets/${ticketKey}/move`, { method: 'POST', body: { columnId, position } }),
+  moveTicket: (ticketKey: string, columnId: string, position: number, confirmOpenBugs?: boolean) =>
+    api<Ticket>(`/tickets/${ticketKey}/move`, {
+      method: 'POST',
+      body: confirmOpenBugs ? { columnId, position, confirmOpenBugs } : { columnId, position },
+    }),
+  /** HIVE-125 */
+  setAcceptance: (ticketKey: string, input: SetAcceptanceInput) =>
+    api<Ticket>(`/tickets/${ticketKey}/acceptance`, { method: 'PUT', body: input }),
+  reportBug: (ticketKey: string, input: ReportBugInput) =>
+    api<ReportBugResult>(`/tickets/${ticketKey}/report-bug`, { method: 'POST', body: input }),
   addComment: (ticketKey: string, body: string) =>
     api<Comment>(`/tickets/${ticketKey}/comments`, { method: 'POST', body: { body } }),
   commentsBefore: (ticketKey: string, beforeId: string) =>

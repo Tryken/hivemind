@@ -90,6 +90,15 @@ export class RunsService {
   }
 
   /** Queues a run unless the ticket already has one queued, running or waiting for an answer. */
+  /** A queued or running run of the ticket exists. */
+  async hasOpenRun(ticketId: string): Promise<boolean> {
+    const [open] = await this.db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
+    return !!open;
+  }
+
   async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');

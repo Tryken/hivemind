@@ -43,6 +43,8 @@ Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und
 
 ## UI-Tickets und der Designer
 
+- Der Consultant prüft jedes Kriterium, ob ein Agent es mit seinen Werkzeugen belegen kann. Sonst markiert er es mit „Abnahme durch Sven“ und ergänzt eine Prüfanleitung. Der Reviewer behandelt solche Kriterien nicht als Blocker, mergt und schiebt das Ticket mit der Prüfanleitung nach „Bereit zum Testen“.
+- Immer erlaubt für Entwickler und Designer, ohne Rückfrage: `pnpm store path`, `gh run list --branch <eigener Branch>` (exakter Vergleich), `gh run view <id> [--log-failed]` und `rm <Datei>` nur für Dateien, die der Agent im selben Lauf selbst mit Write angelegt hat (im Worktree, nie Ordner, nie `node_modules`, keine Platzhalter oder `-r`).
 - Der Consultant markiert Tickets mit sichtbarer UI-Änderung mit der Zeile `Tag: ui` am Anfang der Beschreibung.
 - Gibt es in `design/drafts` keinen passenden Entwurf oder muss er angepasst werden, schiebt der Consultant das Ticket in die Spalte „Design“. Gibt es einen passenden Entwurf, geht es direkt nach „Bereit“.
 - Der Designer legt Entwurf sowie die Bilder „vorher“ und „nachher“ ins Ticket und stellt dir die Freigabe als Formular: „Passt der Entwurf?“ mit **Passt so** oder **Änderungen nötig** und einem Feld für Anmerkungen. Das Ticket steht dann in „Rückfrage / Freigabe“. Mit **Passt so** geht es nach „Bereit“ und der Entwickler startet; mit **Änderungen nötig** setzt der Designer deine Anmerkungen um und fragt erneut. Auch jede andere Frage des Designers kommt als Formular, nie als bloßer Kommentar.

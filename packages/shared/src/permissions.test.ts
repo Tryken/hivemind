@@ -189,6 +189,44 @@ describe('agent permissions', () => {
     expect(decide(rev, 'Bash', { command: 'gh run view 1' }).behavior).toBe('deny');
   });
 
+  it('HIVE-161: diagnostics run without a request, only for the own branch and own files', () => {
+    const created = new Set<string>();
+    const c: PermissionContext = { ...dev, baseBranch: 'dev', pushTarget: 'HIVE-1-x', createdFiles: created, fileExists: (f) => f === '/work/hm/old.txt' };
+    const run = (command: string) => decide(c, 'Bash', { command }).behavior;
+    expect(run('pnpm store path')).toBe('allow');
+    expect(run('gh run list --branch HIVE-1-x')).toBe('allow');
+    expect(run('gh run list --branch HIVE-1-x --limit 5')).toBe('allow');
+    expect(run('gh run list --branch HIVE-1-xy')).toBe('deny');
+    expect(run('gh run list --branch HIVE-2-y')).toBe('deny');
+    expect(run('gh run list --branch dev')).toBe('deny');
+    expect(run('gh run view 123 --log-failed')).toBe('allow');
+    expect(decide({ ...c, pushTarget: undefined }, 'Bash', { command: 'gh run list --branch HIVE-1-x' }).behavior).toBe('deny');
+    expect(decide({ ...c, pushTarget: 'dev' }, 'Bash', { command: 'gh run list --branch dev' }).behavior).toBe('deny');
+    expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'pnpm store path' }).behavior).toBe('deny');
+    // rm only of files this run created
+    expect(run('rm tmp-test.ts')).toBe('deny');
+    expect(decide(c, 'Write', { file_path: 'tmp-test.ts' })).toEqual(ok);
+    expect(decide(c, 'Write', { file_path: 'old.txt' })).toEqual(ok);
+    expect(decide(c, 'Write', { file_path: '../x.txt' }).behavior).toBe('deny');
+    expect(decide({ ...c, createdFiles: undefined }, 'Write', { file_path: 'n.txt' })).toEqual(ok);
+    expect(decide({ ...c, fileExists: undefined }, 'Write', { file_path: 'm.txt' })).toEqual(ok);
+    expect(decide(c, 'Edit', { file_path: 'edited.ts' })).toEqual(ok);
+    expect(run('rm tmp-test.ts')).toBe('allow');
+    expect(run('rm -f /work/hm/tmp-test.ts')).toBe('allow');
+    expect(run('rm old.txt')).toBe('deny');
+    expect(run('rm edited.ts')).toBe('deny');
+    expect(run('rm -rf tmp-test.ts')).toBe('deny');
+    expect(run('rm tmp-test.ts other.ts')).toBe('deny');
+    expect(run('rm *.ts')).toBe('deny');
+    expect(run('rm sub/')).toBe('deny');
+    expect(run('rm ../outside.txt')).toBe('deny');
+    expect(run('rm /etc/passwd')).toBe('deny');
+    expect(decide(c, 'Write', { file_path: 'node_modules/a.js' }).behavior).toBe('deny');
+    expect(run('rm node_modules/a.js')).toBe('deny');
+    expect(decide({ ...c, createdFiles: undefined }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
+    expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
+  });
+
   it('reviewer may run commands but not edit files', () => {
     const rev: PermissionContext = { ...dev, role: 'reviewer', tools: ['Read', 'Edit', 'Bash'] };
     expect(decide(rev, 'Bash', { command: 'pnpm test' })).toEqual(ok);

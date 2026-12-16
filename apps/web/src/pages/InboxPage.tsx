@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
 import type { Answers, InboxItem, InboxItemKind, StoredQuestion } from '@ab/shared';
-import { inboxKey, useFinishTesting, useInbox } from '../api/inbox';
+import { inboxKey, useInbox } from '../api/inbox';
+import { Acceptance } from '../components/Acceptance';
 import { useResumeTicket, useTicket } from '../api/board';
 import { useAnswer } from '../api/runs';
 import { useProjectCi } from '../api/ci';
@@ -46,7 +47,6 @@ function InlineAnswer({ ticketKey, commentId }: { ticketKey: string; commentId: 
 }
 
 function Card({ item, action, wait }: { item: InboxItem; action: string; wait: boolean }) {
-  const finish = useFinishTesting();
   const resume = useResumeTicket(item.ticketKey);
   const [open, setOpen] = useState(false);
   const commentId = item.kind === 'question' || item.kind === 'permission' ? item.commentId : null;
@@ -79,15 +79,13 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
           CI rot: Der Build des Branches ist fehlgeschlagen
         </span>
       )}
-      {doneColumnId && (
-        <button
-          type="button"
-          disabled={finish.isPending}
-          onClick={() => finish.mutate({ ticketKey: item.ticketKey, doneColumnId })}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 font-semibold text-on-accent transition duration-fast motion-reduce:transition-none disabled:opacity-50"
-        >
-          Fertig
-        </button>
+      {item.kind === 'testing' && (
+        <Acceptance
+          ticketKey={item.ticketKey}
+          doneColumnId={doneColumnId}
+          href={`/p/${item.projectKey}/t/${item.ticketKey}`}
+          compact
+        />
       )}
       {commentId && (
         <>

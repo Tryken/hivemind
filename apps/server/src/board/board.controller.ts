@@ -12,6 +12,8 @@ import {
   UpdateAgentSettingsSchema,
   MoveTicketInputSchema,
   SetDependencyInputSchema,
+  SetAcceptanceInputSchema,
+  ReportBugInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
@@ -179,6 +181,19 @@ export class BoardController {
   @HttpCode(200)
   resumeTicket(@Param('key') key: string) {
     return this.board.resumeLoop(key);
+  }
+
+  /** HIVE-125: tick or skip one acceptance criterion */
+  @Put('tickets/:key/acceptance')
+  setAcceptance(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.setAcceptance(key, parseBody(SetAcceptanceInputSchema, body));
+  }
+
+  /** HIVE-125: "Fehler melden" during acceptance */
+  @Post('tickets/:key/report-bug')
+  @HttpCode(200)
+  reportBug(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.board.reportBug(key, req.session!.userId, parseBody(ReportBugInputSchema, body));
   }
 
   /** HIVE-39: dissolves a split; sub-tickets stay and lose their link. */

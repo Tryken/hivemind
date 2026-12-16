@@ -1,5 +1,5 @@
 {
-  "id": "4774bd2a-5b12-476e-ac43-826de9c256b8",
+  "id": "3ac0d5ce-8f21-4851-adb5-ca66c42d4de2",
   "prevId": "1294351b-ec59-4d6d-9cb0-0bc4e81c53b5",
   "version": "7",
   "dialect": "postgresql",
@@ -1803,39 +1803,20 @@
           "notNull": true,
           "default": false
         },
-        "last_head_sha": {
-          "name": "last_head_sha",
+        "ci_branch": {
+          "name": "ci_branch",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "last_error": {
-          "name": "last_error",
+        "ci_sha": {
+          "name": "ci_sha",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "error_count": {
-          "name": "error_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "loop_reason": {
-          "name": "loop_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_sha": {
-          "name": "loop_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_since": {
-          "name": "loop_since",
+        "ci_wait_started_at": {
+          "name": "ci_wait_started_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
