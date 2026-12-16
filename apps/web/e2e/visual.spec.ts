@@ -503,10 +503,16 @@ test.describe('Archiv (HIVE-152)', () => {
     test.describe(s.name, () => {
       test.use({ viewport: s.viewport });
 
+      // on the phone the board shows one column at a time (HIVE-100): HIVE-2 lives in „In Arbeit“
+      const openCard = async (page: import('@playwright/test').Page) => {
+        if (s.name === 'handy') await page.getByRole('tab', { name: /In Arbeit/ }).click();
+        await page.getByText('Board gestalten').click({ button: 'right' });
+      };
+
       test('Karten-Menü', async ({ page }) => {
         await mockApi(page, { signedIn: true });
         await page.goto('/p/HIVE');
-        await page.getByText('Board gestalten').click({ button: 'right' });
+        await openCard(page);
         await expect(page.getByRole('menuitem', { name: 'Archivieren' })).toBeVisible();
         await shot(page, `archiv-menue-${s.name}`);
       });
@@ -514,7 +520,7 @@ test.describe('Archiv (HIVE-152)', () => {
       test('Toast nach Archivieren', async ({ page }) => {
         await mockApi(page, { signedIn: true });
         await page.goto('/p/HIVE');
-        await page.getByText('Board gestalten').click({ button: 'right' });
+        await openCard(page);
         await page.getByRole('menuitem', { name: 'Archivieren' }).click();
         await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
         await shot(page, `archiv-toast-${s.name}`);
