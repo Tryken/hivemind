@@ -81,6 +81,30 @@ Vor jedem Lauf bereitet die App den Index automatisch vor: Fehlt `.codegraph` im
 
 Die App verbindet sich von sich aus mit dem Server. Zu Hause muss kein Port offen sein. Ein gesperrter Rechner wird sofort getrennt. Mit „Neues Token erzeugen“ in der App bekommst du ein frisches Token, das alte gilt dann nicht mehr.
 
+## Protokoll der App
+
+Die App schreibt ein eigenes Protokoll, damit du nach einem Absturz siehst, was zuletzt passiert ist. Datei: `%APPDATA%\Hivemind\logs\hivemind.log` (Benutzerordner der App). Pro Ereignis eine Zeile mit Zeitstempel:
+
+- App-Start und -Ende (Version; fehlt „App beendet (sauber)“, ist die App abgestürzt), Verbinden und Trennen vom Server.
+- Agenten-Läufe: Start, Ende, Stopp, Abbruch, Fehler mit Ticket, Rolle, Dauer und Ergebnis.
+- Einrichtung des Arbeitsordners (Cache-Treffer, Install, Zeitlimit, gelöschte Sperren).
+- Updates: geprüft, heruntergeladen, installiert, abgelehnt.
+- Alle Fehler und unbehandelten Ausnahmen mit Stacktrace, auch aus dem Hauptprozess und bei Renderer-Abstürzen.
+
+Nie im Protokoll: Ausgaben der Agenten. Tokens und Passwörter werden maskiert (`***`).
+
+Die Größe ist begrenzt: höchstens 5 Dateien à 2 MB (10 MB gesamt), die älteste wird gelöscht.
+
+In den Einstellungen der App öffnen „Protokoll öffnen“ und „Ordner öffnen“ die Datei bzw. den Ordner.
+
+### Protokoll ohne Zugriff auf den PC
+
+- **Option aus (Standard):** Solange die App läuft, fragt der Server sie über den Tunnel. Das MCP-Werkzeug `machine_info` liefert im Feld `log` die letzten Zeilen (`tail`) und die letzten Warnungen und Fehler (`errors`).
+- **Option „Protokoll an den Server senden“ an** (Einstellungen der App, Speichern und verbinden): Die App schickt neue Protokolleinträge beim Verbinden und danach alle 30 Sekunden an den Server (bereits maskiert, ohne Agenten-Ausgaben). Der Server speichert höchstens 10 MB pro Rechner, die ältesten Einträge fallen zuerst weg. Du liest sie auch bei ausgeschaltetem PC oder abgestürzter App:
+  - MCP-Werkzeug `machine_info`: Ist der Rechner nicht erreichbar, antwortet es mit `online: false` und den letzten Einträgen in `storedLog`.
+  - Server-Schnittstelle `GET /api/machines/<id>/log`: die letzten 200 Einträge samt Zeitpunkt der letzten Übertragung.
+  - Ohne die Option bleibt `storedLog` leer.
+
 ## Voraussetzungen prüfen
 
 Im Einstellungsfenster der App zeigt der Bereich „Voraussetzungen“, ob der Rechner bereit für Developer- und Consultant-Läufe ist: Git, Node, pnpm, CodeGraph, Claude-Login und der Repo-Pfad je Projekt. Gefundene Komponenten zeigen ihre Version. Fehlt etwas, steht dort ein kurzer Hinweis und der Installationsbefehl, den du mit „Kopieren“ in die Zwischenablage legst und im Terminal ausführst. Die App installiert selbst nichts.
