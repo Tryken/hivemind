@@ -21,6 +21,10 @@ export interface PermissionContext {
   baseBranch?: string;
   /** HIVE-113: the human allowed this run to look at images (tag `bild-ansehen` or comment) */
   viewImages?: boolean;
+  /** HIVE-161: absolute paths of files this run created via Write (per run; enables `rm` of exactly these) */
+  createdFiles?: Set<string>;
+  /** HIVE-161: true if the absolute path exists before a Write (then it is not "created by the run") */
+  fileExists?: (absPath: string) => boolean;
   /** path module to use; tests pass posix or win32 */
   path?: { isAbsolute: typeof isAbsolute; relative: typeof relative; resolve: typeof resolve; sep: string };
 }
@@ -84,7 +88,7 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
     if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
-  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c)) return allow;
+  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c) || isDiagnosticCommand(ctx, c)) return allow;
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok
     ? allow
@@ -101,7 +105,28 @@ export function screenshotDispatchCommand(branch: string): string {
 }
 
 const RUN_LIST = new RegExp(`^gh run list --workflow[ =]${SCREENSHOT_WORKFLOW.replace('.', '\\.')}(?: --limit [0-9]{1,2})?$`);
-const RUN_ID = /^gh run (?:view|watch) [0-9]{1,20}(?: --exit-status)?$/;
+const RUN_ID = /^gh run (?:view|watch) [0-9]{1,20}(?: --exit-status| --log-failed)?$/;
+const RM_CMD = /^rm(?: -f)? ([^\s'"*?\[\]$`~]+)$/;
+
+/**
+ * HIVE-161: harmless diagnostics for developer/designer without a permission request:
+ * `pnpm store path`, `gh run list --branch <own branch>` (exact match, no prefix), and `rm` of a single file
+ * this run created itself (tracked in ctx.createdFiles by `decide` on Write), inside the worktree only.
+ * No recursive flags and no folders, so junctions and node_modules are never touched.
+ */
+export function isDiagnosticCommand(ctx: PermissionContext, c: string): boolean {
+  if (ctx.role !== 'developer' && ctx.role !== 'designer') return false;
+  if (c === 'pnpm store path') return true;
+  const own = ctx.pushTarget && ctx.pushTarget !== ctx.baseBranch ? ctx.pushTarget : undefined;
+  const list = /^gh run list --branch (\S+)(?: --limit [0-9]{1,2})?$/.exec(c);
+  if (list) return list[1] === own;
+  const rm = RM_CMD.exec(c);
+  if (!rm) return false;
+  const p = rm[1]!;
+  if (/[\\/]$/.test(p) || checkPath(ctx, p, true).behavior !== 'allow') return false;
+  const path = ctx.path ?? { isAbsolute, relative, resolve, sep };
+  return ctx.createdFiles?.has(path.resolve(ctx.root, p)) === true;
+}
 
 /**
  * HIVE-156: screenshot workflow for developer/designer: dispatch for the own ticket branch only, plus read-only
@@ -158,7 +183,15 @@ export function decide(ctx: PermissionContext, tool: string, input: Record<strin
   if (WRITE_TOOLS.has(tool)) {
     if (ctx.role !== 'developer' && ctx.role !== 'designer') return deny('Nur Entwickler und Designer dürfen Dateien ändern');
     const p = pathOf(input);
-    return p ? checkPath(ctx, p, true) : deny('Pfad fehlt');
+    if (!p) return deny('Pfad fehlt');
+    const d = checkPath(ctx, p, true);
+    // HIVE-161: remember files this run created (Write on a path that did not exist) so it may rm them later
+    if (d.behavior === 'allow' && tool === 'Write' && ctx.createdFiles) {
+      const path = ctx.path ?? { isAbsolute, relative, resolve, sep };
+      const full = path.resolve(ctx.root, p);
+      if (!ctx.fileExists?.(full)) ctx.createdFiles.add(full);
+    }
+    return d;
   }
   if (tool === 'Bash') {
     if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer')
