@@ -18,6 +18,8 @@ export interface WaitReasonInput {
   lastRun: { role: string; status: string; at: number } | null;
   /** When the ticket last changed (column move, edit). */
   idleSince: number;
+  /** HIVE-180: parked on purpose (project paused, open question/approval, "Wartet auf CI"): never "stuck". */
+  parked?: boolean;
 }
 
 const WORK_COLUMN = 'in arbeit';
@@ -41,6 +43,7 @@ export function computeWaitReason(i: WaitReasonInput): WaitReason | null {
       return { type: 'queued', text: run.rank ? `Warteschlange, Platz ${run.rank}` : 'Warteschlange', rank: run.rank };
     return { type: s.type, text: s.text, until: s.until, rank: run.rank };
   }
+  if (i.parked) return null;
   const col = i.columnName.toLowerCase();
   const inWork = col === WORK_COLUMN;
   const since = Math.max(i.idleSince, i.lastRun?.at ?? 0);

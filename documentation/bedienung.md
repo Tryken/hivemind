@@ -40,6 +40,8 @@ Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (ein
 - **Entwickler hat abgegeben:** Das Ticket wartet in „Bereit zum Testen“ auf die Rückgabe.
 - **Hängt seit n Min:** kein Lauf seit mehr als 15 Minuten, rot markiert, „Neu starten“.
 
+**Stillstands-Alarm:** Hängt ein Ticket in einer Agenten-Spalte 15 Minuten ohne Lauf und ohne Wartegrund, meldet es sich einmal im Posteingang (Ticket, Spalte, Zeitpunkt, letzter Lauf, letzter Kommentar). Als geparkt gelten und melden sich nicht: offene Sperre, offene Rückfrage oder Freigabe, Rechner offline, Limit oder Tagesbudget, Warteschlange, „Bereit zum Testen“, „Wartet auf CI“ und pausierte Projekte. Über den Connector listet `list_stalled_tickets(project)` die Tickets im Stillstand.
+
 Ohne Wartegrund entfällt die Zeile. Der Server aktualisiert die Gründe alle 30 Sekunden.
 
 Beim Laden siehst du Platzhalter, ohne offene Punkte einen Leerzustand und bei einem Fehler eine Meldung mit Wiederholen. Spezifikation: F-45.
