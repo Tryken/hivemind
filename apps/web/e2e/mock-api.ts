@@ -366,6 +366,14 @@ export async function mockApi(page: Page, opts: MockOptions) {
     }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
+    // Docs-Seite: ohne Objekt-Antworten stürzt sie ab (`.trim()` auf undefined)
+    if (path === '/projects/HIVE/docs') return json({ projectDoc: '# HIVE\n\nKurzbeschreibung.' });
+    if (path === '/projects/HIVE/docs/decisions') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/tickets') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/toc') return json({ topics: [] });
+    // Posteingang (Handy) lädt die Abnahme zu HIVE-3; ohne Antwort stürzt die Seite ab und `main` fehlt
+    if (path === '/tickets/HIVE-3' && route.request().method() === 'GET')
+      return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

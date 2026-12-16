@@ -130,7 +130,7 @@ for (const size of [
         await page.goto(path);
         await page.waitForLoadState('networkidle');
         const header = page.locator('header').first();
-        const bar = page.locator('nav:visible').last();
+        const bar = page.getByRole('navigation', { name: 'Hauptnavigation' });
         const before = { h: await header.boundingBox(), b: await bar.boundingBox() };
         await page.evaluate(() => {
           const m = document.querySelector('main')!;
