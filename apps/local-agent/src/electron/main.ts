@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
 import { AppLog } from '../app-log';
+import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
 import { autoUpdater } from 'electron-updater';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncDesign } from '../design-sync';
@@ -59,7 +60,10 @@ process.on('uncaughtException', (e) => applog.error('Unbehandelte Ausnahme', e))
 process.on('unhandledRejection', (e) => applog.error('Unbehandelte Ablehnung', e));
 app.on('render-process-gone', (_e, _wc, d) => applog.error(`Renderer-Absturz: ${d.reason} (Code ${d.exitCode})`));
 app.on('child-process-gone', (_e, d) => applog.error(`Prozess ${d.type} beendet: ${d.reason} (Code ${d.exitCode})`));
+/** a second start that quits at once must not touch the log or run flag of the running app */
+let secondInstance = false;
 app.on('will-quit', () => {
+  if (secondInstance) return;
   applog.info('App beendet (sauber)');
   try {
     unlinkSync(runFlag);
@@ -68,7 +72,9 @@ app.on('will-quit', () => {
   }
 });
 
-if (!app.requestSingleInstanceLock()) app.quit();
+/** after an update the new app waits for the old one to exit instead of quitting at once */
+const updateMarker = join(app.getPath('userData'), 'update.marker');
+const instanceLock = acquireInstanceLock({ request: (data) => app.requestSingleInstanceLock(data), marker: updateMarker });
 
 function loadSettings(): Settings {
   const raw = existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;
@@ -517,7 +523,16 @@ function openSettings() {
 /** silent NSIS install (no installer window), app restarts afterwards */
 function installSilently() {
   applog.info('Update: wird installiert, App startet neu');
-  autoUpdater.quitAndInstall(true, true);
+  writeUpdateMarker(updateMarker);
+  // stop agents and the tunnel first, so the old app is gone quickly when the installer starts the new one
+  tunnel?.stop();
+  void reaper
+    .reapAll()
+    .catch(() => undefined)
+    .finally(() => {
+      reaped = true;
+      autoUpdater.quitAndInstall(true, true);
+    });
 }
 
 async function promptUpdate(info: UpdateInfo) {
@@ -663,7 +678,11 @@ ipcMain.handle('settings:save', (_e, input: unknown) => {
   return result;
 });
 
-app.on('second-instance', openSettings);
+app.on('second-instance', (_e, _argv, _cwd, data) => {
+  // a new app waiting for this one to exit after an update is no user start
+  if ((data as { retry?: number } | undefined)?.retry) return;
+  openSettings();
+});
 let reaped = false;
 app.on('before-quit', (e) => {
   tunnel?.stop();
@@ -701,7 +720,12 @@ async function warnOldInstall() {
   });
 }
 
-void app.whenReady().then(() => {
+void Promise.all([app.whenReady(), instanceLock]).then(([, locked]) => {
+  if (!locked) {
+    secondInstance = true;
+    app.quit();
+    return;
+  }
   settings = loadSettings();
   token = loadToken();
   tray = new Tray(nativeImage.createFromPath(join(__dirname, '../assets/tray.png')));
