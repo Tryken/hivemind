@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import { getLastBoard } from '../lib/lastBoard';
 import {
   Archive,
   ListTodo,
@@ -384,6 +385,7 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const base = projectKey ? `/p/${projectKey}` : '';
+  const lastBoard = getLastBoard();
   const isBoard = !!projectKey && (pathname === base || pathname.startsWith(`${base}/t/`));
   const at = (path: string) => pathname === path;
   const close = () => {
@@ -462,7 +464,13 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
         className="relative z-40 flex h-16 shrink-0 items-stretch border-t border-line bg-surface"
       >
         {tab('Posteingang', <Inbox size={20} aria-hidden />, '/posteingang', at('/posteingang'))}
-        {tab('Board', <LayoutDashboard size={20} aria-hidden />, projectKey ? base : '/projekte', isBoard, !projectKey)}
+        {tab(
+          'Board',
+          <LayoutDashboard size={20} aria-hidden />,
+          projectKey ? base : lastBoard ? `/p/${lastBoard}` : '/projekte',
+          isBoard,
+          !projectKey && !lastBoard,
+        )}
         {tab(
           'Chat',
           <MessageSquare size={20} aria-hidden />,
