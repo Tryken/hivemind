@@ -36,6 +36,21 @@ server {
 
 `NEO4J_URL` muss eine HTTP-Adresse sein, z. B. `http://neo4j:7474` (nicht `bolt://neo4j:7687`). Hivemind spricht Neo4j über HTTP an. Bei `bolt://` meldet der Start das im Log, der Graph gilt als nicht bereit und die Docs-Seite zeigt den Fehlerzustand. Der Server startet trotzdem. Dazu `NEO4J_PASSWORD` setzen.
 
+## GitHub-Webhook für `wait_for_ci`
+
+Mit dem Werkzeug `wait_for_ci` beenden Entwickler und Reviewer ihren Lauf, solange die CI-Checks ihres Branches laufen. Das Ticket bekommt den Tag „Wartet auf CI“. Sobald alle Checks fertig sind, schreibt Hivemind ein Ergebnis als Kommentar (grün/rot, Namen fehlgeschlagener Jobs) und startet den Agenten derselben Rolle genau einmal neu. Pause und Limits der Queue gelten dabei weiter.
+
+Einrichtung im GitHub-Repository unter Settings → Webhooks → Add webhook:
+
+- Payload URL: `https://<dein-server>/api/github/webhook`
+- Content type: `application/json`
+- Secret: ein langer Zufallswert; derselbe Wert kommt als `GITHUB_WEBHOOK_SECRET` in die Umgebung des Servers
+- Events: „Check suites“ und „Workflow runs“
+
+Hivemind prüft die Signatur (`X-Hub-Signature-256`) über den Rohkörper. Ohne gesetztes `GITHUB_WEBHOOK_SECRET` oder bei falscher Signatur antwortet der Server mit 401 und ignoriert das Event.
+
+Der Webhook ist optional: Zusätzlich fragt der Server alle 60 Sekunden die Checks aller wartenden Tickets ab. Ohne Webhook dauert es dadurch bis zu eine Minute länger. Nach 45 Minuten ohne fertige Checks (auch wenn für den Commit gar keine Checks existieren) endet das Warten: Der Tag verschwindet, es gibt einen Kommentar und einen Eintrag im Posteingang, aber keinen Neustart.
+
 ## Erster Start
 
 Hivemind immer über die https-Adresse aufrufen. `COOKIE_SECURE=auto` (Standard) setzt das Sitzungs-Cookie über https als sicher und lässt reine http-Tests im Heimnetz trotzdem zu. Ruft man mit `COOKIE_SECURE=true` die http-Adresse auf, verwirft der Browser das Cookie und die Anmeldung scheint nichts zu tun; die Oberfläche sagt das jetzt ausdrücklich.

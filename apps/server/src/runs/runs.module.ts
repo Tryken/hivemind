@@ -13,14 +13,17 @@ import { SERVER_SDK, ServerRunnerService, type SdkLoader } from './server-runner
 import { RunnerModule } from '../runner/runner.module';
 import { RunControlService } from './run-control.service';
 import { UsageService } from './usage.service';
+import { CiWaitService } from './ci-wait.service';
+import { CiWebhookController } from './ci-webhook.controller';
 
 const loadAgentSdk: SdkLoader = async () =>
   (await import('@anthropic-ai/claude-agent-sdk')) as unknown as Awaited<ReturnType<SdkLoader>>;
 
 @Module({
   imports: [BoardModule, MachinesModule, DocsModule, RunnerModule, GithubModule],
-  controllers: [RunsController, ChatController],
+  controllers: [RunsController, ChatController, CiWebhookController],
   providers: [
+    CiWaitService,
     RunsService,
     ChatService,
     QueueService,
