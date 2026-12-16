@@ -40,7 +40,7 @@ function fakeSdk(script: Script) {
   const seen: { options?: Record<string, unknown> } = {};
   let tools: Record<string, Tool> = {};
   const sdk: SdkLike = {
-    tool: (name, _d, _s, handler) => ({ name, handler }),
+    tool: (name, _d, schema, handler) => ({ name, schema, handler }),
     createSdkMcpServer: (o) => {
       tools = Object.fromEntries((o.tools as Tool[]).map((t) => [t.name, t]));
       return { name: o.name };
@@ -563,9 +563,13 @@ describe('RunManager', () => {
       t += 60_000;
       expect(await mgr.pollUsage()).toBeNull(); // throttled
       expect(usage).toHaveBeenCalledTimes(1);
+      // after a (re)connect the server has no windows: force skips the gate
+      expect(await mgr.pollUsage(true)).not.toBeNull();
+      expect(usage).toHaveBeenCalledTimes(2);
+      usage.mockClear();
       t += 5 * 60_000;
       expect(await mgr.pollUsage()).not.toBeNull();
-      expect(usage).toHaveBeenCalledTimes(2);
+      expect(usage).toHaveBeenCalledTimes(1);
 
       const bad = idle(undefined);
       const req2 = vi.fn();
@@ -928,6 +932,7 @@ describe('RunManager orchestrator', () => {
         expect.arrayContaining(['mcp__board__search_docs', 'mcp__board__expand_doc']),
       );
       expect(Object.keys(tools)).toEqual(expect.arrayContaining(['search_docs', 'expand_doc']));
+      expect(Object.keys((tools.expand_doc as unknown as { schema: object }).schema)).toContain('offset');
       const can = options.canUseTool as (n: string, i: object) => Promise<{ behavior: string }>;
       expect((await can('Read', { file_path: 'a.ts' })).behavior).toBe('deny');
       for (const t of Object.values(tools)) await t.handler({ ticket: 'HM-1' });

@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { clearLastBoard, getLastBoard, setLastBoard } from '../lib/lastBoard';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
@@ -72,7 +73,7 @@ import { toast } from '../ui/toast';
 import { TicketPanel } from './TicketPanel';
 import { WaitReasonLine } from '../components/WaitReason';
 import { useProjectWaitReasons } from '../api/waitReasons';
-import { CardCi } from '../components/Ci';
+import { CardCi, CardCiWait } from '../components/Ci';
 import { useArchiveFlow } from '../components/ArchiveFlow';
 import { Archive } from 'lucide-react';
 
@@ -182,6 +183,7 @@ export function TicketCard({
       {archiveFlow.dialog}
       <div className="body-strong">{ticket.title}</div>
       {waitReason && waitReason.type !== 'dependency' && <WaitReasonLine reason={waitReason} />}
+      {projectKey && <CardCiWait projectKey={projectKey} ticketKey={ticket.key} />}
       {open.length > 0 && (
         <div
           className="flex items-center gap-1 text-[12px] text-wait"
@@ -618,7 +620,19 @@ export function BoardPage() {
   const noSensors = useSensors();
   const sensors = mobile ? noSensors : desktopSensors;
 
+  const loadedKey = board.data?.project.key;
+  const failed = board.isError;
+  useEffect(() => {
+    if (loadedKey) setLastBoard(loadedKey);
+  }, [loadedKey]);
+  // HIVE-175: a stored board that no longer loads falls back to the project list
+  const staleLast = failed && !board.data && getLastBoard() === projectKey;
+  useEffect(() => {
+    if (staleLast) clearLastBoard(projectKey);
+  }, [staleLast, projectKey]);
+
   if (board.isPending) return <BoardSkeleton />;
+  if (staleLast) return <Navigate to="/projekte" replace />;
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
   const full = filterBoard(board.data, filtered.data, tagFilter);
@@ -649,7 +663,11 @@ export function BoardPage() {
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-3 px-4 pt-4">
-          <h1 className="title m-0">{data.project.name}</h1>
+          <h1 className="title m-0">
+            <Link to="/projekte" title="Projektauswahl öffnen" className="text-ink no-underline hover:underline">
+              {data.project.name}
+            </Link>
+          </h1>
           <span className="mono text-ink-muted">{data.project.key}</span>
           {queue.data?.pausedUntil && (
             <span role="status" className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">

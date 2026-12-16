@@ -53,6 +53,22 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Projekte' }).getAttribute('href')).toBe('/projekte');
   });
 
+  it('leads the phone Board tab to the last board (HIVE-175)', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    localStorage.setItem('ab.lastBoard', 'CBS');
+    renderAt(<Sidebar onLogout={() => undefined} />, '/posteingang');
+    expect(screen.getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/p/CBS');
+  });
+
+  it('leads the desktop Board entry to the last board without a project (HIVE-175)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    localStorage.setItem('ab.lastBoard', 'CBS');
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(screen.getByRole('link', { name: /Board/ }).getAttribute('href')).toBe('/p/CBS');
+  });
+
   it('keeps Board and Chat on the project inside a project (HIVE-134)', async () => {
     stubWidth(400);
     api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
@@ -160,6 +176,24 @@ describe('Sidebar', () => {
     expect(await screen.findByText('5h-Fenster –')).toBeTruthy();
     expect(screen.getByText('Woche 7 %')).toBeTruthy();
     expect(screen.getByRole('progressbar', { name: '5h-Fenster' }).getAttribute('aria-valuenow')).toBeNull();
+  });
+
+  it('shows when the windows were last updated and marks old values', async () => {
+    const at = (ms: number) => ({
+      pausedUntil: null,
+      running: 0,
+      queued: 0,
+      windows: { seven_day: { utilization: 51, resetsAt: null } },
+      windowsUpdatedAt: new Date(Date.now() - ms).toISOString(),
+    });
+    api(() => at(60_000));
+    const { unmount } = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    const fresh = await screen.findByTestId('windows-updated-at');
+    expect(fresh.textContent).toMatch(/^Stand \d\d:\d\d$/);
+    unmount();
+    api(() => at(2 * 60 * 60_000));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect((await screen.findByTestId('windows-updated-at')).textContent).toMatch(/, veraltet$/);
   });
 
   it('keeps the limit text when a window is reached and explains the weekly budget', async () => {

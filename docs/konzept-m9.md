@@ -36,6 +36,8 @@ alle Projekte, auf die der angemeldete Nutzer Zugriff hat.
 - `comment_ticket(ticket, text)`
 - `list_open_questions(project?)`: alle offenen Rückfragen (später auch Freigaben) über alle Projekte,
   mit Frage, Typ und Antwortmöglichkeiten.
+- `list_stalled_tickets(project)`: Tickets in einer Agenten-Spalte ohne Lauf und ohne Wartegrund seit
+  mindestens 15 Min (HIVE-180), mit Key, Spalte, Dauer, letztem Lauf und letztem Kommentar.
 - `answer_question(ticket, answers)`: beantwortet die offene Rückfrage, der Agent macht danach weiter.
 - `start_agent(ticket, role)`, `stop_agent(ticket)`, `queue_state()`
 - `ask_orchestrator(project, message)`: schreibt in den Orchestrator-Chat; die Antwort kommt später

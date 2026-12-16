@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TicketCi } from '@ab/shared';
-import { BuildsSection, CiIcon } from './Ci';
+import { BuildsSection, CardCiWait, CiIcon } from './Ci';
 
 const respond = (body: unknown, status = 200) =>
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })));
@@ -55,5 +55,45 @@ describe('CI display', () => {
     respond({ message: 'kaputt' }, 500);
     render(ui());
     expect(await screen.findByText(/Builds nicht verfügbar/)).toBeTruthy();
+  });
+});
+
+describe('card state Wartet auf CI (HIVE-169)', () => {
+  const project = { linked: true, tickets: { 'HIVE-1': { state: 'running', checkedAt: null } } };
+  const run = { name: 'CI', status: 'in_progress', conclusion: null, at: '2026-01-01T10:02:00Z', url: null, durationSec: null, failedStep: null };
+  const route = (ticket: () => Response) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        String(url).includes('/projects/') ? new Response(JSON.stringify(project), { headers: { 'content-type': 'application/json' } }) : ticket(),
+      ),
+    );
+  const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
+  const card = () =>
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CardCiWait projectKey="HIVE" ticketKey="HIVE-1" />
+      </QueryClientProvider>,
+    );
+
+  it('shows branch and start time', async () => {
+    route(() => json({ ...base, state: 'running', runs: [run] }));
+    card();
+    expect(await screen.findByText('Wartet auf CI')).toBeTruthy();
+    expect(screen.getByText('HIVE-1-x')).toBeTruthy();
+    expect(screen.getByText(/Gestartet um/)).toBeTruthy();
+  });
+
+  it('shows the empty state without active run', async () => {
+    route(() => json({ ...base, state: 'running', runs: [] }));
+    card();
+    expect(await screen.findByText('Kein Lauf')).toBeTruthy();
+  });
+
+  it('shows the error state', async () => {
+    route(() => json({ message: 'x' }, 500));
+    card();
+    expect(await screen.findByText('CI-Status nicht abrufbar')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Erneut laden' })).toBeTruthy();
   });
 });

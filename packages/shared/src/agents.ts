@@ -335,8 +335,10 @@ export const AgentRunSchema = z.object({
   createdAt: z.string(),
   /** HIVE-24: live numbers of the running attempt */
   live: RunLiveSchema.nullable().optional(),
+  /** HIVE-178: the log of this run is still stored (only set in `GET /tickets/:key/runs`) */
+  activityAvailable: z.boolean().optional(),
 });
-export type AgentRun = z.infer<typeof AgentRunSchema>;
+export type AgentRun= z.infer<typeof AgentRunSchema>;
 
 /** HIVE-24: one line of the "Agenten" overview (all projects). */
 export const ActiveRunSchema = AgentRunSchema.extend({
@@ -426,6 +428,8 @@ export const QueueStateSchema = z.object({
   queued: z.number().int(),
   /** HIVE-65: last known rate windows of the Claude account */
   windows: RateWindowsSchema.optional(),
+  /** when a machine last reported known values (ISO); the server keeps the last values across restarts */
+  windowsUpdatedAt: z.string().nullable().optional(),
   /** HIVE-87: why no usage is available (e.g. token without profile scope); null/absent = fine */
   usageNote: z.string().nullable().optional(),
   /** HIVE-65: agents pause from this weekly percentage on (weekly cap); null = off */
@@ -892,6 +896,8 @@ export const BoardToolSchemas = {
   'board.stop_agent': z.object({ runId: z.string(), ticket: z.string() }),
   /** HIVE-138: CI runs of a branch / start a workflow; the server checks role, ticket and branch, the token stays there */
   'ci.status': z.object({ runId: z.string(), branch: z.string().trim().min(1).max(200) }),
+  /** HIVE-167: the run ends, the server watches the checks of the branch head and restarts the same role once they are done */
+  'ci.wait': z.object({ runId: z.string(), branch: z.string().trim().min(1).max(200) }),
   'ci.run_workflow': z.object({
     runId: z.string(),
     name: z.string().trim().min(1).max(100),

@@ -324,7 +324,7 @@ describe('MCP connector (OAuth + tools)', () => {
 
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
-    expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toEqual({ queued: false });
+    expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toMatchObject({ queued: false });
     expect(await call('queue_state')).toMatchObject({ pausedUntil: null });
 
     // an agent question, answered through the connector
@@ -393,6 +393,29 @@ describe('MCP connector (OAuth + tools)', () => {
     await client.close();
   });
 
+  it('lists stalled tickets (HIVE-180)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const created = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Haengt' });
+    await app.get(BoardService).createTicket('GEH', { title: 'Geheim' });
+    expect(await call('list_stalled_tickets', { project: 'COZY' })).toEqual([]);
+    const db = app.get<Db>(DB);
+    await db.update(agentRuns).set({ status: 'done', finishedAt: new Date() });
+    await db.update(tickets).set({ updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await call('comment_ticket', { ticket: created.key, text: 'letzter Stand' });
+    await db.update(tickets).set({ updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await db.update(agentRuns).set({ finishedAt: new Date(Date.now() - 20 * 60_000) });
+    const list = await call<{ ticket: string; column: string; minutes: number; lastRun: unknown; lastComment: { text: string } }[]>(
+      'list_stalled_tickets',
+      { project: 'COZY' },
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ ticket: created.key, minutes: expect.any(Number), lastComment: { text: 'letzter Stand' } });
+    expect(list[0]!.minutes).toBeGreaterThanOrEqual(15);
+    await expect(call('list_stalled_tickets', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    await client.close();
+  });
+
   it('tells what the agents are doing right now', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
@@ -427,6 +450,10 @@ describe('MCP connector (OAuth + tools)', () => {
     const detailed = await call<{ entries: { detail?: string }[] }>('get_run_activity', { ticket: created.key, detail: true, last: 2 });
     expect(detailed.entries).toHaveLength(2);
     expect(detailed.entries[0]!.detail).toBe('export const a = 1');
+    // HIVE-178: an older run by runId, unknown id is an error
+    const byId = await call<{ entries: unknown[] }>('get_run_activity', { ticket: created.key, runId: run!.id });
+    expect(byId.entries).toHaveLength(3);
+    await expect(call('get_run_activity', { ticket: created.key, runId: 'gibtsnicht' })).rejects.toThrow(/Lauf nicht gefunden/);
     await db.update(agentRuns).set({ live: null });
     expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
     // a ticket without runs
@@ -556,7 +583,10 @@ describe('MCP connector (OAuth + tools)', () => {
     docs.toc = async (_p: string, depth?: number) => ({ depth: depth ?? 2, topics: [] });
     expect(await call('doc_toc', { project: 'COZY', depth: 3 })).toMatchObject({ depth: 3 });
     docs.search =async () => [{ id: 'd1', title: 'Entscheidung', score: 0.9 }];
-    docs.expand = async (_p: string, id: string) => (id === 'd1' ? { node: { id: 'd1' }, related: [] } : null);
+    docs.expand = async (_p: string, id: string, o?: { offset?: number }) =>
+      id === 'd1' ? { node: { id: 'd1' }, related: [], offset: o?.offset } : null;
+    expect((await client.listTools()).tools.find((x) => x.name === 'expand_doc')!.inputSchema.properties).toHaveProperty('offset');
+    expect(await call('expand_doc', { project: 'COZY', id: 'd1', offset: 1500 })).toMatchObject({ offset: 1500 });
     expect(await call('search_docs', { project: 'COZY', query: 'Login' })).toEqual([expect.objectContaining({ id: 'd1' })]);
     expect(await call('expand_doc', { project: 'COZY', id: 'd1' })).toMatchObject({ node: { id: 'd1' } });
     await expect(call('expand_doc', { project: 'COZY', id: 'nope' })).rejects.toThrow(/nicht gefunden/);

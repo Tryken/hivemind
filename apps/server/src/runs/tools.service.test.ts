@@ -24,6 +24,7 @@ function setup(role: string, projectId = 'p1') {
     ticketKeyOf: vi.fn().mockResolvedValue('HM-1'),
     reportProgress,
   };
+  const ciWait = { start: vi.fn().mockResolvedValue({ ok: true }) };
   const svc = new AgentToolsService(
     {} as never,
     runs as never,
@@ -35,8 +36,9 @@ function setup(role: string, projectId = 'p1') {
     {} as never,
     docs as never,
     ci as never,
+    ciWait as never,
   );
-  return { svc, board, docs, reportProgress, ci, runs };
+  return { svc, board, docs, reportProgress, ci, runs, ciWait };
 }
 
 describe('ci tools (HIVE-138)', () => {
@@ -48,6 +50,12 @@ describe('ci tools (HIVE-138)', () => {
     expect(ci.status).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'HIVE-1-x');
     await svc.handle('m', 'ci.run_workflow', { runId: 'r1', name: 'CI', branch: 'HIVE-1-x', explicit: true });
     expect(ci.run).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'CI', 'HIVE-1-x', true);
+  });
+
+  it('routes ci.wait with the actor of the run (HIVE-167)', async () => {
+    const { svc, ciWait } = setup('developer');
+    await svc.handle('m', 'ci.wait', { runId: 'r1', branch: 'HIVE-1-x' });
+    expect(ciWait.start).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'HIVE-1-x');
   });
 
   it('refuses `inputs` in the agent tunnel', async () => {
@@ -124,6 +132,7 @@ describe('usage.report (HIVE-87)', () => {
       {} as never,
       {} as never,
       { reportWindows } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -288,7 +297,9 @@ describe('orchestrator doc tools', () => {
     await svc.handle('m', 'docs.search', { runId: 'r1', query: 'F-12', limit: 3 });
     expect(docs.search).toHaveBeenCalledWith('p2', 'F-12', 3);
     await svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x' });
-    expect(docs.expand).toHaveBeenCalledWith('p2', 'x');
+    expect(docs.expand).toHaveBeenCalledWith('p2', 'x', { offset: undefined });
+    await svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x', offset: 1500 });
+    expect(docs.expand).toHaveBeenLastCalledWith('p2', 'x', { offset: 1500 });
     expect(board.board).not.toHaveBeenCalled();
     expect(board.projectById).not.toHaveBeenCalled();
   });
@@ -310,6 +321,12 @@ describe('orchestrator doc tools', () => {
     const { svc, docs } = setup('orchestrator');
     docs.expand.mockResolvedValue(null);
     await expect(svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x' })).rejects.toThrow(NotFoundException);
+  });
+
+  it('passes an invalid offset error through unchanged', async () => {
+    const { svc, docs } = setup('orchestrator');
+    docs.expand.mockRejectedValue(new BadRequestException('offset muss eine ganze Zahl ≥ 0 sein'));
+    await expect(svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x', offset: -1 })).rejects.toThrow(/offset/);
   });
 
   it('turns graph failures into a German message', async () => {

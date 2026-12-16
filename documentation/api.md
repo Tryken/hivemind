@@ -33,6 +33,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /tickets/:key/archive`                                               | Von Hand archivieren; `{ stopRuns: true }` stoppt aktive Läufe, sonst 409 |
 | `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |
 | `POST /tickets/:key/comments`                                              | Kommentar                                                  |
+| `DELETE /tickets/:key/comments/:id`                                        | Kommentar weich löschen (Autor/Admin; 403 Agent/fremd, 409 offene Rückfrage) |
+| `POST /tickets/:key/comments/:id/restore`                                  | Wiederherstellen, nur innerhalb von 8 s (sonst 409)        |
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
 | `GET /notifications`, `POST /notifications/read`                           | Benachrichtigungen, `{ ids: [...] }` oder `{ ids: "all" }` |
@@ -88,7 +90,7 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 | `GET /projects/:key/docs/decisions` | `{ state: 'ok' \| 'empty' \| 'unavailable', items }`, Einträge mit `ticketKey` und `symbols`. `unavailable`, wenn Neo4j nicht erreichbar ist (Status 200, Ursache im Server-Log) |
 | `GET /projects/:key/docs/search?q=` | `{ hits, stub }`. **Platzhalter:** `hits` ist leer und `stub` true, bis F-21 angebunden ist |
 | `GET /projects/:key/docs/toc?depth=` | Themenbaum, `depth` 1 bis 8 (Standard 2; die Seite nutzt 8: Thema, Unterthema, sechs Überschriftenebenen). Die Agenten-Werkzeuge `doc_toc` und `docs.toc` bleiben bei höchstens 4 |
-| `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt. Der Text kommt ungekürzt, jeder verknüpfte Eintrag einmal (bis 200). `expand_doc` für Agenten liefert dagegen höchstens 1500 Zeichen und 20 Nachbarn |
+| `GET /projects/:key/docs/nodes/:id` | Details eines Eintrags (`node`, `related`), 404 wenn unbekannt. Der Text kommt ungekürzt, jeder verknüpfte Eintrag einmal (bis 200). `expand_doc` für Agenten, Orchestrator und Connector liefert dagegen höchstens 1500 Zeichen pro Aufruf und 20 Nachbarn. Parameter `offset` (Zeichen, Standard 0, negativ oder hinter dem Ende = Fehler); Antwort mit `truncated`, `totalLength`, `nextOffset` (`null` wenn vollständig) und `children` (`id`, Titel der direkten Unterabschnitte, max. 20) |
 
 Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_attachments` (nur Metadaten und `attachment:`-Referenz, nur Tickets des eigenen Projekts), `board.read_ticket` (Werkzeug `get_ticket`, `full` für den ganzen Verlauf), `board.edit_ticket` (Werkzeug `update_ticket`, Felder wie `PATCH /tickets/:key`, nur eigenes Projekt), `board.create_tickets`, `board.start_agent`, `board.stop_agent` und (HIVE-148) `orch.<name>` für die Werkzeuge des MCP-Connectors (`ORCHESTRATOR_OPS` in `packages/shared`, ausgeführt mit dem Code von `McpToolsService`, beschränkt auf das Projekt des Laufs; kein Löschen, keine Updates, keine Servereinstellungen). Seine letzte Antwort kommt als `reply` in `run.finished` und erscheint im Chat.
 
@@ -100,7 +102,10 @@ Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_
 | `GET /tickets/:key/wait-reason` | `{ reason }` für ein Ticket, `null` ohne Grund |
 | `GET /inbox/stuck` | hängende Tickets (Typ `stuck`) für den Posteingang |
 | `GET /runs/active?project=KEY` | laufende und wartende Läufe aller (oder eines) Projekte mit `ticketKey`, `machineName`, `waitReason`, `live` (Tokens, Schritte, aktueller Schritt) |
-| `GET /runs/:id/activity?after=ID` | Verlauf eines Laufs, älteste zuerst, ab einer bekannten Zeile |
+| `GET /runs/:id/activity?after=ID` | Verlauf eines Laufs, älteste zuerst, ab einer bekannten Zeile. Für abgeschlossene Läufe ohne gespeichertes Protokoll `404` „Protokoll nicht mehr vorhanden“ |
+| `GET /tickets/:key/runs` | Läufe eines Tickets, neueste zuerst; `activityAvailable` zeigt, ob das Protokoll noch gespeichert ist (HIVE-178) |
+
+Aufbewahrung (HIVE-178): Pro Ticket bleiben die Protokolle der letzten 5 Läufe (`RUN_ACTIVITY_KEEP`); ältere werden beim Start eines neuen Laufs gelöscht, laufende und wartende Läufe nie. Das Connector-Werkzeug `get_run_activity` nimmt dazu optional `runId` (ohne Angabe: letzter Lauf; unbekannte ID: Fehlermeldung).
 
 Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Einträgen, etwa alle 1,5 Sekunden. Live-Events: `run.upserted` (mit `live`) und `run.activity` (neue Einträge).
 

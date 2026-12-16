@@ -14,9 +14,12 @@ import {
 } from '@ab/shared';
 import { Dependencies } from '../components/Dependencies';
 import { Acceptance } from '../components/Acceptance';
+import { CommentMenu } from '../components/CommentMenu';
+import { COMMENT_REMOVED_LABEL } from '@ab/shared';
 import { INBOX_REVIEW_COLUMN_NAME, isDoneColumn } from '@ab/shared';
 import {
   useAddComment,
+  useDeleteComment,
   useDeleteTicket,
   useLoadOlderComments,
   useMoveTicket,
@@ -373,6 +376,7 @@ export function TicketPanel({
   const unsplit = useUnsplitTicket(ticketKey);
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
+  const deleteComment = useDeleteComment(ticketKey);
   const answer = useAnswer(ticketKey);
   const older = useLoadOlderComments(ticketKey);
   const remove = useDeleteTicket(board.project.key);
@@ -407,6 +411,17 @@ export function TicketPanel({
   }, [editing, onClose, next?.id, t?.id]);
 
   const comments = detail.data?.comments ?? [];
+  // live comment while scrolled down: browser scroll anchoring keeps the view, we only show a hint
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [newAbove, setNewAbove] = useState(0);
+  const lastId = useRef<string | undefined>(undefined);
+  const newestId = comments[comments.length - 1]?.id;
+  useEffect(() => {
+    if (lastId.current && newestId && newestId !== lastId.current && (scrollRef.current?.scrollTop ?? 0) >= 40) {
+      setNewAbove((n) => n + 1);
+    }
+    lastId.current = newestId;
+  }, [newestId]);
   const openForms = comments.filter((c) => c.question && !c.answers);
   const lastAgentIdx = comments.reduce((acc, c, i) => (c.authorRole !== 'human' ? i : acc), -1);
   const saveTitle = (value: string) => {
@@ -484,7 +499,11 @@ export function TicketPanel({
           onRetry={() => void detail.refetch()}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4">
+        <div
+          ref={scrollRef}
+          onScroll={(e) => e.currentTarget.scrollTop < 40 && setNewAbove(0)}
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4"
+        >
           <Input
             key={t.title}
             defaultValue={t.title}
@@ -797,62 +816,6 @@ export function TicketPanel({
           {tab === 'history' && (
           <section className="flex flex-col gap-3">
             <h2 className="heading m-0">Verlauf</h2>
-            {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
-            {hasOlderComments(detail.data) && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="self-start"
-                loading={older.isPending}
-                onClick={() => older.mutate(detail.data.comments[0]!.id)}
-              >
-                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.length})
-              </Button>
-            )}
-            {older.isError && (
-              <p role="alert" className="small m-0 text-error">
-                Ältere Kommentare konnten nicht geladen werden.
-              </p>
-            )}
-            {older.isPending && (
-              <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-4 w-1/2" />
-              </div>
-            )}
-            {detail.data.comments.map((c, idx) => (
-              <Fragment key={c.id}>
-              <motion.div
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="flex gap-[10px]"
-              >
-                <AgentAvatar
-                  role={c.authorRole}
-                  small
-                  initials={c.authorRole === 'human' ? c.authorName.slice(0, 2).toUpperCase() : undefined}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-[13px] font-semibold">{c.authorName}</span>
-                    <span className="text-[12px] text-ink-muted">{time(c.createdAt)}</span>
-                  </div>
-                  {isPermissionComment(c) && c.answers ? (
-                    <PermissionCard comment={c} onSubmit={() => undefined} />
-                  ) : c.question && c.answers ? (
-                    <QuestionForm comment={c as typeof c & { question: StoredQuestion }} onSubmit={() => undefined} />
-                  ) : c.question ? (
-                    <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
-                  ) : (
-                    <MarkdownView source={c.body} ticketKey={t.key} />
-                  )}
-                </div>
-              </motion.div>
-              {idx === lastAgentIdx && (
-                <BeforeAfter list={detail.data.attachments} ticketKey={t.key} showFeedback={openForms.length === 0} />
-              )}
-              </Fragment>
-            ))}
             <form onSubmit={submitComment} className="flex flex-col gap-2">
               <Textarea
                 value={comment}
@@ -872,6 +835,82 @@ export function TicketPanel({
                 Kommentieren
               </Button>
             </form>
+            {newAbove > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="sticky top-0 z-10 self-center"
+                onClick={() => {
+                  scrollRef.current?.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+                  setNewAbove(0);
+                }}
+              >
+                {newAbove === 1 ? '1 neuer Kommentar oben' : `${newAbove} neue Kommentare oben`}
+              </Button>
+            )}
+            {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
+            {/* display only: newest first; the data (and agent context) stays chronological */}
+            {detail.data.comments
+              .map((c, idx) => [c, idx] as const)
+              .reverse()
+              .map(([c, idx]) => (
+              <Fragment key={c.id}>
+              <motion.div
+                initial={reduced ? false : { opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex gap-[10px]"
+              >
+                <AgentAvatar
+                  role={c.authorRole}
+                  small
+                  initials={c.authorRole === 'human' ? c.authorName.slice(0, 2).toUpperCase() : undefined}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[13px] font-semibold">{c.deletedAt ? (c.deletedBy ?? c.authorName) : c.authorName}</span>
+                    <span className="text-[12px] text-ink-muted">{time(c.createdAt)}</span>
+                    {!c.deletedAt && <CommentMenu comment={c} onDelete={() => deleteComment(c.id)} />}
+                  </div>
+                  {c.deletedAt ? (
+                    <p className="small m-0 text-ink-muted">{COMMENT_REMOVED_LABEL}</p>
+                  ) : isPermissionComment(c) && c.answers ? (
+                    <PermissionCard comment={c} onSubmit={() => undefined} />
+                  ) : c.question && c.answers ? (
+                    <QuestionForm comment={c as typeof c & { question: StoredQuestion }} onSubmit={() => undefined} />
+                  ) : c.question ? (
+                    <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
+                  ) : (
+                    <MarkdownView source={c.body} ticketKey={t.key} />
+                  )}
+                </div>
+              </motion.div>
+              {idx === lastAgentIdx && (
+                <BeforeAfter list={detail.data.attachments} ticketKey={t.key} showFeedback={openForms.length === 0} />
+              )}
+              </Fragment>
+            ))}
+            {older.isPending && (
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            )}
+            {older.isError && (
+              <p role="alert" className="small m-0 text-error">
+                Ältere Kommentare konnten nicht geladen werden.
+              </p>
+            )}
+            {hasOlderComments(detail.data) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="self-start"
+                loading={older.isPending}
+                onClick={() => older.mutate(detail.data.comments[0]!.id)}
+              >
+                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.length})
+              </Button>
+            )}
           </section>
           )}
         </div>

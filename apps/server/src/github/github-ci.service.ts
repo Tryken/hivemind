@@ -10,6 +10,7 @@ export const CI_NOT_LINKED = 'GitHub nicht angebunden, in den Projekt-Einstellun
 export const CI_NO_ACTIONS_RIGHT = 'Dem GitHub-Account fehlt das Recht Actions: Schreiben';
 export const RERUN_NAME = 'Läufe wiederholen';
 export const RELEASE_NAME = 'Release';
+export const SCREENSHOT_NAME = 'Update screenshots';
 /** The only workflows agents (developer, reviewer, designer) may start. */
 export const AGENT_WORKFLOWS = ['Update screenshots', 'CI'];
 const INPUT_KEY = /^[A-Za-z0-9_-]{1,40}$/;
@@ -123,8 +124,16 @@ export class GithubCiService {
     const flows = (list.body as { workflows?: Array<{ id?: number; name?: string }> } | null)?.workflows ?? [];
     const flow = flows.find((w) => typeof w.name === 'string' && same(w.name, name));
     if (!flow) throw new NotFoundException(`Workflow „${name}“ gibt es in ${repo} nicht`);
-    const res = await this.call(() => this.client.post(`/repos/${repo}/actions/workflows/${flow.id}/dispatches`, token, keys.length ? { ref: branch, inputs } : { ref: branch }));
+    // HIVE-192: the screenshot workflow always runs from dev with the ticket branch as input; old branches lack the current file (422)
+    const fromDev = same(name, SCREENSHOT_NAME);
+    const body = fromDev ? { ref: 'dev', inputs: { ...inputs, branch } } : keys.length ? { ref: branch, inputs } : { ref: branch };
+    const res = await this.call(() => this.client.post(`/repos/${repo}/actions/workflows/${flow.id}/dispatches`, token, body));
     if (res.status === 403) throw new ForbiddenException(CI_NO_ACTIONS_RIGHT);
+    if (res.status === 422 && fromDev) {
+      throw new BadGatewayException(
+        `„${name}“ lässt sich nicht starten: Der Workflow auf dev braucht den Trigger workflow_dispatch und den Eingabewert branch. Korrekter Aufruf: gh workflow run update-screenshots.yml --ref dev -f branch=${branch}`,
+      );
+    }
     if (res.status === 422 && keys.length) {
       throw new BadGatewayException(
         `Der Workflow kennt diese Eingabe nicht oder der Wert ist nicht erlaubt: ${keys.join(', ')}. Prüfe Namen und erlaubte Werte im Workflow „${name}“`,

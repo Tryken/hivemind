@@ -16,7 +16,7 @@ import {
   type RunStart,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { boardColumns, projects, serverSettings, tickets } from '../db/schema';
+import { appSettings, boardColumns, projects, serverSettings, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { adjustAgentTarget, BoardService, projectAgentTarget } from '../board/board.service';
@@ -56,6 +56,9 @@ function parseDay(raw: string | null | undefined): DayState | null {
  * paused, its machine is online and its parallel limit allows. A 5h-limit report pauses all dispatching
  * until the reset time; then it resumes by itself.
  */
+/** app_settings key of the last known rate windows */
+const USAGE_KEY = 'usage_windows';
+
 @Injectable()
 export class QueueService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Queue');
@@ -72,6 +75,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private limitKind: 'limit' | 'weekly' = 'limit';
   private budgetValue: number | null = null;
   private budgetLoaded = false;
+  /** when known window values last arrived (epoch ms); windows are persisted in app_settings */
+  private windowsAt: number | null = null;
+  private windowsLoaded = false;
   private budgetNotified = false;
   private dailyEnabled = true;
   private day: DayState | null = null;
@@ -100,7 +106,36 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
+  /** Last saved windows (survive a server restart until a machine reports fresh ones). */
+  private async loadWindows(): Promise<void> {
+    if (this.windowsLoaded) return;
+    this.windowsLoaded = true;
+    try {
+      const [row] = await this.db.select().from(appSettings).where(eq(appSettings.key, USAGE_KEY));
+      const saved = row?.value as { windows?: RateWindows; at?: number } | undefined;
+      if (saved?.windows && !Object.keys(this.windows).length) {
+        this.windows = saved.windows;
+        this.windowsAt = saved.at ?? null;
+      }
+    } catch (e) {
+      this.log.warn(`Gespeicherte Nutzungswerte nicht lesbar: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private async saveWindows(): Promise<void> {
+    const value = { windows: this.windows, at: this.windowsAt };
+    try {
+      await this.db
+        .insert(appSettings)
+        .values({ key: USAGE_KEY, value })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+    } catch (e) {
+      this.log.warn(`Nutzungswerte nicht gespeichert: ${String(e)}`);
+    }
+  }
+
   async state(): Promise<QueueState> {
+    await this.loadWindows();
     const queued = await this.runs.queued();
     const running = await this.runs.countAllRunning();
     const weeklyBudget = await this.weeklyBudget();
@@ -112,6 +147,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       running,
       queued: queued.length,
       windows: this.windows,
+      windowsUpdatedAt: this.windowsAt === null ? null : new Date(this.windowsAt).toISOString(),
       usageNote: this.usageNote,
       weeklyBudget,
       daily: this.dailyView(),
@@ -242,8 +278,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
   async reportWindows(next: RateWindows, note: string | null = null): Promise<void> {
+    await this.loadWindows();
     // HIVE-87: only a known utilization clears the hint (rate_limit_events from runs carry null); a hint sets it
     const known = Object.values(next).some((w) => w?.utilization != null);
+    if (known) this.windowsAt = this.now();
     const nextNote = known ? null : note ?? this.usageNote;
     const noteChanged = nextNote !== this.usageNote;
     this.usageNote = nextNote;
@@ -253,10 +291,13 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       merged[k] = w.utilization === null && merged[k]?.utilization != null ? { utilization: merged[k]!.utilization, resetsAt: w.resetsAt ?? merged[k]!.resetsAt } : w;
     }
     if (JSON.stringify(merged) === JSON.stringify(this.windows)) {
-      if (noteChanged) await this.publishState();
+      // the values are the same, but "updated at" moved on
+      if (known) await this.saveWindows();
+      if (noteChanged || known) await this.publishState();
       return;
     }
     this.windows = merged;
+    await this.saveWindows();
     await this.weeklyBudget();
     await this.rollDay();
     await this.evaluateBudget();
@@ -585,6 +626,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   async handOver(run: RunRow): Promise<void> {
     if (!run.ticketId) return;
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, run.ticketId));
+    // HIVE-167: a ticket waiting for CI is restarted by the CI watcher, not by the hand-over
+    if (ticket!.ciWaitStartedAt) return;
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket!.columnId));
     const role = RunnableRoleSchema.safeParse(col?.triggerRole);
     if (role.success && role.data !== run.role)

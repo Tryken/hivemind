@@ -15,6 +15,9 @@ import { BoardService, toAttachment } from './board.service';
 /** Types a browser may render inline; everything else downloads (SVG/HTML could run script). */
 const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'application/pdf']);
 
+/** HIVE-168: file name prefix of screenshots attached from the "Update screenshots" commit */
+export const SCREENSHOT_PREFIX = 'ci-screenshot-';
+
 export const safeFileName = (name: string): string =>
   name
     .normalize('NFKC')
@@ -74,7 +77,10 @@ export class AttachmentsService {
     if (ticket.projectId !== projectId) throw new NotFoundException('Ticket nicht gefunden');
     const { attachments: list } = await this.board.ticketDetail(ticketKey);
     const key = ticketKey.toUpperCase();
-    return list.map((a) => ({
+    // HIVE-168: CI screenshots are for the user, not for the agent context
+    return list
+      .filter((a) => !a.fileName.startsWith(SCREENSHOT_PREFIX))
+      .map((a) => ({
       id: a.id,
       ticket: key,
       fileName: a.fileName,
