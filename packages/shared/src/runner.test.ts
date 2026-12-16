@@ -614,6 +614,32 @@ describe('RunManager', () => {
     expect(((await s.finished).error as string).length).toBe(2000);
   });
 
+  it('HIVE-155: event hook logs start and end with ticket, role and result, never agent output', async () => {
+    const events: [string, string | undefined][] = [];
+    let s = setup(async function* () {
+      yield { type: 'assistant', message: { content: [{ type: 'text', text: 'GEHEIME-AUSGABE' }] } };
+      yield { type: 'result', subtype: 'success', is_error: false, usage: {}, result: 'GEHEIME-AUSGABE' };
+    });
+    (s.mgr as unknown as { deps: { event: unknown } }).deps.event = (m: string, l?: string) => events.push([m, l]);
+    s.mgr.start(start());
+    await s.finished;
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events[0]![0]).toMatch(/^Lauf gestartet: HM-1 · consultant · r1$/);
+    expect(events[1]![0]).toMatch(/^Lauf beendet: HM-1 · consultant · \d+s · Ergebnis done$/);
+    expect(JSON.stringify(events)).not.toContain('GEHEIME');
+
+    events.length = 0;
+    s = setup(async function* () {
+      yield { type: 'result', subtype: 'error_max_turns', is_error: true, usage: {}, errors: [] };
+    });
+    (s.mgr as unknown as { deps: { event: unknown } }).deps.event = (m: string, l?: string) => events.push([m, l]);
+    s.mgr.start(start());
+    await s.finished;
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events[1]).toEqual([expect.stringContaining('Lauf Fehler: HM-1 · consultant'), 'ERROR']);
+    expect(events[1]![0]).toContain('error_max_turns');
+  });
+
   it('HIVE-64: stops retrying run.finished when the server closed the run', async () => {
     const s = setup(async function* () {
       yield { type: 'assistant', message: {} };

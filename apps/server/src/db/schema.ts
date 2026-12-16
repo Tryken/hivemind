@@ -65,6 +65,15 @@ export const machines = pgTable('machines', {
   createdAt: createdAt(),
 });
 
+/** HIVE-155: log the app sent (option "Protokoll an den Server senden"), at most 10 MB per machine */
+export const machineLogs = pgTable('machine_logs', {
+  machineId: uuid('machine_id')
+    .primaryKey()
+    .references(() => machines.id, { onDelete: 'cascade' }),
+  text: text('text').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** F-16: one row per instance (id = 1). The Claude token is stored AES-GCM encrypted, never in clear. */
 export const serverSettings = pgTable('server_settings', {
   id: integer('id').primaryKey().default(1),

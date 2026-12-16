@@ -1,0 +1,124 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mockApi } from './mock-api';
+
+/**
+ * HIVE-145: the page itself must never scroll past the app shell.
+ *
+ * GRENZE DIESER PRUEFUNG: Gemessen wurde, dass diese Tests im Mock auch OHNE
+ * den Layout-Fix (App.tsx, MobileBoard.tsx, BoardPage.tsx auf dev-Stand) gruen
+ * laufen. Der Mock reproduziert weder die ~400 px Ueberscroll auf dem Desktop
+ * noch das seitliche Scrollen im schmalen Windows-Fenster. Die Tests sind ein
+ * Regressionsschutz, KEIN Beweis, dass der Fehler behoben ist. Die Ursache
+ * muss in der echten Oberflaeche (DevTools) geprueft werden.
+ */
+const metrics = (page: Page) =>
+  page.evaluate(() => {
+    const d = document.documentElement;
+    return {
+      docH: d.scrollHeight - innerHeight,
+      docW: d.scrollWidth - innerWidth,
+      bodyW: document.body.scrollWidth - innerWidth,
+    };
+  });
+
+const noPageScroll = async (page: Page) => {
+  const m = await metrics(page);
+  expect(m.docH).toBeLessThanOrEqual(0);
+  expect(m.docW).toBeLessThanOrEqual(0);
+  expect(m.bodyW).toBeLessThanOrEqual(0);
+};
+
+test.describe('Desktop 1440x900', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  for (const state of [undefined, 'leer', 'viel'] as const) {
+    test(`Board scrollt die Seite nicht (${state ?? 'voll'})`, async ({ page }) => {
+      await mockApi(page, { signedIn: true, ...(state ? { state } : {}) });
+      await page.goto('/p/HIVE');
+      await page.waitForLoadState('networkidle');
+      const board = page.getByTestId('board-columns');
+      await expect(board).toBeVisible();
+      await page.mouse.move(700, 450);
+      await page.mouse.wheel(0, 2000);
+      await page.waitForTimeout(200);
+      await noPageScroll(page);
+      const m = await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        const b = document.querySelector('[data-testid="board-columns"]')!;
+        return {
+          scrollY: window.scrollY,
+          mainOver: main.scrollHeight - main.clientHeight,
+          boardOver: b.scrollHeight - b.clientHeight,
+          boardBottom: b.getBoundingClientRect().bottom,
+          inner: innerHeight,
+        };
+      });
+      expect(m.scrollY).toBe(0);
+      expect(m.mainOver).toBeLessThanOrEqual(0);
+      expect(m.boardOver).toBeLessThanOrEqual(0);
+      // the board's horizontal scrollbar sits on its bottom edge, which must be the window edge
+      expect(m.boardBottom).toBeLessThanOrEqual(m.inner);
+      expect(m.boardBottom).toBeGreaterThan(m.inner - 2);
+      if (state === 'viel') {
+        const col = await page
+          .locator('[data-testid="board-columns"] .overflow-y-auto')
+          .first()
+          .evaluate((e) => ({ over: e.scrollHeight - e.clientHeight, top: e.scrollTop }));
+        expect(col.over).toBeGreaterThan(0);
+      }
+    });
+  }
+
+  for (const path of ['/posteingang', '/settings/security', '/agents', '/p/HIVE/docs']) {
+    test(`Seite ${path} ohne Seitenscroll`, async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      await noPageScroll(page);
+    });
+  }
+});
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 500, height: 800 },
+]) {
+  test.describe(`Handy ${size.width}x${size.height}`, () => {
+    test.use({ viewport: size, hasTouch: true });
+
+    test('Board ohne seitliches Scrollen', async ({ page }) => {
+      await mockApi(page, { signedIn: true });
+      await page.goto('/p/HIVE');
+      await expect(page.getByRole('tab', { name: /Bereit/ })).toBeVisible();
+      await page.waitForTimeout(400);
+      await noPageScroll(page);
+      const board = await page.getByTestId('mobile-board').evaluate((e) => e.scrollWidth - e.clientWidth);
+      expect(board).toBeLessThanOrEqual(0);
+      // active column fills the width; only the tab list may scroll sideways
+      const w = await page.evaluate(() => {
+        const mb = document.querySelector('[data-testid="mobile-board"]')!;
+        const col = mb.querySelector('.overflow-y-auto')!;
+        const tabs = mb.querySelector('[role="tablist"]')!;
+        return {
+          board: mb.getBoundingClientRect().width,
+          col: col.getBoundingClientRect().width,
+          colRight: col.getBoundingClientRect().right,
+          tabsOwn: tabs.scrollWidth - tabs.clientWidth,
+          inner: innerWidth,
+        };
+      });
+      expect(w.col).toBeGreaterThanOrEqual(w.board - 40);
+      expect(w.colRight).toBeLessThanOrEqual(w.inner);
+      expect(w.tabsOwn).toBeGreaterThanOrEqual(0);
+    });
+
+    for (const path of ['/posteingang', '/settings/security', '/agents', '/p/HIVE/docs']) {
+      test(`Seite ${path} ohne Seitenscroll`, async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto(path);
+        await page.waitForLoadState('networkidle');
+        await noPageScroll(page);
+      });
+    }
+  });
+}

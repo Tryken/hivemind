@@ -28,6 +28,7 @@ import { ChatService } from '../runs/chat.service';
 import type { McpPrincipal } from '../oauth/oauth.service';
 import { ArchiveService } from '../board/archive.service';
 import { MachinesService } from '../machines/machines.service';
+import { MachineRpcError } from '../machines/machine-hub';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocsService } from '../docs/docs.service';
 import { DocsRebuildService } from '../docs/docs-rebuild.service';
@@ -507,12 +508,17 @@ export class McpToolsService implements OnModuleInit {
     );
     tool(
       'machine_info',
-      'Fragt einen Rechner direkt (per Name): App-Version, System, Einstellungen der App. Vom Maschinen-Token nur, ob er gesetzt ist.',
+      'Fragt einen Rechner direkt (per Name): App-Version, System, Einstellungen der App und die letzten Protokollzeilen (log.tail, log.errors). Vom Maschinen-Token nur, ob er gesetzt ist. Ist der Rechner offline oder die App abgestürzt, kommt stattdessen das auf dem Server gespeicherte Protokoll (storedLog), falls die App-Option „Protokoll an den Server senden“ an ist.',
       { machine: z.string().min(1).max(80) },
       async (a) => {
         const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
         if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
-        return { name: m.name, ...(await this.machines.info(m.id)) };
+        try {
+          return { name: m.name, ...(await this.machines.info(m.id)) };
+        } catch (e) {
+          if (!(e instanceof MachineRpcError)) throw e;
+          return { name: m.name, online: false, reason: e.message, storedLog: await this.machines.storedLog(m.id, 60) };
+        }
       },
       true,
     );

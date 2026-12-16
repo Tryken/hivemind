@@ -1,5 +1,5 @@
 {
-  "id": "c4b5fd24-2444-4d23-8c97-d0cd6e06e00d",
+  "id": "1294351b-ec59-4d6d-9cb0-0bc4e81c53b5",
   "prevId": "056c1d30-874c-4d85-b654-f67fcbd4ba20",
   "version": "7",
   "dialect": "postgresql",
@@ -649,6 +649,53 @@
       },
       "indexes": {},
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.machine_logs": {
+      "name": "machine_logs",
+      "schema": "",
+      "columns": {
+        "machine_id": {
+          "name": "machine_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "machine_logs_machine_id_machines_id_fk": {
+          "name": "machine_logs_machine_id_machines_id_fk",
+          "tableFrom": "machine_logs",
+          "tableTo": "machines",
+          "columnsFrom": [
+            "machine_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -1755,13 +1802,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "acceptance": {
-          "name": "acceptance",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
         }
       },
       "indexes": {

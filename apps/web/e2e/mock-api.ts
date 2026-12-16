@@ -52,7 +52,7 @@ export interface MockOptions {
   /** answers /auth/me with role admin (server settings are admin only) */
   admin?: boolean;
   /** leer: no tickets, fehler: data requests fail with 500, laden: data requests never answer */
-  state?: 'leer' | 'fehler' | 'laden';
+  state?: 'leer' | 'fehler' | 'laden' | 'viel';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
   /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
@@ -78,6 +78,13 @@ const abnahmeTicket = {
   acceptance: { 'Tokens sind sichtbar': 'checked' },
   blockedBy: [],
 };
+
+/** viel: one very long column plus filled neighbours (HIVE-145) */
+const manyTickets = [
+  ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, 'c1', `Lange Spalte ${i + 1}`)),
+  ...Array.from({ length: 15 }, (_, i) => ticket(200 + i, 'c2', `Arbeit ${i + 1}`)),
+  ...tickets,
+];
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
@@ -226,7 +233,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
         tickets: opts.state === 'leer' ? [] : [...drafts, ...tickets],
       });
     }
-    if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
+    if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : opts.state === 'viel' ? manyTickets : tickets });
     if (path === '/projects/HIVE/settings')
       return json({
         ...project,
