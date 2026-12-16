@@ -135,12 +135,14 @@ export class RunControlService {
     const columns = new Map(
       (await this.db.select().from(boardColumns).where(inArray(boardColumns.projectId, ids))).map((c) => [c.id, c]),
     );
-    const rows = (
-      await this.db
-        .select()
-        .from(tickets)
-        .where(and(inArray(tickets.projectId, ids), isNull(tickets.archivedAt)))
-    ).filter((t) => {
+    const all = await this.db
+      .select()
+      .from(tickets)
+      .where(and(inArray(tickets.projectId, ids), isNull(tickets.archivedAt)));
+    // sub-tickets wait for siblings (dependsOn); an umbrella ticket with sub-tickets is never worked on itself
+    const byId = new Map(all.map((t) => [t.id, t]));
+    const umbrellas = new Set(all.flatMap((t) => (t.parentId ? [t.parentId] : [])));
+    const rows = all.filter((t) => {
       const c = columns.get(t.columnId);
       return !!c && !isDoneColumn(c.name) && (!ticketKeyFilter || `${project.get(t.projectId)!.key}-${t.number}` === ticketKeyFilter.toUpperCase());
     });
@@ -168,7 +170,12 @@ export class RunControlService {
     const now = Date.now();
     const result: { key: string; projectKey: string; title: string; reason: WaitReason }[] = [];
     for (const t of rows) {
+      if (umbrellas.has(t.id)) continue;
       const p = project.get(t.projectId)!;
+      const siblings = (t.dependsOn ?? [])
+        .map((id) => byId.get(id))
+        .filter((d): d is NonNullable<typeof d> => !!d && !d.doneAt)
+        .map((d) => `${p.key}-${d.number}`);
       const col = columns.get(t.columnId)!;
       const run = active.get(t.id);
       const finished = last.get(t.id);
@@ -177,7 +184,7 @@ export class RunControlService {
         columnName: col.name,
         triggerRole: col.triggerRole,
         isDoneColumn: false,
-        openBlockers: blockers.get(t.id) ?? [],
+        openBlockers: [...(blockers.get(t.id) ?? []), ...siblings],
         forced: t.forceStart,
         activeRun: run
           ? {
