@@ -106,7 +106,7 @@ export function screenshotDispatchCommand(branch: string): string {
 
 const RUN_LIST = new RegExp(`^gh run list --workflow[ =]${SCREENSHOT_WORKFLOW.replace('.', '\\.')}(?: --limit [0-9]{1,2})?$`);
 const RUN_ID = /^gh run (?:view|watch) [0-9]{1,20}(?: --exit-status| --log-failed)?$/;
-const RM_CMD = /^rm(?: -f)? ([^\s'"*?\[\]$`~]+)$/;
+const RM_CMD = /^rm(?: -f)? ([^\s'"*?[\]$`~]+)$/;
 
 /**
  * HIVE-161: harmless diagnostics for developer/designer without a permission request:

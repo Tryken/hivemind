@@ -793,7 +793,7 @@ export class RunManager {
         baseBranch: p.baseBranch,
         viewImages: p.viewImages,
         createdFiles: new Set<string>(), // HIVE-161: files this run created (rm allowed for exactly these)
-        fileExists: (f) => existsSync(f),
+        fileExists: (f: string) => existsSync(f),
       };
       const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
         const verdict = decide(ctx, name, input);
