@@ -239,7 +239,7 @@ describe('agent runs, queue and board tools', () => {
     expect((await req('POST', `/runs/${queued.id}/stop`)).json().status).toBe('stopped');
     expect((await req('POST', `/runs/${queued.id}/stop`)).json().status).toBe('stopped');
     expect((await req('POST', '/tickets/HM-3/runs', { role: 'developer' })).json()).toEqual({ queued: true });
-    expect((await req('POST', '/tickets/HM-3/runs', { role: 'developer' })).json()).toEqual({ queued: false });
+    expect((await req('POST', '/tickets/HM-3/runs', { role: 'developer' })).json()).toEqual({ queued: false, message: 'Für dieses Ticket läuft schon ein Agent.' });
     await req('PATCH', '/projects/HM', { paused: false });
     await until(() => machine.starts.length === 5, 'after unpause');
     const running = machine.starts[4]!.runId;

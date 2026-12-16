@@ -196,6 +196,8 @@ export const tickets = pgTable(
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
     forceStart: boolean('force_start').notNull().default(false),
+    /** HIVE-125: acceptance marks (criterion text → checked | skipped) */
+    acceptance: jsonb('acceptance').$type<Record<string, 'checked' | 'skipped'>>().notNull().default({}),
     /** HIVE-158a: state "Wartet auf CI" – branch and commit being checked, start of the 45-min limit */
     ciBranch: text('ci_branch'),
     ciSha: text('ci_sha'),

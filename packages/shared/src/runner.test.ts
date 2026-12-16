@@ -563,9 +563,13 @@ describe('RunManager', () => {
       t += 60_000;
       expect(await mgr.pollUsage()).toBeNull(); // throttled
       expect(usage).toHaveBeenCalledTimes(1);
+      // after a (re)connect the server has no windows: force skips the gate
+      expect(await mgr.pollUsage(true)).not.toBeNull();
+      expect(usage).toHaveBeenCalledTimes(2);
+      usage.mockClear();
       t += 5 * 60_000;
       expect(await mgr.pollUsage()).not.toBeNull();
-      expect(usage).toHaveBeenCalledTimes(2);
+      expect(usage).toHaveBeenCalledTimes(1);
 
       const bad = idle(undefined);
       const req2 = vi.fn();

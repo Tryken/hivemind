@@ -155,6 +155,8 @@ function setState(next: ConnectionState) {
     setTimeout(() => void syncAllDesigns(), 500);
     setTimeout(reportHealth, 2_000);
     setTimeout(() => void syncLog(), 3_000);
+    // the server keeps the rate windows in memory only: after its restart (or ours) report them right away
+    setTimeout(() => void runner.pollUsage(true), 5_000);
     reconcileRuns();
   }
   refreshTray();
