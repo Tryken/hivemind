@@ -600,10 +600,11 @@ export class RunManager {
    */
   private lastUsagePoll = -Infinity;
 
-  async pollUsage(): Promise<RateWindows | null> {
+  /** `force`: ignore the 5-minute gate (e.g. right after (re)connecting, when the server has no windows). */
+  async pollUsage(force = false): Promise<RateWindows | null> {
     const now = (this.deps.now ?? Date.now)();
     // HIVE-79: also while agents run, but at most every 5 minutes
-    if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
+    if (!force && this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
     this.lastUsagePoll = now;
     try {
       const { windows, note } = await this.fetchUsage();
