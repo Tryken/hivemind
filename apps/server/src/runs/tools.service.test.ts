@@ -297,7 +297,9 @@ describe('orchestrator doc tools', () => {
     await svc.handle('m', 'docs.search', { runId: 'r1', query: 'F-12', limit: 3 });
     expect(docs.search).toHaveBeenCalledWith('p2', 'F-12', 3);
     await svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x' });
-    expect(docs.expand).toHaveBeenCalledWith('p2', 'x');
+    expect(docs.expand).toHaveBeenCalledWith('p2', 'x', { offset: undefined });
+    await svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x', offset: 1500 });
+    expect(docs.expand).toHaveBeenLastCalledWith('p2', 'x', { offset: 1500 });
     expect(board.board).not.toHaveBeenCalled();
     expect(board.projectById).not.toHaveBeenCalled();
   });
@@ -319,6 +321,12 @@ describe('orchestrator doc tools', () => {
     const { svc, docs } = setup('orchestrator');
     docs.expand.mockResolvedValue(null);
     await expect(svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x' })).rejects.toThrow(NotFoundException);
+  });
+
+  it('passes an invalid offset error through unchanged', async () => {
+    const { svc, docs } = setup('orchestrator');
+    docs.expand.mockRejectedValue(new BadRequestException('offset muss eine ganze Zahl ≥ 0 sein'));
+    await expect(svc.handle('m', 'docs.expand', { runId: 'r1', id: 'x', offset: -1 })).rejects.toThrow(/offset/);
   });
 
   it('turns graph failures into a German message', async () => {

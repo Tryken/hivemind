@@ -158,6 +158,10 @@ describe('docs view endpoints', () => {
       topicPath: [],
       node: { id: 'n1', kind: 'Decision', title: 'T', summary: 's', text: 'txt', path: '' },
       related: [{ id: 'n2', kind: 'Ticket', title: 'CBS-1', summary: '', relation: 'BELONGS_TO', direction: 'out' }],
+      truncated: false,
+      totalLength: 3,
+      nextOffset: null,
+      children: [],
     });
     const ok = (await get('/nodes/n1')).json();
     // the page asks for the whole text, not the capped agent excerpt
