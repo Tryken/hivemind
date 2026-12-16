@@ -198,6 +198,10 @@ export const tickets = pgTable(
     forceStart: boolean('force_start').notNull().default(false),
     /** HIVE-125: acceptance marks (criterion text → checked | skipped) */
     acceptance: jsonb('acceptance').$type<Record<string, 'checked' | 'skipped'>>().notNull().default({}),
+    /** HIVE-158a: state "Wartet auf CI" – branch and commit being checked, start of the 45-min limit */
+    ciBranch: text('ci_branch'),
+    ciSha: text('ci_sha'),
+    ciWaitStartedAt: timestamp('ci_wait_started_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),

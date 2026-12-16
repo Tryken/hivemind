@@ -1,5 +1,5 @@
 {
-  "id": "0e3b87fd-1479-4b05-b71d-0cc05923820b",
+  "id": "3ac0d5ce-8f21-4851-adb5-ca66c42d4de2",
   "prevId": "1294351b-ec59-4d6d-9cb0-0bc4e81c53b5",
   "version": "7",
   "dialect": "postgresql",
@@ -1803,12 +1803,23 @@
           "notNull": true,
           "default": false
         },
-        "acceptance": {
-          "name": "acceptance",
-          "type": "jsonb",
+        "ci_branch": {
+          "name": "ci_branch",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
+          "notNull": false
+        },
+        "ci_sha": {
+          "name": "ci_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ci_wait_started_at": {
+          "name": "ci_wait_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

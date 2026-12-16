@@ -128,7 +128,10 @@ export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 export const WAIT_COLUMN_NAME = 'Rückfrage / Freigabe';
 export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
 /** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
-export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe'] as const;
+export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe', 'Wartet auf CI'] as const;
+/** HIVE-158a: system tag while a ticket waits for its CI run (time limit: CI_WAIT_LIMIT_MINUTES). */
+export const CI_WAIT_TAG = 'Wartet auf CI' as const;
+export const CI_WAIT_LIMIT_MINUTES = 45;
 export type SystemTag = (typeof SYSTEM_TAGS)[number];
 export const isWaitColumnName = (n: string): boolean =>
   [WAIT_COLUMN_NAME, LEGACY_WAIT_COLUMN_NAME].some((w) => w.toLowerCase() === n.trim().toLowerCase());
