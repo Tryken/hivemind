@@ -165,6 +165,30 @@ describe('agent permissions', () => {
     for (const role of ['consultant', 'orchestrator'] as const) expect(builtinCommands({ role, baseBranch: 'dev' })).toEqual([]);
   });
 
+  it('HIVE-156: screenshot workflow only for the own branch, always from dev', () => {
+    for (const role of ['developer', 'designer'] as const) {
+      const c: PermissionContext = { ...dev, role, baseBranch: 'dev', pushTarget: 'HIVE-1-x' };
+      const run = (command: string) => decide(c, 'Bash', { command }).behavior;
+      expect(run('gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-1-x')).toBe('allow');
+      expect(run('gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-2-y')).toBe('deny');
+      expect(run('gh workflow run update-screenshots.yml --ref HIVE-1-x -f branch=HIVE-1-x')).toBe('deny');
+      expect(run('gh workflow run ci.yml --ref dev -f branch=HIVE-1-x')).toBe('deny');
+      expect(run('gh run list --workflow update-screenshots.yml')).toBe('allow');
+      expect(run('gh run list --workflow=update-screenshots.yml --limit 5')).toBe('allow');
+      expect(run('gh run list --workflow ci.yml')).toBe('deny');
+      expect(run('gh run view 123')).toBe('allow');
+      expect(run('gh run watch 123 --exit-status')).toBe('allow');
+      expect(run('gh run view abc')).toBe('deny');
+      expect(run('gh run rerun 123')).toBe('deny');
+    }
+    const noTarget: PermissionContext = { ...dev, baseBranch: 'dev' };
+    expect(decide(noTarget, 'Bash', { command: 'gh run view 1' }).behavior).toBe('deny');
+    const onBase: PermissionContext = { ...dev, baseBranch: 'dev', pushTarget: 'dev' };
+    expect(decide(onBase, 'Bash', { command: 'gh workflow run update-screenshots.yml --ref dev -f branch=dev' }).behavior).toBe('deny');
+    const rev: PermissionContext = { ...dev, role: 'reviewer', baseBranch: 'dev', pushTarget: 'HIVE-1-x' };
+    expect(decide(rev, 'Bash', { command: 'gh run view 1' }).behavior).toBe('deny');
+  });
+
   it('reviewer may run commands but not edit files', () => {
     const rev: PermissionContext = { ...dev, role: 'reviewer', tools: ['Read', 'Edit', 'Bash'] };
     expect(decide(rev, 'Bash', { command: 'pnpm test' })).toEqual(ok);

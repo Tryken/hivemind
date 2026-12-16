@@ -321,14 +321,14 @@ export class AgentToolsService implements OnModuleInit {
       }
       case 'board.start_agent': {
         const { ticket, role } = input as { ticket: string; role: RunnableRole };
-        const { ticket: row } = await this.board.ticketByKey(ticket);
+        const { ticket: row } = await this.board.ticketByKey(await this.ownTicketKey(run.projectId, ticket));
         const queued = await this.runs.enqueue(row.id, role);
         await this.queue.tick();
         return { queued: !!queued };
       }
       default: {
         const { ticket } = input as { ticket: string };
-        const { ticket: row } = await this.board.ticketByKey(ticket);
+        const { ticket: row } = await this.board.ticketByKey(await this.ownTicketKey(run.projectId, ticket));
         return { stopped: await this.runs.stopForTicket(row.id) };
       }
     }
