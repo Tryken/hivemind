@@ -814,7 +814,11 @@ export class RunManager {
         const command = serializeTurbo(input.command);
         // HIVE-40: tests, lint, build and install answer with summary + failures only
         const script = this.deps.filterScript?.();
-        if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+        if (script && isNoisy(command)) {
+          // HIVE-160: pnpm verify runs serially for minutes; give the Bash call the maximum time limit
+          const timeout = /^pnpm\s+(?:run\s+)?verify(?:\s|$)/.test(command.trim()) ? { timeout: 600_000 } : {};
+          return { behavior: 'allow', updatedInput: { ...input, ...timeout, command: wrapCommand(command, script) } };
+        }
         return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
       };
       const messages = sdk.query({

@@ -21,6 +21,10 @@ describe('maskSecrets', () => {
     for (const s of ['abcdef123456', 'abcdefghijkl123', 'hunter2', 'xyz123', ':pw@', 'a'.repeat(50)]) expect(out).not.toContain(s);
     expect(out).toContain('***');
   });
+  it('keeps long file paths of stack traces readable', () => {
+    const path = '/home/runner/work/hivemind/hivemind/apps/local-agent/src/app-log.test.ts:33:15';
+    expect(maskSecrets(`at Object.<anonymous> (${path})`)).toContain(path);
+  });
   it('keeps normal text', () => {
     expect(maskSecrets('Lauf HIVE-1 developer done 12s')).toBe('Lauf HIVE-1 developer done 12s');
   });

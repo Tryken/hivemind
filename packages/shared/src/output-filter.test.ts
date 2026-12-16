@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -105,6 +105,23 @@ describe('output filter', () => {
     const long = run(`console.log("Error: " + "x".repeat(1000)); process.exit(1)`);
     expect(long.out).toContain('…');
   });
+
+  it('pnpm verify keeps every error line and writes the full log (HIVE-160)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hm-verify-'));
+    const many = [
+      ...Array.from({ length: 400 }, (_, i) => `Error: boom ${i}`),
+      ...Array.from({ length: 300 }, (_, i) => `quiet ${i}`),
+    ].join('\n');
+    writeFileSync(join(dir, 'x.cjs'), `console.log(${JSON.stringify(many)}); process.exit(1)`);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'v', scripts: { verify: 'node x.cjs' } }));
+    const r = spawnSync('node', [script, Buffer.from('pnpm verify').toString('base64')], { encoding: 'utf8', cwd: dir });
+    expect(r.status).not.toBe(0);
+    for (const i of [0, 150, 399]) expect(r.stdout).toContain(`Error: boom ${i}`);
+    expect(r.stdout).not.toContain('Zeilen ausgelassen');
+    expect(r.stdout).not.toContain('quiet 250');
+    expect(r.stdout).toContain('.hivemind/verify.log');
+    expect(readFileSync(join(dir, '.hivemind', 'verify.log'), 'utf8')).toContain('quiet 250');
+  }, 60_000);
 
   it('reports a command that cannot start', () => {
     const r = spawnSync('node', [script, Buffer.from('definitely-not-a-command-xyz').toString('base64')], { encoding: 'utf8' });

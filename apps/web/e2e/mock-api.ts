@@ -55,6 +55,10 @@ export interface MockOptions {
   state?: 'leer' | 'fehler' | 'laden' | 'viel';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
+  /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
+  abnahme?: boolean;
+  /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
+  abnahmeFehler?: boolean;
   /** HIVE-141: ISO expiry date of the mocked GitHub token; default none */
   tokenExpiresAt?: string;
   /** HIVE-132: CI of the ticket branches; leer = no runs, nicht-verbunden = no GitHub link */
@@ -66,6 +70,14 @@ export interface MockOptions {
   /** HIVE-152: archive view lists archived tickets */
   archiv?: boolean;
 }
+
+const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
+const abnahmeTicket = {
+  ...ticket(3, 'c4', 'Tokens ergänzen'),
+  description: '## Ziel\nTokens.\n\n## Akzeptanzkriterien\n- [ ] Tokens sind sichtbar\n- [ ] Dunkles Theme passt\n- [ ] Doku ist aktualisiert\n',
+  acceptance: { 'Tokens sind sichtbar': 'checked' },
+  blockedBy: [],
+};
 
 /** viel: one very long column plus filled neighbours (HIVE-145) */
 const manyTickets = [
@@ -203,6 +215,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/projects') return json([project]);
+    if (opts.abnahme && path === '/projects/HIVE/board')
+      return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
+    if (opts.abnahme && opts.abnahmeFehler && path === '/tickets/HIVE-3') return json({ message: 'Interner Fehler' }, 500);
+    if (opts.abnahme && path === '/tickets/HIVE-3' && route.request().method() === 'GET')
+      return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
     if (opts.backlog && path === '/projects/HIVE/board') {
       // HIVE-131: board with a backlog column (kind "backlog"), drafts in it
       const drafts = [

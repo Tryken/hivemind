@@ -45,6 +45,11 @@ import {
   DEFAULT_COLUMNS,
   readyBlocker,
   applyBugTemplate,
+  bugDescription,
+  parseCriteria,
+  type ReportBugInput,
+  type ReportBugResult,
+  type SetAcceptanceInput,
   LEGACY_WAIT_COLUMN_NAME,
   WAIT_COLUMN_NAME,
   isWaitColumnName,
@@ -200,6 +205,7 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   doneAt: t.doneAt?.toISOString() ?? null,
   archivedAt: t.archivedAt?.toISOString() ?? null,
   parentId: t.parentId ?? null,
+  acceptance: t.acceptance ?? {},
 });
 export const toComment = (c: CommentRow): Comment => ({
   id: c.id,
@@ -770,6 +776,18 @@ export class BoardService implements OnModuleInit {
     return rows.some((r) => !isDoneColumn(r.name));
   }
 
+  /** Keys of sub-ticket siblings (dependsOn) that are not done yet. */
+  async openSiblingKeys(t: TicketRow): Promise<string[]> {
+    if (t.dependsOn.length === 0) return [];
+    const rows = await this.db
+      .select({ number: tickets.number, name: boardColumns.name, key: projects.key })
+      .from(tickets)
+      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(inArray(tickets.id, t.dependsOn));
+    return rows.filter((r) => !isDoneColumn(r.name)).map((r) => ticketKey(r.key, r.number));
+  }
+
   async hasChildren(ticketId: string): Promise<boolean> {
     const [{ n }] = (await this.db
       .select({ n: count() })
@@ -941,6 +959,13 @@ export class BoardService implements OnModuleInit {
     const toDone = isDoneColumn(target.name);
     if (toDone && !wasDone && (await this.childrenOf(ticket.id)).some((k) => !isDoneColumn(k.columnName)))
       throw new ConflictException('Das Ticket hat noch offene Unter-Tickets und wird mit dem letzten fertig');
+    if (toDone && !wasDone && !input.confirmOpenBugs) {
+      const bugs = (await this.blockers(key)).filter((b) => b.type === 'bug' && !b.done);
+      if (bugs.length)
+        throw new ConflictException(
+          `Offene Fehler hängen am Ticket: ${bugs.map((b) => b.key).join(', ')}. Bestätige, um es trotzdem abzuschließen`,
+        );
+    }
     const doneAt = toDone ? (wasDone ? (ticket.doneAt ?? new Date()) : new Date()) : null;
     const moved = await this.db.transaction(async (tx) => {
       await tx
@@ -1279,6 +1304,48 @@ export class BoardService implements OnModuleInit {
     return full!;
   }
 
+  // ---------- HIVE-125: acceptance ----------
+
+  /** Ticks or skips one criterion; only criteria that exist in the description count. */
+  async setAcceptance(key: string, input: SetAcceptanceInput): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    if (!parseCriteria(ticket.description).includes(input.criterion))
+      throw new UnprocessableEntityException('Dieses Kriterium gibt es im Ticket nicht');
+    const next = { ...(ticket.acceptance ?? {}) };
+    if (input.state) next[input.criterion] = input.state;
+    else delete next[input.criterion];
+    const [row] = await this.db.update(tickets).set({ acceptance: next }).where(eq(tickets.id, ticket.id)).returning();
+    const [full] = await this.withBlockers([toTicket(row!, project.key, await this.countComments(ticket.id))]);
+    this.events.emit({ name: 'ticket.upserted', data: full! });
+    return full!;
+  }
+
+  /**
+   * "Fehler melden": a bug ticket (same project, first column) that blocks the origin, or back to "Bereit"
+   * with the finding as comment. Images are attachments of the bug ticket (uploaded afterwards), never part of the text.
+   */
+  async reportBug(key: string, userId: string, input: ReportBugInput): Promise<ReportBugResult> {
+    const { project } = await this.ticketByKey(key);
+    if (input.returnToDev) {
+      const cols = await this.columnsOf(project.id);
+      const dev = cols.find((c) => c.name.trim().toLowerCase() === 'bereit');
+      if (!dev) throw new UnprocessableEntityException('Es gibt keine Spalte „Bereit“');
+      await this.addHumanComment(key, userId, {
+        body: `**Fehler in der Abnahme**\n\nWas passiert: ${input.happened}\n\nWas erwartet: ${input.expected}`,
+      });
+      const moved = await this.moveTicket(key, { columnId: dev.id, position: 0 });
+      return { ticket: moved, bug: null };
+    }
+    const bug = await this.createTicket(project.key, {
+      title: `Fehler in ${key}: ${input.happened.split('\n')[0]!.slice(0, 120)}`,
+      description: bugDescription(key, input.happened, input.expected),
+      type: 'bug',
+      priority: 2,
+    });
+    const origin = await this.addDependency(key, bug.key);
+    return { ticket: origin, bug };
+  }
+
   // ---------- HIVE-31: dependencies ("blocked by") ----------
 
   /** Fills `blockedBy` (all predecessors with status) for a batch of tickets in one query. */
@@ -1291,6 +1358,7 @@ export class BoardService implements OnModuleInit {
         id: blocker.id,
         number: blocker.number,
         title: blocker.title,
+        type: blocker.type,
         doneAt: blocker.doneAt,
         projectKey: projects.key,
       })
@@ -1306,7 +1374,7 @@ export class BoardService implements OnModuleInit {
       .orderBy(asc(ticketDependencies.createdAt), asc(blocker.number));
     const byTicket = new Map<string, TicketBlocker[]>();
     for (const r of rows) {
-      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt };
+      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt, type: r.type };
       byTicket.set(r.ticketId, [...(byTicket.get(r.ticketId) ?? []), entry]);
     }
     return list.map((t) => ({ ...t, blockedBy: byTicket.get(t.id) ?? [] }));

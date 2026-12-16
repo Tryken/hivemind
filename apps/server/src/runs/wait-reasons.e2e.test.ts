@@ -5,6 +5,7 @@ import type { Board, StuckItem, Ticket, WaitReasons } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, tickets } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
+import { BoardService } from '../board/board.service';
 
 describe('wait reasons and stuck tickets (HIVE-124)', () => {
   let app: NestFastifyApplication;
@@ -68,5 +69,25 @@ describe('wait reasons and stuck tickets (HIVE-124)', () => {
     expect(stuck[0]).toMatchObject({ ticketKey: a.key, projectKey: 'COZY', title: 'A', reason: { type: 'stuck' } });
     const one = await call<{ reason: { type: string } | null }>('GET', `/tickets/${a.key}/wait-reason`);
     expect(one.reason?.type).toBe('stuck');
+  });
+  it('shows sub-tickets waiting for a sibling and never marks the umbrella ticket as stuck', async () => {
+    const parent = await call<Ticket>('POST', '/projects/COZY/tickets', { title: 'Klammer' });
+    const { created } = await app.get(BoardService).splitTicket(parent.key, [
+      { title: 'Schema', points: 2 },
+      { title: 'Server', points: 3, dependsOn: [0] },
+    ]);
+    const rows = await db.select().from(tickets);
+    for (const r of rows) await backdate(r.id, 60);
+    await db.delete(agentRuns);
+    const all = await call<WaitReasons>('GET', '/projects/COZY/wait-reasons');
+    expect(all[created[1]!]).toMatchObject({ type: 'dependency', ticketKey: created[0] });
+    expect(all[parent.key]).toBeUndefined();
+    expect((await call<StuckItem[]>('GET', '/inbox/stuck')).map((x) => x.ticketKey)).not.toContain(parent.key);
+    // a manual start says what it waits for instead of "already running"
+    const start = await call<{ queued: boolean; message?: string }>('POST', `/tickets/${created[1]}/runs`, { role: 'developer' });
+    expect(start).toEqual({ queued: false, message: expect.stringContaining(created[0]!) });
+    await call('POST', `/tickets/${created[0]}/runs`, { role: 'developer' });
+    const again = await call<{ queued: boolean; message?: string }>('POST', `/tickets/${created[0]}/runs`, { role: 'developer' });
+    expect(again.message).toMatch(/läuft schon/);
   });
 });
