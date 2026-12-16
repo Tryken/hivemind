@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Schleifenbremse: Systemtag, Fortsetzen, Posteingang (HIVE-159)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.board,.panel{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.card.halt{border-color:var(--error)}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+/* Systemtag: Symbol + Text, Fehlerfarbe, bewusst anders als Board-Tags Rückfrage (wait) und Freigabe (run) */
+.stag{display:inline-flex;align-items:center;gap:var(--space-1);padding:0 var(--space-2);min-height:22px;border-radius:var(--radius-pill);border:1px solid var(--error);background:var(--error-soft);color:var(--error);font-size:12px;font-weight:600;white-space:nowrap}
+.stag svg{width:12px;height:12px;flex:none}
+.btag{display:inline-flex;align-items:center;padding:0 var(--space-2);min-height:22px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;white-space:nowrap}
+.btag.wait{background:var(--wait-soft);color:var(--wait);border:1px solid var(--wait)}
+.btag.run{background:var(--run-soft);color:var(--run);border:1px solid var(--run)}
+.why{display:flex;align-items:flex-start;gap:var(--space-2);font-size:12px;color:var(--error);min-width:0}
+.why svg{flex:none;width:14px;height:14px;margin-top:1px}
+.why span{min-width:0;overflow-wrap:anywhere;font-weight:600}
+/* Detail */
+.reason{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--error);background:var(--error-soft)}
+.rh{display:flex;gap:var(--space-2);align-items:flex-start;min-width:0}
+.rh svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--error)}
+.rh b{font-size:14px;display:block}
+.rh small{display:block;font-size:12px;color:var(--ink-muted);margin-top:2px;overflow-wrap:anywhere}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted)}
+.meta code{font-family:var(--font-mono);color:var(--ink);overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Posteingang */
+.inbox{display:flex;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);align-items:flex-start;min-width:0;flex-wrap:wrap}
+.inbox .dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:var(--radius-pill);background:var(--error)}
+.inbox>div{min-width:12ch;flex:1 1 12ch;display:flex;flex-direction:column;gap:var(--space-1)}
+.inbox b{font-size:14px}
+.inbox small{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.inbox a{color:var(--accent-text);font-family:var(--font-mono);text-decoration:none}
+/* Zustände */
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px dashed var(--line);border-radius:var(--radius-lg);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.state.err{border-style:solid;border-color:var(--error);background:var(--error-soft)}
+.state.err b{color:var(--error)}
+.type{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted);width:360px;padding:var(--space-4);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-xl);background:var(--surface)}
+.type code{font-family:var(--font-mono);color:var(--ink)}
+</style>
+</head>
+<body>
+<!-- HIVE-159: Systemtag „Angehalten: Schleife“, Karte, Detail-Abschnitt mit Knopf „Fortsetzen“, Posteingang-Eintrag. Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf. Symbol Pause statt Warnung, damit es nicht wie „hängt“ (HIVE-124) aussieht. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Karte: Systemtag neben den Board-Tags, Grund als eine Zeile</p>
+    <div class="board">
+      <div class="card halt"><span class="key">HIVE-145</span><span class="title">Rückgabe nach Review</span>
+        <div class="tags"><span class="stag"><svg><use href="#i-pause"/></svg>Angehalten: Schleife</span><span class="btag wait">Rückfrage</span></div>
+        <div class="why"><svg><use href="#i-pause"/></svg><span>Gleiche Rückgabe ohne neuen Commit</span></div></div>
+      <div class="card halt"><span class="key">HIVE-125</span><span class="title">Passwort-Regeln anzeigen</span>
+        <div class="tags"><span class="stag"><svg><use href="#i-pause"/></svg>Angehalten: Schleife</span><span class="btag run">Freigabe</span></div>
+        <div class="why"><svg><use href="#i-pause"/></svg><span>3× derselbe Fehler in Folge</span></div></div>
+      <div class="card"><span class="key">HIVE-126</span><span class="title">Normales Ticket ohne Sperre</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Detail: Abschnitt oben mit Grund, Zähler und „Fortsetzen“</p>
+    <div class="panel">
+      <div class="reason" role="region" aria-label="Ticket angehalten">
+        <div class="rh"><svg><use href="#i-pause"/></svg><div><b>Angehalten: Schleife</b><small>Kein Agent startet, bis du fortsetzt.</small></div></div>
+        <div class="meta"><span>Grund</span><span>Gleiche Rückgabe ohne neuen Commit</span><span>Stand</span><code>a3f9c21</code><span>Seit</span><span>heute 14:02</span></div>
+        <div class="acts"><button class="btn pri">Fortsetzen</button></div>
+      </div>
+      <div class="reason" role="region" aria-label="Ticket angehalten">
+        <div class="rh"><svg><use href="#i-pause"/></svg><div><b>Angehalten: Schleife</b><small>Kein Agent startet, bis du fortsetzt.</small></div></div>
+        <div class="meta"><span>Grund</span><span>3× derselbe Fehler: „Tests schlagen fehl“</span><span>Seit</span><span>heute 14:02</span></div>
+        <div class="acts"><button class="btn pri">Fortsetzen</button></div>
+      </div>
+      <p class="cap" style="margin:0">Nach dem Klick: Tag und Sperre weg, Zähler 0</p>
+      <div class="state"><b>Ticket läuft wieder</b><span>Der nächste Lauf startet nach Plan.</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Posteingang: letzter Grund und Link zum Ticket</p>
+    <div class="board">
+      <div class="inbox"><span class="dot"></span><div><b>HIVE-145 angehalten: Schleife</b><small>Gleiche Rückgabe ohne neuen Commit · <a href="#">HIVE-145 öffnen</a></small></div><button class="btn pri">Fortsetzen</button></div>
+      <div class="inbox"><span class="dot"></span><div><b>HIVE-1042 angehalten: Schleife</b><small>3× derselbe Fehler in Folge: „Build schlägt fehl, Modul nicht gefunden“ · <a href="#">HIVE-1042 öffnen</a></small></div><button class="btn pri" style="width:100%">Fortsetzen</button></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Zustände</p>
+    <div class="board" aria-busy="true">
+      <p class="cap" style="margin:0">Laden (Skeleton)</p>
+      <div class="reason" style="border-color:var(--line);background:var(--surface-raised)"><div class="sk" style="width:50%;height:16px"></div><div class="sk" style="width:80%;height:12px"></div><div class="sk" style="width:40%;height:44px"></div></div>
+      <p class="cap" style="margin:0">Leer: nicht angehalten, Abschnitt und Tag entfallen</p>
+      <div class="state"><b>Keine Schleife erkannt</b><span>Das Ticket läuft normal.</span></div>
+      <p class="cap" style="margin:0">Fehler beim Fortsetzen</p>
+      <div class="state err" role="alert"><b>Fortsetzen fehlgeschlagen</b><span>Der Server hat die Sperre nicht aufgehoben.</span><button class="btn">Erneut versuchen</button></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · Regeln</p>
+    <div class="type">
+      <code>Tag</code><span>Systemtag „Angehalten: Schleife“, nur Server setzt und entfernt ihn</span>
+      <code>Farbe</code><span>Fehler (error), Pause-Symbol; Rückfrage = wait, Freigabe = run</span>
+      <code>Auslöser</code><span>gleicher Branch-HEAD bei zweiter Rückgabe, oder N gleiche Fehler (Standard 3)</span>
+      <code>Fortsetzen</code><span>Primärknopf im Abschnitt und im Posteingang, setzt Zähler zurück</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
