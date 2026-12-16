@@ -14,9 +14,12 @@ import {
 } from '@ab/shared';
 import { Dependencies } from '../components/Dependencies';
 import { Acceptance } from '../components/Acceptance';
+import { CommentMenu } from '../components/CommentMenu';
+import { COMMENT_REMOVED_LABEL } from '@ab/shared';
 import { INBOX_REVIEW_COLUMN_NAME, isDoneColumn } from '@ab/shared';
 import {
   useAddComment,
+  useDeleteComment,
   useDeleteTicket,
   useLoadOlderComments,
   useMoveTicket,
@@ -373,6 +376,7 @@ export function TicketPanel({
   const unsplit = useUnsplitTicket(ticketKey);
   const update = useUpdateTicket(ticketKey);
   const addComment = useAddComment(ticketKey);
+  const deleteComment = useDeleteComment(ticketKey);
   const answer = useAnswer(ticketKey);
   const older = useLoadOlderComments(ticketKey);
   const remove = useDeleteTicket(board.project.key);
@@ -806,7 +810,7 @@ export function TicketPanel({
                 loading={older.isPending}
                 onClick={() => older.mutate(detail.data.comments[0]!.id)}
               >
-                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.length})
+                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.filter((x) => !x.deletedAt).length})
               </Button>
             )}
             {older.isError && (
@@ -834,10 +838,13 @@ export function TicketPanel({
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[13px] font-semibold">{c.authorName}</span>
+                    <span className="text-[13px] font-semibold">{c.deletedAt ? (c.deletedBy ?? c.authorName) : c.authorName}</span>
                     <span className="text-[12px] text-ink-muted">{time(c.createdAt)}</span>
+                    {!c.deletedAt && <CommentMenu comment={c} onDelete={() => deleteComment(c.id)} />}
                   </div>
-                  {isPermissionComment(c) && c.answers ? (
+                  {c.deletedAt ? (
+                    <p className="small m-0 text-ink-muted">{COMMENT_REMOVED_LABEL}</p>
+                  ) : isPermissionComment(c) && c.answers ? (
                     <PermissionCard comment={c} onSubmit={() => undefined} />
                   ) : c.question && c.answers ? (
                     <QuestionForm comment={c as typeof c & { question: StoredQuestion }} onSubmit={() => undefined} />

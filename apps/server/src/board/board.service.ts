@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -80,6 +81,10 @@ import {
   type Attachment,
   type ModelSettings,
   type ModelSettingsSchema,
+  COMMENT_DELETE_DENIAL_TEXT,
+  COMMENT_UNDO_MS,
+  CONNECTOR_AUTHOR,
+  commentDeleteDenial,
   type TargetAgents,
   targetAgentCount,
 } from '@ab/shared';
@@ -212,10 +217,13 @@ export const toComment = (c: CommentRow): Comment => ({
   ticketId: c.ticketId,
   authorRole: c.authorRole,
   authorName: c.authorName,
-  body: c.body,
-  summary: c.summary,
-  question: (c.question as StoredQuestion | null) ?? null,
-  answers: (c.answers as Answers | null) ?? null,
+  // HIVE-153: removed comments never leave the server with their text
+  body: c.deletedAt ? '' : c.body,
+  summary: c.deletedAt ? null : c.summary,
+  question: c.deletedAt ? null : ((c.question as StoredQuestion | null) ?? null),
+  answers: c.deletedAt ? null : ((c.answers as Answers | null) ?? null),
+  deletedAt: c.deletedAt?.toISOString() ?? null,
+  deletedBy: c.deletedAt ? c.deletedBy : null,
   createdAt: c.createdAt.toISOString(),
 });
 
@@ -695,6 +703,7 @@ export class BoardService implements OnModuleInit {
 
   async ticketDetail(key: string): Promise<TicketDetail> {
     const { ticket, project } = await this.ticketByKey(key);
+    await this.purgeExpiredComments(ticket.id);
     const list = (
       await this.db
         .select()
@@ -1053,6 +1062,77 @@ export class BoardService implements OnModuleInit {
     return this.addComment(key, { role: 'human', name: user?.username ?? 'Du' }, input.body);
   }
 
+  /** HIVE-153: wipes text of removed comments whose undo window is over (the row stays as log entry). */
+  async purgeExpiredComments(ticketId?: string): Promise<void> {
+    const limit = new Date(Date.now() - COMMENT_UNDO_MS);
+    const where = and(
+      isNull(comments.purgedAt),
+      lt(comments.deletedAt, limit),
+      ticketId ? eq(comments.ticketId, ticketId) : undefined,
+    );
+    await this.db
+      .update(comments)
+      .set({ body: '', summary: null, question: null, answers: null, purgedAt: new Date() })
+      .where(where);
+  }
+
+  private async commentAccess(
+    key: string,
+    commentId: string,
+    user: { userId: string; role: string },
+  ): Promise<{ row: CommentRow; ticket: TicketRow; project: ProjectRow; username: string }> {
+    const { ticket, project } = await this.ticketByKey(key);
+    await this.purgeExpiredComments(ticket.id);
+    const [row] = await this.db
+      .select()
+      .from(comments)
+      .where(and(eq(comments.id, commentId), eq(comments.ticketId, ticket.id)));
+    if (!row) throw new NotFoundException('Kommentar nicht gefunden');
+    const [u] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, user.userId));
+    return { row, ticket, project, username: u?.username ?? '' };
+  }
+
+  private async publishComment(row: CommentRow, ticket: TicketRow, project: ProjectRow): Promise<Comment> {
+    const comment = toComment(row);
+    this.events.emit({ name: 'comment.updated', data: { ...comment, projectId: project.id } });
+    await this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
+    return comment;
+  }
+
+  /** HIVE-153: soft delete; only the human author (or an admin); agents and open questions are refused. */
+  async deleteComment(key: string, commentId: string, user: { userId: string; role: string }): Promise<Comment> {
+    const { row, ticket, project, username } = await this.commentAccess(key, commentId, user);
+    const denial = commentDeleteDenial(toComment(row), { username, role: user.role });
+    if (denial === 'foreign') throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.foreign);
+    if (denial === 'agent') throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.agent);
+    if (denial) throw new ConflictException(COMMENT_DELETE_DENIAL_TEXT[denial]);
+    const [updated] = await this.db
+      .update(comments)
+      .set({ deletedAt: new Date(), deletedBy: username || 'Du' })
+      .where(eq(comments.id, row.id))
+      .returning();
+    const timer = setTimeout(() => void this.purgeExpiredComments(ticket.id).catch(() => undefined), COMMENT_UNDO_MS + 500);
+    timer.unref?.();
+    return this.publishComment(updated!, ticket, project);
+  }
+
+  /** HIVE-153: undo within the window; same authorisation as deleting. */
+  async restoreComment(key: string, commentId: string, user: { userId: string; role: string }): Promise<Comment> {
+    const { row, ticket, project, username } = await this.commentAccess(key, commentId, user);
+    if (!row.deletedAt) throw new ConflictException('Der Kommentar ist nicht entfernt');
+    if (row.purgedAt || Date.now() - row.deletedAt.getTime() > COMMENT_UNDO_MS)
+      throw new ConflictException('Die Frist zum Wiederherstellen ist abgelaufen');
+    if (row.authorRole !== 'human') throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.agent);
+    if (user.role !== 'admin' && row.authorName !== username && row.authorName !== CONNECTOR_AUTHOR)
+      throw new ForbiddenException(COMMENT_DELETE_DENIAL_TEXT.foreign);
+    const [updated] = await this.db
+      .update(comments)
+      .set({ deletedAt: null, deletedBy: null })
+      .where(eq(comments.id, row.id))
+      .returning();
+    return this.publishComment(updated!, ticket, project);
+  }
+
   /** Comment from a person or an agent; `question` turns it into a question form (F-08). */
   async addComment(
     key: string,
@@ -1286,7 +1366,10 @@ export class BoardService implements OnModuleInit {
   }
 
   async countComments(ticketId: string): Promise<number> {
-    const [{ n }] = (await this.db.select({ n: count() }).from(comments).where(eq(comments.ticketId, ticketId))) as [
+    const [{ n }] = (await this.db
+      .select({ n: count() })
+      .from(comments)
+      .where(and(eq(comments.ticketId, ticketId), isNull(comments.deletedAt)))) as [
       { n: number },
     ];
     return Number(n);

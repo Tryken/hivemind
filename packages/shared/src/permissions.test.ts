@@ -227,6 +227,12 @@ describe('agent permissions', () => {
     expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
   });
 
+  it('uses the native path module when none is given', () => {
+    const c: PermissionContext = { ...dev, path: undefined, root: process.cwd(), createdFiles: new Set(), fileExists: () => false };
+    expect(decide(c, 'Write', { file_path: 'native.txt' })).toEqual(ok);
+    expect(decide(c, 'Bash', { command: 'rm native.txt' })).toEqual(ok);
+  });
+
   it('reviewer may run commands but not edit files', () => {
     const rev: PermissionContext = { ...dev, role: 'reviewer', tools: ['Read', 'Edit', 'Bash'] };
     expect(decide(rev, 'Bash', { command: 'pnpm test' })).toEqual(ok);

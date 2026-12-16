@@ -103,6 +103,10 @@ export function patchTicketDetail(detail: TicketDetail, event: BoardEvent): Tick
     const { projectId: _p, ...comment } = event.data;
     return { ...detail, comments: [...detail.comments, comment] };
   }
+  if (event.name === 'comment.updated' && event.data.ticketId === detail.ticket.id) {
+    const { projectId: _p, ...comment } = event.data;
+    return { ...detail, comments: detail.comments.map((c) => (c.id === comment.id ? comment : c)) };
+  }
   return detail;
 }
 
@@ -112,7 +116,7 @@ export function prependComments(detail: TicketDetail, page: Comment[]): TicketDe
   return { ...detail, comments: [...page.filter((c) => !known.has(c.id)), ...detail.comments] };
 }
 
-export const hasOlderComments = (detail: TicketDetail): boolean => detail.comments.length < detail.ticket.commentCount;
+export const hasOlderComments = (detail: TicketDetail): boolean => detail.comments.filter((c) => !c.deletedAt).length < detail.ticket.commentCount;
 
 /** Merges a loaded page of a long column and lowers its hidden counter. */
 export function appendPage(board: Board, columnId: string, page: Ticket[]): Board {
