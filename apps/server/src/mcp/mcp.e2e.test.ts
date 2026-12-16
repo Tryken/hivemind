@@ -427,6 +427,10 @@ describe('MCP connector (OAuth + tools)', () => {
     const detailed = await call<{ entries: { detail?: string }[] }>('get_run_activity', { ticket: created.key, detail: true, last: 2 });
     expect(detailed.entries).toHaveLength(2);
     expect(detailed.entries[0]!.detail).toBe('export const a = 1');
+    // HIVE-178: an older run by runId, unknown id is an error
+    const byId = await call<{ entries: unknown[] }>('get_run_activity', { ticket: created.key, runId: run!.id });
+    expect(byId.entries).toHaveLength(3);
+    await expect(call('get_run_activity', { ticket: created.key, runId: 'gibtsnicht' })).rejects.toThrow(/Lauf nicht gefunden/);
     await db.update(agentRuns).set({ live: null });
     expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
     // a ticket without runs
