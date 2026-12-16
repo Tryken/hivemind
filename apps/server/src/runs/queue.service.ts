@@ -585,6 +585,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   async handOver(run: RunRow): Promise<void> {
     if (!run.ticketId) return;
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, run.ticketId));
+    // HIVE-167: a ticket waiting for CI is restarted by the CI watcher, not by the hand-over
+    if (ticket!.ciWaitStartedAt) return;
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket!.columnId));
     const role = RunnableRoleSchema.safeParse(col?.triggerRole);
     if (role.success && role.data !== run.role)
