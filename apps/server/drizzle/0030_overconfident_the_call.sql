@@ -1,0 +1,1 @@
+ALTER TABLE "tickets" ADD COLUMN "acceptance" jsonb DEFAULT '{}'::jsonb NOT NULL;
