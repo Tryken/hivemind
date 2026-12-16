@@ -130,7 +130,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         .values({ key: USAGE_KEY, value })
         .onConflictDoUpdate({ target: appSettings.key, set: { value } });
     } catch (e) {
-      this.log.warn(`Nutzungswerte nicht gespeichert: ${e instanceof Error ? e.message : String(e)}`);
+      this.log.warn(`Nutzungswerte nicht gespeichert: ${String(e)}`);
     }
   }
 
