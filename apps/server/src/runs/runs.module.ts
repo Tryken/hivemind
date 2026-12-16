@@ -14,6 +14,7 @@ import { RunnerModule } from '../runner/runner.module';
 import { RunControlService } from './run-control.service';
 import { UsageService } from './usage.service';
 import { CiWaitService } from './ci-wait.service';
+import { StallAlarmService } from './stall-alarm.service';
 import { CiWebhookController } from './ci-webhook.controller';
 
 const loadAgentSdk: SdkLoader = async () =>
@@ -24,6 +25,7 @@ const loadAgentSdk: SdkLoader = async () =>
   controllers: [RunsController, ChatController, CiWebhookController],
   providers: [
     CiWaitService,
+    StallAlarmService,
     RunsService,
     ChatService,
     QueueService,
