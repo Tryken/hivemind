@@ -227,6 +227,13 @@ describe('agent permissions', () => {
     expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
   });
 
+  it('HIVE-161: rm of own files works with the default path module', () => {
+    const c: PermissionContext = { ...dev, path: undefined, root: process.cwd(), baseBranch: 'dev', pushTarget: 'HIVE-1-x', createdFiles: new Set<string>() };
+    expect(decide(c, 'Write', { file_path: 'own.txt' })).toEqual(ok);
+    expect(decide(c, 'Bash', { command: 'rm own.txt' }).behavior).toBe('allow');
+    expect(decide(c, 'Bash', { command: 'rm other.txt' }).behavior).toBe('deny');
+  });
+
   it('reviewer may run commands but not edit files', () => {
     const rev: PermissionContext = { ...dev, role: 'reviewer', tools: ['Read', 'Edit', 'Bash'] };
     expect(decide(rev, 'Bash', { command: 'pnpm test' })).toEqual(ok);
