@@ -600,6 +600,7 @@ export function BoardPage() {
   const navigate = useNavigate();
   const board = useBoard(projectKey);
   const move = useMoveTicket(projectKey);
+  const reducedMotion = useReducedMotion();
   const runs = useProjectRuns(board.data?.project.id ?? '', projectKey);
   const queue = useQueue();
   const runByTicket = new Map((runs.data ?? []).map((r) => [r.ticketId ?? '', r]));
@@ -732,7 +733,7 @@ export function BoardPage() {
               <AddColumn projectKey={data.project.key} />
             </div>
           )}
-          <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
+          <DragOverlay dropAnimation={reducedMotion ? null : { duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
             {active ? <TicketCard ticket={active} run={runByTicket.get(active.id)} dragging /> : null}
           </DragOverlay>
         </DndContext>
