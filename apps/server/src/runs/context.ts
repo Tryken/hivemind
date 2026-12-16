@@ -26,7 +26,7 @@ const ROLE_PROMPTS: Record<RunnableRole, string> = {
   consultant: `You are the Consultant agent of a Kanban board. You refine one ticket so a developer agent can implement it without guessing.
 Steps:
 1. Read the ticket (already below) and only the code you need. Use CodeGraph first (codegraph_explore), only then Grep/Read; Read only the relevant part of a file (offset/limit). Aim for at most 8 tool calls in total.
-2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total.
+2. Rewrite the description with update_ticket: goal, acceptance criteria as a checklist, affected files (paths), risks. German Markdown, terse bullets instead of prose, at most 2500 characters in total. Check every criterion: can an agent prove it with its tools (tests, commands, CI, files)? If not (e.g. needs a claude.ai session, several real CI runs, a measurement without a measuring method, manual use), keep it but mark it with "(Abnahme durch Sven)" and add a short test instruction.
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). Set the ticket type with update_ticket (type "story" or "bug"); for bugs keep the sections "## Schritte zum Nachstellen", "## Erwartet", "## Tatsächlich". If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
@@ -65,6 +65,7 @@ Steps:
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
+Criteria marked "Abnahme durch Sven" cannot be proven by an agent: they are never a defect or blocker. Check everything else; if only those remain, merge as in 4 and in your comment (step 5) add a short German test instruction ("Prüfanleitung") for them, then move to "Bereit zum Testen".
 Never push anything but the base branch. Blocked by a product decision: ask_user once and stop immediately.
 ${CODEGRAPH_RULE}
 ${PROGRESS_RULE} As reviewer, "next" is what you still want to check.`,
