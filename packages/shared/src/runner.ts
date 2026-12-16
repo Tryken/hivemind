@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -600,10 +601,11 @@ export class RunManager {
    */
   private lastUsagePoll = -Infinity;
 
-  async pollUsage(): Promise<RateWindows | null> {
+  /** `force`: ignore the 5-minute gate (e.g. right after (re)connecting, when the server has no windows). */
+  async pollUsage(force = false): Promise<RateWindows | null> {
     const now = (this.deps.now ?? Date.now)();
     // HIVE-79: also while agents run, but at most every 5 minutes
-    if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
+    if (!force && this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
     this.lastUsagePoll = now;
     try {
       const { windows, note } = await this.fetchUsage();
@@ -790,6 +792,8 @@ export class RunManager {
         pushTarget: pushTargetFor(p.role, p.branch, p.baseBranch),
         baseBranch: p.baseBranch,
         viewImages: p.viewImages,
+        createdFiles: new Set<string>(), // HIVE-161: files this run created (rm allowed for exactly these)
+        fileExists: (f) => existsSync(f),
       };
       const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
         const verdict = decide(ctx, name, input);

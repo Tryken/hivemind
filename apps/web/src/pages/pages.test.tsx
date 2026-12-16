@@ -145,6 +145,14 @@ describe('BoardPage', () => {
     fireEvent.click(screen.getByText('CBS-1'));
   });
 
+  it('links the project name to the project list (HIVE-175)', async () => {
+    const b = makeBoard();
+    mockApi({ 'GET /projects/CBS/board': () => b });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    const link = await screen.findByRole('link', { name: b.project.name });
+    expect(link.getAttribute('href')).toBe('/projekte');
+  });
+
   it('loads more tickets of a long column', async () => {
     const b = { ...makeBoard(), hidden: { b: 2 } };
     let fail = true;
@@ -281,9 +289,18 @@ describe('BoardPage', () => {
   });
 
   it('shows errors for a missing board and a failing ticket', async () => {
+    localStorage.clear();
     mockApi({ 'GET /projects/CBS/board': () => status(404, 'Projekt nicht gefunden') });
     renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
     expect(await screen.findByText('Projekt nicht gefunden')).toBeTruthy();
+  });
+
+  it('clears a stale last board and falls back to the project list', async () => {
+    localStorage.setItem('ab.lastBoard', 'CBS');
+    mockApi({ 'GET /projects/CBS/board': () => status(404, 'Projekt nicht gefunden') });
+    renderAt(<BoardPage />, '/p/CBS', '/p/:projectKey');
+    await waitFor(() => expect(localStorage.getItem('ab.lastBoard')).toBeNull());
+    expect(screen.queryByText('Projekt nicht gefunden')).toBeNull();
   });
 
   it('shows a ticket error and an empty board hint', async () => {
