@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-163: Kommentare neueste oben</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:760px;max-width:100%}
+.m{width:390px;max-width:100%}
+.det{padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4)}
+.m .det{padding:var(--space-4)}
+.sec{margin:0;font-size:13px;color:var(--ink-muted);font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:var(--space-3)}
+.inp{border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-3)}
+.inp .ph{color:var(--ink-muted);font-size:14px;min-height:40px}
+.inp.f{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:2px}
+.inp .r{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.btn{height:28px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:13px;white-space:nowrap;background:var(--surface)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.m .btn{height:40px}
+.list{display:flex;flex-direction:column;gap:var(--space-3);position:relative}
+.c{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.c .who{font-size:12px;color:var(--ink-muted);display:flex;justify-content:space-between;gap:var(--space-3)}
+.c .who b{color:var(--ink)}
+.c p{margin:0;font-size:14px;line-height:1.5}
+.c.new{border-color:var(--accent);background:var(--accent-soft)}
+.pill{align-self:center;background:var(--accent);color:var(--on-accent);border-radius:var(--radius-md);padding:var(--space-1) var(--space-3);font-size:12px;font-weight:600}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);height:72px;border:1px solid var(--line);opacity:.7}
+.empty{text-align:center;padding:var(--space-6) var(--space-4);color:var(--ink-muted);font-size:14px;border:1px dashed var(--line);border-radius:var(--radius-lg);display:flex;flex-direction:column;gap:var(--space-2);align-items:center}
+.empty b{color:var(--ink);font-size:16px}
+.errbox{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.grid{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.hint{font-size:12px;color:var(--ink-muted)}
+@media (prefers-reduced-motion:no-preference){.c.new{animation:ins .24s ease-out}@keyframes ins{from{opacity:0;transform:translateY(calc(-1*var(--space-3)))}to{opacity:1;transform:none}}}
+</style>
+</head>
+<body>
+<p class="note"><b>HIVE-163</b> · Reihenfolge im Ticket-Detail: Eingabefeld oben, darunter die Kommentare, neuester zuerst. Nur Anzeige; Agentenkontext bleibt chronologisch. Gleiche Reihenfolge am Handy.</p>
+
+<div><h2 class="ab">1 · Desktop und Handy: Eingabe oben, neuester Kommentar zuerst</h2>
+<div class="grid">
+<div class="board d"><div class="det">
+<h3 class="sec">Kommentare <span class="hint">neueste zuerst</span></h3>
+<div class="inp f"><div class="ph">Kommentar schreiben …</div><div class="r"><span class="hint">Markdown möglich</span><span class="btn p">Kommentar senden</span></div></div>
+<div class="list">
+<div class="c"><div class="who"><span><b>Entwickler</b> · Agent</span><span>vor 2 Min.</span></div><p>Tests laufen grün, Push ist raus.</p></div>
+<div class="c"><div class="who"><span><b>Sven</b></span><span>vor 1 Std.</span></div><p>Bitte auch die Handy-Ansicht prüfen.</p></div>
+<div class="c"><div class="who"><span><b>Designer</b> · Agent</span><span>gestern</span></div><p>Entwurf ist fertig, bitte freigeben.</p></div>
+</div></div></div>
+<div class="board m"><div class="det">
+<h3 class="sec">Kommentare</h3>
+<div class="inp"><div class="ph">Kommentar schreiben …</div><div class="r"><span class="btn p" style="flex:1;justify-content:center">Kommentar senden</span></div></div>
+<div class="list">
+<div class="c"><div class="who"><span><b>Entwickler</b></span><span>vor 2 Min.</span></div><p>Tests laufen grün, Push ist raus.</p></div>
+<div class="c"><div class="who"><span><b>Sven</b></span><span>vor 1 Std.</span></div><p>Bitte auch die Handy-Ansicht prüfen.</p></div>
+</div></div></div>
+</div></div>
+
+<div><h2 class="ab">2 · Neuer Kommentar per Live-Update</h2>
+<div class="grid">
+<div class="board m"><div class="det">
+<h3 class="sec">Kommentare</h3>
+<div class="inp"><div class="ph">Kommentar schreiben …</div></div>
+<div class="list">
+<div class="c new"><div class="who"><span><b>Entwickler</b> · Agent</span><span>gerade eben</span></div><p>Neuer Kommentar erscheint oben, kurz hervorgehoben.</p></div>
+<div class="c"><div class="who"><span><b>Sven</b></span><span>vor 1 Std.</span></div><p>Bitte auch die Handy-Ansicht prüfen.</p></div>
+</div></div></div>
+<div class="board m"><div class="det">
+<h3 class="sec">Kommentare</h3>
+<div class="inp"><div class="ph">Kommentar schreiben …</div></div>
+<div class="list">
+<div class="c"><div class="who"><span><b>Sven</b></span><span>vor 1 Std.</span></div><p>Der Nutzer hat nach unten gescrollt und liest einen älteren Kommentar.</p></div>
+<div class="c"><div class="who"><span><b>Designer</b></span><span>gestern</span></div><p>Ältere Kommentare bleiben an ihrer Stelle.</p></div>
+</div>
+<span class="pill">1 neuer Kommentar oben</span>
+</div></div>
+</div>
+<p class="note">Ist die Liste ganz oben, schiebt der neue Kommentar die anderen nach unten (Bewegung nur ohne reduzierte Bewegung, sonst erscheint er sofort). Ist der Nutzer weiter unten gescrollt, bleibt die Ansicht stehen (Scroll-Anker) und ein Hinweis „1 neuer Kommentar oben“ erscheint; ein Tipp scrollt nach oben.</p></div>
+
+<div><h2 class="ab">3 · Laden, leer, Fehler (Eingabe bleibt oben)</h2>
+<div class="grid">
+<div class="board m"><div class="det"><h3 class="sec">Kommentare</h3><div class="inp"><div class="ph">Kommentar schreiben …</div></div><div class="list"><div class="sk"></div><div class="sk"></div></div></div></div>
+<div class="board m"><div class="det"><h3 class="sec">Kommentare</h3><div class="inp"><div class="ph">Kommentar schreiben …</div></div><div class="empty"><b>Noch keine Kommentare</b><span>Schreibe den ersten Kommentar.</span></div></div></div>
+<div class="board m"><div class="det"><h3 class="sec">Kommentare</h3><div class="inp"><div class="ph">Kommentar schreiben …</div></div><div class="errbox"><span>Kommentare konnten nicht geladen werden.</span><span class="btn">Erneut versuchen</span></div></div></div>
+</div></div>
+</body>
+</html>

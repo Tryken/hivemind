@@ -411,6 +411,17 @@ export function TicketPanel({
   }, [editing, onClose, next?.id, t?.id]);
 
   const comments = detail.data?.comments ?? [];
+  // live comment while scrolled down: browser scroll anchoring keeps the view, we only show a hint
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [newAbove, setNewAbove] = useState(0);
+  const lastId = useRef<string | undefined>(undefined);
+  const newestId = comments[comments.length - 1]?.id;
+  useEffect(() => {
+    if (lastId.current && newestId && newestId !== lastId.current && (scrollRef.current?.scrollTop ?? 0) >= 40) {
+      setNewAbove((n) => n + 1);
+    }
+    lastId.current = newestId;
+  }, [newestId]);
   const openForms = comments.filter((c) => c.question && !c.answers);
   const lastAgentIdx = comments.reduce((acc, c, i) => (c.authorRole !== 'human' ? i : acc), -1);
   const saveTitle = (value: string) => {
@@ -488,7 +499,11 @@ export function TicketPanel({
           onRetry={() => void detail.refetch()}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4">
+        <div
+          ref={scrollRef}
+          onScroll={(e) => e.currentTarget.scrollTop < 40 && setNewAbove(0)}
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-6 pt-4"
+        >
           <Input
             key={t.title}
             defaultValue={t.title}
@@ -801,33 +816,47 @@ export function TicketPanel({
           {tab === 'history' && (
           <section className="flex flex-col gap-3">
             <h2 className="heading m-0">Verlauf</h2>
-            {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
-            {hasOlderComments(detail.data) && (
+            <form onSubmit={submitComment} className="flex flex-col gap-2">
+              <Textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                rows={3}
+                placeholder="Kommentar schreiben, @Agent erwähnen …"
+                aria-label="Kommentar"
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                loading={addComment.isPending}
+                className="self-end"
+                disabled={!comment.trim()}
+              >
+                Kommentieren
+              </Button>
+            </form>
+            {newAbove > 0 && (
               <Button
                 size="sm"
                 variant="ghost"
-                className="self-start"
-                loading={older.isPending}
-                onClick={() => older.mutate(detail.data.comments[0]!.id)}
+                className="sticky top-0 z-10 self-center"
+                onClick={() => {
+                  scrollRef.current?.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+                  setNewAbove(0);
+                }}
               >
-                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.filter((x) => !x.deletedAt).length})
+                {newAbove === 1 ? '1 neuer Kommentar oben' : `${newAbove} neue Kommentare oben`}
               </Button>
             )}
-            {older.isError && (
-              <p role="alert" className="small m-0 text-error">
-                Ältere Kommentare konnten nicht geladen werden.
-              </p>
-            )}
-            {older.isPending && (
-              <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-4 w-1/2" />
-              </div>
-            )}
-            {detail.data.comments.map((c, idx) => (
+            {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
+            {/* display only: newest first; the data (and agent context) stays chronological */}
+            {detail.data.comments
+              .map((c, idx) => [c, idx] as const)
+              .reverse()
+              .map(([c, idx]) => (
               <Fragment key={c.id}>
               <motion.div
-                initial={{ opacity: 0, y: 4 }}
+                initial={reduced ? false : { opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="flex gap-[10px]"
               >
@@ -860,25 +889,28 @@ export function TicketPanel({
               )}
               </Fragment>
             ))}
-            <form onSubmit={submitComment} className="flex flex-col gap-2">
-              <Textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                rows={3}
-                placeholder="Kommentar schreiben, @Agent erwähnen …"
-                aria-label="Kommentar"
-              />
+            {older.isPending && (
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            )}
+            {older.isError && (
+              <p role="alert" className="small m-0 text-error">
+                Ältere Kommentare konnten nicht geladen werden.
+              </p>
+            )}
+            {hasOlderComments(detail.data) && (
               <Button
-                type="submit"
-                variant="primary"
                 size="sm"
-                loading={addComment.isPending}
-                className="self-end"
-                disabled={!comment.trim()}
+                variant="ghost"
+                className="self-start"
+                loading={older.isPending}
+                onClick={() => older.mutate(detail.data.comments[0]!.id)}
               >
-                Kommentieren
+                Ältere Kommentare laden ({detail.data.ticket.commentCount - detail.data.comments.length})
               </Button>
-            </form>
+            )}
           </section>
           )}
         </div>
