@@ -12,7 +12,8 @@ const PATTERNS: [RegExp, string][] = [
   [/(bearer\s+)[\w.~+/=-]{8,}/gi, `$1${MASK}`],
   [/(\/\/[^\s/:@]+:)[^\s/@]+@/g, `$1${MASK}@`],
   [/((?:token|passwort|password|passwd|secret|api[_-]?key|authorization)["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi, `$1${MASK}`],
-  [/\b[A-Za-z0-9+/_-]{40,}={0,2}/g, MASK],
+  // no '/': file paths in stack traces (CI: /home/runner/work/…) must stay readable
+  [/\b[A-Za-z0-9+_-]{40,}={0,2}/g, MASK],
 ];
 
 /** Never let tokens or passwords reach the log. */
