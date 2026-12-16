@@ -218,6 +218,13 @@
       "when": 1797417214383,
       "tag": "0030_overconfident_the_call",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797421170498,
+      "tag": "0031_mighty_senator_kelly",
+      "breakpoints": true
     }
   ]
 }

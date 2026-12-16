@@ -55,6 +55,8 @@ export interface MockOptions {
   state?: 'leer' | 'fehler' | 'laden' | 'viel';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
+  /** HIVE-153: HIVE-1 hat einen eigenen und einen Agenten-Kommentar; fehler = Löschen schlägt fehl */
+  kommentare?: 'normal' | 'fehler';
   /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
   abnahme?: boolean;
   /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
@@ -298,6 +300,19 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/settings') return json({ archiveAfterDays: 14 });
+    // HIVE-153: eigener Kommentar (sven) und Agenten-Kommentar; Löschen liefert den entfernten Kommentar oder 500
+    if (opts.kommentare) {
+      const at = '2026-01-01T00:00:00.000Z';
+      const mine = { id: 'k1', ticketId: '1', authorRole: 'human', authorName: 'sven', body: 'Bitte auch den Handy-Fall prüfen.', question: null, answers: null, createdAt: at };
+      const agent = { id: 'k0', ticketId: '1', authorRole: 'developer', authorName: 'Developer', body: 'Login-Maske umgesetzt.', question: null, answers: null, createdAt: at };
+      const method = route.request().method();
+      if (path === '/tickets/HIVE-1/comments/k1' && method === 'DELETE')
+        return opts.kommentare === 'fehler'
+          ? json({ message: 'Server nicht erreichbar' }, 500)
+          : json({ ...mine, body: '', deletedAt: now, deletedBy: 'sven' });
+      if (path === '/tickets/HIVE-1' && method === 'GET')
+        return json({ ticket: tickets[0], comments: [agent, mine], attachments: [], children: [], parentKey: null });
+    }
     if (opts.rueckfrage && path === '/tickets/HIVE-1' && route.request().method() === 'GET') {
       const at = '2026-01-01T00:00:00.000Z';
       const count = opts.rueckfrage === 'hoch' ? 12 : 1;
