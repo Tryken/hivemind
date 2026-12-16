@@ -295,6 +295,38 @@ describe('BoardPage', () => {
     await screen.findByTestId('elsewhere');
   });
 
+  it('hints at a new comment instead of jumping when scrolled down', async () => {
+    const b = makeBoard();
+    mockApi({
+      'GET /projects/CBS/board': () => b,
+      'GET /tickets/:key': () => detail(b),
+      'POST /tickets/:key/comments': (body) => ({
+        id: 'c3',
+        ticketId: '1',
+        authorRole: 'human',
+        authorName: 'sven',
+        body: (body as { body: string }).body,
+        createdAt: '2026-12-10T12:00:00Z',
+      }),
+    });
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollTop', 'get').mockReturnValue(100);
+    const scrollTo = vi.fn();
+    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+    try {
+      renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+      await screen.findByRole('heading', { name: 'Ziel' });
+      fireEvent.change(screen.getByLabelText('Kommentar'), { target: { value: 'Noch einer' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Kommentieren' }));
+      const hint = await screen.findByRole('button', { name: '1 neuer Kommentar oben' });
+      fireEvent.click(hint);
+      await waitFor(() => expect(screen.queryByRole('button', { name: '1 neuer Kommentar oben' })).toBeNull());
+      expect(scrollTo).toHaveBeenCalled();
+    } finally {
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+      spy.mockRestore();
+    }
+  });
+
   it('shows errors for a missing board and a failing ticket', async () => {
     localStorage.clear();
     mockApi({ 'GET /projects/CBS/board': () => status(404, 'Projekt nicht gefunden') });
