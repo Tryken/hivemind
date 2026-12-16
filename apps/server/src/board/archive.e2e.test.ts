@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { Board, BoardEvent, GlobalSettings, Project, Ticket } from '@ab/shared';
+import { ARCHIVE_RUN_ACTIVE_MESSAGE, type Board, BoardEvent, GlobalSettings, Project, Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, tickets } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
@@ -97,6 +97,46 @@ describe('ticket archive (HIVE-3)', () => {
       expect((await call('PATCH', '/settings', { archiveAfterDays: bad })).statusCode).toBe(400);
     expect((await call('PATCH', '/settings', {})).statusCode).toBe(400);
     expect((await call('PATCH', '/projects/COZY', { archiveAfterDays: 0 })).statusCode).toBe(400);
+  });
+
+  it('HIVE-152: archives by hand, restores to the exact position, refuses repeats', async () => {
+    const a = await ticketIn('Neu');
+    const b = await ticketIn('Neu');
+    const c = await ticketIn('Neu');
+    const before = (await board()).tickets.find((t) => t.key === b.key)!;
+    const archived = await json<Ticket>('POST', `/tickets/${b.key}/archive`, { stopRuns: true });
+    expect(archived.archivedAt).toBeTruthy();
+    const mid = await board();
+    expect(mid.tickets.map((t) => t.key).sort()).toEqual([a.key, c.key].sort());
+    expect((await call('POST', `/tickets/${b.key}/archive`, {})).statusCode).toBe(409);
+    const back = await json<Ticket>('POST', `/tickets/${b.key}/restore`, { position: before.position });
+    expect(back.archivedAt).toBeNull();
+    expect(back.position).toBe(before.position);
+    const after = (await board()).tickets;
+    expect(after.map((t) => [t.key, t.position]).sort()).toEqual(
+      [a, b, c].map((t) => [t.key, (after.find((x) => x.key === t.key) ?? t).position]).sort(),
+    );
+    expect(new Set(after.map((t) => t.position)).size).toBe(3);
+    // second restore (e.g. undo after a manual restore) is a clear conflict
+    expect((await call('POST', `/tickets/${b.key}/restore`, { position: 0 })).statusCode).toBe(409);
+    expect((await call('POST', `/tickets/${b.key}/restore`, { position: -1 })).statusCode).toBe(400);
+  });
+
+  it('HIVE-152: an active run needs confirmation and is stopped with it', async () => {
+    const t = await ticketIn('Neu');
+    await db.delete(agentRuns).where(eq(agentRuns.ticketId, t.id));
+    const [run] = await db
+      .insert(agentRuns)
+      .values({ projectId: t.projectId, ticketId: t.id, role: 'developer', model: 'm', status: 'queued' })
+      .returning();
+    const refused = await call('POST', `/tickets/${t.key}/archive`, {});
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain(ARCHIVE_RUN_ACTIVE_MESSAGE);
+    expect((await board()).tickets.map((x) => x.key)).toContain(t.key);
+    await json('POST', `/tickets/${t.key}/archive`, { stopRuns: true });
+    const [after] = await db.select().from(agentRuns).where(eq(agentRuns.id, run!.id));
+    expect(after!.status).toBe('stopped');
+    expect((await board()).tickets.map((x) => x.key)).not.toContain(t.key);
   });
 
   it('skips tickets with an active run', async () => {

@@ -209,6 +209,26 @@ test('Rechner', async ({ page }) => {
   await shot(page, 'machines');
 });
 
+// HIVE-129: Rechner-Zustand aufgeklappt (Desktop und Handy)
+test('Rechner Zustand', async ({ page }) => {
+  await mockApi(page, { signedIn: true, machines: true });
+  await page.goto('/machines');
+  await page.getByRole('button', { name: 'Zustand' }).click();
+  await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+  await shot(page, 'machines-zustand');
+});
+
+test.describe('Rechner Zustand Handy', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('aufgeklappt', async ({ page }) => {
+    await mockApi(page, { signedIn: true, machines: true });
+    await page.goto('/machines');
+    await page.getByRole('button', { name: 'Zustand' }).click();
+    await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+    await shot(page, 'handy-machines-zustand');
+  });
+});
+
 // HIVE-110: Seitenleiste (Desktop und eingeklappt)
 test.describe('Seitenleiste', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
@@ -382,6 +402,60 @@ test.describe('Rückfrage im Ticket-Panel (HIVE-144)', () => {
   });
 });
 
+test.describe('Abnahme (HIVE-125)', () => {
+  const views = [
+    { name: 'Desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'Handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const v of views) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+
+      test('Ticket-Detail mit Checkliste', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true });
+        await page.goto('/p/HIVE/t/HIVE-3');
+        await expect(page.getByRole('region', { name: 'Abnahme' })).toBeVisible();
+        await expect(page.getByLabel('Abnahme').getByText('Dunkles Theme passt')).toBeVisible();
+        await shot(page, `abnahme-detail-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true });
+        await page.goto('/posteingang');
+        await expect(page.getByRole('region', { name: 'Abnahme' })).toBeVisible();
+        await shot(page, `abnahme-posteingang-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang leer', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, state: 'leer' });
+        await page.goto('/posteingang');
+        await expect(page.getByRole('region', { name: 'Abnahme' })).toHaveCount(0);
+        await shot(page, `abnahme-leer-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, state: 'fehler' });
+        await page.goto('/posteingang');
+        await expect(page.getByRole('alert').first()).toBeVisible({ timeout: 30_000 });
+        await shot(page, `abnahme-fehler-${v.name.toLowerCase()}`);
+      });
+
+      test('Abnahme-Komponente Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, abnahmeFehler: true });
+        await page.goto('/posteingang');
+        await expect(page.getByText('Abnahme konnte nicht geladen werden')).toBeVisible({ timeout: 30_000 });
+        await shot(page, `abnahme-komponente-fehler-${v.name.toLowerCase()}`);
+      });
+
+      test('Posteingang Skeleton', async ({ page }) => {
+        await mockApi(page, { signedIn: true, abnahme: true, state: 'laden' });
+        await page.goto('/posteingang');
+        await shot(page, `abnahme-skeleton-${v.name.toLowerCase()}`);
+      });
+    });
+  }
+});
+
 test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
@@ -429,9 +503,109 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   test('Posteingang: CI rot bei Bereit zum Testen', async ({ page }) => {
     await mockApi(page, { signedIn: true, ci: 'normal' });
     await page.goto('/posteingang');
-    await expect(page.getByText('Tokens ergänzen')).toBeVisible();
+    await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
   });
+});
+
+test.describe('Neues Ticket (HIVE-126)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Plus in der Kopfzeile öffnet das Formular (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/posteingang');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    await expect(page.getByRole('dialog', { name: 'Neues Ticket' })).toBeVisible();
+    await shot(page, 'neues-ticket-handy');
+  });
+
+  test('Fehler bei leerem Titel (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    await page.getByRole('button', { name: 'Ticket anlegen' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await shot(page, 'neues-ticket-fehler-handy');
+  });
+
+  test('Teilen-Ziel öffnet das Formular vorbefüllt (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/teilen?title=Absturz%20beim%20Speichern&text=Siehe%20Screenshot');
+    await expect(page.getByText('Aus anderer App geteilt')).toBeVisible();
+    await expect(page.getByLabel('Titel')).toHaveValue('Absturz beim Speichern');
+    await shot(page, 'neues-ticket-teilen-handy');
+  });
+
+  test('Rückgängig-Toast nach „Alle anhalten“ (Handy)', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    page.once('dialog', (d) => void d.accept());
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Alle anhalten' }).click();
+    await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+    await shot(page, 'rueckgaengig-toast-handy');
+  });
+});
+
+
+// HIVE-152: Archivieren (Menü, Toast, Dialog) und Archiv-Ansicht
+test.describe('Archiv (HIVE-152)', () => {
+  const sizes = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const s of sizes) {
+    test.describe(s.name, () => {
+      test.use({ viewport: s.viewport });
+
+      // on the phone the board shows one column at a time (HIVE-100): HIVE-2 lives in „In Arbeit“
+      const openCard = async (page: import('@playwright/test').Page) => {
+        if (s.name === 'handy') await page.getByRole('tab', { name: /In Arbeit/ }).click();
+        await page.getByText('Board gestalten').click({ button: 'right' });
+      };
+
+      test('Karten-Menü', async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto('/p/HIVE');
+        await openCard(page);
+        await expect(page.getByRole('menuitem', { name: 'Archivieren' })).toBeVisible();
+        await shot(page, `archiv-menue-${s.name}`);
+      });
+
+      test('Toast nach Archivieren', async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto('/p/HIVE');
+        await openCard(page);
+        await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+        await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+        await shot(page, `archiv-toast-${s.name}`);
+      });
+
+      test('Dialog bei laufendem Agenten', async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto('/p/HIVE');
+        await page.getByText('Login prüfen').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+        await expect(page.getByRole('alertdialog', { name: 'Agent läuft noch' })).toBeVisible();
+        await shot(page, `archiv-dialog-${s.name}`);
+      });
+
+      for (const [zustand, opts] of [
+        ['liste', { archiv: true }],
+        ['leer', {}],
+        ['fehler', { state: 'fehler' as const }],
+        ['laden', { state: 'laden' as const }],
+      ] as const) {
+        test(`Archiv-Ansicht ${zustand}`, async ({ page }) => {
+          await mockApi(page, { signedIn: true, ...opts });
+          await page.goto('/p/HIVE/archive');
+          await expect(page.getByRole('heading', { name: 'Archiv' })).toBeVisible();
+          if (zustand === 'liste') await expect(page.getByRole('button', { name: 'Wiederherstellen' }).first()).toBeVisible();
+          if (zustand === 'leer') await expect(page.getByText('Noch nichts archiviert')).toBeVisible();
+          await shot(page, `archiv-ansicht-${zustand}-${s.name}`);
+        });
+      }
+    });
+  }
 });
 
 // HIVE-128: Releases-Seite, Desktop und Handy

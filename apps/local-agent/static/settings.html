@@ -43,6 +43,13 @@
           <button type="button" id="install" hidden>Jetzt aktualisieren</button>
         </div>
       </section>
+      <section class="token" aria-labelledby="log-title">
+        <div class="row">
+          <h2 id="log-title">Protokoll</h2>
+          <button type="button" id="open-log" class="secondary">Protokoll öffnen</button>
+          <button type="button" id="open-log-dir" class="secondary">Ordner öffnen</button>
+        </div>
+      </section>
       <section class="token" aria-labelledby="prereq-title">
         <div class="row">
           <h2 id="prereq-title">Voraussetzungen</h2>
@@ -63,6 +70,10 @@
           <span class="error" data-for="machineName"></span>
         </label>
         <label class="check"><input name="autostart" type="checkbox" /> Mit Windows starten</label>
+        <label class="check"
+          ><input name="logToServer" type="checkbox" /> Protokoll an den Server senden (ohne Agenten-Ausgaben, Geheimnisse
+          maskiert)</label
+        >
         <fieldset class="dev">
           <legend>Entwicklereinstellungen</legend>
           <label class="check"

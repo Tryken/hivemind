@@ -7,7 +7,12 @@ interface ToastItem {
   tone: 'done' | 'error';
   title: string;
   description?: string;
+  /** HIVE-126: "Rückgängig" button with a countdown bar */
+  undo?: { run: () => void; ms: number };
 }
+
+/** HIVE-126: how long the undo button stays available */
+export const UNDO_MS = 8000;
 
 let items: ToastItem[] = [];
 let nextId = 1;
@@ -19,11 +24,14 @@ const set = (next: ToastItem[]) => {
 
 /** Tiny global toast store; no provider needed. */
 export const toast = {
-  show(tone: ToastItem['tone'], title: string, description?: string, ms = 4500) {
+  show(tone: ToastItem['tone'], title: string, description?: string, ms = 4500, undo?: ToastItem['undo']) {
     const id = nextId++;
-    set([...items, { id, tone, title, description }]);
+    set([...items, { id, tone, title, description, undo }]);
     setTimeout(() => toast.dismiss(id), ms);
   },
+  /** Success toast with a "Rückgängig" button for 8 seconds. */
+  undo: (title: string, run: () => void, description?: string) =>
+    toast.show('done', title, description, UNDO_MS, { run, ms: UNDO_MS }),
   success: (title: string, description?: string) => toast.show('done', title, description),
   error: (title: string, description?: string) => toast.show('error', title, description),
   dismiss: (id: number) => set(items.filter((t) => t.id !== id)),
@@ -59,6 +67,28 @@ export function Toaster() {
             <div className="min-w-0 flex-1">
               <div className="body-strong">{t.title}</div>
               {t.description && <div className="small text-ink-muted">{t.description}</div>}
+              {t.undo && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.dismiss(t.id);
+                      t.undo!.run();
+                    }}
+                    className="mt-2 inline-flex min-h-[44px] items-center rounded-md border border-line px-3 text-[13px] text-ink hover:bg-surface-hover md:min-h-[30px]"
+                  >
+                    Rückgängig
+                  </button>
+                  <div className="mt-2 h-[3px] overflow-hidden rounded-pill bg-surface-sunken motion-reduce:hidden" aria-hidden>
+                    <motion.div
+                      className="h-full bg-accent"
+                      initial={{ width: '100%' }}
+                      animate={{ width: '0%' }}
+                      transition={{ duration: t.undo.ms / 1000, ease: 'linear' }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </motion.div>
         ))}

@@ -29,7 +29,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /tickets/:key/move`                                                  | `{ columnId, position }`                                   |
 | `GET /tickets/:key/dependencies`, `POST /tickets/:key/dependencies`, `DELETE /tickets/:key/dependencies/:blocker` | Vorgänger („blockiert durch“); POST `{ blockedBy }`, 422 bei Zyklus, Selbstverweis oder fremdem Projekt. `POST /tickets/:key/runs` nimmt zusätzlich `force: true` (einmalige Übersteuerung) |
 | `GET /projects/:key/tickets/search`                                        | `?q=&scope=archived\|active\|all`, Suche inkl. Archiv      |
-| `POST /tickets/:key/restore`                                               | Archiviertes Ticket zurück nach Fertig                     |
+| `POST /tickets/:key/restore`                                               | Archiviertes Ticket zurück in seine Spalte, optional `{ position }` |
+| `POST /tickets/:key/archive`                                               | Von Hand archivieren; `{ stopRuns: true }` stoppt aktive Läufe, sonst 409 |
 | `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |
 | `POST /tickets/:key/comments`                                              | Kommentar                                                  |
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
@@ -47,6 +48,7 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `PATCH /machines/:id`     | `{ name }`                                                                  |
 | `DELETE /machines/:id`    | Sperren, trennt sofort                                                      |
 | `POST /machines/:id/ping` | `{ roundTripMs }`, 503 offline, 504 keine Antwort                           |
+| `POST /machines/:id/cleanup` | Jetzt aufräumen (HIVE-129): `{ result: done\|busy, activeTickets?, health? }`; `busy`, solange ein Agent dort arbeitet |
 | `POST /machines/:id/update` | App jetzt still aktualisieren: `{ result: installing\|current\|busy\|dev, version? }` |
 | `GET /machines/:id/info`  | `{ appVersion, platform, hostname }` vom Rechner                            |
 

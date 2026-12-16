@@ -6,7 +6,7 @@
 
 /** Commands worth condensing; everything else runs unchanged. */
 export const NOISY_COMMAND =
-  /^pnpm\s+(?:(?:-r|--recursive|-w|--workspace-root|--filter\s+\S+|-F\s+\S+)\s+)*(?:run\s+)?(?:test(?::\w+)?|lint|typecheck|build|install|i|add|exec\s+(?:vitest|tsc|eslint|playwright|prettier))(?:\s|$)/;
+  /^pnpm\s+(?:(?:-r|--recursive|-w|--workspace-root|--filter\s+\S+|-F\s+\S+)\s+)*(?:run\s+)?(?:test(?::\w+)?|verify|lint|typecheck|build|install|i|add|exec\s+(?:vitest|tsc|eslint|playwright|prettier))(?:\s|$)/;
 
 export const isNoisy = (command: string): boolean => NOISY_COMMAND.test(command.trim());
 
@@ -81,6 +81,21 @@ const text = ((r.stdout || '') + '\n' + (r.stderr || '') + (r.error ? '\n' + r.e
   .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
   .replace(/\r/g, '');
 const lines = text.split('\n');
+// HIVE-160: pnpm verify keeps every error line and writes the full log to .hivemind/verify.log
+const isVerify = /^\s*pnpm\s+(?:run\s+)?verify(?:\s|$)/.test(command);
+let logNote = '';
+if (isVerify) {
+  try {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const dir = path.join(process.cwd(), '.hivemind');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'verify.log'), text);
+    logNote = ' Volles Protokoll: .hivemind/verify.log';
+  } catch (e) {
+    logNote = ' (Protokoll konnte nicht geschrieben werden)';
+  }
+}
 const PROBLEM = /(FAIL\b|✗|×|AssertionError|TypeError|ReferenceError|SyntaxError|Error:|error TS\d+|ERR_|ELIFECYCLE|ERR!|Expected|Received|expected .* to |threshold|not met|✖ \d+ problem|^\s*\d+:\d+\s+error\b|Cannot find|Command failed|exited with)/;
 const LOCATION = /(❯ .*:\d+|^\s*(\/|[A-Za-z]:[\\/]|\.{0,2}\/?[\w@.-]+\/)[^\s]*\.(m?[jt]sx?|json|vue|css)(:\d+(:\d+)?)?\s*$)/;
 const SUMMARY = /^\s*(Test Files|Tests|Duration|Snapshots|Tasks:|Cached:|All files|Statements|Branches|Functions|Lines|Done in|Progress:|Packages:|✓ built|built in|✖|Found \d+ error)/;
@@ -104,9 +119,9 @@ for (let i = 0; i < lines.length; i++) {
 out.sort((a, b) => a[0] - b[0]);
 let shown = out.map((x) => x[1]);
 if (code !== 0 && shown.length < 3) shown = lines.filter((l) => l.trim()).slice(-40).map(cut);
-if (shown.length > 150) shown = [...shown.slice(0, 120), '… (' + (shown.length - 150) + ' Zeilen ausgelassen) …', ...shown.slice(-30)];
+if (!isVerify && shown.length > 150) shown = [...shown.slice(0, 120), '… (' + (shown.length - 150) + ' Zeilen ausgelassen) …', ...shown.slice(-30)];
 const shortCmd = command.length > 160 ? command.slice(0, 159) + '…' : command;
 const head = code === 0 ? '✓ ' + shortCmd + ' ok' : '✗ ' + shortCmd + ' fehlgeschlagen (Exit-Code ' + code + ')';
-process.stdout.write([head, ...shown, '(Ausgabe gekürzt von ' + lines.length + ' Zeilen; volle Ausgabe nur bei Bedarf mit engerem Befehl)'].join('\n') + '\n');
+process.stdout.write([head, ...shown, '(Ausgabe gekürzt von ' + lines.length + ' Zeilen; volle Ausgabe nur bei Bedarf mit engerem Befehl.' + logNote + ')'].join('\n') + '\n');
 process.exit(code);
 `;

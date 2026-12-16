@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import {
+  ArchiveTicketInputSchema,
+  RestoreTicketInputSchema,
   CreateColumnInputSchema,
   CreateCommentInputSchema,
   CreateProjectInputSchema,
@@ -10,6 +12,8 @@ import {
   UpdateAgentSettingsSchema,
   MoveTicketInputSchema,
   SetDependencyInputSchema,
+  SetAcceptanceInputSchema,
+  ReportBugInputSchema,
   UpdateColumnInputSchema,
   UpdateGlobalSettingsInputSchema,
   UpdateProjectInputSchema,
@@ -51,8 +55,15 @@ export class BoardController {
 
   @Post('tickets/:key/restore')
   @HttpCode(200)
-  restoreTicket(@Param('key') key: string) {
-    return this.archive.restore(key);
+  restoreTicket(@Param('key') key: string, @Body() body: unknown) {
+    return this.archive.restore(key, parseBody(RestoreTicketInputSchema, body ?? {}).position);
+  }
+
+  /** HIVE-152: manual archive; `stopRuns` confirms stopping a running agent. */
+  @Post('tickets/:key/archive')
+  @HttpCode(200)
+  archiveTicket(@Param('key') key: string, @Body() body: unknown) {
+    return this.archive.archive(key, parseBody(ArchiveTicketInputSchema, body ?? {}).stopRuns);
   }
 
   /** HIVE-116: open questions, permissions and review tickets of all projects */
@@ -163,6 +174,19 @@ export class BoardController {
   @HttpCode(200)
   moveTicket(@Param('key') key: string, @Body() body: unknown) {
     return this.board.moveTicket(key, parseBody(MoveTicketInputSchema, body));
+  }
+
+  /** HIVE-125: tick or skip one acceptance criterion */
+  @Put('tickets/:key/acceptance')
+  setAcceptance(@Param('key') key: string, @Body() body: unknown) {
+    return this.board.setAcceptance(key, parseBody(SetAcceptanceInputSchema, body));
+  }
+
+  /** HIVE-125: "Fehler melden" during acceptance */
+  @Post('tickets/:key/report-bug')
+  @HttpCode(200)
+  reportBug(@Param('key') key: string, @Req() req: AuthedRequest, @Body() body: unknown) {
+    return this.board.reportBug(key, req.session!.userId, parseBody(ReportBugInputSchema, body));
   }
 
   /** HIVE-39: dissolves a split; sub-tickets stay and lose their link. */

@@ -15,6 +15,13 @@ const iso = z.string();
 
 /** HIVE-3: tickets rest this many days in "Fertig" before they are archived (whole number ≥ 1). */
 export const DEFAULT_ARCHIVE_AFTER_DAYS = 14;
+/** HIVE-152: manual archive; `stopRuns` confirms stopping an active agent. */
+export const ArchiveTicketInputSchema = z.object({ stopRuns: z.boolean().optional() });
+export type ArchiveTicketInput = z.infer<typeof ArchiveTicketInputSchema>;
+/** HIVE-152: restore; `position` puts the ticket back exactly (undo of archiving). */
+export const RestoreTicketInputSchema = z.object({ position: z.number().int().min(0).max(1_000_000).optional() });
+/** The server answers 409 with this message while an agent works on the ticket and `stopRuns` is not set. */
+export const ARCHIVE_RUN_ACTIVE_MESSAGE = 'Ein Agent arbeitet noch an diesem Ticket';
 export const ArchiveAfterDaysSchema = z.number().int('Ganze Zahl eingeben').min(1, 'Mindestens 1 Tag').max(3650);
 export const GlobalSettingsSchema = z.object({ archiveAfterDays: ArchiveAfterDaysSchema });
 export type GlobalSettings = z.infer<typeof GlobalSettingsSchema>;
@@ -121,7 +128,10 @@ export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 export const WAIT_COLUMN_NAME = 'Rückfrage / Freigabe';
 export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
 /** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
-export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe'] as const;
+export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe', 'Wartet auf CI'] as const;
+/** HIVE-158a: system tag while a ticket waits for its CI run (time limit: CI_WAIT_LIMIT_MINUTES). */
+export const CI_WAIT_TAG = 'Wartet auf CI' as const;
+export const CI_WAIT_LIMIT_MINUTES = 45;
 export type SystemTag = (typeof SYSTEM_TAGS)[number];
 export const isWaitColumnName = (n: string): boolean =>
   [WAIT_COLUMN_NAME, LEGACY_WAIT_COLUMN_NAME].some((w) => w.toLowerCase() === n.trim().toLowerCase());
@@ -168,8 +178,52 @@ export const TicketBlockerSchema = z.object({
   key: z.string(),
   title: z.string(),
   done: z.boolean(),
+  /** HIVE-125: a bug ticket reported during acceptance blocks its origin */
+  type: TicketTypeSchema.optional(),
 });
 export type TicketBlocker = z.infer<typeof TicketBlockerSchema>;
+
+/** HIVE-125: acceptance checklist. Key = criterion text, value = ticked or knowingly skipped. */
+export const AcceptanceStateSchema = z.record(z.string(), z.enum(['checked', 'skipped']));
+export type AcceptanceState = z.infer<typeof AcceptanceStateSchema>;
+export const SetAcceptanceInputSchema = z.object({
+  criterion: z.string().trim().min(1).max(1000),
+  /** null removes the mark */
+  state: z.enum(['checked', 'skipped']).nullable(),
+});
+export type SetAcceptanceInput = z.infer<typeof SetAcceptanceInputSchema>;
+/** Criteria = the `- [ ]` / `- [x]` items of the section "Akzeptanzkriterien" (whole text if there is no such heading). */
+export const parseCriteria = (description: string): string[] => {
+  const lines = description.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^#{1,6}\s*akzeptanzkriterien/i.test(l.trim()));
+  let scope = lines;
+  if (start >= 0) {
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((l) => /^#{1,6}\s/.test(l.trim()));
+    scope = end < 0 ? rest : rest.slice(0, end);
+  }
+  const out: string[] = [];
+  for (const l of scope) {
+    const m = /^\s*[-*]\s+\[[ xX]\]\s+(.+?)\s*$/.exec(l);
+    if (m && !out.includes(m[1]!)) out.push(m[1]!);
+  }
+  return out;
+};
+/** All criteria ticked or skipped (an empty list counts as done). */
+export const acceptanceComplete = (criteria: readonly string[], state: AcceptanceState | undefined): boolean =>
+  criteria.every((c) => !!state?.[c]);
+export const ReportBugInputSchema = z.object({
+  happened: z.string().trim().min(1, 'Beschreibe, was passiert').max(10_000),
+  expected: z.string().trim().min(1, 'Beschreibe, was du erwartest').max(10_000),
+  /** true: no new bug, the origin goes back to development with the finding as comment */
+  returnToDev: z.boolean().default(false),
+});
+export type ReportBugInput = z.input<typeof ReportBugInputSchema>;
+/** `bug` = the new bug ticket; null if the origin went back to development */
+export type ReportBugResult = { ticket: Ticket; bug: Ticket | null };
+/** Wiederholungsschritte vorbefüllt aus der Eingabe */
+export const bugDescription = (originKey: string, happened: string, expected: string): string =>
+  `Gefunden in der Abnahme von ${originKey}.\n\n## Schritte zum Nachstellen\n\n${happened.trim()}\n\n## Erwartet\n\n${expected.trim()}\n\n## Tatsächlich\n`;
 export const SetDependencyInputSchema = z.object({ blockedBy: z.string().trim().min(1).max(40) });
 export type SetDependencyInput = z.infer<typeof SetDependencyInputSchema>;
 /** Open blockers first: "wartet auf HIVE-12". */
@@ -210,8 +264,10 @@ export const TicketSchema = z.object({
   blockedBy: z.array(TicketBlockerSchema).optional(),
   /** HIVE-39: id of the umbrella ticket this one was split off from */
   parentId: z.string().nullable().optional(),
+  /** HIVE-125: acceptance marks per criterion */
+  acceptance: AcceptanceStateSchema.optional(),
 });
-export type Ticket = z.infer<typeof TicketSchema>;
+export type Ticket =z.infer<typeof TicketSchema>;
 
 /** HIVE-39: sub-ticket as listed in the detail of its umbrella ticket */
 export const TicketChildSchema = z.object({
@@ -247,7 +303,12 @@ export const UpdateTicketInputSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
 export type UpdateTicketInput = z.infer<typeof UpdateTicketInputSchema>;
 
-export const MoveTicketInputSchema = z.object({ columnId: z.string().uuid(), position: z.number().int().min(0) });
+export const MoveTicketInputSchema = z.object({
+  columnId: z.string().uuid(),
+  position: z.number().int().min(0),
+  /** HIVE-125: move to "Fertig" although an open bug hangs on the ticket */
+  confirmOpenBugs: z.boolean().optional(),
+});
 export type MoveTicketInput = z.infer<typeof MoveTicketInputSchema>;
 
 export const CommentSchema = z.object({

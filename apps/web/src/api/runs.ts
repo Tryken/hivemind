@@ -30,7 +30,7 @@ export const runsApi = {
   forProject: (projectKey: string) => api<AgentRun[]>(`/projects/${projectKey}/runs`),
   forTicket: (ticketKey: string) => api<AgentRun[]>(`/tickets/${ticketKey}/runs`),
   start: (ticketKey: string, role: RunnableRole, force?: boolean) =>
-    api<{ queued: boolean }>(`/tickets/${ticketKey}/runs`, {
+    api<{ queued: boolean; message?: string }>(`/tickets/${ticketKey}/runs`, {
       method: 'POST',
       body: force ? { role, force: true } : { role },
     }),
@@ -225,7 +225,7 @@ export function useStartRun(ticketKey: string) {
     mutationFn: (v: RunnableRole | { role: RunnableRole; force: boolean }) =>
       typeof v === 'string' ? runsApi.start(ticketKey, v) : runsApi.start(ticketKey, v.role, v.force),
     onSuccess: (r) => {
-      if (!r.queued) toast.error('Für dieses Ticket läuft schon ein Agent');
+      if (!r.queued) toast.error(r.message ?? 'Für dieses Ticket läuft schon ein Agent');
     },
     onError: (e) => toast.error('Agent nicht gestartet', e instanceof Error ? e.message : undefined),
   });
@@ -246,7 +246,11 @@ export function usePauseAll(projectKey: string) {
     pause: useMutation({
       mutationFn: () => runsApi.pauseAll(projectKey),
       onSuccess: (r) => {
-        toast.success('Agenten angehalten', `${r.stopped} Lauf/Läufe gestoppt, Zwischenstand gesichert.`);
+        toast.undo(
+          'Agenten angehalten',
+          () => void runsApi.resumeAll(projectKey).then(done, (e) => toast.error('Nicht fortgesetzt', e instanceof Error ? e.message : undefined)),
+          `${r.stopped} Lauf/Läufe gestoppt, Zwischenstand gesichert.`,
+        );
         done();
       },
       onError: (e) => toast.error('Agenten nicht angehalten', e instanceof Error ? e.message : undefined),

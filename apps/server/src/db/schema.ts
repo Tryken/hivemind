@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { USER_ROLES, type RunLive } from '@ab/shared';
+import { USER_ROLES, type MachineHealth, type RunLive } from '@ab/shared';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -60,7 +60,18 @@ export const machines = pgTable('machines', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   /** HIVE-36: per machine opt-in for receiving the server's Claude token over the tunnel */
   claudeTokenEnabled: boolean('claude_token_enabled').notNull().default(false),
+  /** HIVE-129: last health the app reported (shown while the machine is offline) */
+  health: jsonb('health').$type<MachineHealth>(),
   createdAt: createdAt(),
+});
+
+/** HIVE-155: log the app sent (option "Protokoll an den Server senden"), at most 10 MB per machine */
+export const machineLogs = pgTable('machine_logs', {
+  machineId: uuid('machine_id')
+    .primaryKey()
+    .references(() => machines.id, { onDelete: 'cascade' }),
+  text: text('text').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** F-16: one row per instance (id = 1). The Claude token is stored AES-GCM encrypted, never in clear. */
@@ -185,6 +196,12 @@ export const tickets = pgTable(
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
     forceStart: boolean('force_start').notNull().default(false),
+    /** HIVE-125: acceptance marks (criterion text → checked | skipped) */
+    acceptance: jsonb('acceptance').$type<Record<string, 'checked' | 'skipped'>>().notNull().default({}),
+    /** HIVE-158a: state "Wartet auf CI" – branch and commit being checked, start of the 45-min limit */
+    ciBranch: text('ci_branch'),
+    ciSha: text('ci_sha'),
+    ciWaitStartedAt: timestamp('ci_wait_started_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),

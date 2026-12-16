@@ -21,7 +21,7 @@ import type { Git } from './git';
 /** HIVE-82: warm install cache per lockfile state, linked into worktrees as junctions. */
 
 export const DEPS_DIR = '_deps';
-const READY = '.hm-ready';
+export const READY = '.hm-ready';
 /** HIVE-82: building a cache is a one-time full install; slow disks need longer than a per-run install */
 export const CACHE_TIMEOUT_MS = 20 * 60_000;
 export const LINKED_MARKER = join('node_modules', '.hm-linked');
@@ -31,7 +31,7 @@ export const cacheKey = (lock: string, pnpmVersion: string, nodeMajor: string): 
   createHash('sha256').update(`${lock}\0${pnpmVersion}\0${nodeMajor}`).digest('hex');
 
 export const cacheDir = (worktreeRoot: string, key: string): string => join(worktreeRoot, DEPS_DIR, key);
-const BROKEN = '.hm-broken';
+export const BROKEN = '.hm-broken';
 
 /**
  * The cache folder in use for `key`: `<key>`, or `<key>.1`, `<key>.2` … once earlier ones were marked broken.

@@ -199,6 +199,8 @@ export interface RunnerDeps {
   now?: () => number;
   /** HIVE-79: log line sink (e.g. usage poll failures) */
   log?: (message: string) => void;
+  /** HIVE-155: one line per run event (start, end, error) for the app log; never agent output */
+  event?: (message: string, level?: 'INFO' | 'WARN' | 'ERROR') => void;
   /** HIVE-40: path of the output filter script (written by the local app); noisy commands run through it */
   filterScript?: () => string | undefined;
 }
@@ -569,8 +571,20 @@ export class RunManager {
     const entry = { abort: new AbortController(), reason: null as Stop | null, label: p.ticketKey || p.role };
     this.active.set(p.runId, entry);
     this.deps.onChange?.(this.active.size);
-    void this.execute(p, entry)
-      .catch((e: unknown) => console.warn(`[runner ${p.runId}]`, e))
+    const t0 = (this.deps.now ?? Date.now)();
+    this.deps.event?.(`Lauf gestartet: ${p.ticketKey || '-'} · ${p.role} · ${p.runId}`);
+    void this.execute(p, entry, (status, error) => {
+      const secs = Math.round(((this.deps.now ?? Date.now)() - t0) / 1000);
+      const what = status === 'stopped' ? 'gestoppt' : status === 'failed' ? 'Fehler' : status === 'done' ? 'beendet' : `abgebrochen (${status})`;
+      this.deps.event?.(
+        `Lauf ${what}: ${p.ticketKey || '-'} · ${p.role} · ${secs}s · Ergebnis ${status}${error ? ` · ${error.split('\n')[0]}` : ''}`,
+        status === 'failed' ? 'ERROR' : 'INFO',
+      );
+    })
+      .catch((e: unknown) => {
+        this.deps.event?.(`Lauf abgestürzt: ${p.ticketKey || '-'} · ${p.role}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, 'ERROR');
+        console.warn(`[runner ${p.runId}]`, e);
+      })
       .finally(() => {
         // HIVE-64: a dropped run was removed already; a re-queued run with the same id must stay
         if (this.active.get(p.runId) !== entry) return;
@@ -586,10 +600,11 @@ export class RunManager {
    */
   private lastUsagePoll = -Infinity;
 
-  async pollUsage(): Promise<RateWindows | null> {
+  /** `force`: ignore the 5-minute gate (e.g. right after (re)connecting, when the server has no windows). */
+  async pollUsage(force = false): Promise<RateWindows | null> {
     const now = (this.deps.now ?? Date.now)();
     // HIVE-79: also while agents run, but at most every 5 minutes
-    if (this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
+    if (!force && this.active.size > 0 && now - this.lastUsagePoll < 5 * 60_000) return null;
     this.lastUsagePoll = now;
     try {
       const { windows, note } = await this.fetchUsage();
@@ -680,6 +695,7 @@ export class RunManager {
   private async execute(
     start: RunStart,
     entry: { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string },
+    ended?: (status: RunFinished['status'], error?: string) => void,
   ): Promise<void> {
     let p = start;
     const usage: RunUsage = { inputTokens: 0, outputTokens: 0, cacheTokens: 0 };
@@ -799,7 +815,11 @@ export class RunManager {
         const command = serializeTurbo(input.command);
         // HIVE-40: tests, lint, build and install answer with summary + failures only
         const script = this.deps.filterScript?.();
-        if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+        if (script && isNoisy(command)) {
+          // HIVE-160: pnpm verify runs serially for minutes; give the Bash call the maximum time limit
+          const timeout = /^pnpm\s+(?:run\s+)?verify(?:\s|$)/.test(command.trim()) ? { timeout: 600_000 } : {};
+          return { behavior: 'allow', updatedInput: { ...input, ...timeout, command: wrapCommand(command, script) } };
+        }
         return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
       };
       const messages = sdk.query({
@@ -935,6 +955,7 @@ export class RunManager {
       rec.system(`Lauf beendet: ${STATUS_TEXT[status]}${error ? ` · ${error.split('\n')[0]}` : ''}`);
       await rec.flush(true);
     }
+    ended?.(status, error);
     if (entry.dropped) return;
     await this.deliver(
       {

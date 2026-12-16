@@ -1,19 +1,28 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import {
   AppUpdateResultSchema,
+  LOW_DISK_BYTES,
+  MachineCleanupResponseSchema,
+  MachineHealthSchema,
   MachineInfoSchema,
+  MachineLogPushSchema,
+  MACHINE_LOG_MAX_BYTES,
+  type StoredMachineLog,
   type AppUpdateResult,
   type Machine,
+  type MachineCleanupResponse,
+  type MachineHealth,
   type MachineInfo,
   type PingResult,
   type UpdateMachineInput,
 } from '@ab/shared';
 import { TokenService } from '../runner/token.service';
 import { DB, type Db } from '../db/db';
-import { machines } from '../db/schema';
+import { machineLogs, machines } from '../db/schema';
 import { sha256 } from '../common/crypto';
 import { EventsService } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MachineHub } from './machine-hub';
 
 type Row = typeof machines.$inferSelect;
@@ -50,9 +59,43 @@ export class MachinesService {
     @Inject(DB) private readonly db: Db,
     private readonly events: EventsService,
     private readonly tokens: TokenService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {
     // HIVE-36: a changed or deleted server token reaches running apps without restart
     this.tokens.onChange(() => void this.pushTokenToAll());
+    // HIVE-129: the app reports its health at connect, periodically and after a tidy-up
+    this.registerHandler('machine.health.report', async (machineId, params) => {
+      await this.storeHealth(machineId, MachineHealthSchema.parse(params));
+      return { ok: true };
+    });
+    // HIVE-155: log lines the app pushes (only if "Protokoll an den Server senden" is on there)
+    this.registerHandler('machine.log.push', async (machineId, params) => {
+      await this.appendLog(machineId, MachineLogPushSchema.parse(params).lines);
+      return { ok: true };
+    });
+  }
+
+  /** HIVE-129: saves the report; a drop below 10 GB free (not already low) adds one inbox entry. */
+  async storeHealth(id: string, health: MachineHealth): Promise<Machine | null> {
+    const [before] = await this.db.select().from(machines).where(eq(machines.id, id));
+    if (!before) return null;
+    const [row] = await this.db.update(machines).set({ health }).where(eq(machines.id, id)).returning();
+    const wasLow = before.health ? before.health.disk.freeBytes < LOW_DISK_BYTES : false;
+    if (health.disk.freeBytes < LOW_DISK_BYTES && !wasLow) {
+      const gb = (health.disk.freeBytes / 1024 ** 3).toFixed(1).replace('.', ',');
+      await this.notifications
+        ?.create('failed', `${before.name}: nur noch ${gb} GB frei`, null)
+        .catch(() => undefined);
+    }
+    return row ? this.publish(row) : null;
+  }
+
+  /** HIVE-129: "Jetzt aufräumen"; the app refuses while an agent runs. */
+  async cleanup(id: string): Promise<MachineCleanupResponse> {
+    await this.get(id);
+    const r = MachineCleanupResponseSchema.parse(await this.hub.call(id, 'machine.cleanup', undefined, 10 * 60_000));
+    if (r.health) await this.storeHealth(id, r.health);
+    return r;
   }
 
   /**
@@ -91,6 +134,7 @@ export class MachinesService {
       lastSeenAt: iso(row.lastSeenAt),
       revokedAt: iso(row.revokedAt),
       claudeTokenEnabled: row.claudeTokenEnabled,
+      health: row.health ?? null,
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -172,6 +216,39 @@ export class MachinesService {
   async updateApp(id: string, requireAutoUpdate = true): Promise<AppUpdateResult> {
     await this.get(id);
     return AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', { requireAutoUpdate }, 5 * 60_000));
+  }
+
+  /**
+   * HIVE-155: appends pushed log entries; keeps at most 10 MB per machine, oldest entries out first.
+   * Entries are already masked by the app.
+   */
+  async appendLog(id: string, lines: string[]): Promise<void> {
+    if (!lines.length) return;
+    const [row] = await this.db.select().from(machineLogs).where(eq(machineLogs.machineId, id));
+    let text = (row?.text ? `${row.text}\n` : '') + lines.join('\n');
+    if (Buffer.byteLength(text) > MACHINE_LOG_MAX_BYTES) {
+      const tail = Buffer.from(text).subarray(-MACHINE_LOG_MAX_BYTES).toString('utf8');
+      // cut at the first complete entry (entries start with a timestamp, continuation lines with spaces)
+      const m = /\n(?=\d{4}-\d\d-\d\dT)/.exec(tail);
+      text = m ? tail.slice(m.index + 1) : tail;
+    }
+    await this.db
+      .insert(machineLogs)
+      .values({ machineId: id, text, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: machineLogs.machineId, set: { text, updatedAt: new Date() } });
+  }
+
+  /** HIVE-155: the stored log (last `limit` entries), also while the machine is offline. */
+  async storedLog(id: string, limit = 200): Promise<StoredMachineLog> {
+    await this.get(id);
+    const [row] = await this.db.select().from(machineLogs).where(eq(machineLogs.machineId, id));
+    if (!row) return { lines: [], updatedAt: null };
+    const entries: string[] = [];
+    for (const l of row.text.split('\n')) {
+      if (l.startsWith('  ') && entries.length) entries[entries.length - 1] += `\n${l}`;
+      else if (l) entries.push(l);
+    }
+    return { lines: entries.slice(-limit), updatedAt: row.updatedAt.toISOString() };
   }
 
   async info(id: string): Promise<MachineInfo> {

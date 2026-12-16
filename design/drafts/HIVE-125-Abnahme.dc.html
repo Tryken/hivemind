@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Abnahme in Bereit zum Testen (HIVE-125)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.panel{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.panel.wide{width:640px;max-width:100%}
+.h{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:0}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.box{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface-raised);min-width:0}
+.box.ok{border-color:var(--ok);background:var(--ok-soft)}
+.box.warn{border-color:var(--wait);background:var(--wait-soft)}
+.bh{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.bh b{font-size:14px}
+.bh small{font-size:12px;color:var(--ink-muted)}
+/* Checkliste: ganze Zeile ist die Tippfläche (44 px) */
+.chk{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.chk li{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-1) 0;border-top:1px solid var(--line);min-width:0}
+.chk li:first-child{border-top:0}
+.cb{flex:none;width:24px;height:24px;box-sizing:border-box;border-radius:var(--radius-sm);border:2px solid var(--control-border);background:var(--surface);display:grid;place-items:center;color:var(--on-accent)}
+.cb svg{width:16px;height:16px;opacity:0}
+.on .cb{background:var(--accent);border-color:var(--accent)}
+.on .cb svg{opacity:1}
+.skip .cb{border-style:dashed;background:var(--surface-sunken)}
+.chk .t{flex-grow:1;min-width:0;font-size:14px;overflow-wrap:anywhere}
+.skip .t{color:var(--ink-muted);text-decoration:line-through}
+.sk-btn{flex:none;min-height:44px;padding:0 var(--space-2);border:0;background:none;color:var(--accent-text);font:inherit;font-size:12px}
+.bar{height:6px;border-radius:var(--radius-pill);background:var(--surface-sunken);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.acts .btn{flex:1 1 140px}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.bad{border-color:var(--error);color:var(--error)}
+.btn[disabled]{opacity:.45}
+.hint{font-size:12px;color:var(--ink-muted);margin:0;overflow-wrap:anywhere}
+/* Formular */
+.f{display:flex;flex-direction:column;gap:var(--space-1)}
+.f label{font-size:12px;color:var(--ink-muted)}
+.in{box-sizing:border-box;width:100%;min-height:44px;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+.in.ta{min-height:88px}
+.pics{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.pic{width:64px;height:64px;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface-sunken);display:grid;place-items:center;font-size:11px;color:var(--ink-muted)}
+.tog{display:flex;align-items:flex-start;gap:var(--space-3);min-height:44px;font-size:13px}
+.tog .cb{margin-top:2px;border-radius:var(--radius-pill)}
+.sheet{border-radius:var(--radius-xl) var(--radius-xl) 0 0;box-shadow:var(--shadow-card)}
+/* Posteingang */
+.inbox{display:flex;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);min-width:0}
+.inbox>div{min-width:12ch;flex:1 1 12ch;display:flex;flex-direction:column;gap:var(--space-1)}
+.inbox small{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.inbox .acts{width:100%}
+/* Zustände */
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}*{transition:none!important}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px dashed var(--line);border-radius:var(--radius-lg);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.state.err{border-style:solid;border-color:var(--error);background:var(--error-soft)}
+.state.err b{color:var(--error)}
+.link{color:var(--accent-text);font-family:var(--font-mono);text-decoration:none}
+</style>
+</head>
+<body>
+<!-- HIVE-125: Abnahme in „Bereit zum Testen“. Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf. Haken werden pro Ticket gespeichert (Server). „Bestanden“ erst aktiv, wenn alle Punkte gehakt oder übersprungen sind. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-ck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Detail Handy: Abschnitt „Abnahme“ (Teilstand)</p>
+    <div class="panel">
+      <span class="key">HIVE-118 · Bereit zum Testen</span>
+      <div class="box">
+        <div class="bh"><b>Abnahme</b><small>2 von 4</small></div>
+        <div class="bar"><i style="width:50%"></i></div>
+        <ul class="chk">
+          <li class="on"><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Export enthält alle Spalten</span><button class="sk-btn">Überspringen</button></li>
+          <li class="on"><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Datei lässt sich in Excel öffnen</span><button class="sk-btn">Überspringen</button></li>
+          <li><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Leere Liste zeigt einen Hinweis statt einer leeren Datei</span><button class="sk-btn">Überspringen</button></li>
+          <li class="skip"><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Funktioniert auf dem Handy</span><button class="sk-btn">Zurück</button></li>
+        </ul>
+        <div class="acts"><button class="btn pri" disabled>Bestanden</button><button class="btn bad">Fehler melden</button></div>
+        <p class="hint">Bestanden ist frei, sobald jeder Punkt gehakt oder übersprungen ist.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Alles erledigt, aber ein offener Fehler hängt daran</p>
+    <div class="panel">
+      <span class="key">HIVE-118 · Bereit zum Testen</span>
+      <div class="box ok">
+        <div class="bh"><b>Abnahme</b><small>4 von 4</small></div>
+        <div class="bar"><i style="width:100%"></i></div>
+        <div class="acts"><button class="btn pri">Bestanden</button><button class="btn bad">Fehler melden</button></div>
+      </div>
+      <div class="box warn" role="alertdialog" aria-label="Offener Fehler">
+        <div class="bh"><b>Offener Fehler</b></div>
+        <p class="hint" style="color:var(--ink)"><a class="link" href="#">HIVE-131</a> „Export bricht bei Umlauten ab“ ist noch offen. Das Ticket trotzdem nach Fertig schieben?</p>
+        <div class="acts"><button class="btn pri">Trotzdem bestanden</button><button class="btn">Abbrechen</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · „Fehler melden“ (Handy: Sheet von unten)</p>
+    <div class="panel sheet">
+      <div class="bh"><b>Fehler melden</b><span class="key">zu HIVE-118</span></div>
+      <div class="f"><label>Was passiert?</label><div class="in ta">Umlaute werden als ? gespeichert</div></div>
+      <div class="f"><label>Was hast du erwartet?</label><div class="in ta">Ä, Ö, Ü bleiben erhalten</div></div>
+      <div class="f"><label>Bild</label>
+        <div class="pics"><div class="pic">Bild 1</div><button class="btn">Bild wählen</button><button class="btn">Kamera</button></div>
+        <p class="hint">Bilder werden als Anhang gespeichert, der Agent bekommt nur den Verweis.</p></div>
+      <div class="tog"><span class="cb"></span><span>Zurück an die Entwicklung statt neuem Fehler-Ticket<br><small class="hint">Nur wenn der Fehler im Rahmen der Kriterien liegt.</small></span></div>
+      <div class="acts"><button class="btn pri">Fehler anlegen</button><button class="btn">Abbrechen</button></div>
+      <p class="hint">Legt ein Bug-Ticket an, blockiert HIVE-118 und enthält deine Angaben als Wiederholungsschritte.</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Posteingang: zwei Knöpfe statt „Fertig“ (360 px)</p>
+    <div class="panel">
+      <div class="inbox"><div><b style="font-size:14px">HIVE-118 zum Testen</b><small>Export als CSV · 2 von 4 Punkten gehakt</small></div>
+        <div class="acts"><button class="btn pri">Bestanden</button><button class="btn bad">Fehler melden</button></div></div>
+      <div class="inbox"><div><b style="font-size:14px">HIVE-119 zum Testen</b><small>Sehr langer Ticketname, der umbrechen muss · alle Punkte gehakt</small></div>
+        <div class="acts"><button class="btn pri">Bestanden</button><button class="btn bad">Fehler melden</button></div></div>
+      <p class="hint">Bestanden ist ohne alle Haken gesperrt; „Prüfen“ öffnet dann das Ticket.</p>
+      <div class="inbox"><div><b style="font-size:14px">HIVE-120 zum Testen</b><small>Noch kein Punkt gehakt</small></div>
+        <div class="acts"><button class="btn pri" disabled>Bestanden</button><button class="btn">Prüfen</button></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · Detail Desktop (Seitenleiste des Tickets)</p>
+    <div class="panel wide">
+      <div class="bh"><span class="key">HIVE-118 · Bereit zum Testen</span><span class="key">Fehler: <a class="link" href="#">HIVE-131</a></span></div>
+      <div class="box">
+        <div class="bh"><b>Abnahme</b><small>3 von 4</small></div>
+        <div class="bar"><i style="width:75%"></i></div>
+        <ul class="chk">
+          <li class="on"><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Export enthält alle Spalten</span><button class="sk-btn">Überspringen</button></li>
+          <li class="on"><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Datei lässt sich in Excel öffnen</span><button class="sk-btn">Überspringen</button></li>
+          <li class="on"><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Leere Liste zeigt einen Hinweis</span><button class="sk-btn">Überspringen</button></li>
+          <li><span class="cb"><svg><use href="#i-ck"/></svg></span><span class="t">Funktioniert auf dem Handy</span><button class="sk-btn">Überspringen</button></li>
+        </ul>
+        <div class="acts" style="justify-content:flex-end"><button class="btn bad" style="flex:none">Fehler melden</button><button class="btn pri" style="flex:none" disabled>Bestanden</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">6 · Zustände</p>
+    <div class="panel" aria-busy="true">
+      <p class="cap" style="margin:0">Laden (Skeleton)</p>
+      <div class="box"><div class="sk" style="width:40%;height:16px"></div><div class="sk" style="width:100%;height:44px"></div><div class="sk" style="width:100%;height:44px"></div><div class="sk" style="width:60%;height:44px"></div></div>
+      <p class="cap" style="margin:0">Leer: Ticket hat keine Kriterien</p>
+      <div class="state"><b>Keine Kriterien hinterlegt</b><span>Du kannst das Ticket direkt abnehmen oder einen Fehler melden.</span>
+        <div class="acts" style="width:100%"><button class="btn pri">Bestanden</button><button class="btn bad">Fehler melden</button></div></div>
+      <p class="cap" style="margin:0">Fehler: Haken oder Bug-Anlage schlägt fehl</p>
+      <div class="state err" role="alert"><b>Speichern fehlgeschlagen</b><span>Dein Haken wurde nicht gespeichert. Das Bug-Ticket wurde nicht angelegt.</span><button class="btn">Erneut versuchen</button></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

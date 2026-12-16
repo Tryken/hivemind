@@ -77,6 +77,14 @@ Jedes neue Projekt bekommt die Spalten:
 | Bereit zum Testen | Geprüft und gemerged, Tests grün, du prüfst                 |
 | Fertig            | Abgenommen                                                  |
 
+### Abnahme in „Bereit zum Testen“
+
+Im Ticket (und im Posteingang) siehst du dort den Abschnitt „Abnahme“. Er zeigt die Punkte unter „Akzeptanzkriterien“ als Checkliste. Die Haken speichert Hivemind pro Ticket. Einen Punkt kannst du auch bewusst überspringen. Die Haken hängen am Text des Kriteriums: Änderst du den Wortlaut eines Kriteriums, gilt der Punkt als neu und der alte Haken entfällt.
+
+- **Bestanden:** Schiebt das Ticket nach „Fertig“. Der Knopf ist gesperrt, bis alle Punkte gehakt oder übersprungen sind. Hängt noch ein offener Fehler am Ticket, fragt Hivemind vorher nach („Trotzdem bestanden“).
+- **Fehler melden:** Beschreibe, was passiert und was du erwartest. Optional hängst du ein Bild an oder nimmst es mit der Kamera auf. Hivemind legt ein Bug-Ticket an, das das Ursprungsticket blockiert. Mit dem Schalter „Zurück an die Entwicklung“ entsteht kein neues Ticket: Das Ursprungsticket geht mit deinem Befund als Kommentar nach „Bereit“.
+- Im Posteingang stehen dieselben zwei Knöpfe. Fehlen noch Haken, steht dort „Prüfen“ statt „Fehler melden“ und führt ins Ticket.
+
 Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Systemtag „Rückfrage“ oder „Freigabe“, damit du sie auseinanderhältst. Bestehende Boards werden beim Update umgestellt: Die Spalte „Rückfrage“ heißt jetzt „Rückfrage / Freigabe“. Die Design-Spalte „Freigabe“ (siehe unten) bleibt eine eigene Spalte. Alte Agenten-Prompts, die „Rückfrage“ nennen, funktionieren weiter.
 
 ## Backlog
@@ -103,7 +111,8 @@ Der Backlog (Seitenleiste, auf dem Handy unter „Mehr“) sammelt Ideen, die no
 - **Handy:** Auf schmalen Bildschirmen zeigt das Board genau eine Spalte. Oben stehen Tabs mit Spaltenname und Anzahl (inklusive noch nicht geladener Tickets), die Leiste scrollt waagerecht und die aktive Spalte bleibt sichtbar. Du wechselst per Tipp auf einen Tab oder indem du nach links oder rechts wischst. Karten ziehst du dort nicht, verschiebe sie über den Knopf im geöffneten Ticket. Bei Reduced Motion entfällt die Wechsel-Animation.
 - **Viele Karten:** Hat eine Spalte mehr als 50 geladene Karten, zeichnet das Board nur die sichtbaren (plus ein paar darüber und darunter). Das hält das Board flüssig. Ziehen, Umsortieren per Tastatur und Scrollen funktionieren wie sonst, „Mehr laden“ steht unter der letzten Karte. Der Zähler im Spaltenkopf bleibt die Gesamtzahl.
 - **Live:** Änderungen erscheinen ohne Neuladen in allen offenen Tabs und Geräten.
-- **Archiv:** Tickets, die länger als N Tage (Standard 14) in „Fertig“ liegen, archiviert der Server automatisch (stündliche Prüfung). Sie verschwinden vom Board. Tickets mit laufendem Agenten bleiben vorerst liegen. Über „Archiv“ oben rechts durchsuchst du sie, der Filter „Alle inklusive archiviert“ sucht zusätzlich im Board. „Wiederherstellen“ legt das Ticket oben in „Fertig“ zurück, die Frist beginnt neu.
+- **Archiv:** Tickets, die länger als N Tage (Standard 14) in „Fertig“ liegen, archiviert der Server automatisch (stündliche Prüfung). Sie verschwinden vom Board. Tickets mit laufendem Agenten bleiben vorerst liegen. Über „Archiv“ oben rechts durchsuchst du sie, der Filter „Alle inklusive archiviert“ sucht zusätzlich im Board. „Wiederherstellen“ legt das Ticket oben in seine Spalte zurück (bei „Fertig“ beginnt die Frist neu).
+- **Von Hand archivieren:** „Archivieren“ im Karten-Menü (⋯ oder Rechtsklick) und im Ticket-Detail. Danach erscheint 8 Sekunden lang ein Hinweis mit „Rückgängig“ (per Tastatur erreichbar). Rückgängig setzt das Ticket in dieselbe Spalte an dieselbe Stelle. Wurde es zwischendurch schon wiederhergestellt, bekommst du eine Meldung und nichts wird überschrieben. Arbeitet gerade ein Agent daran, fragt ein Dialog nach; erst „Stoppen und archivieren“ stoppt ihn, „Abbrechen“ ändert nichts. Archivierte Tickets starten keine Läufe und fehlen im Posteingang.
 
 ## Ticket-Panel
 
@@ -118,8 +127,16 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - **Anhänge:** „Datei anhängen“ lädt eine Datei hoch (bis 20 MB). Bilder erscheinen als Galerie mit großer Vorschau; ein Klick öffnet die Großansicht. Dort wechselst du mit den Pfeiltasten, Esc schließt sie. Bilder mit „vorher“ und „nachher“ im Namen stehen auch im Verlauf nebeneinander unter dem letzten Agenten-Kommentar. Hat der Agent kein Formular gestellt, antwortest du neben den Bildern mit „Passt“ oder „Änderungen“ (mit Textfeld). Die Antwort landet als Kommentar im Verlauf. Bilder gehen nie an einen Agenten, außer das Ticket nennt sie per `attachment:`-Verweis.
 - **Verlauf:** Kommentare von dir und später von den Agenten, ebenfalls Markdown.
 - **Builds:** Im Reiter „Lauf“ zeigt der Abschnitt „Builds“ die letzten Läufe des Ticket-Branches auf GitHub (Workflow, Ergebnis, Dauer, Link). Bei einem roten Lauf steht der Name des fehlgeschlagenen Schritts dabei. „CI starten“ und „Screenshots neu erzeugen“ starten den Workflow „CI“ beziehungsweise „Update screenshots“ auf dem Branch. Solange ein Lauf aktiv ist, aktualisiert sich die Ansicht alle 30 Sekunden, danach nicht mehr. Der Server speichert die Antworten von GitHub zwischen, ein Seitenaufruf löst also keinen eigenen Abruf aus.
+- **Screenshots auf alten Branches:** Der Workflow „Update screenshots“ wird immer von `dev` gestartet (`gh workflow run update-screenshots.yml --ref dev -f branch=<Ticket-Branch>`). Er testet den Ticket-Branch, nimmt Playwright-Konfiguration und Entwurfs-Renderer aber von `dev`, funktioniert also auch auf Branches, die älter als der Workflow sind. Die Bilder landen als Commit auf dem Ticket-Branch. Entwickler und Designer dürfen genau diesen Befehl für den eigenen Branch ohne Rückfrage ausführen (dazu lesend `gh run list/view/watch`); fremde Branches und andere Workflows brauchen deine Freigabe.
 - **CI-Symbol auf der Karte:** neben dem Schlüssel: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Der Tooltip nennt den Zeitpunkt des Abrufs. Ist das Projekt nicht mit GitHub verbunden, erscheint kein Symbol, und der Abschnitt „Builds“ verweist auf die Projekteinstellungen.
 - Esc oder das X schließt das Panel.
+
+## Ticket schnell anlegen
+
+- „Neues Ticket“ gibt es überall: Plus in der Kopfzeile (Handy) bzw. Knopf „Neues Ticket“ (Desktop) und in der Befehlspalette (Strg+K).
+- Formular: Projekt (vorbelegt), Titel, Text (optional, am Handy per Diktat der Tastatur), Typ und Bilder. Das Ticket landet in „Neu“, dort verfeinert der Consultant.
+- **Teilen aus anderen Apps:** Ist Hivemind als App installiert (siehe unten), erscheint es im Teilen-Menü des Handys. Text oder Screenshot teilen öffnet das Formular vorbefüllt mit dem Hinweis „Aus anderer App geteilt“. Bist du nicht angemeldet, meldest du dich an und landest danach wieder im Formular.
+- **Rückgängig:** Nach Verschieben und „Alle anhalten“ erscheint 8 Sekunden lang der Knopf „Rückgängig“ (per Tab erreichbar). Hat zwischendurch ein Agent das Ticket bewegt, kommt eine Meldung und nichts wird überschrieben.
 
 ## Suchen und Tastenkürzel
 
@@ -318,6 +335,9 @@ Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit
 - **Verbindung testen:** schickt einen Ping durch den Tunnel und zeigt die Antwortzeit.
 - **Umbenennen** und **Sperren:** Sperren trennt den Rechner sofort, das Token funktioniert danach nie wieder.
 - **Claude-Token (Schalter, Standard: aus):** Ist der Schalter an, gibt der Server den unter „Claude-Token für den Server“ hinterlegten Token über die verschlüsselte Verbindung an diesen Rechner weiter. Du musst dich dann nicht auf jedem Rechner einzeln bei Claude anmelden. Die App hält den Token nur im Arbeitsspeicher (nie in Einstellungen, Dateien oder Logs) und setzt ihn beim Start von Claude als `CLAUDE_CODE_OAUTH_TOKEN`. Gesperrte oder unbekannte Rechner und Rechner mit ausgeschaltetem Schalter bekommen nichts. Änderst oder löschst du den Token auf dem Server oder schaltest du den Schalter aus, verwirft die App ihn sofort, ohne Neustart. Ist auf dem Server kein Token hinterlegt, bleibt der Rechner bei seiner eigenen Anmeldung, ohne Fehler. Ältere App-Versionen ignorieren die Weitergabe.
+
+- **Zustand (HIVE-129):** Der Knopf „Zustand“ klappt unter der Zeile auf, was der Rechner belegt: Worktrees (Anzahl, GB), Abhängigkeits-Caches (Generationen, GB, ob der neueste fertig ist), `.hm-trash` und freier Platz auf dem Laufwerk. Dazu das Ergebnis des letzten Aufräumens (entfernt, übersprungen mit Grund, Fehler) und die Voraussetzungen (git, node, pnpm, codegraph, Claude-Login) mit Ampel. Die App meldet die Werte beim Verbinden, alle 15 Minuten und nach dem Aufräumen. Ist der Rechner offline, siehst du die letzten Werte mit Zeitstempel.
+- **Jetzt aufräumen:** räumt gemergte Worktrees, alte Caches und `.hm-trash` auf, wie beim Start der App. Das geht nur, wenn kein Agent auf dem Rechner arbeitet. Fehler stehen im Ergebnis und im Protokoll der App. Unter 10 GB freiem Platz erscheint eine Warnung und einmalig ein Eintrag im Posteingang.
 
 Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis die App wieder verbunden ist.
 

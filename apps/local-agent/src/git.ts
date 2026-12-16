@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rename } from 'node:fs/promises';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 import type { Checkpoint } from '@ab/shared';
 import { removeAllModules } from './deps-cache';
 import { osKill } from './reaper';
@@ -195,6 +197,21 @@ export async function cleanupMergedWorktree(
   }
 }
 
+/* v8 ignore start -- thin OS adapter */
+/**
+ * HIVE-157: moves a broken worktree folder to `<drive>\.hm-trash\<uuid>` (same drive, instant). Junctions into the
+ * deps cache are removed first (links only), so the cache never travels along. The folder is kept so unpushed
+ * files can be rescued; no recursive delete runs here.
+ */
+async function moveToTrash(dir: string): Promise<string> {
+  await removeAllModules(dir);
+  const trash = join(parse(resolve(dir)).root, '.hm-trash', `${basename(dir)}-${randomUUID()}`);
+  await mkdir(dirname(trash), { recursive: true });
+  await rename(dir, trash);
+  return trash;
+}
+/* v8 ignore stop */
+
 /**
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
@@ -207,6 +224,7 @@ export async function ensureWorktree(
   exists: (p: string) => boolean = existsSync,
   warn: (msg: string) => void | Promise<void> = () => undefined,
   signal?: AbortSignal,
+  sideline: (dir: string) => Promise<string> = moveToTrash,
 ): Promise<string> {
   const run = bound(runGit, repoPath, signal);
   const dir = worktreePath(repoPath, branch);
@@ -215,7 +233,13 @@ export async function ensureWorktree(
   if (exists(dir)) {
     const head = await run(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '');
     if (head.trim() === branch) return dir;
-    throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
+    if (head.trim()) throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
+    // HIVE-157: not a working folder (anymore): set it aside instead of failing every run
+    const trash = await sideline(dir);
+    await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
+    await warn(
+      `Arbeitsordner war defekt und wurde neu angelegt. Der alte Ordner liegt (falls nicht gepushte Änderungen darin waren) unter ${trash}`,
+    );
   }
   const known = await run(repoPath, ['branch', '--list', branch]);
   // Existing ticket branches stay untouched (no reset, no rebase)

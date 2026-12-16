@@ -31,6 +31,30 @@ describe('manifest', () => {
   });
 });
 
+describe('share target (HIVE-126)', () => {
+  const manifest = JSON.parse(pub('manifest.webmanifest'));
+  const mod = { exports: {} as { shareQuery: (f: FormData, n: number) => string } };
+  new Function('module', 'self', pub('sw.js'))(mod, { addEventListener: () => undefined });
+
+  it('declares a POST share target for text and images', () => {
+    const t = manifest.share_target;
+    expect(t.action).toBe('/teilen');
+    expect(t.method).toBe('POST');
+    expect(t.enctype).toBe('multipart/form-data');
+    expect(t.params).toMatchObject({ title: 'title', text: 'text', url: 'url' });
+    expect(t.params.files[0].accept).toContain('image/*');
+  });
+
+  it('handler builds the form query from shared fields', () => {
+    const f = new FormData();
+    f.set('title', 'Fehler');
+    f.set('text', '  ');
+    f.set('url', 'https://x.test');
+    expect(mod.exports.shareQuery(f, 2)).toBe('title=Fehler&url=https%3A%2F%2Fx.test&files=2');
+    expect(mod.exports.shareQuery(new FormData(), 0)).toBe('');
+  });
+});
+
 describe('service worker push payload', () => {
   const mod = { exports: {} as { parsePush: (d: unknown) => { title: string; body: string; url: string; tag: string } } };
   new Function('module', 'self', pub('sw.js'))(mod, { addEventListener: () => undefined });

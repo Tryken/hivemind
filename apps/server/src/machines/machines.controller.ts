@@ -16,8 +16,10 @@ import {
   UpdateMachineInputSchema,
   type AppUpdateResult,
   type Machine,
+  type MachineCleanupResponse,
   type MachineInfo,
   type PingResult,
+  type StoredMachineLog,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
 import { MachineRpcError } from './machine-hub';
@@ -71,6 +73,19 @@ export class MachinesController {
   @HttpCode(200)
   updateApp(@Param('id', ParseUUIDPipe) id: string): Promise<AppUpdateResult> {
     return relay(() => this.machines.updateApp(id, false));
+  }
+
+  /** HIVE-129: tidy-up on the machine; `busy` while an agent runs there */
+  @Post(':id/cleanup')
+  @HttpCode(200)
+  cleanup(@Param('id', ParseUUIDPipe) id: string): Promise<MachineCleanupResponse> {
+    return relay(() => this.machines.cleanup(id));
+  }
+
+  /** HIVE-155: log stored on the server (needs the app option "Protokoll an den Server senden"); works offline */
+  @Get(':id/log')
+  log(@Param('id', ParseUUIDPipe) id: string): Promise<StoredMachineLog> {
+    return this.machines.storedLog(id);
   }
 
   @Get(':id/info')

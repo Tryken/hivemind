@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { clearLastBoard, getLastBoard, setLastBoard } from '../lib/lastBoard';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
@@ -73,6 +74,8 @@ import { TicketPanel } from './TicketPanel';
 import { WaitReasonLine } from '../components/WaitReason';
 import { useProjectWaitReasons } from '../api/waitReasons';
 import { CardCi } from '../components/Ci';
+import { useArchiveFlow } from '../components/ArchiveFlow';
+import { Archive } from 'lucide-react';
 
 export function TicketCard({
   ticket,
@@ -99,6 +102,7 @@ export function TicketCard({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const canMove = !!columns && !!onMove && !dragging;
+  const archiveFlow = useArchiveFlow(projectKey ?? '');
   return (
     <article
       onClick={onOpen}
@@ -160,9 +164,23 @@ export function TicketCard({
             style={{ position: 'fixed', left: menu.x, top: menu.y }}
           >
             <MoveItems columns={columns} columnId={ticket.columnId} onMove={onMove} onDone={closeMenu} />
+            <div role="separator" className="my-1 h-px bg-line" />
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-[13px] text-ink hover:bg-surface-hover focus:bg-surface-hover focus:outline-none"
+              onClick={() => {
+                closeMenu();
+                archiveFlow.archive(ticket);
+              }}
+            >
+              <Archive size={14} aria-hidden />
+              Archivieren
+            </button>
           </Popup>,
           document.body,
         )}
+      {archiveFlow.dialog}
       <div className="body-strong">{ticket.title}</div>
       {waitReason && waitReason.type !== 'dependency' && <WaitReasonLine reason={waitReason} />}
       {open.length > 0 && (
@@ -601,7 +619,19 @@ export function BoardPage() {
   const noSensors = useSensors();
   const sensors = mobile ? noSensors : desktopSensors;
 
+  const loadedKey = board.data?.project.key;
+  const failed = board.isError;
+  useEffect(() => {
+    if (loadedKey) setLastBoard(loadedKey);
+  }, [loadedKey]);
+  // HIVE-175: a stored board that no longer loads falls back to the project list
+  const staleLast = failed && !board.data && getLastBoard() === projectKey;
+  useEffect(() => {
+    if (staleLast) clearLastBoard(projectKey);
+  }, [staleLast, projectKey]);
+
   if (board.isPending) return <BoardSkeleton />;
+  if (staleLast) return <Navigate to="/projekte" replace />;
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
   const full = filterBoard(board.data, filtered.data, tagFilter);
@@ -632,7 +662,11 @@ export function BoardPage() {
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-baseline gap-3 px-4 pt-4">
-          <h1 className="title m-0">{data.project.name}</h1>
+          <h1 className="title m-0">
+            <Link to="/projekte" title="Projektauswahl öffnen" className="text-ink no-underline hover:underline">
+              {data.project.name}
+            </Link>
+          </h1>
           <span className="mono text-ink-muted">{data.project.key}</span>
           {queue.data?.pausedUntil && (
             <span role="status" className="rounded-sm bg-wait-soft px-2 text-[12px] font-medium text-wait">
@@ -708,7 +742,7 @@ export function BoardPage() {
               }}
             </MobileBoard>
           ) : (
-            <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto p-4">
+            <div data-testid="board-columns" className="flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-hidden p-4">
               {data.columns.map((c) => (
                 <BoardColumn key={c.id} board={view} column={c} onOpen={open} runs={runByTicket} activeId={activeId} />
               ))}

@@ -52,16 +52,39 @@ export interface MockOptions {
   /** answers /auth/me with role admin (server settings are admin only) */
   admin?: boolean;
   /** leer: no tickets, fehler: data requests fail with 500, laden: data requests never answer */
-  state?: 'leer' | 'fehler' | 'laden';
+  state?: 'leer' | 'fehler' | 'laden' | 'viel';
   /** HIVE-144: HIVE-1 has an open question and 40 comments; hoch = twelve questions */
   rueckfrage?: 'normal' | 'hoch';
+  /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
+  abnahme?: boolean;
+  /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
+  abnahmeFehler?: boolean;
   /** HIVE-141: ISO expiry date of the mocked GitHub token; default none */
   tokenExpiresAt?: string;
   /** HIVE-132: CI of the ticket branches; leer = no runs, nicht-verbunden = no GitHub link */
   ci?: 'normal' | 'leer' | 'nicht-verbunden';
   /** HIVE-128: Releases page state; default = ready to release */
   releases?: 'normal' | 'blockiert' | 'laeuft';
+  /** HIVE-129: one online machine with reported health */
+  machines?: boolean;
+  /** HIVE-152: archive view lists archived tickets */
+  archiv?: boolean;
 }
+
+const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
+const abnahmeTicket = {
+  ...ticket(3, 'c4', 'Tokens ergänzen'),
+  description: '## Ziel\nTokens.\n\n## Akzeptanzkriterien\n- [ ] Tokens sind sichtbar\n- [ ] Dunkles Theme passt\n- [ ] Doku ist aktualisiert\n',
+  acceptance: { 'Tokens sind sichtbar': 'checked' },
+  blockedBy: [],
+};
+
+/** viel: one very long column plus filled neighbours (HIVE-145) */
+const manyTickets = [
+  ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, 'c1', `Lange Spalte ${i + 1}`)),
+  ...Array.from({ length: 15 }, (_, i) => ticket(200 + i, 'c2', `Arbeit ${i + 1}`)),
+  ...tickets,
+];
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
@@ -95,7 +118,43 @@ export async function mockApi(page: Page, opts: MockOptions) {
         total: 2,
         hasMore: false,
       });
+    // HIVE-129: machine with reported health
+    if (opts.machines && path === '/machines')
+      return json([
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Arbeitsrechner',
+          online: true,
+          appVersion: '1.0.0',
+          lastSeenAt: '2026-01-01T00:00:00.000Z',
+          revokedAt: null,
+          claudeTokenEnabled: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          health: {
+            measuredAt: new Date().toISOString(),
+            worktrees: { count: 110, bytes: 42 * 1024 ** 3 },
+            caches: { generations: 27, bytes: 18 * 1024 ** 3, newestComplete: true },
+            trash: { folders: 18, bytes: 6 * 1024 ** 3 },
+            disk: { drive: 'C:', freeBytes: 8 * 1024 ** 3, totalBytes: 500 * 1024 ** 3 },
+            lastCleanup: {
+              at: new Date().toISOString(),
+              trigger: 'start',
+              removed: { worktrees: 3, caches: 1, trash: 2 },
+              skipped: [{ what: 'HIVE-5', reason: 'Lauf aktiv' }],
+              errors: [],
+            },
+            checks: [
+              { id: 'git', label: 'git', status: 'ok', text: '2.45' },
+              { id: 'node', label: 'node', status: 'ok', text: '22.1' },
+              { id: 'pnpm', label: 'pnpm', status: 'ok', text: '9.0' },
+              { id: 'codegraph', label: 'codegraph', status: 'bad', text: 'fehlt' },
+              { id: 'claude', label: 'Claude-Login', status: 'ok', text: 'angemeldet' },
+            ],
+          },
+        },
+      ]);
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
+    if (path === '/projects/HIVE/pause-all' && route.request().method() === 'POST') return json({ paused: true, stopped: 2 });
     // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
     if (opts.ci) {
       const linked = opts.ci !== 'nicht-verbunden';
@@ -156,6 +215,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/projects') return json([project]);
+    if (opts.abnahme && path === '/projects/HIVE/board')
+      return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
+    if (opts.abnahme && opts.abnahmeFehler && path === '/tickets/HIVE-3') return json({ message: 'Interner Fehler' }, 500);
+    if (opts.abnahme && path === '/tickets/HIVE-3' && route.request().method() === 'GET')
+      return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
     if (opts.backlog && path === '/projects/HIVE/board') {
       // HIVE-131: board with a backlog column (kind "backlog"), drafts in it
       const drafts = [
@@ -169,7 +233,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
         tickets: opts.state === 'leer' ? [] : [...drafts, ...tickets],
       });
     }
-    if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : tickets });
+    if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : opts.state === 'viel' ? manyTickets : tickets });
     if (path === '/projects/HIVE/settings')
       return json({
         ...project,
@@ -290,6 +354,16 @@ export async function mockApi(page: Page, opts: MockOptions) {
         children: [],
         parentKey: null,
       });
+    // HIVE-152: archive list, archive (HIVE-1 has a running agent) and restore
+    if (path === '/projects/HIVE/tickets/search')
+      return json(opts.archiv ? [{ ...ticket(7, 'c3', 'Alte Doku aufräumen'), archivedAt: now }, { ...ticket(8, 'c3', 'Login-Fehler beheben'), archivedAt: now }] : []);
+    const arch = /^\/tickets\/(HIVE-\d+)\/(archive|restore)$/.exec(path);
+    if (arch && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { stopRuns?: boolean } | null;
+      if (arch[2] === 'archive' && arch[1] === 'HIVE-1' && !body?.stopRuns) return json({ message: 'Ein Agent arbeitet noch an diesem Ticket' }, 409);
+      const n = Number(arch[1].slice(5));
+      return json({ ...tickets[n - 1], archivedAt: arch[2] === 'archive' ? now : null });
+    }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);

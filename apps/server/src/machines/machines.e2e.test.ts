@@ -254,6 +254,18 @@ describe('machines', () => {
     expect((await req('DELETE', `/machines/${id}`)).statusCode).toBe(404);
     expect((await req('POST', `/machines/${id}/ping`)).statusCode).toBe(404);
     expect((await req('GET', `/machines/${id}/info`)).statusCode).toBe(404);
+    expect((await req('POST', `/machines/${id}/cleanup`)).statusCode).toBe(404);
     expect(await app.get(MachinesService).touch(id)).toBeNull();
+  });
+
+  it('relays "Jetzt aufräumen" and its busy refusal (HIVE-129)', async () => {
+    const m = (await req('POST', '/machines', { name: 'Aufräumer', token: token('m') })).json() as Machine;
+    await connect(token('m'), (method) =>
+      method === 'machine.cleanup' ? { result: 'busy', activeTickets: ['HIVE-9'] } : undefined,
+    );
+    await until(async () => (await machine(m.id)).online);
+    const res = await req('POST', `/machines/${m.id}/cleanup`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ result: 'busy', activeTickets: ['HIVE-9'] });
   });
 });

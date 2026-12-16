@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { ARCHIVE_RUN_ACTIVE_MESSAGE } from '@ab/shared';
 import type {
   AgentSettings,
   UpdateAgentSettings,
@@ -13,6 +14,9 @@ import type {
   Project,
   ModelSettings,
   ProjectSettings,
+  ReportBugInput,
+  ReportBugResult,
+  SetAcceptanceInput,
   Ticket,
   TicketDetail,
   UpdateProjectInput,
@@ -46,8 +50,16 @@ export const boardApi = {
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
   updateTicket: (ticketKey: string, input: UpdateTicketInput) =>
     api<Ticket>(`/tickets/${ticketKey}`, { method: 'PATCH', body: input }),
-  moveTicket: (ticketKey: string, columnId: string, position: number) =>
-    api<Ticket>(`/tickets/${ticketKey}/move`, { method: 'POST', body: { columnId, position } }),
+  moveTicket: (ticketKey: string, columnId: string, position: number, confirmOpenBugs?: boolean) =>
+    api<Ticket>(`/tickets/${ticketKey}/move`, {
+      method: 'POST',
+      body: confirmOpenBugs ? { columnId, position, confirmOpenBugs } : { columnId, position },
+    }),
+  /** HIVE-125 */
+  setAcceptance: (ticketKey: string, input: SetAcceptanceInput) =>
+    api<Ticket>(`/tickets/${ticketKey}/acceptance`, { method: 'PUT', body: input }),
+  reportBug: (ticketKey: string, input: ReportBugInput) =>
+    api<ReportBugResult>(`/tickets/${ticketKey}/report-bug`, { method: 'POST', body: input }),
   addComment: (ticketKey: string, body: string) =>
     api<Comment>(`/tickets/${ticketKey}/comments`, { method: 'POST', body: { body } }),
   commentsBefore: (ticketKey: string, beforeId: string) =>
@@ -65,7 +77,10 @@ export const boardApi = {
   settings: (projectKey: string) => api<ProjectSettings>(`/projects/${projectKey}/settings`),
   searchTickets: (projectKey: string, q: string, scope: 'all' | 'active' | 'archived') =>
     api<Ticket[]>(`/projects/${projectKey}/tickets/search?scope=${scope}&q=${encodeURIComponent(q)}`),
-  restoreTicket: (ticketKey: string) => api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST' }),
+  restoreTicket: (ticketKey: string, position?: number) =>
+    api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST', body: position === undefined ? {} : { position } }),
+  archiveTicket: (ticketKey: string, stopRuns = false) =>
+    api<Ticket>(`/tickets/${ticketKey}/archive`, { method: 'POST', body: stopRuns ? { stopRuns } : {} }),
   globalSettings: () => api<GlobalSettings>('/settings'),
   updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
   agentSettings: (projectKey: string) => api<AgentSettings>(`/projects/${projectKey}/agent-settings`),
@@ -142,11 +157,43 @@ export function useLoadMore(projectKey: string) {
 }
 
 /** F-41: the card moves immediately; on failure the board snaps back and a toast explains why. */
+export const UNDO_CONFLICT = 'Das Ticket wurde inzwischen verschoben, zum Beispiel von einem Agenten. Es bleibt, wo es jetzt ist.';
+
+/**
+ * HIVE-126: moves the ticket back to its old column and position, but only if it still sits where the user put it.
+ * Otherwise nothing is overwritten and the user gets a clear message. Returns whether it was restored.
+ */
+export async function undoMove(
+  qc: QueryClient,
+  projectKey: string,
+  from: { key: string; id: string; columnId: string; position: number },
+  movedTo: string,
+): Promise<boolean> {
+  try {
+    const current = (await boardApi.ticket(from.key)).ticket;
+    if (current.columnId !== movedTo) {
+      toast.error('Nicht rückgängig gemacht', UNDO_CONFLICT);
+      return false;
+    }
+    markLocalMove(from.id);
+    const t = await boardApi.moveTicket(from.key, from.columnId, from.position);
+    qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+    return true;
+  } catch (err) {
+    toast.error('Nicht rückgängig gemacht', err instanceof Error ? err.message : undefined);
+    return false;
+  }
+}
+
 export function useMoveTicket(projectKey: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { ticket: Ticket; columnId: string; position: number }) =>
       boardApi.moveTicket(v.ticket.key, v.columnId, v.position),
+    onSuccess: (_t, v) => {
+      if (v.ticket.columnId === v.columnId && v.ticket.position === v.position) return;
+      toast.undo(`${v.ticket.key} verschoben`, () => void undoMove(qc, projectKey, v.ticket, v.columnId));
+    },
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: keys.board(projectKey) });
       const previous = qc.getQueryData<Board>(keys.board(projectKey));
@@ -265,6 +312,43 @@ export const useTicketSearch = (projectKey: string, q: string, scope: 'all' | 'a
     queryKey: keys.archive(projectKey, q, scope),
     queryFn: () => boardApi.searchTickets(projectKey, q, scope),
   });
+
+export const UNDO_ARCHIVE_CONFLICT =
+  'Das Ticket wurde inzwischen wiederhergestellt oder verändert. Es bleibt, wie es jetzt ist.';
+
+/**
+ * HIVE-152: puts an archived ticket back to its old column and position. A 409 means somebody restored or
+ * changed it in the meantime; then nothing is overwritten and the user gets a clear message.
+ */
+export async function undoArchive(qc: QueryClient, projectKey: string, ticket: Ticket): Promise<boolean> {
+  try {
+    const t = await boardApi.restoreTicket(ticket.key, ticket.position);
+    qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+    void qc.invalidateQueries({ queryKey: ['archive'] });
+    return true;
+  } catch (err) {
+    toast.error('Nicht rückgängig gemacht', err instanceof ApiError && err.status === 409 ? UNDO_ARCHIVE_CONFLICT : undefined);
+    return false;
+  }
+}
+
+/** HIVE-152: archives a ticket and offers "Rückgängig". Failures reach `onError` (e.g. to ask about a running agent). */
+export function useArchiveTicket(projectKey: string, onRunActive?: (ticket: Ticket) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { ticket: Ticket; stopRuns?: boolean }) => boardApi.archiveTicket(v.ticket.key, v.stopRuns),
+    onSuccess: (t, v) => {
+      qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+      void qc.invalidateQueries({ queryKey: ['archive'] });
+      void qc.invalidateQueries({ queryKey: keys.ticket(v.ticket.key) });
+      toast.undo(`${v.ticket.key} archiviert`, () => void undoArchive(qc, projectKey, v.ticket));
+    },
+    onError: (err, v) => {
+      if (err instanceof ApiError && err.status === 409 && err.message === ARCHIVE_RUN_ACTIVE_MESSAGE && onRunActive) onRunActive(v.ticket);
+      else toast.error('Ticket nicht archiviert', err instanceof Error ? err.message : undefined);
+    },
+  });
+}
 
 export function useRestoreTicket(projectKey: string) {
   const qc = useQueryClient();
