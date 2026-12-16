@@ -27,6 +27,10 @@ import { MachineHub } from './machine-hub';
 
 type Row = typeof machines.$inferSelect;
 export const TOUCH_INTERVAL_MS = 60_000;
+/** HIVE-190: a machine that stays offline this long after an update gets an inbox entry. */
+export const OFFLINE_ALERT_MS = 10 * 60_000;
+/** HIVE-190: how long after an update trigger / last sighting a disconnect counts as "after the update". */
+export const OFFLINE_WATCH_WINDOW_MS = 30 * 60_000;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** Handles a request the machine sends to the server (board tools, run results). Registered by the runs module. */
@@ -73,6 +77,10 @@ export class MachinesService {
       await this.appendLog(machineId, MachineLogPushSchema.parse(params).lines);
       return { ok: true };
     });
+  }
+
+  onApplicationBootstrap(): void {
+    void this.watchAfterRestart().catch(() => undefined);
   }
 
   /** HIVE-129: saves the report; a drop below 10 GB free (not already low) adds one inbox entry. */
@@ -215,7 +223,60 @@ export class MachinesService {
    */
   async updateApp(id: string, requireAutoUpdate = true): Promise<AppUpdateResult> {
     await this.get(id);
-    return AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', { requireAutoUpdate }, 5 * 60_000));
+    const r = AppUpdateResultSchema.parse(await this.hub.call(id, 'app.update', { requireAutoUpdate }, 5 * 60_000));
+    if (r.result === 'installing') this.updatingUntil.set(id, Date.now() + OFFLINE_WATCH_WINDOW_MS);
+    return r;
+  }
+
+  private readonly updatingUntil = new Map<string, number>();
+  private readonly offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /** HIVE-190: the machine connected again: the offline watch ends. */
+  onConnected(id: string): void {
+    this.updatingUntil.delete(id);
+    this.clearOfflineTimer(id);
+  }
+
+  /** HIVE-190: the link dropped; within the update window a watch starts that reports a long outage. */
+  onDisconnected(id: string, now = Date.now()): void {
+    if ((this.updatingUntil.get(id) ?? 0) < now) return;
+    this.armOfflineWatch(id);
+  }
+
+  /** HIVE-190: after a server restart (update) machines seen shortly before and not back yet get a watch too. */
+  async watchAfterRestart(now = Date.now()): Promise<void> {
+    const rows = await this.db.select().from(machines);
+    for (const r of rows) {
+      if (r.revokedAt || this.hub.isOnline(r.id) || !r.lastSeenAt) continue;
+      if (now - r.lastSeenAt.getTime() <= OFFLINE_WATCH_WINDOW_MS) this.armOfflineWatch(r.id);
+    }
+  }
+
+  private clearOfflineTimer(id: string): void {
+    const t = this.offlineTimers.get(id);
+    if (t) clearTimeout(t);
+    this.offlineTimers.delete(id);
+  }
+
+  private armOfflineWatch(id: string): void {
+    this.clearOfflineTimer(id);
+    const t = setTimeout(() => {
+      this.offlineTimers.delete(id);
+      void this.reportOffline(id);
+    }, OFFLINE_ALERT_MS);
+    t.unref();
+    this.offlineTimers.set(id, t);
+  }
+
+  /** One inbox entry per outage; nothing if the machine is back or was revoked meanwhile. */
+  async reportOffline(id: string): Promise<void> {
+    if (this.hub.isOnline(id)) return;
+    const [row] = await this.db.select().from(machines).where(eq(machines.id, id));
+    if (!row || row.revokedAt) return;
+    this.updatingUntil.delete(id);
+    await this.notifications
+      ?.create('offline', `${row.name} ist nach dem Update seit ${OFFLINE_ALERT_MS / 60_000} Minuten offline`, null, 'failed')
+      .catch(() => undefined);
   }
 
   /**

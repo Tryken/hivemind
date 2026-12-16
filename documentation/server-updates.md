@@ -29,6 +29,10 @@ Auf der Seite **Rechner** aktualisierst du die App eines Rechners mit „App akt
 
 Über den Claude-Connector kann Claude ein Update auch sofort anstoßen (`update_server`, `update_app`), aber nur, wenn der jeweilige Auto-Update-Schalter an ist und kein Agent läuft.
 
+## Rechner bleibt nach einem Update offline
+
+Verbindet sich ein Rechner nach einem Update (App-Update oder Server-Neustart) nicht binnen 10 Minuten wieder, erscheint in der Glocke die Meldung „<Rechner> ist nach dem Update seit 10 Minuten offline“. Ein Klick öffnet die Seite „Rechner“. Pro Ausfall gibt es eine Meldung. Die App bricht außerdem das Aufräumen vor dem Update nach 20 Sekunden ab, damit der Installer immer startet.
+
 ## Portainer-Webhook anlegen
 
 1. In Portainer den Stack (oder Container) von Hivemind öffnen.
