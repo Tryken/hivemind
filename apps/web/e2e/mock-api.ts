@@ -70,9 +70,6 @@ export interface MockOptions {
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-  // HIVE-154: index.html lädt Geist von Google Fonts. Ob die Schrift vor dem Screenshot da ist, hängt in der CI vom
-  // Netz ab (Fallback- und Geist-Text brechen schmal unterschiedlich um). Immer sperren: stets die Fallback-Schrift.
-  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) => route.abort());
   await page.route((u) => u.pathname.startsWith('/api/'), (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api/, '');

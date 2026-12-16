@@ -81,3 +81,8 @@ jobs:
       # HIVE-150: Referenzen sind committet (nichts geht verloren); ein echter Testfehler macht den Lauf rot
       - name: Verify tests
         run: pnpm --filter @ab/web e2e
+      # HIVE-154: Diagnose der Abweichung (Annotation mit Position der abweichenden Pixel)
+      - name: Diff report
+        if: failure()
+        working-directory: apps/web
+        run: node e2e/diff-report.mjs
