@@ -37,6 +37,7 @@ import { PermissionCard, isPermissionComment } from '../components/PermissionCar
 import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { WaitReasonSection } from '../components/WaitReason';
+import { LoopBrakeSection } from '../components/LoopBrake';
 import { BuildsSection } from '../components/Ci';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
@@ -491,6 +492,7 @@ export function TicketPanel({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
           />
+          <LoopBrakeSection ticket={t} />
           <WaitReasonSection ticketKey={t.key} />
           {openForms.length > 0 && (
             <section

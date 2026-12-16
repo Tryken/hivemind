@@ -314,7 +314,17 @@ export async function ensureBaseWorktree(
   return dir;
 }
 
-const BRANCH_SCHEMA = /^[A-Za-z][A-Za-z0-9]*-\d+(-[a-z0-9-]+)?$/;
+/** HIVE-159: HEAD SHA of a worktree (loop brake); undefined when git cannot say. */
+export async function headSha(worktree: string, run: Git = git): Promise<string | undefined> {
+  try {
+    const sha = (await run(worktree, ['rev-parse', 'HEAD'])).trim();
+    return /^[0-9a-f]{7,64}$/i.test(sha) ? sha : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const BRANCH_SCHEMA =/^[A-Za-z][A-Za-z0-9]*-\d+(-[a-z0-9-]+)?$/;
 const SECRET_FILE = /(^|\/)(\.env(\..*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519))$/i;
 
 /**

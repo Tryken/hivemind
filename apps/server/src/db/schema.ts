@@ -196,6 +196,14 @@ export const tickets = pgTable(
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
     forceStart: boolean('force_start').notNull().default(false),
+    /** HIVE-159: loop brake: branch HEAD at the last hand-over/return, last agent error and how often in a row */
+    lastHeadSha: text('last_head_sha'),
+    lastError: text('last_error'),
+    errorCount: integer('error_count').notNull().default(0),
+    /** set while the brake holds the ticket; "Fortsetzen" clears it */
+    loopReason: text('loop_reason'),
+    loopSha: text('loop_sha'),
+    loopSince: timestamp('loop_since', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),

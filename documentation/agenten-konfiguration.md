@@ -14,11 +14,16 @@ Die Projekteinstellungen haben das letzte Wort. Wenn du dort einen Wert festlegs
 
 Die Windows-App liest die Datei vor jedem Lauf neu. Änderungen gelten ab dem nächsten Lauf, ohne Neustart.
 
+## Schleifenbremse: Schwelle N
+
+`loopThreshold` (Zahl 1 bis 20, Standard 3) legt fest, wie oft derselbe Agenten-Fehler (identischer Text) in Folge auftreten darf, bevor das Ticket mit dem Systemtag „Angehalten: Schleife“ angehalten wird. Eine zweite Rückgabe ohne neuen Commit hält das Ticket immer an, unabhängig von N. „Fortsetzen“ im Ticket hebt die Sperre auf. Details: bedienung.md, Abschnitt „Schleifenbremse“.
+
 ## Beispiel
 
 ```yaml
 # agents.yaml (alle Felder sind optional)
 baseBranch: main
+loopThreshold: 3 # Schleifenbremse: so oft derselbe Fehler in Folge hält das Ticket an
 
 developer:
   model: sonnet

@@ -174,6 +174,13 @@ export class BoardController {
     return this.board.moveTicket(key, parseBody(MoveTicketInputSchema, body));
   }
 
+  /** HIVE-159: lifts the loop brake ("Fortsetzen") */
+  @Post('tickets/:key/resume')
+  @HttpCode(200)
+  resumeTicket(@Param('key') key: string) {
+    return this.board.resumeLoop(key);
+  }
+
   /** HIVE-39: dissolves a split; sub-tickets stay and lose their link. */
   @Post('tickets/:key/unsplit')
   @HttpCode(200)

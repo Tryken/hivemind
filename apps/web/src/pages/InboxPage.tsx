@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
 import type { Answers, InboxItem, InboxItemKind, StoredQuestion } from '@ab/shared';
 import { inboxKey, useFinishTesting, useInbox } from '../api/inbox';
-import { useTicket } from '../api/board';
+import { useResumeTicket, useTicket } from '../api/board';
 import { useAnswer } from '../api/runs';
 import { useProjectCi } from '../api/ci';
 import { useStuckTickets } from '../api/waitReasons';
@@ -16,6 +16,7 @@ import { EmptyState, ErrorState, Skeleton } from '../ui/components';
 import { toast } from '../ui/toast';
 
 const SECTIONS: { id: string; kinds: InboxItemKind[]; label: string; action: string; tone: string }[] = [
+  { id: 'loop', kinds: ['loop'], label: 'Angehalten', action: 'Fortsetzen', tone: 'error' },
   { id: 'question', kinds: ['question'], label: 'Rückfragen', action: 'Beantworten', tone: 'wait' },
   { id: 'approval', kinds: ['approval', 'permission'], label: 'Freigaben', action: 'Freigeben', tone: 'accent' },
   { id: 'testing', kinds: ['testing'], label: 'Bereit zum Testen', action: 'Öffnen', tone: 'done' },
@@ -46,6 +47,7 @@ function InlineAnswer({ ticketKey, commentId }: { ticketKey: string; commentId: 
 
 function Card({ item, action, wait }: { item: InboxItem; action: string; wait: boolean }) {
   const finish = useFinishTesting();
+  const resume = useResumeTicket(item.ticketKey);
   const [open, setOpen] = useState(false);
   const commentId = item.kind === 'question' || item.kind === 'permission' ? item.commentId : null;
   const doneColumnId = item.kind === 'testing' ? item.doneColumnId : null;
@@ -59,6 +61,19 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
       <span className="mono caption text-ink-muted">{item.ticketKey}</span>
       <span className="font-semibold">{item.title}</span>
       {(item.kind === 'approval' || item.kind === 'testing') && <span className="small text-ink-muted">{item.columnName}</span>}
+      {item.kind === 'loop' && (
+        <>
+          <span className="small text-ink-muted">{item.reason}</span>
+          <button
+            type="button"
+            disabled={resume.isPending}
+            onClick={() => resume.mutate()}
+            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 font-semibold text-on-accent transition duration-fast motion-reduce:transition-none disabled:opacity-50"
+          >
+            Fortsetzen
+          </button>
+        </>
+      )}
       {ciRed && (
         <span role="status" className="small font-semibold text-danger">
           CI rot: Der Build des Branches ist fehlgeschlagen
@@ -168,7 +183,7 @@ export function InboxPage() {
             <section key={s.id} aria-label={s.label} className="flex flex-col gap-3">
               <h2 className="small flex items-center gap-2 font-semibold text-ink-muted">
                 {s.label}
-                <span className={`caption rounded-pill px-2 ${s.tone === 'wait' ? 'bg-wait-soft text-wait' : s.tone === 'done' ? 'bg-done-soft text-done' : 'bg-accent-soft text-accent-text'}`}>
+                <span className={`caption rounded-pill px-2 ${s.tone === 'error' ? 'bg-error-soft text-error' : s.tone === 'wait' ? 'bg-wait-soft text-wait' : s.tone === 'done' ? 'bg-done-soft text-done' : 'bg-accent-soft text-accent-text'}`}>
                   {items.length}
                 </span>
               </h2>

@@ -107,8 +107,10 @@ export const AgentConfigSchema = z.object({
   designer: RoleConfigSchema,
   /** Base branch for ticket branches */
   baseBranch: z.string().min(1).default('dev'),
+  /** HIVE-159: same agent error this many times in a row stops the ticket (default 3) */
+  loopThreshold: z.number().int().min(1).max(20).optional(),
 });
-export type AgentConfig = z.infer<typeof AgentConfigSchema>;
+export type AgentConfig =z.infer<typeof AgentConfigSchema>;
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   orchestrator: {
@@ -208,6 +210,7 @@ export const AgentConfigOverrideSchema = z
     reviewer: RoleConfigSchema.partial(),
     designer: RoleConfigSchema.partial(),
     baseBranch: z.string().min(1),
+    loopThreshold: z.number().int().min(1).max(20),
   })
   .partial();
 export type AgentConfigOverride = z.infer<typeof AgentConfigOverrideSchema>;
@@ -224,6 +227,9 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
       reviewer: { ...out.reviewer, ...o.data.reviewer, autoMerge: false },
       designer: { ...out.designer, ...o.data.designer, autoMerge: false },
       baseBranch: o.data.baseBranch ?? out.baseBranch,
+      ...((o.data.loopThreshold ?? out.loopThreshold) !== undefined
+        ? { loopThreshold: o.data.loopThreshold ?? out.loopThreshold }
+        : {}),
     };
   }
   return out;
@@ -405,6 +411,8 @@ export const RunFinishedSchema = z.object({
   /** HIVE-25: budget the run was measured against (status budget) */
   budget: z.number().int().positive().optional(),
   error: z.string().max(2000).optional(),
+  /** HIVE-159: HEAD of the ticket branch in the agent's worktree (absent for server runs) */
+  headSha: z.string().max(64).optional(),
   /** epoch ms when the 5h window reopens (status limited) */
   resetsAt: z.number().int().optional(),
   /** HIVE-65: latest known rate windows; with status limited, `limitedWindow` says which one is used up */
