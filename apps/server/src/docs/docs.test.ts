@@ -112,6 +112,46 @@ describe('search_docs / expand_doc', () => {
   });
 });
 
+describe('expand_doc chunked reading (HIVE-189)', () => {
+  const body = 'Zeile 😀 mit Inhalt der API\n'.repeat(150);
+  const id = 'doc:documentation/api.md#api';
+  const subs = Array.from({ length: 3 }, (_, i) => `## Teil ${i}\nText ${i}\n`).join('');
+
+  it('reads a long section chunk by chunk; the chunks join to the original', async () => {
+    const { svc } = setup();
+    await svc.index('p', [{ path: 'documentation/api.md', content: `# API\n${body}${subs}` }]);
+    const first = (await svc.expand('p', id))!;
+    expect(first.truncated).toBe(true);
+    expect(first.totalLength).toBe(body.trim().length);
+    expect(first.children.map((c) => c.title)).toEqual(['Teil 0', 'Teil 1', 'Teil 2']);
+    let text = '';
+    let next: number | null = 0;
+    while (next !== null) {
+      const r: NonNullable<Awaited<ReturnType<typeof svc.expand>>> = (await svc.expand('p', id, { offset: next }))!;
+      expect(r.node.text.length).toBeLessThanOrEqual(1500);
+      text += r.node.text;
+      next = r.nextOffset;
+    }
+    expect(text).toBe(body.trim());
+  });
+
+  it('is not truncated for short sections and rejects invalid offsets', async () => {
+    const { svc } = setup();
+    await svc.index('p', [{ path: 'documentation/api.md', content: `# API\nkurz\n` }]);
+    const r = (await svc.expand('p', id))!;
+    expect(r).toMatchObject({ truncated: false, nextOffset: null, totalLength: 4, children: [] });
+    await expect(svc.expand('p', id, { offset: -1 })).rejects.toThrow(/offset/);
+    await expect(svc.expand('p', id, { offset: 5 })).rejects.toThrow(/offset/);
+    await expect(svc.expand('p', id, { offset: 1.5 })).rejects.toThrow(/offset/);
+  });
+
+  it('rejects an offset inside a surrogate pair', async () => {
+    const { svc } = setup();
+    await svc.index('p', [{ path: 'documentation/api.md', content: `# API\nab😀cd\n` }]);
+    await expect(svc.expand('p', id, { offset: 3 })).rejects.toThrow(/Unicode/);
+  });
+});
+
 describe('expand for the web view (full)', () => {
   const intro = 'Zeile mit Inhalt der API\n'.repeat(120); // far above the 1500 characters agents get
   const subs = Array.from({ length: 15 }, (_, i) => `## Teil ${i}\nTabelle ${i}\n`).join('');

@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { DOC_LIMITS, type DocHit, type RecordDecisionInput, type TocResult } from '@ab/shared';
 import {
   GENERAL_TOPIC,
@@ -29,7 +29,21 @@ export interface ExpandResult {
   /** titles from the topic down to the node's parent */
   topicPath: string[];
   related: (Omit<Neighbour, 'text' | 'path'> & { path?: string })[];
+  /** true when this chunk is not the whole text (cut at the end or started at `offset` > 0) */
+  truncated: boolean;
+  /** length of the whole section text, lets the reader notice a changed text */
+  totalLength: number;
+  /** offset of the next chunk, null when the text is complete */
+  nextOffset: number | null;
+  /** direct subsections (max 20) */
+  children: { id: string; title: string }[];
 }
+
+/** true when `i` points at the second half of a surrogate pair (a cut there would split a character). */
+const isLowSurrogate = (s: string, i: number) => {
+  const c = s.charCodeAt(i);
+  return c >= 0xdc00 && c <= 0xdfff && i > 0 && s.charCodeAt(i - 1) >= 0xd800 && s.charCodeAt(i - 1) <= 0xdbff;
+};
 
 /** Neighbours shown in the web view (agents keep `DOC_LIMITS.neighbours`; a section file can have dozens of subsections). */
 const WEB_NEIGHBOURS = 200;
@@ -130,20 +144,43 @@ export class DocsService implements OnModuleInit {
    * One level deeper: the node's text and its direct neighbours. Agents get a capped text (token budget); the
    * web view (`full`) gets the whole text and every neighbour once.
    */
-  async expand(projectId: string, id: string, opts: { full?: boolean } = {}): Promise<ExpandResult | null> {
+  async expand(
+    projectId: string,
+    id: string,
+    opts: { full?: boolean; offset?: number } = {},
+  ): Promise<ExpandResult | null> {
+    const offset = opts.offset ?? 0;
+    if (!Number.isInteger(offset) || offset < 0) throw new BadRequestException('offset muss eine ganze Zahl ≥ 0 sein');
     const node = await this.repo.node(projectId, id);
     if (!node) return null;
     const full = opts.full === true;
-    const found = await this.repo.neighbours(projectId, id, full ? WEB_NEIGHBOURS : DOC_LIMITS.neighbours);
-    const related = full ? dedupeRelated(found) : found;
+    const total = node.text.length;
+    if (offset > total) throw new BadRequestException(`offset ${offset} liegt hinter dem Ende des Textes (Länge ${total})`);
+    if (offset > 0 && offset < total && isLowSurrogate(node.text, offset))
+      throw new BadRequestException(`offset ${offset} liegt mitten in einem Unicode-Zeichen`);
+    const found = await this.repo.neighbours(projectId, id, WEB_NEIGHBOURS);
+    const children = found
+      .filter((n) => n.direction === 'in' && n.kind === 'DocSection' && (n.relation === 'BELONGS_TO' || n.relation === 'PART_OF'))
+      .filter((n, i, all) => all.findIndex((m) => m.id === n.id) === i)
+      .slice(0, DOC_LIMITS.neighbours)
+      .map((n) => ({ id: n.id, title: clip(n.title, 80) }));
+    const related = full ? dedupeRelated(found) : found.slice(0, DOC_LIMITS.neighbours);
+    let text = node.text;
+    let nextOffset: number | null = null;
+    if (!full) {
+      let end = Math.min(total, offset + DOC_LIMITS.textChars);
+      if (end < total && isLowSurrogate(node.text, end)) end -= 1;
+      text = node.text.slice(offset, end);
+      nextOffset = end < total ? end : null;
+    }
     return {
       topicPath: topicPathOf(await this.repo.partOf(projectId), id),
-      node: {
-        ...node,
-        text: full ? node.text : clip(node.text, DOC_LIMITS.textChars),
-        summary: clip(node.summary, DOC_LIMITS.summaryChars),
-      },
+      node: { ...node, text, summary: clip(node.summary, DOC_LIMITS.summaryChars) },
       related: related.map(({ text: _t, ...r }) => ({ ...r, summary: clip(r.summary, DOC_LIMITS.summaryChars) })),
+      truncated: nextOffset !== null || offset > 0,
+      totalLength: total,
+      nextOffset,
+      children,
     };
   }
 
