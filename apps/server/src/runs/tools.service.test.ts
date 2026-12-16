@@ -24,6 +24,7 @@ function setup(role: string, projectId = 'p1') {
     ticketKeyOf: vi.fn().mockResolvedValue('HM-1'),
     reportProgress,
   };
+  const ciWait = { start: vi.fn().mockResolvedValue({ ok: true }) };
   const svc = new AgentToolsService(
     {} as never,
     runs as never,
@@ -35,8 +36,9 @@ function setup(role: string, projectId = 'p1') {
     {} as never,
     docs as never,
     ci as never,
+    ciWait as never,
   );
-  return { svc, board, docs, reportProgress, ci, runs };
+  return { svc, board, docs, reportProgress, ci, runs, ciWait };
 }
 
 describe('ci tools (HIVE-138)', () => {
@@ -48,6 +50,12 @@ describe('ci tools (HIVE-138)', () => {
     expect(ci.status).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'HIVE-1-x');
     await svc.handle('m', 'ci.run_workflow', { runId: 'r1', name: 'CI', branch: 'HIVE-1-x', explicit: true });
     expect(ci.run).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'CI', 'HIVE-1-x', true);
+  });
+
+  it('routes ci.wait with the actor of the run (HIVE-167)', async () => {
+    const { svc, ciWait } = setup('developer');
+    await svc.handle('m', 'ci.wait', { runId: 'r1', branch: 'HIVE-1-x' });
+    expect(ciWait.start).toHaveBeenCalledWith({ role: 'developer', ticketKey: 'HM-1', projectId: 'p1' }, 'HIVE-1-x');
   });
 
   it('refuses `inputs` in the agent tunnel', async () => {
@@ -124,6 +132,7 @@ describe('usage.report (HIVE-87)', () => {
       {} as never,
       {} as never,
       { reportWindows } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

@@ -54,7 +54,7 @@ export function disallowedToolsFor(role: string, codegraphOk: boolean): string[]
   if (role === 'orchestrator') return [];
   const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
     .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
-    .concat(['ci_status', 'run_workflow'])
+    .concat(['ci_status', 'run_workflow', 'wait_for_ci'])
     .filter((t) => !boardToolsFor(role).includes(t))
     .map((t) => `mcp__board__${t}`);
   return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
@@ -348,6 +348,7 @@ const BOARD_TOOLS = [
   'record_decision',
   'ci_status',
   'run_workflow',
+  'wait_for_ci',
 ];
 export const boardToolNames = BOARD_TOOLS.map((t) => `mcp__board__${t}`);
 /** HIVE-60: each role only gets the board tools it needs; the developer gets all */
@@ -365,7 +366,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'search_docs',
     'expand_doc',
   ],
-  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'ci_status', 'run_workflow'],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'ci_status', 'run_workflow', 'wait_for_ci'],
 };
 export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
 export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
@@ -793,7 +794,7 @@ export class RunManager {
         baseBranch: p.baseBranch,
         viewImages: p.viewImages,
         createdFiles: new Set<string>(), // HIVE-161: files this run created (rm allowed for exactly these)
-        fileExists: (f) => existsSync(f),
+        fileExists: (f: string) => existsSync(f),
       };
       const checkTool = async (name: string, input: Record<string, unknown>): Promise<Record<string, unknown> & { behavior: string }> => {
         const verdict = decide(ctx, name, input);
@@ -1222,6 +1223,12 @@ export class RunManager {
         'Start the GitHub workflow "Update screenshots" or "CI" on the branch of your own ticket (HIVE-*).',
         { name: s, branch: s },
         (a) => call('ci.run_workflow', a),
+      ),
+      sdk.tool(
+        'wait_for_ci',
+        'After pushing: wait for the CI checks of your ticket branch. Sets the tag "Wartet auf CI"; end your run right after the call. The server restarts you once when all checks are done and comments the result.',
+        { branch: s },
+        (a) => call('ci.wait', a),
       ),
       sdk.tool(
         'record_decision',

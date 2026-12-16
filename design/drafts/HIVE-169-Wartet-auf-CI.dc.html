@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kartenzustand Wartet auf CI (HIVE-169)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.board{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+/* Zustandszeile: Symbol (Form) + Text, nie nur Farbe */
+.ci{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:var(--radius-pill);flex:none;color:var(--wait);background:var(--wait-soft)}
+.ci svg{width:14px;height:14px}
+.ci.bad{color:var(--error);background:var(--error-soft)}
+.ci.none{color:var(--ink-faint);background:var(--surface-sunken)}
+.wait{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--wait-soft);min-width:0}
+.wait>div{min-width:0;display:flex;flex-direction:column;gap:var(--space-1)}
+.wait b{font-size:12px;color:var(--wait)}
+.wait .br{font-family:var(--font-mono);font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+.wait small{font-size:12px;color:var(--ink-muted)}
+.wait.err{background:var(--error-soft)}
+.wait.err b{color:var(--error)}
+.wait.empty{background:var(--surface-sunken)}
+.wait.empty b{color:var(--ink-muted)}
+.link{align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;padding:0;border:0;background:none;font:inherit;font-size:12px;color:var(--accent-text)}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+.hg{display:inline-block;animation:tick 2s steps(4) infinite}
+@keyframes tick{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sk,.hg{animation:none}}
+</style>
+</head>
+<body>
+<!-- HIVE-169: Zustand „Wartet auf CI“ auf der Karte. Sanduhr + Text + Warnton (--wait). Nur Tokens, bei 360 px kein Überlauf. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="c-wait" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10M7 20h10M8 4c0 5 8 5 8 8s-8 3-8 8M16 4c0 5-8 5-8 8s8 3 8 8"/></symbol>
+    <symbol id="c-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="c-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M7 12h10"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Vorher: Karte ohne CI-Zustand</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-121</span></div><span class="title">Rechnungs-Export als CSV</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Nachher: Wartet auf CI (Branch, Startzeit)</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-121</span></div><span class="title">Rechnungs-Export als CSV</span>
+        <div class="wait" role="status"><span class="ci"><svg class="hg"><use href="#c-wait"/></svg></span><div><b>Wartet auf CI</b><span class="br">HIVE-121-rechnungs-export</span><small>Gestartet um 14:02, seit 4 Min</small></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Zustände: Laden, Leer, Fehler</p>
+    <div class="board">
+      <div class="card" aria-busy="true"><div class="top"><span class="key">HIVE-122</span></div><span class="title">Suche im Board</span>
+        <div class="sk" style="width:100%;height:56px"></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-123</span></div><span class="title">Tooltip-Fokus korrigieren</span>
+        <div class="wait empty"><span class="ci none"><svg><use href="#c-none"/></svg></span><div><b>Kein Lauf</b><small>Für diesen Branch läuft keine CI.</small></div></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-125</span></div><span class="title">Passwort-Regeln anzeigen</span>
+        <div class="wait err" role="alert"><span class="ci bad"><svg><use href="#c-bad"/></svg></span><div><b>CI-Status nicht abrufbar</b><small>GitHub antwortet nicht.</small></div></div>
+        <button class="link">Erneut laden</button></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
