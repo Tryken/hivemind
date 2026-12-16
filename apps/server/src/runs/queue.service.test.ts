@@ -725,6 +725,38 @@ describe('QueueService edge cases', () => {
     });
   });
 
+  describe('saved usage windows', () => {
+    const withDb = (db: object) => {
+      const { q } = make(async () => ({}));
+      (q as unknown as { db: object }).db = db;
+      (q as unknown as { publishState: () => Promise<void> }).publishState = async () => undefined;
+      return q;
+    };
+    const load = (value: unknown) => ({ select: () => ({ from: () => ({ where: async () => [{ value }] }) }) });
+
+    it('loads saved windows without a timestamp', async () => {
+      const q = withDb(load({ windows: { five_hour: { utilization: 5, resetsAt: 1 } } }));
+      await (q as unknown as { loadWindows: () => Promise<void> }).loadWindows();
+      expect((q as unknown as { windowsAt: unknown }).windowsAt).toBeNull();
+    });
+
+    it('survives non-Error failures when loading and saving', async () => {
+      const q = withDb({
+        select: () => ({ from: () => ({ where: async () => Promise.reject('weg') }) }),
+        insert: () => ({ values: () => ({ onConflictDoUpdate: async () => Promise.reject('weg') }) }),
+      });
+      await (q as unknown as { loadWindows: () => Promise<void> }).loadWindows();
+      await (q as unknown as { saveWindows: () => Promise<void> }).saveWindows();
+    });
+
+    it('survives Error failures when saving', async () => {
+      const q = withDb({
+        insert: () => ({ values: () => ({ onConflictDoUpdate: async () => Promise.reject(new Error('db')) }) }),
+      });
+      await (q as unknown as { saveWindows: () => Promise<void> }).saveWindows();
+    });
+  });
+
   it('wires and unwires its event subscription and timer', () => {
     const { q } = make(async () => ({}));
     const unsub = vi.fn();
