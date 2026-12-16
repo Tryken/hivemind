@@ -29,10 +29,20 @@ jobs:
     steps:
       - name: Check branch name
         run: |
+          if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then
+            if [ -z "${INPUT_BRANCH}" ]; then
+              echo "::error::Input branch fehlt. Korrekter Aufruf: gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-xx" >&2; exit 1
+            fi
+            if [ "${GITHUB_REF_NAME}" != dev ]; then
+              echo "::error::Ref ${GITHUB_REF_NAME} ist falsch, der Workflow läuft von dev. Korrekter Aufruf: gh workflow run update-screenshots.yml --ref dev -f branch=${INPUT_BRANCH}" >&2; exit 1
+            fi
+          fi
           case "${TARGET_BRANCH}" in
             HIVE-*|dev) ;;
             *) echo "::error::Branch ${TARGET_BRANCH} ist nicht erlaubt (nur HIVE-* oder dev)" >&2; exit 1 ;;
           esac
+        env:
+          INPUT_BRANCH: ${{ inputs.branch }}
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.branch || github.ref }}

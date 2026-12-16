@@ -285,6 +285,24 @@ export class McpToolsService implements OnModuleInit {
       true,
     );
     tool(
+      'list_stalled_tickets',
+      'Tickets im Stillstand: in einer Agenten-Spalte seit 15 Min ohne Lauf und ohne Wartegrund (nicht geparkt). Mit Key, Spalte, Dauer, letztem Lauf und letztem Kommentar.',
+      { project: projectArg },
+      async (a) => {
+        await this.project(who, a.project);
+        return (await this.control.stalled(a.project)).map((s) => ({
+          ticket: s.ticket,
+          title: s.title,
+          column: s.column,
+          since: s.since,
+          minutes: s.minutes,
+          lastRun: s.lastRun,
+          lastComment: s.lastComment,
+        }));
+      },
+      true,
+    );
+    tool(
       'queue_state',
       'Warteschlange: laufende und wartende Agenten, Pause (5h-Limit, Wochenlimit, Wochenbudget, Tagesbudget, Update), 5h-/Wochen-Auslastung, Wochenobergrenze und Tagesbudget mit Übersteuerung.',
       {},

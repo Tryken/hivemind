@@ -49,6 +49,8 @@ Damit Rückgabe-Schleifen kein Kontingent verbrauchen, hält das Board ein Ticke
 
 Das Ticket bekommt den roten Systemtag „Angehalten: Schleife“, im Ticket-Detail steht oben der Grund mit dem Knopf **Fortsetzen**, und im Posteingang erscheint ein Eintrag „Angehalten“ mit dem letzten Grund und dem Link zum Ticket. „Fortsetzen“ entfernt den Tag, setzt die Zähler zurück und startet den Agenten der Spalte neu. Ein neuer Commit oder ein erfolgreicher Lauf setzt die Zähler von selbst zurück. Läufe auf dem Server ohne Repo melden keinen HEAD, dort greift nur der Fehler-Zähler.
 
+**Stillstands-Alarm:** Hängt ein Ticket in einer Agenten-Spalte 15 Minuten ohne Lauf und ohne Wartegrund, meldet es sich einmal im Posteingang (Ticket, Spalte, Zeitpunkt, letzter Lauf, letzter Kommentar). Als geparkt gelten und melden sich nicht: offene Sperre, offene Rückfrage oder Freigabe, Rechner offline, Limit oder Tagesbudget, Warteschlange, „Bereit zum Testen“, „Wartet auf CI“ und pausierte Projekte. Über den Connector listet `list_stalled_tickets(project)` die Tickets im Stillstand.
+
 Ohne Wartegrund entfällt die Zeile. Der Server aktualisiert die Gründe alle 30 Sekunden.
 
 Beim Laden siehst du Platzhalter, ohne offene Punkte einen Leerzustand und bei einem Fehler eine Meldung mit Wiederholen. Spezifikation: F-45.
