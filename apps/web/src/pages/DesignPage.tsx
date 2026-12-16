@@ -173,6 +173,66 @@ function Tokens({ project }: { project: string }) {
   );
 }
 
+/** HIVE-165: colour leaves of tokens.json as `path → value` (nested objects are flattened). */
+function colorLeaves(json: string | null): [string, string][] {
+  if (!json) return [];
+  const out: [string, string][] = [];
+  const walk = (v: unknown, path: string) => {
+    if (typeof v === 'string') {
+      if (/^(#|rgb|hsl|oklch)/i.test(v)) out.push([path, v]);
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k);
+    }
+  };
+  try {
+    walk(JSON.parse(json), '');
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+/** HIVE-165: phone view of the design system, stacked: colours, type, components, tokens. */
+function DesignSystemStack({ project }: { project: string }) {
+  const q = useDesignTokens(project, true);
+  const colors = q.data ? colorLeaves(q.data.json) : [];
+  return (
+    <>
+      <section aria-label="Farben" className="flex flex-col gap-2">
+        <h3 className="heading m-0">Farben</h3>
+        {q.isPending ? (
+          <Skeleton className="h-12 w-full" />
+        ) : colors.length === 0 ? (
+          <p className="small m-0 text-ink-muted">Keine Farben synchronisiert.</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {colors.map(([name, value]) => (
+              <li key={name} className="flex min-w-0 items-center gap-3">
+                <span className="h-8 w-8 shrink-0 rounded-md border border-line" style={{ background: value }} />
+                <span className="mono min-w-0 flex-1 truncate">{name}</span>
+                <span className="small mono text-ink-muted">{value}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="Schrift" className="flex flex-col gap-2">
+        <h3 className="heading m-0">Schrift</h3>
+        <p className="heading m-0">Überschrift</p>
+        <p className="m-0 text-ink">Fließtext für Beschreibungen und Karten</p>
+        <p className="small m-0 text-ink-muted">Kleintext für Hinweise</p>
+        <p className="mono m-0 text-ink-muted">Monospace HIVE-165</p>
+      </section>
+      <section aria-label="Komponenten" className="flex flex-col gap-2">
+        <h3 className="heading m-0">Komponenten</h3>
+        <Button>Button</Button>
+        <Skeleton className="h-6 w-1/2" />
+        <p className="small m-0 text-error">Fehlertext</p>
+      </section>
+    </>
+  );
+}
+
 /** HIVE-105: how many files the server holds, when it was last compared, or why that failed; plus a manual trigger. */
 function ago(iso: string): string {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -303,6 +363,7 @@ export function DesignPage() {
           </nav>
         ) : (
           <section aria-label="Design-System" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <DesignSystemStack project={projectKey} />
             <h3 className="heading m-0">Design-Tokens (nur lesbar)</h3>
             <Tokens project={projectKey} />
           </section>
