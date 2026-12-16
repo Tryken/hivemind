@@ -437,6 +437,17 @@ describe('QueueService edge cases', () => {
       expect(enqueue).toHaveBeenCalledWith('t', 'developer');
     });
 
+    it('queues nobody while the ticket waits for CI', async () => {
+      const { q, runs } = make(async () => ({}));
+      const enqueue = vi.fn(async () => true);
+      (runs as unknown as { enqueue: unknown }).enqueue = enqueue;
+      (q as unknown as { db: object }).db = {
+        select: () => ({ from: () => ({ where: async () => [{ columnId: 'c1', ciWaitStartedAt: new Date() }] }) }),
+      };
+      await q.handOver({ ticketId: 't', role: 'developer' } as never);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
     it('ignores a umbrella ticket without error', async () => {
       const { q, enqueue } = hand('developer');
       enqueue.mockRejectedValueOnce(new ConflictException('Klammerticket'));
