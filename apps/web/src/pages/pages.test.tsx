@@ -272,7 +272,14 @@ describe('BoardPage', () => {
 
     fireEvent.change(screen.getByLabelText('Kommentar'), { target: { value: 'Bitte auch beim Szenenwechsel' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kommentieren' }));
-    expect(await screen.findByText('Bitte auch beim Szenenwechsel')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Kommentar') as HTMLTextAreaElement).value).toBe(''));
+    const newest = await screen.findByText('Bitte auch beim Szenenwechsel');
+    // HIVE-163: newest comment on top, the input above the list
+    const older = screen.getByText('fast');
+    expect(newest.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByLabelText('Kommentar').compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     const patches = calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
     expect(patches).toEqual(
