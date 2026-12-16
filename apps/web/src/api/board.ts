@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { ARCHIVE_RUN_ACTIVE_MESSAGE } from '@ab/shared';
 import type {
   AgentSettings,
   UpdateAgentSettings,
@@ -65,7 +66,10 @@ export const boardApi = {
   settings: (projectKey: string) => api<ProjectSettings>(`/projects/${projectKey}/settings`),
   searchTickets: (projectKey: string, q: string, scope: 'all' | 'active' | 'archived') =>
     api<Ticket[]>(`/projects/${projectKey}/tickets/search?scope=${scope}&q=${encodeURIComponent(q)}`),
-  restoreTicket: (ticketKey: string) => api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST' }),
+  restoreTicket: (ticketKey: string, position?: number) =>
+    api<Ticket>(`/tickets/${ticketKey}/restore`, { method: 'POST', body: position === undefined ? {} : { position } }),
+  archiveTicket: (ticketKey: string, stopRuns = false) =>
+    api<Ticket>(`/tickets/${ticketKey}/archive`, { method: 'POST', body: stopRuns ? { stopRuns } : {} }),
   globalSettings: () => api<GlobalSettings>('/settings'),
   updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
   agentSettings: (projectKey: string) => api<AgentSettings>(`/projects/${projectKey}/agent-settings`),
@@ -297,6 +301,43 @@ export const useTicketSearch = (projectKey: string, q: string, scope: 'all' | 'a
     queryKey: keys.archive(projectKey, q, scope),
     queryFn: () => boardApi.searchTickets(projectKey, q, scope),
   });
+
+export const UNDO_ARCHIVE_CONFLICT =
+  'Das Ticket wurde inzwischen wiederhergestellt oder verändert. Es bleibt, wie es jetzt ist.';
+
+/**
+ * HIVE-152: puts an archived ticket back to its old column and position. A 409 means somebody restored or
+ * changed it in the meantime; then nothing is overwritten and the user gets a clear message.
+ */
+export async function undoArchive(qc: QueryClient, projectKey: string, ticket: Ticket): Promise<boolean> {
+  try {
+    const t = await boardApi.restoreTicket(ticket.key, ticket.position);
+    qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+    void qc.invalidateQueries({ queryKey: ['archive'] });
+    return true;
+  } catch (err) {
+    toast.error('Nicht rückgängig gemacht', err instanceof ApiError && err.status === 409 ? UNDO_ARCHIVE_CONFLICT : undefined);
+    return false;
+  }
+}
+
+/** HIVE-152: archives a ticket and offers "Rückgängig". Failures reach `onError` (e.g. to ask about a running agent). */
+export function useArchiveTicket(projectKey: string, onRunActive?: (ticket: Ticket) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { ticket: Ticket; stopRuns?: boolean }) => boardApi.archiveTicket(v.ticket.key, v.stopRuns),
+    onSuccess: (t, v) => {
+      qc.setQueryData<Board>(keys.board(projectKey), (b) => (b ? upsertTicket(b, t) : b));
+      void qc.invalidateQueries({ queryKey: ['archive'] });
+      void qc.invalidateQueries({ queryKey: keys.ticket(v.ticket.key) });
+      toast.undo(`${v.ticket.key} archiviert`, () => void undoArchive(qc, projectKey, v.ticket));
+    },
+    onError: (err, v) => {
+      if (err instanceof ApiError && err.status === 409 && err.message === ARCHIVE_RUN_ACTIVE_MESSAGE && onRunActive) onRunActive(v.ticket);
+      else toast.error('Ticket nicht archiviert', err instanceof Error ? err.message : undefined);
+    },
+  });
+}
 
 export function useRestoreTicket(projectKey: string) {
   const qc = useQueryClient();

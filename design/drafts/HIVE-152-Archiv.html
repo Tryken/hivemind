@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-152: Archiv</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.page{display:flex;flex-direction:column;min-width:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4);display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-3);flex-wrap:wrap}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.m .head{padding:var(--space-4)}
+.m .head h1{font-size:20px}
+.body{padding:0 var(--space-8) var(--space-6);display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.m .body{padding:0 var(--space-4) var(--space-6)}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4);padding:0 var(--space-8) var(--space-6);min-height:320px}
+.col{background:var(--surface-sunken);border-radius:var(--radius-lg);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.col h3{margin:0 0 var(--space-1);font-size:13px;color:var(--ink-muted)}
+.tc{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-1);position:relative}
+.tc .id{font-size:12px;color:var(--ink-muted);font-family:var(--font-mono);display:flex;justify-content:space-between;align-items:center}
+.tc .t{font-size:14px;font-weight:600}
+.kebab{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:var(--radius-md);border:1px solid var(--line);color:var(--ink-muted);background:var(--surface)}
+.menu{position:absolute;right:var(--space-2);top:40px;z-index:2;min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1);display:flex;flex-direction:column;box-shadow:var(--shadow-md,0 4px 16px rgba(0,0,0,.3))}
+.menu span{padding:var(--space-2) var(--space-3);font-size:13px;border-radius:var(--radius-md)}
+.menu .on{background:var(--accent-soft);color:var(--accent-text);outline:2px solid var(--accent);outline-offset:-2px}
+.menu .x{color:var(--error)}
+.toast{position:absolute;left:var(--space-6);bottom:var(--space-5);display:flex;align-items:center;gap:var(--space-4);background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px;box-shadow:var(--shadow-md,0 4px 16px rgba(0,0,0,.3));max-width:calc(100% - 2*var(--space-6))}
+.m .toast{left:var(--space-3);right:var(--space-3);bottom:var(--space-3);max-width:none}
+.toast .bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);width:62%}
+.toast.err{border-left-color:var(--error)}
+.btn{height:28px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:13px;white-space:nowrap;background:var(--surface)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.o{border-color:var(--error);color:var(--error)}
+.btn.f{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.det{padding:var(--space-5) var(--space-8);display:flex;flex-direction:column;gap:var(--space-3);min-height:260px}
+.m .det{padding:var(--space-4)}
+.badge{display:inline-flex;align-items:center;gap:var(--space-2);font-size:12px;background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:2px var(--space-2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:var(--space-4)}
+.dlg{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);max-width:420px;width:100%;display:flex;flex-direction:column;gap:var(--space-3)}
+.dlg h3{margin:0;font-size:16px}
+.dlg p{margin:0;font-size:13px;color:var(--ink-muted);line-height:1.5}
+.dlg .row{justify-content:flex-end}
+.m .dlg .row{flex-direction:column-reverse;align-items:stretch}
+.m .dlg .btn{height:40px;justify-content:center}
+.ar{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:var(--space-4);align-items:center;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface)}
+.ar .id{font-family:var(--font-mono);font-size:12px;color:var(--ink-muted)}
+.ar .t{font-size:14px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar .w{font-size:12px;color:var(--ink-muted);white-space:nowrap}
+.m .ar{grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2)}
+.m .ar .t{grid-column:1/-1;white-space:normal}
+.m .ar .btn{height:40px}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);height:56px;border:1px solid var(--line);opacity:.7}
+.empty{text-align:center;padding:var(--space-8) var(--space-4);color:var(--ink-muted);font-size:14px;border:1px dashed var(--line);border-radius:var(--radius-lg);display:flex;flex-direction:column;gap:var(--space-2);align-items:center}
+.empty b{color:var(--ink);font-size:16px}
+.errbox{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.hint{font-size:12px;color:var(--ink-muted)}
+.tabs{display:flex;gap:var(--space-1)}
+.tab{padding:var(--space-1) var(--space-3);border-radius:var(--radius-md);font-size:13px;color:var(--ink-muted);border:1px solid var(--line)}
+.tab.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.grid3{display:flex;gap:var(--space-5);flex-wrap:wrap}
+.grid3>.board{width:390px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.relw{position:relative;min-height:200px}
+@media (prefers-reduced-motion:no-preference){.toast .bar{transition:width 8s linear}}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-152: Ticket archivieren und wiederherstellen</h2>
+<p><b>Archivieren:</b> Im Karten-Menü (Punkt „Archivieren“, vor dem roten „Löschen“) und im Ticket-Detail (Knopf „Archivieren“ in der Kopfzeile). Danach verschwindet das Ticket aus Board und Posteingang, seine Läufe starten nicht.</p>
+<p><b>Rückgängig-Toast (HIVE-126):</b> „HIVE-152 archiviert“ mit Knopf „Rückgängig“, 8 Sekunden, dünner Fortschrittsbalken unten (bei reduzierter Bewegung ohne Animation). Der Knopf ist per Tab erreichbar und mit Enter oder Leertaste bedienbar; der Toast pausiert, solange er Fokus oder Maus hat. Rückgängig stellt Spalte und Position exakt wieder her. Wurde das Ticket zwischendurch bewegt oder schon wiederhergestellt, steht eine Fehlermeldung statt eines Überschreibens.</p>
+<p><b>Laufender Agent:</b> Der Dialog „Agent läuft noch“ nennt Agent und Ticket. „Archivieren und Agent stoppen“ stoppt den Lauf erst nach Bestätigung; „Abbrechen“ (Vorauswahl, Fokus) ändert nichts. Auf dem Handy stehen die Knöpfe untereinander, 40 Pixel hoch.</p>
+<p><b>Archiv-Ansicht:</b> Neuer Eintrag „Archiv“ in der Projekt-Navigation, Liste mit Kennung, Titel, Archivdatum und Knopf „Wiederherstellen“ (Ticket kehrt in die alte Spalte zurück; gibt es sie nicht mehr, in die erste). Zustände: Skeleton, leer, Fehler mit „Erneut laden“. Alle Farben und Abstände sind Tokens.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Desktop · Karten-Menü und Rückgängig-Toast</h2>
+<div class="board d" style="min-height:460px">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Projekt Hivemind</div><div class="item">Board</div><div class="item">Posteingang</div><div class="item">Backlog</div><div class="item">Archiv</div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">Hivemind</div><h1>Board</h1></div></div>
+    <div class="cols">
+      <div class="col"><h3>Bereit</h3>
+        <div class="tc"><div class="id">HIVE-152<span class="kebab" aria-label="Menü">⋯</span></div><div class="t">Ticket archivieren</div>
+          <div class="menu" role="menu"><span>Öffnen</span><span class="on" role="menuitem">Archivieren</span><span class="x">Löschen</span></div></div>
+        <div class="tc"><div class="id">HIVE-153</div><div class="t">Suche im Posteingang</div></div>
+      </div>
+      <div class="col"><h3>In Arbeit</h3><div class="tc"><div class="id">HIVE-149</div><div class="t">Token-Ablauf anzeigen</div></div></div>
+      <div class="col"><h3>Review</h3></div>
+    </div>
+    <div class="toast" role="status"><span>HIVE-152 archiviert</span><span class="btn p f">Rückgängig</span><span class="bar"></span></div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">2 · Desktop · Ticket-Detail mit Dialog bei laufendem Agenten</h2>
+<div class="board d relw" style="min-height:420px">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Projekt Hivemind</div><div class="item on">Board</div><div class="item">Posteingang</div><div class="item">Archiv</div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">HIVE-152</div><h1>Ticket archivieren</h1></div><span class="row"><span class="btn">Archivieren</span><span class="btn o">Löschen</span></span></div>
+    <div class="det"><span class="badge"><span class="dot"></span>Entwickler arbeitet</span><span class="hint">Beschreibung, Kommentare und Anhänge wie bisher.</span></div>
+  </div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-labelledby="dl1"><h3 id="dl1">Agent läuft noch</h3><p>Am Ticket HIVE-152 arbeitet gerade der Entwickler. Beim Archivieren wird der Lauf gestoppt, nicht abgeschlossene Änderungen bleiben auf dem Branch.</p><div class="row"><span class="btn f">Abbrechen</span><span class="btn o">Archivieren und Agent stoppen</span></div></div></div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Desktop · Archiv-Ansicht mit Daten</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Projekt Hivemind</div><div class="item">Board</div><div class="item">Posteingang</div><div class="item on">Archiv<span>3</span></div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">Hivemind</div><h1>Archiv</h1></div></div>
+    <div class="body">
+      <div class="hint">Archivierte Tickets erscheinen nicht auf dem Board und starten keine Läufe.</div>
+      <div class="ar"><span class="id">HIVE-120</span><span class="t">Login-Fehler bei abgelaufener Sitzung</span><span class="w">archiviert am 14.12.2026</span><span class="btn p">Wiederherstellen</span></div>
+      <div class="ar"><span class="id">HIVE-118</span><span class="t">Alte Release-Notizen aufräumen</span><span class="w">archiviert am 11.12.2026</span><span class="btn">Wiederherstellen</span></div>
+      <div class="ar"><span class="id">HIVE-97</span><span class="t">Spike: Claude Design Anbindung</span><span class="w">archiviert am 02.12.2026</span><span class="btn">Wiederherstellen</span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Handy · Archiv-Ansicht und Dialog (Screenshot-Referenz)</h2>
+<div class="grid3">
+  <div class="board m" style="padding-bottom:var(--space-4)"><div class="head"><div><div class="s">Hivemind</div><h1>Archiv</h1></div></div>
+    <div class="body">
+      <div class="ar"><span class="id">HIVE-120</span><span class="w">14.12.2026</span><span class="t">Login-Fehler bei abgelaufener Sitzung</span><span class="btn p" style="grid-column:1/-1;justify-content:center">Wiederherstellen</span></div>
+      <div class="ar"><span class="id">HIVE-118</span><span class="w">11.12.2026</span><span class="t">Alte Release-Notizen aufräumen</span><span class="btn" style="grid-column:1/-1;justify-content:center">Wiederherstellen</span></div>
+    </div>
+  </div>
+  <div class="board m" style="min-height:360px"><div class="head"><div><div class="s">HIVE-152</div><h1>Ticket archivieren</h1></div></div>
+    <div class="scrim"><div class="dlg" role="alertdialog"><h3>Agent läuft noch</h3><p>Am Ticket HIVE-152 arbeitet gerade der Entwickler. Beim Archivieren wird der Lauf gestoppt.</p><div class="row"><span class="btn o">Archivieren und Agent stoppen</span><span class="btn f">Abbrechen</span></div></div></div>
+  </div>
+  <div class="board m" style="min-height:360px"><div class="head"><div><div class="s">Hivemind</div><h1>Board</h1></div></div>
+    <div class="toast" role="status"><span>HIVE-152 archiviert</span><span class="btn p" style="height:40px">Rückgängig</span><span class="bar"></span></div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">5 · Zustände der Archiv-Ansicht: Skeleton, leer, Fehler</h2>
+<div class="grid3">
+  <div class="board"><b>Skeleton</b><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+  <div class="board"><b>Leer</b><div class="empty"><b>Das Archiv ist leer</b><span>Archivierte Tickets erscheinen hier und lassen sich wiederherstellen.</span></div></div>
+  <div class="board"><b>Fehler</b><div class="errbox"><span>Das Archiv konnte nicht geladen werden.</span><span class="btn">Erneut laden</span></div></div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">6 · Meldungen: Wiederherstellen, Rückgängig-Konflikt</h2>
+<div class="grid3">
+  <div class="board relw"><b>Wiederhergestellt</b><div class="toast" style="left:var(--space-3);bottom:var(--space-3)" role="status"><span>HIVE-120 wiederhergestellt in „Bereit“</span><span class="bar" style="width:30%"></span></div></div>
+  <div class="board relw"><b>Rückgängig nicht möglich (verschoben)</b><div class="toast err" style="left:var(--space-3);bottom:var(--space-3)" role="alert"><span>Rückgängig nicht möglich: HIVE-152 wurde inzwischen verschoben. Stelle es im Archiv selbst wieder her.</span></div></div>
+  <div class="board relw"><b>Rückgängig nicht möglich (schon wiederhergestellt)</b><div class="toast err" style="left:var(--space-3);bottom:var(--space-3)" role="alert"><span>HIVE-152 ist schon wiederhergestellt. Es wurde nichts geändert.</span></div></div>
+</div>
+</div>
+
+</body>
+</html>

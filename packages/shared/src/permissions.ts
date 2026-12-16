@@ -84,13 +84,33 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
     if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
-  if (builtinCommands(ctx).includes(c)) return allow;
+  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c)) return allow;
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok
     ? allow
     : deny(
         `Befehl nicht freigegeben: ${c.split(' ').slice(0, 3).join(' ')}. Bitte den Menschen über request_permission um Freigabe.`,
       );
+}
+
+export const SCREENSHOT_WORKFLOW = 'update-screenshots.yml';
+
+/** HIVE-156: the one dispatch command developer and designer may run (always from dev, for their own branch). */
+export function screenshotDispatchCommand(branch: string): string {
+  return `gh workflow run ${SCREENSHOT_WORKFLOW} --ref dev -f branch=${branch}`;
+}
+
+const RUN_LIST = new RegExp(`^gh run list --workflow[ =]${SCREENSHOT_WORKFLOW.replace('.', '\\.')}(?: --limit [0-9]{1,2})?$`);
+const RUN_ID = /^gh run (?:view|watch) [0-9]{1,20}(?: --exit-status)?$/;
+
+/**
+ * HIVE-156: screenshot workflow for developer/designer: dispatch for the own ticket branch only, plus read-only
+ * run list/view/watch. Other branches and other workflows stay behind the allowlist.
+ */
+export function isScreenshotCommand(ctx: Pick<PermissionContext, 'role' | 'baseBranch' | 'pushTarget'>, c: string): boolean {
+  if (ctx.role !== 'developer' && ctx.role !== 'designer') return false;
+  if (!ctx.pushTarget || ctx.pushTarget === ctx.baseBranch) return false;
+  return c === screenshotDispatchCommand(ctx.pushTarget) || RUN_LIST.test(c) || RUN_ID.test(c);
 }
 
 /**

@@ -493,6 +493,67 @@ test.describe('Neues Ticket (HIVE-126)', () => {
 });
 
 
+// HIVE-152: Archivieren (Menü, Toast, Dialog) und Archiv-Ansicht
+test.describe('Archiv (HIVE-152)', () => {
+  const sizes = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const s of sizes) {
+    test.describe(s.name, () => {
+      test.use({ viewport: s.viewport });
+
+      // on the phone the board shows one column at a time (HIVE-100): HIVE-2 lives in „In Arbeit“
+      const openCard = async (page: import('@playwright/test').Page) => {
+        if (s.name === 'handy') await page.getByRole('tab', { name: /In Arbeit/ }).click();
+        await page.getByText('Board gestalten').click({ button: 'right' });
+      };
+
+      test('Karten-Menü', async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto('/p/HIVE');
+        await openCard(page);
+        await expect(page.getByRole('menuitem', { name: 'Archivieren' })).toBeVisible();
+        await shot(page, `archiv-menue-${s.name}`);
+      });
+
+      test('Toast nach Archivieren', async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto('/p/HIVE');
+        await openCard(page);
+        await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+        await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+        await shot(page, `archiv-toast-${s.name}`);
+      });
+
+      test('Dialog bei laufendem Agenten', async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto('/p/HIVE');
+        await page.getByText('Login prüfen').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+        await expect(page.getByRole('alertdialog', { name: 'Agent läuft noch' })).toBeVisible();
+        await shot(page, `archiv-dialog-${s.name}`);
+      });
+
+      for (const [zustand, opts] of [
+        ['liste', { archiv: true }],
+        ['leer', {}],
+        ['fehler', { state: 'fehler' as const }],
+        ['laden', { state: 'laden' as const }],
+      ] as const) {
+        test(`Archiv-Ansicht ${zustand}`, async ({ page }) => {
+          await mockApi(page, { signedIn: true, ...opts });
+          await page.goto('/p/HIVE/archive');
+          await expect(page.getByRole('heading', { name: 'Archiv' })).toBeVisible();
+          if (zustand === 'liste') await expect(page.getByRole('button', { name: 'Wiederherstellen' }).first()).toBeVisible();
+          if (zustand === 'leer') await expect(page.getByText('Noch nichts archiviert')).toBeVisible();
+          await shot(page, `archiv-ansicht-${zustand}-${s.name}`);
+        });
+      }
+    });
+  }
+});
+
 // HIVE-128: Releases-Seite, Desktop und Handy
 test.describe('Releases (HIVE-128)', () => {
   const sizes = [

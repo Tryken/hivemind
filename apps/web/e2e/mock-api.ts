@@ -63,6 +63,8 @@ export interface MockOptions {
   releases?: 'normal' | 'blockiert' | 'laeuft';
   /** HIVE-129: one online machine with reported health */
   machines?: boolean;
+  /** HIVE-152: archive view lists archived tickets */
+  archiv?: boolean;
 }
 
 /** viel: one very long column plus filled neighbours (HIVE-145) */
@@ -335,6 +337,16 @@ export async function mockApi(page: Page, opts: MockOptions) {
         children: [],
         parentKey: null,
       });
+    // HIVE-152: archive list, archive (HIVE-1 has a running agent) and restore
+    if (path === '/projects/HIVE/tickets/search')
+      return json(opts.archiv ? [{ ...ticket(7, 'c3', 'Alte Doku aufräumen'), archivedAt: now }, { ...ticket(8, 'c3', 'Login-Fehler beheben'), archivedAt: now }] : []);
+    const arch = /^\/tickets\/(HIVE-\d+)\/(archive|restore)$/.exec(path);
+    if (arch && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { stopRuns?: boolean } | null;
+      if (arch[2] === 'archive' && arch[1] === 'HIVE-1' && !body?.stopRuns) return json({ message: 'Ein Agent arbeitet noch an diesem Ticket' }, 409);
+      const n = Number(arch[1].slice(5));
+      return json({ ...tickets[n - 1], archivedAt: arch[2] === 'archive' ? now : null });
+    }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
     return json([]);
