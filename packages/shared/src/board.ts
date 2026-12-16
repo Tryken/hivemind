@@ -323,8 +323,36 @@ export const CommentSchema = z.object({
   question: StoredQuestionSchema.nullable().optional(),
   answers: AnswersSchema.nullable().optional(),
   createdAt: iso,
+  /** HIVE-153: set once removed (soft delete, later text wiped); body is then empty. Position stays (createdAt). */
+  deletedAt: iso.nullable().optional(),
+  /** HIVE-153: who removed it, for the log line "Kommentar entfernt" */
+  deletedBy: z.string().nullable().optional(),
 });
 export type Comment = z.infer<typeof CommentSchema>;
+
+/** HIVE-153: window in which a removed comment can be restored (matches the undo toast) */
+export const COMMENT_UNDO_MS = 8000;
+/** HIVE-153: log entry shown instead of a removed comment (no text) */
+export const COMMENT_REMOVED_LABEL = 'Kommentar entfernt';
+export type CommentDeleteDenial = 'deleted' | 'agent' | 'open-question' | 'foreign';
+export const COMMENT_DELETE_DENIAL_TEXT: Record<CommentDeleteDenial, string> = {
+  deleted: 'Der Kommentar ist bereits entfernt',
+  agent: 'Kommentare von Agenten lassen sich nicht löschen',
+  'open-question': 'Erst nach der Antwort löschbar',
+  foreign: 'Du kannst nur eigene Kommentare löschen',
+};
+const CONNECTOR_NAME = 'Claude (Connector)';
+/** HIVE-153: null = allowed; otherwise the reason. Connector comments count as the user's own. */
+export function commentDeleteDenial(
+  c: Pick<Comment, 'authorRole' | 'authorName' | 'question' | 'answers' | 'deletedAt'>,
+  user: { username: string; role: string },
+): CommentDeleteDenial | null {
+  if (c.deletedAt) return 'deleted';
+  if (c.authorRole !== 'human') return 'agent';
+  if (c.question && !c.answers) return 'open-question';
+  if (user.role === 'admin' || c.authorName === user.username || c.authorName === CONNECTOR_NAME) return null;
+  return 'foreign';
+}
 export const CreateCommentInputSchema = z.object({ body: z.string().trim().min(1).max(20_000) });
 export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 
@@ -403,6 +431,7 @@ export type BoardEvent =
       data: { projectId: string; positions: { id: string; columnId: string; position: number }[] };
     }
   | { name: 'comment.created'; data: Comment & { projectId: string } }
+  | { name: 'comment.updated'; data: Comment & { projectId: string } }
   | { name: 'attachment.created'; data: Attachment & { projectId: string } }
   | { name: 'notification.created'; data: Notification }
   | { name: 'notifications.read'; data: { ids: string[] | 'all' } }

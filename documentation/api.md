@@ -33,6 +33,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `POST /tickets/:key/archive`                                               | Von Hand archivieren; `{ stopRuns: true }` stoppt aktive Läufe, sonst 409 |
 | `GET /settings`, `PATCH /settings`                                         | Global: `{ archiveAfterDays }` (ganze Zahl ab 1, Standard 14) |
 | `POST /tickets/:key/comments`                                              | Kommentar                                                  |
+| `DELETE /tickets/:key/comments/:id`                                        | Kommentar weich löschen (Autor/Admin; 403 Agent/fremd, 409 offene Rückfrage) |
+| `POST /tickets/:key/comments/:id/restore`                                  | Wiederherstellen, nur innerhalb von 8 s (sonst 409)        |
 | `POST /tickets/:key/attachments`                                           | Datei hochladen (multipart, Feld `file`, bis 20 MB)        |
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
 | `GET /notifications`, `POST /notifications/read`                           | Benachrichtigungen, `{ ids: [...] }` oder `{ ids: "all" }` |
