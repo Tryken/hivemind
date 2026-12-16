@@ -67,8 +67,24 @@ export class AppLog {
     for (let i = this.files - 2; i >= 0; i--) if (existsSync(this.path(i))) renameSync(this.path(i), this.path(i + 1));
   }
 
+  /**
+   * HIVE-155: entries after the one whose first line is `cursor` (null or rotated away: the last `max`),
+   * at most `max`, oldest first. Used to send only new lines to the server.
+   */
+  since(cursor: string | null, max = 500): string[] {
+    const all = this.entries();
+    const idx = cursor ? all.map((e) => e.split('\n')[0]).lastIndexOf(cursor) : -1;
+    return (idx >= 0 ? all.slice(idx + 1) : all).slice(-max);
+  }
+
   /** Last `n` lines (entries with a stack trace count as one), oldest first. */
   tail(n: number, onlyErrors = false): string[] {
+    const entries = this.entries();
+    const list = onlyErrors ? entries.filter((l) => / (ERROR|WARN) /.test(l.slice(0, 40))) : entries;
+    return list.slice(-n);
+  }
+
+  private entries(): string[] {
     const entries: string[] = [];
     for (let i = this.files - 1; i >= 0; i--) {
       if (!existsSync(this.path(i))) continue;
@@ -78,7 +94,6 @@ export class AppLog {
         else entries.push(l);
       }
     }
-    const list = onlyErrors ? entries.filter((l) => / (ERROR|WARN) /.test(l.slice(0, 40))) : entries;
-    return list.slice(-n);
+    return entries;
   }
 }

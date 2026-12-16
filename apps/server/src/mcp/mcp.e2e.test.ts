@@ -451,7 +451,11 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('ping_machine', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     await expect(call('ping_machine', { machine: 'pc' })).rejects.toThrow();
     await expect(call('machine_info', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
-    await expect(call('machine_info', { machine: 'pc' })).rejects.toThrow();
+    // HIVE-155: offline machine → the log the app pushed to the server (empty before the first push)
+    expect(await call('machine_info', { machine: 'pc' })).toMatchObject({ name: 'PC', online: false, storedLog: { lines: [], updatedAt: null } });
+    await app.get(MachinesService).handleRequest(machine.id, 'machine.log.push', { lines: ['2026-12-16T10:00:00.000Z ERROR Absturz\n  at x'] });
+    expect(await call('machine_info', { machine: 'pc' })).toMatchObject({ storedLog: { lines: ['2026-12-16T10:00:00.000Z ERROR Absturz\n  at x'] } });
+    expect((await inject('GET', `/api/machines/${machine.id}/log`)).json().lines).toHaveLength(1);
     await expect(call('update_app', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     vi.spyOn(app.get(MachinesService), 'updateApp').mockResolvedValueOnce({ result: 'disabled' });
     expect(await call('update_app', { machine: 'pc' })).toEqual({ machine: 'PC', result: 'disabled' });
@@ -465,8 +469,14 @@ describe('MCP connector (OAuth + tools)', () => {
       hostname: 'PC',
       settings: { serverUrl: 'https://hm.example', machineName: 'PC', autostart: true, autoUpdate: true },
       machineTokenSet: true,
+      log: { tail: ['2026-12-16T10:00:00.000Z INFO App gestartet'], errors: [] },
     });
-    expect(await call('machine_info', { machine: 'PC' })).toMatchObject({ name: 'PC', machineTokenSet: true, settings: { autoUpdate: true } });
+    expect(await call('machine_info', { machine: 'PC' })).toMatchObject({
+      name: 'PC',
+      machineTokenSet: true,
+      settings: { autoUpdate: true },
+      log: { tail: ['2026-12-16T10:00:00.000Z INFO App gestartet'], errors: [] },
+    });
     const updates = app.get(UpdateService);
     const status = await updates.status();
     const check = vi.spyOn(updates, 'check').mockResolvedValue({ ...status, latest: '9.9.9', updateAvailable: true });

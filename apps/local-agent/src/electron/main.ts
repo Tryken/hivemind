@@ -154,6 +154,7 @@ function setState(next: ConnectionState) {
   if (next === 'online' && !wasOnline) {
     setTimeout(() => void syncAllDesigns(), 500);
     setTimeout(reportHealth, 2_000);
+    setTimeout(() => void syncLog(), 3_000);
     reconcileRuns();
   }
   refreshTray();
@@ -300,6 +301,7 @@ function startTunnel() {
           machineName: settings.machineName,
           autostart: settings.autostart,
           autoUpdate: settings.autoUpdate,
+          logToServer: settings.logToServer,
         },
         machineTokenSet: token.length > 0,
         // HIVE-155: last log lines and errors, masked, so a crash can be looked at without access to the PC
@@ -412,6 +414,34 @@ function reportHealth() {
     .catch(() => undefined);
 }
 setInterval(reportHealth, 15 * 60_000).unref();
+
+/**
+ * HIVE-155: with "Protokoll an den Server senden" on, new (already masked) log entries go to the server
+ * every 30 s and at connect. The cursor (first line of the last sent entry) survives restarts.
+ */
+const logCursorFile = () => join(app.getPath('userData'), 'log-sent.txt');
+let syncingLog = false;
+async function syncLog() {
+  if (!settings.logToServer || state !== 'online' || !tunnel || syncingLog) return;
+  syncingLog = true;
+  try {
+    let cursor: string | null = null;
+    try {
+      cursor = readFileSync(logCursorFile(), 'utf8') || null;
+    } catch {
+      // first sync
+    }
+    const lines = applog.since(cursor, 500);
+    if (!lines.length) return;
+    await tunnel.request('machine.log.push', { lines });
+    writeFileSync(logCursorFile(), lines[lines.length - 1]?.split('\n')[0] ?? '');
+  } catch {
+    // retried at the next tick
+  } finally {
+    syncingLog = false;
+  }
+}
+setInterval(() => void syncLog(), 30_000).unref();
 
 /** HIVE-129: "Jetzt aufräumen". Never while an agent runs; errors end up in the result and the log. */
 const cleanupGate = createCleanupGate(

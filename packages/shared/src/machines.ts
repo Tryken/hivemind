@@ -108,13 +108,29 @@ export const MachineInfoSchema = z.object({
   hostname: z.string(),
   /** what the user set in the app; never the machine token itself (optional: older apps don't send it) */
   settings: z
-    .object({ serverUrl: z.string(), machineName: z.string(), autostart: z.boolean(), autoUpdate: z.boolean().optional() })
+    .object({
+      serverUrl: z.string(),
+      machineName: z.string(),
+      autostart: z.boolean(),
+      autoUpdate: z.boolean().optional(),
+      logToServer: z.boolean().optional(),
+    })
     .optional(),
   machineTokenSet: z.boolean().optional(),
   /** HIVE-155: last app log lines (masked) and the last warnings/errors */
   log: z.object({ tail: z.array(z.string()), errors: z.array(z.string()) }).optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfoSchema>;
+
+/** HIVE-155: app → server push of new log entries (option "Protokoll an den Server senden"); method `machine.log.push` */
+export const MachineLogPushSchema = z.object({ lines: z.array(z.string().max(8_000)).max(500) });
+export type MachineLogPush = z.infer<typeof MachineLogPushSchema>;
+/** at most this many bytes of log are kept on the server per machine, oldest entries first out */
+export const MACHINE_LOG_MAX_BYTES = 10 * 1024 * 1024;
+
+/** HIVE-155: log stored on the server (readable while the machine is offline) */
+export const StoredMachineLogSchema = z.object({ lines: z.array(z.string()), updatedAt: z.string().nullable() });
+export type StoredMachineLog = z.infer<typeof StoredMachineLogSchema>;
 
 export const PingResultSchema = z.object({ roundTripMs: z.number().nonnegative() });
 export type PingResult = z.infer<typeof PingResultSchema>;

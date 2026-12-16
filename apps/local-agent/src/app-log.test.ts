@@ -38,6 +38,17 @@ describe('AppLog', () => {
     expect(log.tail(10, true)).toHaveLength(1);
   });
 
+  it('since() returns only entries after the cursor (first line), or the last max without a match', () => {
+    const log = new AppLog(tmp());
+    for (let i = 0; i < 5; i++) log.info(`e${i}`);
+    log.error('boom', new Error('x'));
+    const all = log.since(null);
+    expect(all).toHaveLength(6);
+    expect(log.since(all[2]!.split('\n')[0]!)).toEqual(all.slice(3));
+    expect(log.since(all[5]!.split('\n')[0]!)).toEqual([]);
+    expect(log.since('gibt es nicht', 2)).toEqual(all.slice(-2));
+  });
+
   it('keeps the total size within 10 MB', () => {
     const dir = tmp();
     const log = new AppLog(dir, LOG_FILES, 1000);
