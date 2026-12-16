@@ -44,6 +44,7 @@ import { QueueService } from './queue.service';
 import { ServerRunnerService } from './server-runner.service';
 import { DocsService } from '../docs/docs.service';
 import { GithubCiService } from '../github/github-ci.service';
+import { CiWaitService } from './ci-wait.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = {
   consultant: 'Consultant',
@@ -94,6 +95,7 @@ export class AgentToolsService implements OnModuleInit {
     private readonly serverRunner: ServerRunnerService,
     private readonly docs: DocsService,
     private readonly ci: GithubCiService,
+    private readonly ciWait: CiWaitService,
   ) {}
 
   private orchestratorOps: OrchestratorOpsRunner | null = null;
@@ -148,13 +150,14 @@ export class AgentToolsService implements OnModuleInit {
       await this.board.saveAgentsFile(run.projectId, state);
       return { ok: true };
     }
-    if (method === 'ci.status' || method === 'ci.run_workflow') {
+    if (method === 'ci.status' || method === 'ci.run_workflow' || method === 'ci.wait') {
       // HIVE-138: the access rule (role, own ticket branch, workflow) lives in GithubCiService; no token passes the tunnel
       const actor = {
         role: run.role,
         ticketKey: run.ticketId ? await this.runs.ticketKeyOf(run) : null,
         projectId: run.projectId,
       };
+      if (method === 'ci.wait') return this.ciWait.start(actor, (parsed.data as unknown as { branch: string }).branch);
       if (method === 'ci.status') return this.ci.status(actor, (parsed.data as unknown as { branch: string }).branch);
       const w = parsed.data as unknown as { name: string; branch: string; explicit?: boolean };
       return this.ci.run(actor, w.name, w.branch, w.explicit);

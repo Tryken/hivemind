@@ -226,6 +226,22 @@ function WindowRow({ label, w, reached, line }: { label: string; w: RateWindow; 
   );
 }
 
+/** values older than this are marked as outdated */
+const STALE_AFTER_MS = 30 * 60_000;
+
+/** When the machine last reported the windows; the server keeps the last values across restarts. */
+function UpdatedAt({ at }: { at: string }) {
+  const ms = new Date(at).getTime();
+  const stale = Date.now() - ms > STALE_AFTER_MS;
+  const today = new Date(ms).toDateString() === new Date().toDateString();
+  const label = `Stand ${dayTime(ms, !today)}${stale ? ', veraltet' : ''}`;
+  return (
+    <span className={stale ? 'text-wait' : ''} data-testid="windows-updated-at">
+      {label}
+    </span>
+  );
+}
+
 /** 5h window and weekly budget: derived from the queue/limit state. */
 export function TokenWindow({ collapsed }: { collapsed: boolean }) {
   const { data, isPending, isError } = useQueue();
@@ -302,6 +318,7 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
       return (
         <div role="status" className="flex flex-col gap-1 px-2 text-[12px] text-ink-muted">
           {rows}
+          {data.windowsUpdatedAt && <UpdatedAt at={data.windowsUpdatedAt} />}
           {budget && <span className="text-wait">{budget}</span>}
           {data.usageNote && <span className="text-wait">{data.usageNote}</span>}
           {!budget && tone === 'text-wait' && !five && !week && <span className={tone}>{text}</span>}

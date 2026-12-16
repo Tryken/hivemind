@@ -437,6 +437,17 @@ describe('QueueService edge cases', () => {
       expect(enqueue).toHaveBeenCalledWith('t', 'developer');
     });
 
+    it('queues nobody while the ticket waits for CI', async () => {
+      const { q, runs } = make(async () => ({}));
+      const enqueue = vi.fn(async () => true);
+      (runs as unknown as { enqueue: unknown }).enqueue = enqueue;
+      (q as unknown as { db: object }).db = {
+        select: () => ({ from: () => ({ where: async () => [{ columnId: 'c1', ciWaitStartedAt: new Date() }] }) }),
+      };
+      await q.handOver({ ticketId: 't', role: 'developer' } as never);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
     it('ignores a umbrella ticket without error', async () => {
       const { q, enqueue } = hand('developer');
       enqueue.mockRejectedValueOnce(new ConflictException('Klammerticket'));
@@ -459,7 +470,7 @@ describe('QueueService edge cases', () => {
     await q.pause(null, 'update'); // second call is a no-op
     expect(notifications.create).toHaveBeenCalledTimes(1);
     expect(notifications.create).toHaveBeenCalledWith('limit', 'Warteschlange pausiert für das Server-Update', null);
-    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, usageNote: null, weeklyBudget: null, daily: null });
+    expect(await q.state()).toEqual({ pausedUntil: null, pausedReason: 'update', running: 0, queued: 0, windows: {}, windowsUpdatedAt: null, usageNote: null, weeklyBudget: null, daily: null });
     const before = (r.queued as ReturnType<typeof vi.fn>).mock.calls.length;
     await q.tick();
     expect(r.queued).toHaveBeenCalledTimes(before); // the pass returned early, no run was looked at
@@ -595,7 +606,7 @@ describe('QueueService edge cases', () => {
       await q.reportWindows(week(90));
       expect(await q.weeklyBudget()).toBeNull();
       expect((await q.setWeeklyBudget(80)).pausedReason).toBe('budget');
-      expect(settings.saved[0]).toEqual({ id: 1, weeklyBudget: 80 });
+      expect(settings.saved.filter((x) => (x as { key?: string }).key !== 'usage_windows')[0]).toEqual({ id: 1, weeklyBudget: 80 });
       expect((await q.setWeeklyBudget(null)).pausedReason).toBeNull();
     });
   });
@@ -755,5 +766,36 @@ describe('QueueService edge cases', () => {
         vi.useRealTimers();
       }
     });
+  });
+});
+
+describe('saved rate windows', () => {
+  const build = (db: unknown) => {
+    const runs = { queued: vi.fn(async () => []), countAllRunning: vi.fn(async () => 0) };
+    const q = new QueueService(db as never, () => 5000, runs as never, {} as never, {} as never, { emit: vi.fn(), subscribe: vi.fn() } as never, {} as never, {} as never, {} as never);
+    Object.assign(q as unknown as Record<string, unknown>, { budgetLoaded: true, budgetValue: null });
+    return q;
+  };
+  it('restores windows saved without a time', async () => {
+    const db = { select: () => ({ from: () => ({ where: async () => [{ value: { windows: { seven_day: { utilization: 3, resetsAt: null } } } }] }) }) };
+    const s = await build(db).state();
+    expect(s.windows).toEqual({ seven_day: { utilization: 3, resetsAt: null } });
+    expect(s.windowsUpdatedAt).toBeNull();
+  });
+  it('keeps working when loading or saving fails', async () => {
+    const db = {
+      select: () => {
+        throw 'kaputt';
+      },
+      insert: () => {
+        throw new Error('voll');
+      },
+    };
+    const q = build(db);
+    vi.spyOn(q as never, 'publishState' as never).mockResolvedValue(undefined as never);
+    await q.reportWindows({ seven_day: { utilization: 9, resetsAt: null } });
+    const s = await q.state();
+    expect(s.windows?.seven_day?.utilization).toBe(9);
+    expect(s.windowsUpdatedAt).toBe(new Date(5000).toISOString());
   });
 });

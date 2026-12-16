@@ -218,6 +218,10 @@ describe('agent permissions', () => {
     expect(run('rm -rf tmp-test.ts')).toBe('deny');
     expect(run('rm tmp-test.ts other.ts')).toBe('deny');
     expect(run('rm *.ts')).toBe('deny');
+    // without an injected path module the platform one is used
+    const plain: PermissionContext = { ...c, path: undefined, createdFiles: new Set<string>() };
+    expect(decide(plain, 'Write', { file_path: 'p.txt' })).toEqual(ok);
+    expect(decide(plain, 'Bash', { command: 'rm p.txt' }).behavior).toBe('allow');
     expect(run('rm sub/')).toBe('deny');
     expect(run('rm ../outside.txt')).toBe('deny');
     expect(run('rm /etc/passwd')).toBe('deny');
@@ -225,6 +229,13 @@ describe('agent permissions', () => {
     expect(run('rm node_modules/a.js')).toBe('deny');
     expect(decide({ ...c, createdFiles: undefined }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
     expect(decide({ ...c, role: 'reviewer' }, 'Bash', { command: 'rm tmp-test.ts' }).behavior).toBe('deny');
+    expect(decide({ ...c, role: 'designer' }, 'Artifact', {}).behavior).toBe('allow');
+    expect(decide(c, 'Artifact', {}).behavior).toBe('deny');
+    // native path module (no ctx.path)
+    const { path: _np, ...base } = c;
+    const n: PermissionContext = { ...base, root: process.cwd(), createdFiles: new Set<string>() };
+    expect(decide(n, 'Write', { file_path: 'nat.txt' })).toEqual(ok);
+    expect(decide(n, 'Bash', { command: 'rm nat.txt' }).behavior).toBe('allow');
   });
 
   it('uses the native path module when none is given', () => {

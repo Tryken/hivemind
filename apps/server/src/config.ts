@@ -28,6 +28,8 @@ const EnvSchema = z.object({
   NEO4J_URL: z.string().url().default('http://neo4j:7474'),
   NEO4J_USER: z.string().default('neo4j'),
   NEO4J_PASSWORD: z.string().optional(),
+  /** HIVE-167: secret of the GitHub webhook (check_suite / workflow_run); without it the webhook is refused, polling still works. */
+  GITHUB_WEBHOOK_SECRET: z.string().optional(),
 });
 
 export interface AppConfig {
@@ -43,6 +45,7 @@ export interface AppConfig {
   dataDir: string;
   publicUrl?: string;
   neo4j?: { url: string; user: string; password: string };
+  githubWebhookSecret?: string;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -77,6 +80,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dataDir: e.DATA_DIR,
     publicUrl: e.PUBLIC_URL || undefined,
     neo4j: neo4jConfig(e),
+    githubWebhookSecret: e.GITHUB_WEBHOOK_SECRET || undefined,
   };
 }
 
