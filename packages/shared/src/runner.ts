@@ -814,7 +814,11 @@ export class RunManager {
         const command = serializeTurbo(input.command);
         // HIVE-40: tests, lint, build and install answer with summary + failures only
         const script = this.deps.filterScript?.();
-        if (script && isNoisy(command)) return { behavior: 'allow', updatedInput: { ...input, command: wrapCommand(command, script) } };
+        if (script && isNoisy(command)) {
+          // HIVE-160: pnpm verify runs serially for minutes; give the Bash call the maximum time limit
+          const timeout = /^pnpm\s+(?:run\s+)?verify(?:\s|$)/.test(command.trim()) ? { timeout: 600_000 } : {};
+          return { behavior: 'allow', updatedInput: { ...input, ...timeout, command: wrapCommand(command, script) } };
+        }
         return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
       };
       const messages = sdk.query({
@@ -847,7 +851,7 @@ export class RunManager {
           // decide(), the output filter, serializeTurbo and the install lock. "ask" sends every Bash call there.
           hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [askBeforeBash] }] },
           // HIVE-54: few test workers per command
-          env: { ...process.env, ...AGENT_TEST_ENV, ...AGENT_CLI_ENV, ...(p.role === 'designer' ? DESIGNER_ENV : {}) },
+          env: { ...process.env, BASH_MAX_TIMEOUT_MS: '1800000', ...AGENT_TEST_ENV, ...AGENT_CLI_ENV, ...(p.role === 'designer' ? DESIGNER_ENV : {}) },
           ...(this.deps.claudePath?.() ? { pathToClaudeCodeExecutable: this.deps.claudePath() } : {}),
           // HIVE-54: the local app spawns Claude itself so it can clean up the whole process tree afterwards
           ...(this.deps.spawnProcess ? { spawnClaudeCodeProcess: (o: SpawnOptionsLike) => this.deps.spawnProcess!(o, p.runId) } : {}),
