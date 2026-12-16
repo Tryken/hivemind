@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
   fetchBase,
   git,
   worktreePath,
+  type Git,
 } from './git';
 
 describe('cleanupMergedWorktree', () => {
@@ -64,8 +65,74 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     const dir2 = await ensureWorktree(repo, 'HM-2-old', 'dev');
     expect((await git(dir2, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-2-old');
 
-    mkdirSync(worktreePath(repo, 'HM-3-blocked'), { recursive: true });
-    await expect(ensureWorktree(repo, 'HM-3-blocked', 'dev')).rejects.toThrow(/kein Arbeitsordner/);
+    // broken folder: set aside (sideline is injected, nothing is moved for real), then created fresh
+    const broken = worktreePath(repo, 'HM-3-blocked');
+    mkdirSync(broken, { recursive: true });
+    const moved: string[] = [];
+    const warns: string[] = [];
+    const dir3 = await ensureWorktree(
+      repo,
+      'HM-3-blocked',
+      'dev',
+      git,
+      (p) => (p === broken ? !moved.length : false),
+      (m) => void warns.push(m),
+      undefined,
+      async (d) => {
+        moved.push(d);
+        rmSync(d, { recursive: true });
+        return 'trash/x';
+      },
+    );
+    expect(moved).toEqual([broken]);
+    expect(warns.join()).toMatch(/Arbeitsordner war defekt und wurde neu angelegt.*trash\/x/);
+    expect((await git(dir3, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-3-blocked');
+  });
+
+  it('leaves a healthy worktree alone and refuses a folder on another branch', async () => {
+    const calls: string[][] = [];
+    const sideline = vi.fn(async () => 't');
+    const fake = (head: string): Git => async (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'rev-parse') return head;
+      return '';
+    };
+    await ensureWorktree('/r', 'HM-1-a', 'dev', fake('HM-1-a\n'), () => true, undefined, undefined, sideline);
+    await expect(
+      ensureWorktree('/r', 'HM-1-a', 'dev', fake('other\n'), () => true, undefined, undefined, sideline),
+    ).rejects.toThrow(/kein Arbeitsordner/);
+    expect(sideline).not.toHaveBeenCalled();
+    expect(calls.some((a) => a[0] === 'worktree')).toBe(false);
+  });
+
+  it('sidelines a folder where git fails and prunes before re-adding', async () => {
+    const calls: string[][] = [];
+    const sideline = vi.fn(async () => 't');
+    let present = true;
+    const fake: Git = async (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'rev-parse' && args[1] === '--abbrev-ref') throw new Error('not a git repository');
+      if (args[0] === 'branch') return '  HM-1-a\n';
+      return '';
+    };
+    await ensureWorktree(
+      '/r',
+      'HM-1-a',
+      'dev',
+      fake,
+      () => present,
+      undefined,
+      undefined,
+      async (d) => {
+        present = false;
+        return sideline(d);
+      },
+    );
+    expect(sideline).toHaveBeenCalledOnce();
+    const i = calls.findIndex((a) => a[1] === 'prune');
+    const j = calls.findIndex((a) => a[0] === 'worktree' && a[1] === 'add');
+    expect(i).toBeGreaterThan(-1);
+    expect(j).toBeGreaterThan(i);
   });
 
   it('checkpoint commits WIP and pushes only the ticket branch', async () => {
