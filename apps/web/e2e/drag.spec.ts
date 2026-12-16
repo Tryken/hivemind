@@ -45,7 +45,9 @@ async function setup(page: Page, opts: MoveOpts = {}, state?: 'viel') {
     (u) => /^\/api\/tickets\/HIVE-\d+\/move$/.test(u.pathname),
     async (route) => {
       const body = route.request().postDataJSON() as { columnId: string; position: number };
-      const moved = { ...t1, columnId: body.columnId, position: body.position };
+      const key = /\/tickets\/(HIVE-\d+)\/move$/.exec(new URL(route.request().url()).pathname)![1]!;
+      const n = Number(key.slice(5));
+      const moved = { ...t1, id: `t${n}`, key, number: n, columnId: body.columnId, position: body.position };
       const event = JSON.stringify({ id: 'e1', type: 'event', payload: { name: 'ticket.upserted', data: moved } });
       if (opts.wsFirst) socket?.send(event);
       if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
@@ -131,7 +133,8 @@ test.describe('Karte nach dem Loslassen', () => {
 
   test('gleiche Spalte: kein Rueckwaertsschritt', async ({ page }) => {
     await setup(page, { delayMs: 500 }, 'viel');
-    const samples = await drag(page, 'Lange Spalte 1', 'Bereit', 'Lange Spalte 3');
+    // „HIVE-100“ = „Lange Spalte 1“, „HIVE-102“ = „Lange Spalte 3“ (eindeutige Teilstrings)
+    const samples = await drag(page, 'HIVE-100', 'Bereit', 'HIVE-102');
     expectMonotone(await samples);
   });
 
