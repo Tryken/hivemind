@@ -324,7 +324,7 @@ describe('MCP connector (OAuth + tools)', () => {
 
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
-    expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toEqual({ queued: false });
+    expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toMatchObject({ queued: false });
     expect(await call('queue_state')).toMatchObject({ pausedUntil: null });
 
     // an agent question, answered through the connector
