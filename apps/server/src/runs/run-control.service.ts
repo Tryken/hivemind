@@ -36,7 +36,11 @@ export class RunControlService {
    * `force` (HIVE-31): a person overrides the dependency lock once. Only counts while predecessors are open; it is
    * written to the ticket history with time and user and reset by the queue when the next run starts.
    */
-  async start(ticketKey: string, role: RunnableRole, force?: { userId: string }): Promise<{ queued: boolean }> {
+  async start(
+    ticketKey: string,
+    role: RunnableRole,
+    force?: { userId: string },
+  ): Promise<{ queued: boolean; message?: string }> {
     const { ticket } = await this.board.ticketByKey(ticketKey);
     if (force) {
       const open = await this.board.openBlockerKeys(ticket.id);
@@ -50,7 +54,14 @@ export class RunControlService {
     }
     const run = await this.runs.enqueue(ticket.id, role);
     await this.queue.tick();
-    return { queued: !!run };
+    if (run) return { queued: true };
+    // say why nothing started instead of always "already running"
+    const siblings = role === 'developer' ? await this.board.openSiblingKeys(ticket) : [];
+    if (siblings.length)
+      return { queued: false, message: `Wartet auf ${siblings.join(', ')}. Es startet von selbst, sobald der Vorgänger fertig ist.` };
+    if (!(await this.runs.hasOpenRun(ticket.id)))
+      return { queued: false, message: 'Diese Rolle ist in den Projekteinstellungen ausgeschaltet.' };
+    return { queued: false, message: 'Für dieses Ticket läuft schon ein Agent.' };
   }
 
   async stop(id: string): Promise<AgentRun> {

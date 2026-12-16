@@ -776,6 +776,18 @@ export class BoardService implements OnModuleInit {
     return rows.some((r) => !isDoneColumn(r.name));
   }
 
+  /** Keys of sub-ticket siblings (dependsOn) that are not done yet. */
+  async openSiblingKeys(t: TicketRow): Promise<string[]> {
+    if (t.dependsOn.length === 0) return [];
+    const rows = await this.db
+      .select({ number: tickets.number, name: boardColumns.name, key: projects.key })
+      .from(tickets)
+      .innerJoin(boardColumns, eq(boardColumns.id, tickets.columnId))
+      .innerJoin(projects, eq(projects.id, tickets.projectId))
+      .where(inArray(tickets.id, t.dependsOn));
+    return rows.filter((r) => !isDoneColumn(r.name)).map((r) => ticketKey(r.key, r.number));
+  }
+
   async hasChildren(ticketId: string): Promise<boolean> {
     const [{ n }] = (await this.db
       .select({ n: count() })

@@ -83,5 +83,11 @@ describe('wait reasons and stuck tickets (HIVE-124)', () => {
     expect(all[created[1]!]).toMatchObject({ type: 'dependency', ticketKey: created[0] });
     expect(all[parent.key]).toBeUndefined();
     expect((await call<StuckItem[]>('GET', '/inbox/stuck')).map((x) => x.ticketKey)).not.toContain(parent.key);
+    // a manual start says what it waits for instead of "already running"
+    const start = await call<{ queued: boolean; message?: string }>('POST', `/tickets/${created[1]}/runs`, { role: 'developer' });
+    expect(start).toEqual({ queued: false, message: expect.stringContaining(created[0]!) });
+    await call('POST', `/tickets/${created[0]}/runs`, { role: 'developer' });
+    const again = await call<{ queued: boolean; message?: string }>('POST', `/tickets/${created[0]}/runs`, { role: 'developer' });
+    expect(again.message).toMatch(/läuft schon/);
   });
 });
