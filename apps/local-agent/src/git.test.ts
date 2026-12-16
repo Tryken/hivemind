@@ -91,7 +91,7 @@ describe('git worktrees', { timeout: 30_000 }, () => {
 
   it('leaves a healthy worktree alone and refuses a folder on another branch', async () => {
     const calls: string[][] = [];
-    const sideline = vi.fn(async () => 't');
+    const sideline = vi.fn(async (_d: string) => 't');
     const fake = (head: string): Git => async (_cwd, args) => {
       calls.push(args);
       if (args[0] === 'rev-parse') return head;
@@ -107,7 +107,7 @@ describe('git worktrees', { timeout: 30_000 }, () => {
 
   it('sidelines a folder where git fails and prunes before re-adding', async () => {
     const calls: string[][] = [];
-    const sideline = vi.fn(async () => 't');
+    const sideline = vi.fn(async (_d: string) => 't');
     let present = true;
     const fake: Git = async (_cwd, args) => {
       calls.push(args);
