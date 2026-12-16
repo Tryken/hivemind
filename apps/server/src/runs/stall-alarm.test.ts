@@ -58,6 +58,20 @@ describe('StallAlarmService', () => {
     expect(stallMessage({ ...stalled, lastRun: null, lastComment: null })).toContain('noch keiner');
   });
 
+  it('creates no message for a paused project (16 min without run)', async () => {
+    // A paused project marks its tickets as parked, so stalled() yields nothing.
+    expect(computeWaitReason({ ...base, idleSince: min(16), parked: true })?.type).not.toBe('stuck');
+    const create = vi.fn();
+    const svc = new StallAlarmService(
+      { env: 'test' } as never,
+      { stalled: () => Promise.resolve([]) } as never,
+      { ticketByKey: () => Promise.resolve({ ticket: { id: 't1' } }) } as never,
+      { create } as never,
+    );
+    expect(await svc.check()).toEqual([]);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('creates exactly one message per stall and again after it was resolved', async () => {
     let list = [stalled];
     const create = vi.fn().mockResolvedValue({});
