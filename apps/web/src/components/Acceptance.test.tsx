@@ -75,6 +75,48 @@ describe('Acceptance', () => {
     );
   });
 
+  it('skips and restores a criterion', async () => {
+    const m = mockApi({
+      'GET /tickets/:key': () => detail({ acceptance: { Zwei: 'skipped' } }),
+      'PUT /tickets/:key/acceptance': () => ({ acceptance: { Zwei: 'skipped' } }),
+    });
+    renderAt(<Acceptance ticketKey="HIVE-4" doneColumnId="d" />, '/');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Überspringen' }))[0]!);
+    await waitFor(() => expect(m.some((c) => c.method === 'PUT' && JSON.stringify(c.body) === '{"criterion":"Eins","state":"skipped"}')).toBe(true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Zurücknehmen' }));
+    await waitFor(() => expect(m.some((c) => c.method === 'PUT' && JSON.stringify(c.body) === '{"criterion":"Zwei","state":null}')).toBe(true));
+  });
+
+  it('returns to development from the form, picks files and cancels', async () => {
+    const m = mockApi({
+      'GET /tickets/:key': () => detail({ description: 'x' }),
+      'POST /tickets/:key/report-bug': () => ({ ticket: {}, bug: null }),
+    });
+    renderAt(<Acceptance ticketKey="HIVE-4" doneColumnId="d" />, '/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Fehler melden' }));
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText(/Bild wählen/), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByLabelText('Was passiert?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Fehler melden' }));
+    fireEvent.change(screen.getByLabelText('Was passiert?'), { target: { value: 'a' } });
+    fireEvent.change(screen.getByLabelText('Was erwartest du?'), { target: { value: 'b' } });
+    fireEvent.click(screen.getByLabelText(/Zurück an die Entwicklung/));
+    fireEvent.submit(screen.getByRole('form', { name: 'Fehler melden' }));
+    await waitFor(() => expect(m.some((c) => c.path === '/tickets/HIVE-4/report-bug')).toBe(true));
+  });
+
+  it('cancels the open-bug confirmation', async () => {
+    mockApi({
+      'GET /tickets/:key': () =>
+        detail({ description: 'x', blockedBy: [{ id: 'b', key: 'HIVE-9', title: 'Kaputt', done: false, type: 'bug' }] }),
+    });
+    renderAt(<Acceptance ticketKey="HIVE-4" doneColumnId="d" />, '/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bestanden' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByRole('button', { name: 'Trotzdem bestanden' })).toBeNull();
+  });
+
   it('compact mode shows "Prüfen" instead of "Fehler melden" while marks are missing', async () => {
     mockApi({ 'GET /tickets/:key': () => detail() });
     renderAt(<Acceptance ticketKey="HIVE-4" doneColumnId="d" href="/p/HIVE/t/HIVE-4" compact />, '/');
