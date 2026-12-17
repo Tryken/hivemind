@@ -11,7 +11,8 @@ import { QueueService } from './queue.service';
 import { RunsService } from './runs.service';
 
 export const CI_POLL_MS = 60_000;
-const ROLE_NAME: Record<string, string> = { developer: 'Entwickler', reviewer: 'Reviewer' };
+const ROLE_NAME: Record<string, string> = { developer: 'Entwickler', reviewer: 'Reviewer', designer: 'Designer' };
+const WAIT_ROLES = Object.keys(ROLE_NAME);
 const OK_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 
 interface Waiting {
@@ -59,14 +60,14 @@ export class CiWaitService implements OnModuleInit, OnModuleDestroy {
   /** The tool: remembers branch head and start time, sets the tag. The run ends by itself afterwards. */
   async start(actor: CiActor, branch: string): Promise<{ ok: true; note: string }> {
     checkCiAccess(actor, branch);
-    if (actor.role !== 'developer' && actor.role !== 'reviewer') throw new ForbiddenException('wait_for_ci ist für Entwickler und Reviewer');
+    if (!WAIT_ROLES.includes(actor.role)) throw new ForbiddenException('wait_for_ci ist für Entwickler, Reviewer und Designer');
     if (!actor.ticketKey) throw new ForbiddenException('wait_for_ci braucht ein Ticket');
     const head = (await this.ci.read(actor.projectId, `/commits/${encodeURIComponent(branch)}`)) as { sha?: string } | null;
     if (!head?.sha) throw new ConflictException(`Auf ${branch} gibt es noch keinen Commit auf GitHub. Pushe zuerst`);
     const { ticket } = await this.board.ticketByKey(actor.ticketKey);
     await this.db
       .update(tickets)
-      .set({ ciBranch: branch, ciSha: head.sha, ciWaitStartedAt: new Date(), assignedRole: actor.role })
+      .set({ ciBranch: branch, ciSha: head.sha, ciWaitStartedAt: new Date(), assignedRole: actor.role as RunnableRole })
       .where(eq(tickets.id, ticket.id));
     await this.board.setSystemTag(actor.ticketKey, CI_WAIT_TAG, true);
     return { ok: true, note: 'Warte auf CI. Beende den Lauf jetzt, du wirst nach dem Ergebnis neu gestartet.' };
