@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DB, type Db } from '../db/db';
 import { eq } from 'drizzle-orm';
 import { agentRuns, tickets } from '../db/schema';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
-import { RunsService } from './runs.service';
+import { RunsService, queueReason } from './runs.service';
 
 describe('queue order (HIVE-41)', () => {
   let app: NestFastifyApplication;
@@ -54,10 +56,10 @@ describe('queue order (HIVE-41)', () => {
       await db.update(tickets).set({ columnId: col(column).id }).where(eq(tickets.id, t.id));
       return t;
     };
-    const consultant = await ticket('neu dringend', 1, 'Neu');
-    const dev = await ticket('bereit dringend', 1, 'Bereit');
+    const consultant = await ticket('neu hoch', 2, 'Neu');
+    const dev = await ticket('bereit hoch', 2, 'Bereit');
     const reviewLow = await ticket('review niedrig alt', 4, 'Review');
-    const reviewHigh = await ticket('review dringend neu', 1, 'Review');
+    const reviewHigh = await ticket('review hoch neu', 2, 'Review');
     await db.delete(agentRuns);
     const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n));
     const run = (ticketId: string, n: number, role: 'consultant' | 'developer' | 'reviewer') => ({
@@ -85,6 +87,55 @@ describe('queue order (HIVE-41)', () => {
     // the column rank is changeable: moving "Neu" above "Review" puts the consultant first
     await board.updateColumn(col('Neu').id, { queuePriority: 100 });
     expect((await app.get(RunsService).queued())[0]!.ticketId).toBe(consultant.id);
+  });
+
+  it('HIVE-193: priority 1 goes before everything else, then column rank, then age; the reason says so', async () => {
+    const board = app.get(BoardService);
+    const db = app.get<Db>(DB);
+    const p = await board.projectByKey('HM');
+    const cols = (await board.board('HM')).columns;
+    const col = (name: string) => cols.find((c) => c.name === name)!;
+    const ticket = async (title: string, priority: number, column: string) => {
+      const t = (await board.ticketByKey((await board.createTicket('HM', { title, priority })).key)).ticket;
+      await db.update(tickets).set({ columnId: col(column).id }).where(eq(tickets.id, t.id));
+      return t;
+    };
+    const urgentNewOld = await ticket('dringend neu alt', 1, 'Neu');
+    const urgentNewYoung = await ticket('dringend neu jung', 1, 'Neu');
+    const urgentReview = await ticket('dringend review', 1, 'Review');
+    const reviewHigh = await ticket('review hoch', 2, 'Review');
+    await db.delete(agentRuns);
+    const run = (ticketId: string, n: number, role: 'consultant' | 'reviewer') => ({
+      ticketId,
+      projectId: p.id,
+      role,
+      model: 'sonnet',
+      status: 'queued' as const,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, n)),
+    });
+    await db
+      .insert(agentRuns)
+      .values([
+        run(reviewHigh.id, 1, 'reviewer'),
+        run(urgentNewYoung.id, 3, 'consultant'),
+        run(urgentNewOld.id, 2, 'consultant'),
+        run(urgentReview.id, 4, 'reviewer'),
+      ]);
+    const runs = app.get(RunsService);
+    const ranked = await runs.queuedRanked();
+    expect(ranked.map((r) => r.run.ticketId)).toEqual([
+      urgentReview.id,
+      urgentNewOld.id,
+      urgentNewYoung.id,
+      reviewHigh.id,
+    ]);
+    expect(queueReason(ranked[0]!)).toContain('Priorität 1 zuerst');
+    expect(queueReason(ranked[3]!)).not.toContain('Priorität 1 zuerst');
+  });
+
+  it('HIVE-193: the docs state the rule', () => {
+    for (const f of ['bedienung.md', 'architektur.md'])
+      expect(readFileSync(join(__dirname, '../../../../documentation', f), 'utf8')).toContain('Priorität 1 zuerst');
   });
 
   it('HIVE-77: sums today\'s tokens incl. live numbers of running attempts, ignoring older runs', async () => {
