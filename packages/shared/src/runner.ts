@@ -501,6 +501,15 @@ const STATUS_TEXT: Record<RunFinished['status'], string> = {
   budget: 'Token-Budget erreicht',
 };
 
+/** HIVE-200: one running run as the app's agent list shows it */
+export interface ActiveRunInfo {
+  runId: string;
+  ticketKey: string;
+  role: string;
+  step: string;
+  startedAt: number;
+}
+
 /** HIVE-55: a setup step that ignores the signal must not keep a stopped run alive. */
 export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
@@ -518,8 +527,13 @@ export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<
 export class RunManager {
   private readonly active = new Map<
     string,
-    { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string }
+    { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string; info?: ActiveRunInfo }
   >();
+
+  /** HIVE-200: what the app lists as running (ticket, role, latest step, start time) */
+  list(): ActiveRunInfo[] {
+    return [...this.active.values()].flatMap((e) => (e.info ? [{ ...e.info }] : []));
+  }
 
   /** HIVE-64: ticket keys (orchestrator: role) of the active runs, for the "busy" answer */
   get activeTickets(): string[] {
@@ -570,7 +584,12 @@ export class RunManager {
   start(params: unknown): { accepted: true } {
     const p = RunStartSchema.parse(params);
     if (this.active.has(p.runId)) throw new Error('Lauf läuft bereits');
-    const entry = { abort: new AbortController(), reason: null as Stop | null, label: p.ticketKey || p.role };
+    const entry = {
+      abort: new AbortController(),
+      reason: null as Stop | null,
+      label: p.ticketKey || p.role,
+      info: { runId: p.runId, ticketKey: p.ticketKey || '', role: p.role, step: 'startet', startedAt: (this.deps.now ?? Date.now)() },
+    };
     this.active.set(p.runId, entry);
     this.deps.onChange?.(this.active.size);
     const t0 = (this.deps.now ?? Date.now)();
@@ -696,7 +715,7 @@ export class RunManager {
 
   private async execute(
     start: RunStart,
-    entry: { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string },
+    entry: { abort: AbortController; reason: Stop | null; dropped?: boolean; label: string; info?: ActiveRunInfo },
     ended?: (status: RunFinished['status'], error?: string) => void,
   ): Promise<void> {
     let p = start;
@@ -719,7 +738,10 @@ export class RunManager {
       rec = new ActivityRecorder(
         p.runId,
         p.repoPath,
-        (progress) => this.deps.request('run.progress', progress, 10_000),
+        (progress) => {
+          if (entry.info && progress.step) entry.info.step = progress.step;
+          return this.deps.request('run.progress', progress, 10_000);
+        },
         this.deps.now,
       );
       const log = rec;

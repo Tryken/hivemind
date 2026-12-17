@@ -37,7 +37,7 @@ export const CleanupResultSchema = z.object({
 export type CleanupResult = z.infer<typeof CleanupResultSchema>;
 
 export const HealthCheckSchema = z.object({
-  id: z.enum(['git', 'node', 'pnpm', 'codegraph', 'claude']),
+  id: z.enum(['git', 'node', 'pnpm', 'gh', 'codegraph', 'claude']),
   label: z.string(),
   status: z.enum(['ok', 'bad', 'unknown']),
   text: z.string(),
