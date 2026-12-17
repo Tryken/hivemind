@@ -14,6 +14,16 @@ export class AttachmentsController {
     return this.attachments.add(key, { fileName: file.filename, mimeType: file.mimetype, data });
   }
 
+  @Get('attachments/:id/thumbnail')
+  async thumbnail(@Param('id', ParseUUIDPipe) id: string, @Res() res: FastifyReply) {
+    const { stream } = await this.attachments.openThumbnail(id);
+    return res
+      .header('content-type', 'image/png')
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, max-age=86400')
+      .send(stream);
+  }
+
   @Get('attachments/:id')
   async download(@Param('id', ParseUUIDPipe) id: string, @Res() res: FastifyReply) {
     const { meta, stream, inline } = await this.attachments.open(id);

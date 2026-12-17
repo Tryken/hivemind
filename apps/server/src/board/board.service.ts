@@ -236,6 +236,7 @@ export const toAttachment = (a: typeof attachments.$inferSelect): Attachment => 
   fileName: a.fileName,
   mimeType: a.mimeType,
   sizeBytes: a.sizeBytes,
+  hasThumbnail: a.thumbPath != null,
   createdAt: a.createdAt.toISOString(),
 });
 

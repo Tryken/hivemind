@@ -236,6 +236,23 @@ describe('BoardPage', () => {
     });
   });
 
+  it('HIVE-179: a comment with screenshots shows thumbnails that open the attachments tab', async () => {
+    const b = makeBoard();
+    const id = '11111111-1111-1111-1111-111111111111';
+    const d = detail(b);
+    d.comments[0]!.body = `Fertig attachment:CBS-1/${id}`;
+    d.attachments = [
+      { id, ticketId: '1', fileName: 'neu.png', mimeType: 'image/png', sizeBytes: 100, hasThumbnail: true, createdAt: '2026-12-10T10:00:00Z' },
+    ];
+    mockApi({ 'GET /projects/CBS/board': () => b, 'GET /tickets/:key': () => d });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    const link = await screen.findByRole('link', { name: 'neu.png bei den Anhängen ansehen' });
+    expect(link.getAttribute('href')).toBe('#anhaenge');
+    fireEvent.click(link);
+    await waitFor(() => expect(document.getElementById('anhaenge')).not.toBeNull());
+    expect(window.location.hash).toBe('#anhaenge');
+  });
+
   it('shows the ticket panel with markdown, edits and comments', async () => {
     const b = makeBoard();
     const calls = mockApi({
