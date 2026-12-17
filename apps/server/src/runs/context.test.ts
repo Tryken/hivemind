@@ -134,6 +134,14 @@ describe('systemPrompt', () => {
     expect(p).not.toContain('{{');
   });
 
+  it('HIVE-192: names the exact screenshot call; designer asks for approval only with a PNG', () => {
+    const dev = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HIVE-5-x' });
+    expect(dev).toContain('gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-5-x');
+    const des = systemPrompt('designer', '', { baseBranch: 'dev', ticketBranch: 'HIVE-5-x' });
+    expect(des).toContain('only when at least one PNG');
+    expect(des).toContain('design/drafts/<TICKET>-<name>.html');
+  });
+
   it('forbids pushing without a ticket branch and appends project rules', () => {
     const p = systemPrompt('developer', ' Use tabs ');
     expect(p).toContain('Never push');
