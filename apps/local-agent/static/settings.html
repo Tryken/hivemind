@@ -10,82 +10,113 @@
     <link rel="stylesheet" href="settings.css" />
   </head>
   <body>
-    <main>
-      <header>
-        <img src="../assets/icon.png" alt="" width="32" height="32" />
-        <div>
-          <h1>Hivemind</h1>
-          <p class="muted">Verbinde diesen Rechner mit deinem Server. <span id="version"></span></p>
-        </div>
-      </header>
-      <section class="token" aria-labelledby="token-title">
-        <div class="row">
-          <h2 id="token-title">Rechner-Token</h2>
-          <span id="state" class="state" aria-live="polite"></span>
-        </div>
-        <p class="muted">
-          Kopiere das Token und füge es in Hivemind unter Rechner bei „Rechner hinzufügen“ ein. Es verlässt diesen
-          Rechner nur über die verschlüsselte Verbindung.
-        </p>
-        <div class="row">
-          <code id="token"></code>
-          <button type="button" id="copy" class="secondary">Kopieren</button>
-        </div>
-        <button type="button" id="regenerate" class="link">Neues Token erzeugen</button>
-      </section>
-      <section class="token" aria-labelledby="update-title">
-        <div class="row">
-          <h2 id="update-title">Version <span id="app-version"></span></h2>
-          <button type="button" id="check" class="secondary">Nach Updates suchen</button>
-        </div>
-        <div class="row">
-          <span id="update-text" class="muted" aria-live="polite"></span>
-          <button type="button" id="install" hidden>Jetzt aktualisieren</button>
-        </div>
-      </section>
-      <section class="token" aria-labelledby="log-title">
-        <div class="row">
-          <h2 id="log-title">Protokoll</h2>
-          <button type="button" id="open-log" class="secondary">Protokoll öffnen</button>
-          <button type="button" id="open-log-dir" class="secondary">Ordner öffnen</button>
-        </div>
-      </section>
-      <section class="token" aria-labelledby="prereq-title">
-        <div class="row">
-          <h2 id="prereq-title">Voraussetzungen</h2>
-          <button type="button" id="recheck" class="secondary">Erneut prüfen</button>
-        </div>
-        <p class="muted">Das braucht dieser Rechner für Developer- und Consultant-Läufe. Hivemind installiert nichts selbst.</p>
-        <div id="prereq" aria-live="polite" aria-busy="false"></div>
-      </section>
-      <form id="form" novalidate>
-        <label
-          >Server-Adresse
-          <input name="serverUrl" placeholder="https://hivemind.example.de" autocomplete="off" />
-          <span class="error" data-for="serverUrl"></span>
-        </label>
-        <label
-          >Name dieses Rechners
-          <input name="machineName" />
-          <span class="error" data-for="machineName"></span>
-        </label>
-        <label class="check"><input name="autostart" type="checkbox" /> Mit Windows starten</label>
-        <label class="check"
-          ><input name="logToServer" type="checkbox" /> Protokoll an den Server senden (ohne Agenten-Ausgaben, Geheimnisse
-          maskiert)</label
-        >
-        <fieldset class="dev">
-          <legend>Entwicklereinstellungen</legend>
-          <label class="check"
-            ><input name="autoUpdate" type="checkbox" /> Updates automatisch installieren, sobald kein Agent läuft</label
-          >
-        </fieldset>
-        <footer>
-          <span id="saved" class="muted" aria-live="polite"></span>
-          <button type="submit">Speichern und verbinden</button>
-        </footer>
-      </form>
-    </main>
+    <div class="shell">
+      <nav class="nav" aria-label="Bereiche">
+        <div class="brand"><img src="../assets/icon.png" alt="" width="20" height="20" />Hivemind</div>
+        <a href="#status" data-nav="status">Status</a>
+        <a href="#agenten" data-nav="agenten">Agenten</a>
+        <a href="#werkzeuge" data-nav="werkzeuge">Werkzeuge</a>
+        <a href="#protokoll" data-nav="protokoll">Protokoll</a>
+        <a href="#einstellungen" data-nav="einstellungen">Einstellungen</a>
+      </nav>
+      <main>
+        <section class="area" data-area="status" aria-labelledby="status-title">
+          <h1 id="status-title">Status</h1>
+          <section class="token" aria-labelledby="conn-title">
+            <div class="row">
+              <h2 id="conn-title">Verbindung</h2>
+              <span id="state" class="state" aria-live="polite"></span>
+            </div>
+            <p class="muted">Version <span id="version"></span></p>
+          </section>
+        </section>
+
+        <section class="area" data-area="agenten" aria-labelledby="agenten-title" hidden>
+          <h1 id="agenten-title">Agenten</h1>
+          <section class="token">
+            <p class="muted">Keine Läufe auf diesem Rechner.</p>
+          </section>
+        </section>
+
+        <section class="area" data-area="werkzeuge" aria-labelledby="prereq-title" hidden>
+          <div class="row">
+            <h1 id="prereq-title">Werkzeuge</h1>
+            <button type="button" id="recheck" class="secondary">Erneut prüfen</button>
+          </div>
+          <p class="muted">Das braucht dieser Rechner für Developer- und Consultant-Läufe. Hivemind installiert nichts selbst.</p>
+          <div id="prereq" aria-live="polite" aria-busy="false"></div>
+        </section>
+
+        <section class="area" data-area="protokoll" aria-labelledby="log-title" hidden>
+          <div class="row">
+            <h1 id="log-title">Protokoll</h1>
+            <button type="button" id="open-log" class="secondary">Protokoll öffnen</button>
+            <button type="button" id="open-log-dir" class="secondary">Ordner öffnen</button>
+          </div>
+          <p class="muted">Ohne Agenten-Ausgaben, Geheimnisse maskiert.</p>
+        </section>
+
+        <section class="area" data-area="einstellungen" aria-labelledby="settings-title" hidden>
+          <h1 id="settings-title">Einstellungen</h1>
+          <section class="token" aria-labelledby="token-title">
+            <h2 id="token-title">Rechner-Token</h2>
+            <p class="muted">
+              Kopiere das Token und füge es in Hivemind unter Rechner bei „Rechner hinzufügen“ ein. Es verlässt diesen
+              Rechner nur über die verschlüsselte Verbindung.
+            </p>
+            <div class="row">
+              <code id="token"></code>
+              <button type="button" id="copy" class="secondary">Kopieren</button>
+            </div>
+            <button type="button" id="regenerate" class="link">Neues Token erzeugen</button>
+          </section>
+          <section class="token" aria-labelledby="update-title">
+            <div class="row">
+              <h2 id="update-title">Version <span id="app-version"></span></h2>
+              <button type="button" id="check" class="secondary">Nach Updates suchen</button>
+            </div>
+            <div class="row">
+              <span id="update-text" class="muted" aria-live="polite"></span>
+              <button type="button" id="install" hidden>Jetzt aktualisieren</button>
+            </div>
+          </section>
+          <section class="token" aria-labelledby="theme-title">
+            <div class="row">
+              <h2 id="theme-title">Darstellung</h2>
+              <button type="button" id="theme-toggle" class="secondary" aria-pressed="true">Dunkel</button>
+            </div>
+          </section>
+          <form id="form" novalidate>
+            <label
+              >Server-Adresse
+              <input name="serverUrl" placeholder="https://hivemind.example.de" autocomplete="off" />
+              <span class="error" data-for="serverUrl"></span>
+            </label>
+            <label
+              >Name dieses Rechners
+              <input name="machineName" />
+              <span class="error" data-for="machineName"></span>
+            </label>
+            <label class="check"><input name="autostart" type="checkbox" /> Mit Windows starten</label>
+            <label class="check"
+              ><input name="logToServer" type="checkbox" /> Protokoll an den Server senden (ohne Agenten-Ausgaben,
+              Geheimnisse maskiert)</label
+            >
+            <fieldset class="dev">
+              <legend>Entwicklereinstellungen</legend>
+              <label class="check"
+                ><input name="autoUpdate" type="checkbox" /> Updates automatisch installieren, sobald kein Agent
+                läuft</label
+              >
+            </fieldset>
+            <footer>
+              <span id="saved" class="muted" aria-live="polite"></span>
+              <button type="submit">Speichern und verbinden</button>
+            </footer>
+          </form>
+        </section>
+      </main>
+    </div>
     <script src="settings.js"></script>
   </body>
 </html>
