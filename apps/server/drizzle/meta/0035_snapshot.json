@@ -1,9 +1,5 @@
 {
-<<<<<<< HEAD
-  "id": "4ccb6a71-b637-4d2a-abf3-2f72930b2291",
-=======
   "id": "a616afa2-e9b1-4b4e-929f-ab99a6e40c1e",
->>>>>>> origin/dev
   "prevId": "e3acf4c3-57dd-4e5c-8ecb-57ad60885510",
   "version": "7",
   "dialect": "postgresql",
@@ -173,16 +169,6 @@
           "notNull": true,
           "default": 0
         },
-<<<<<<< HEAD
-        "turns": {
-          "name": "turns",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-=======
->>>>>>> origin/dev
         "live": {
           "name": "live",
           "type": "jsonb",
@@ -601,11 +587,7 @@
           "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
-<<<<<<< HEAD
-          "notNull": true
-=======
           "notNull": false
->>>>>>> origin/dev
         },
         "role": {
           "name": "role",
@@ -667,11 +649,7 @@
           "columnsTo": [
             "id"
           ],
-<<<<<<< HEAD
-          "onDelete": "cascade",
-=======
           "onDelete": "set null",
->>>>>>> origin/dev
           "onUpdate": "no action"
         },
         "chat_messages_run_id_agent_runs_id_fk": {
