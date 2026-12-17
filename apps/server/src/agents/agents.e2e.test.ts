@@ -124,4 +124,26 @@ describe('agent library API (HIVE-207)', () => {
     expect((await call('PATCH', `/agents/${a.id}`, { runLocation: 'cloud' })).statusCode).toBe(400);
     expect((await call('POST', '/agents', { ...body, name: 'Y', runLocation: 'mars' })).statusCode).toBe(400);
   });
+
+  it('stores columns with prompts per project agent (HIVE-214)', async () => {
+    const a = await create();
+    const url = `/projects/EINS/agents/${a.id}/columns`;
+    expect((await call('PUT', url, { columns: [] })).statusCode).toBe(404); // not linked yet
+    await call('PUT', `/projects/EINS/agents/${a.id}`, {});
+    const board = (await call('GET', '/projects/EINS/board')).json() as { columns: { id: string }[] };
+    const [c1, c2] = board.columns;
+    const res = await call('PUT', url, { columns: [{ columnId: c1!.id, prompt: 'Sei kurz' }, { columnId: c2!.id }] });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as ProjectAgent).columns).toEqual(
+      expect.arrayContaining([
+        { columnId: c1!.id, prompt: 'Sei kurz' },
+        { columnId: c2!.id, prompt: '' },
+      ]),
+    );
+    const listed = (await call('GET', '/projects/EINS/agents')).json() as ProjectAgent[];
+    expect(listed[0]!.columns).toHaveLength(2);
+    expect((await call('PUT', url, { columns: [{ columnId: c1!.id, prompt: 'x'.repeat(4001) }] })).statusCode).toBe(400);
+    expect((await call('PUT', url, { columns: [{ columnId: '00000000-0000-4000-8000-000000000000' }] })).statusCode).toBe(422);
+    expect(((await call('PUT', url, { columns: [] })).json() as ProjectAgent).columns).toEqual([]);
+  });
 });

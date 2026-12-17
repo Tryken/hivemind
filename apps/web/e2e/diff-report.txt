@@ -1,3 +1,1 @@
-::error::test-results/visual-CI-Anzeige-HIVE-132-Handy-Builds-Handy/ci-builds-handy-actual.png 390x844: 1548 Pixel, x 23-330, y-Bereiche 80-89, 144-156, 205-208, 213-213, 264-273, 446-454, 470-495, 518-518, 583-584, 661-671, 709-716, 764-766, 770-773
-::error::test-results/visual-GitHub-Einstellunge-dc61c-server-Ablauf-Warnung-Handy/github-server-ablauf-handy-actual.png 390x844: 2876 Pixel, x 25-332, y-Bereiche 162-188, 223-234, 256-268, 386-386, 455-464, 571-596, 681-688, 726-751
-::error::test-results/visual-Kommentar-löschen-H-0495c--Toast-und-Protokolleintrag/kommentar-entfernt-desktop-actual.png 1280x800: 68849 Pixel, x 785-1255, y-Bereiche 155-185, 200-328, 348-372, 383-384, 393-440, 455-481, 488-512, 529-552, 558-594, 626-728, 733-784
+::error::test-results/visual-GitHub-Einstellungen-HIVE-139-Handy-server-Handy/github-server-handy-actual.png 390x844: 2876 Pixel, x 25-332, y-Bereiche 162-188, 223-234, 256-268, 386-386, 455-464, 571-596, 681-688, 726-751

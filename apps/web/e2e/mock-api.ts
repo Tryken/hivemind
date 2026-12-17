@@ -257,6 +257,38 @@ export async function mockApi(page: Page, opts: MockOptions) {
             ? { 'HIVE-1': { state: 'failure', checkedAt: at }, 'HIVE-2': { state: 'running', checkedAt: at }, 'HIVE-3': { state: 'failure', checkedAt: at } }
             : {},
         });
+      // HIVE-195: block "Code" (branch, GitHub links, changed files)
+      if (/^\/tickets\/HIVE-\d+\/code$/.test(path)) {
+        const repo = 'https://github.com/sven/hivemind';
+        const file = (filename: string, status: string, additions: number, deletions: number, n: number) => ({
+          filename,
+          status,
+          additions,
+          deletions,
+          url: `${repo}/compare/dev...HIVE-1-login#diff-${n.toString(16).padStart(8, '0')}`,
+        });
+        return json({
+          linked,
+          branch: 'HIVE-1-login',
+          base: 'dev',
+          links: linked ? { branch: `${repo}/tree/HIVE-1-login`, compare: `${repo}/compare/dev...HIVE-1-login`, commits: `${repo}/commits/HIVE-1-login` } : null,
+          state: 'ok',
+          error: null,
+          ahead: linked ? 5 : null,
+          lastCommitAt: linked ? new Date(Date.now() - 10 * 60_000).toISOString() : null,
+          lastCommitMessage: linked ? 'HIVE-1: Login prüfen' : null,
+          additions: linked ? 142 : 0,
+          deletions: linked ? 18 : 0,
+          files: linked
+            ? [
+                file('apps/web/src/components/Login.tsx', 'changed', 96, 12, 1),
+                file('apps/web/src/components/Login.test.tsx', 'new', 40, 0, 2),
+                file('apps/server/src/old-login.ts', 'deleted', 0, 6, 3),
+              ]
+            : [],
+          truncated: false,
+        });
+      }
       if (/^\/tickets\/HIVE-\d+\/ci$/.test(path))
         return json({
           linked,
@@ -481,9 +513,6 @@ export async function mockApi(page: Page, opts: MockOptions) {
     }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
-    const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
-    if (detail && route.request().method() === 'GET' && tickets[Number(detail[1]) - 1])
-      return json({ ticket: tickets[Number(detail[1]) - 1], comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

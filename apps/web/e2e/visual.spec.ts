@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-const shot = (page: Page, name: string, maxDiffPixelRatio = 0.002) =>
-  expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, animations: 'disabled', caret: 'hide', maxDiffPixelRatio });
+const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
@@ -226,8 +225,7 @@ test.describe('Rechner Zustand Handy', () => {
     await page.goto('/machines');
     await page.getByRole('button', { name: 'Zustand' }).click();
     await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
-    await page.waitForTimeout(800); // Aufklapp-Animation abwarten
-    await shot(page, 'handy-machines-zustand', 0.02); // wackelt zwischen Läufen (Schrift/Animation)
+    await shot(page, 'handy-machines-zustand');
   });
 });
 
@@ -284,7 +282,7 @@ test.describe('Handy', () => {
     await shot(page, 'handy-posteingang-antwort');
     await page.getByRole('button', { name: 'Antworten' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
-    await page.getByRole('button', { name: 'Bestanden' }).click();
+    await page.getByRole('button', { name: 'Fertig' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
   });
 
@@ -423,7 +421,6 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await expect(page.getByRole('button', { name: 'Kommentar-Aktionen' })).toHaveCount(1);
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await expect(page.getByRole('menuitem', { name: 'Löschen' })).toBeVisible();
-        await page.waitForTimeout(800); // Menü-Einblendung abwarten
         await shot(page, `kommentar-menue-${v.name}`);
       });
 
@@ -433,7 +430,6 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
         await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
         await expect(page.getByText('Bitte auch den Handy-Fall prüfen.')).toHaveCount(0);
-        await page.waitForTimeout(800); // Toast-Einblendung (JS-Animation) abwarten
         await shot(page, `kommentar-entfernt-${v.name}`);
       });
 
@@ -441,9 +437,8 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await open(page, 'fehler');
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
-        await expect(page.getByRole('button', { name: 'Erneut versuchen' }).first()).toBeVisible();
-        await page.waitForTimeout(1500); // Einblendung abwarten
-        await shot(page, `kommentar-fehler-${v.name}`, 0.04); // Toast-Animation wackelt
+        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+        await shot(page, `kommentar-fehler-${v.name}`);
       });
     });
   }
@@ -550,6 +545,9 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/p/HIVE/t/HIVE-1');
     await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
+    // HIVE-195: Code-Block ist im Lauf-Tab; erst Bild, wenn er geladen ist
+    await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Code lädt' })).toHaveCount(0);
   };
 
   test('Board mit CI-Symbolen', async ({ page }) => {
@@ -593,6 +591,31 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/posteingang');
     await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
+  });
+});
+
+test.describe('Code-Block (HIVE-195)', () => {
+  const open = async (page: Page) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code' });
+    await code.getByRole('button', { name: /Dateien geändert/ }).click();
+    await expect(code.getByRole('link', { name: /Login\.tsx/ }).first()).toBeVisible();
+  };
+
+  test('Desktop', async ({ page }) => {
+    await open(page);
+    await shot(page, 'code-block-desktop');
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Handy', async ({ page }) => {
+      await open(page);
+      await shot(page, 'code-block-handy');
+    });
   });
 });
 
@@ -657,7 +680,6 @@ test.describe('Neues Ticket (HIVE-126)', () => {
     await page.goto('/p/HIVE');
     await page.getByRole('button', { name: 'Alle anhalten' }).click();
     await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
-    await page.waitForTimeout(800); // Toast-Einblendung (JS-Animation) abwarten
     await shot(page, 'rueckgaengig-toast-handy');
   });
 });
