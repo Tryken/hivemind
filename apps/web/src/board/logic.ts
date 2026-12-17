@@ -8,6 +8,12 @@ export type TypeFilter = 'all' | TicketType;
 export const filterByType = (board: Board, filter: TypeFilter): Board =>
   filter === 'all' ? board : { ...board, tickets: board.tickets.filter((t) => (t.type ?? 'story') === filter) };
 
+/** HIVE-186: only tickets of the chosen epics (OR, a ticket has one epic); no selection returns the same object. */
+export const filterByEpic = (board: Board, epicIds: string[]): Board =>
+  epicIds.length === 0
+    ? board
+    : { ...board, tickets: board.tickets.filter((t) => !!t.epicId && epicIds.includes(t.epicId)) };
+
 export const ticketsIn =(board: Board, columnId: string): Ticket[] =>
   board.tickets.filter((t) => t.columnId === columnId).sort(byPosition);
 
