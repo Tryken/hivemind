@@ -35,7 +35,7 @@ Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (ein
 - **wartet auf HIVE-12** (Schloss): Vorgänger offen. „Trotzdem starten“ übersteuert die Sperre einmal.
 - **Rechner offline:** „Rechner ansehen“ öffnet die Rechner-Seite.
 - **5h-Limit bis 17:30**, **Tagesbudget erreicht**: Der Agent startet danach von selbst.
-- **Warteschlange, Platz 3** und Projekt-Limit erreicht.
+- **Warteschlange, Platz 3** und Projekt-Limit erreicht. Reihenfolge: Priorität 1 zuerst (dringende Tickets vor allen anderen, untereinander nach Spaltenrang, dann Alter). Danach wie bisher nach Spaltenrang, Priorität und Alter. Schloss, Pausen und Limits gelten weiterhin, auch für dringende Tickets.
 - **Spalte hat keinen Agenten** („In Arbeit“ ohne Agent): „Agent starten“.
 - **Entwickler hat abgegeben:** Das Ticket wartet in „Bereit zum Testen“ auf die Rückgabe.
 - **Hängt seit n Min:** kein Lauf seit mehr als 15 Minuten, rot markiert, „Neu starten“.
