@@ -140,6 +140,11 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - **Screenshots auf alten Branches:** Der Workflow „Update screenshots“ wird immer von `dev` gestartet (`gh workflow run update-screenshots.yml --ref dev -f branch=<Ticket-Branch>`). Er testet den Ticket-Branch, nimmt Playwright-Konfiguration und Entwurfs-Renderer aber von `dev`, funktioniert also auch auf Branches, die älter als der Workflow sind. Die Bilder landen als Commit auf dem Ticket-Branch. Entwickler und Designer dürfen genau diesen Befehl für den eigenen Branch ohne Rückfrage ausführen (dazu lesend `gh run list/view/watch`); fremde Branches und andere Workflows brauchen deine Freigabe.
 - **CI-Symbol auf der Karte:** neben dem Schlüssel: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Der Tooltip nennt den Zeitpunkt des Abrufs. Ist das Projekt nicht mit GitHub verbunden, erscheint kein Symbol, und der Abschnitt „Builds“ verweist auf die Projekteinstellungen.
 - Esc oder das X schließt das Panel.
+- **Epic zuordnen:** Unter „Eigenschaften“ wählst du im Feld „Epic“ ein Epic oder „Kein Epic“ (entfernt die Zuordnung).
+
+## Epics
+
+Unter „Epics“ in der Projekt-Navigation legst du Epics an, benennst sie um und löschst sie. Jedes Epic zeigt seine Tickets, „fertig von gesamt“ (Tickets und Punkte) und einen Fortschrittsbalken. Über das X neben einem Ticket entfernst du es aus dem Epic. Ein Name, den es im Projekt schon gibt (Groß-/Kleinschreibung egal), sperrt das Speichern. Löschst du ein Epic, bleiben seine Tickets erhalten und verlieren nur die Zuordnung. Die Liste zeigt die Tickets, die im Board geladen sind.
 
 ## Ticket schnell anlegen
 
