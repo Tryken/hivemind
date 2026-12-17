@@ -18,5 +18,8 @@ contextBridge.exposeInMainWorld('hivemind', {
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdate: (cb: (s: unknown) => void) => ipcRenderer.on('update:state', (_e, s: unknown) => cb(s)),
+  connectionInfo: () => ipcRenderer.invoke('connection:info'),
+  reconnect: () => ipcRenderer.invoke('connection:reconnect'),
+  onConnection: (cb: (i: unknown) => void) => ipcRenderer.on('connection:info', (_e, i: unknown) => cb(i)),
   onState: (cb: (state: string) => void) => ipcRenderer.on('tunnel:state', (_e, state: string) => cb(state)),
 });
