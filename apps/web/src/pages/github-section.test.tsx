@@ -45,9 +45,7 @@ describe('GithubSection', () => {
     await userEvent.click(await screen.findByLabelText(/Privat/));
     await userEvent.type(screen.getByPlaceholderText('owner/name suchen'), 'hive');
     await userEvent.click(await screen.findByRole('button', { name: /sven\/hive/ }));
-    await waitFor(() =>
-      expect((screen.getByLabelText('Basis-Branch') as HTMLInputElement).value).toBe('main'),
-    );
+    expect((screen.getByLabelText('Basis-Branch') as HTMLInputElement).value).toBe('main');
     expect(await screen.findByText(/verweist auf other\/thing/)).toBeTruthy();
     expect(screen.getByText('Ungespeicherte Änderungen')).toBeTruthy();
     await userEvent.clear(screen.getByLabelText('Basis-Branch'));
