@@ -88,7 +88,8 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
     if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
-  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c) || isDiagnosticCommand(ctx, c)) return allow;
+  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c) || isDiagnosticCommand(ctx, c) || isGeneratedConflictCommand(ctx, c))
+    return allow;
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok
     ? allow
@@ -97,7 +98,38 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
       );
 }
 
-export const SCREENSHOT_WORKFLOW = 'update-screenshots.yml';
+/** HIVE-222: generated files whose merge conflicts every role may resolve itself (they are regenerated anyway). */
+export function isGeneratedPath(p: string): boolean {
+  const norm = p.replace(/^\.\//, '');
+  if (norm.split('/').includes('..') || /[\s'"*?[\]$`~\\]/.test(norm)) return false;
+  return norm.startsWith('apps/web/e2e/__screenshots__/') || /(^|\/)diff-report\.txt$/.test(norm);
+}
+
+const CONFLICT_CMDS: RegExp[] = [
+  /^git checkout --(?:ours|theirs) (?:-- )?(\S+)$/,
+  /^git checkout HEAD -- (\S+)$/,
+  /^git restore --source=(?:HEAD|MERGE_HEAD) (?:--staged |--worktree )*(?:-- )?(\S+)$/,
+  /^git restore --(?:ours|theirs) (?:-- )?(\S+)$/,
+  /^git add (?:-- )?(\S+)$/,
+  /^git rm (?:--cached )?(?:-- )?(\S+)$/,
+];
+
+/**
+ * HIVE-222: resolving a merge conflict in a generated file (checkout --ours/--theirs, restore, add) for developer,
+ * reviewer and designer, only for one file under the screenshot folder or a diff-report.txt. Finishing the merge
+ * is `git commit --no-edit`.
+ */
+export function isGeneratedConflictCommand(ctx: Pick<PermissionContext, 'role'>, c: string): boolean {
+  if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return false;
+  if (c === 'git commit --no-edit') return true;
+  for (const re of CONFLICT_CMDS) {
+    const m = re.exec(c);
+    if (m) return isGeneratedPath(m[1]!);
+  }
+  return false;
+}
+
+export const SCREENSHOT_WORKFLOW ='update-screenshots.yml';
 
 /** HIVE-156: the one dispatch command developer and designer may run (always from dev, for their own branch). */
 export function screenshotDispatchCommand(branch: string): string {
