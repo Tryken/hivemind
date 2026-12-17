@@ -133,6 +133,12 @@ describe('HIVE-63 narrow approvals', () => {
     ).toEqual(['git restore a', 'x y']);
   });
 
+  it('HIVE-222: a grant used by a failed or stopped run is available again', () => {
+    const c = [{ question: { permission: { command: 'git show HEAD:a' } }, answers: { decision: 'once', usedBy: 'r1' } }];
+    expect(onceCommands(c, 'r2')).toEqual([]);
+    expect(onceCommands(c, 'r2', new Set(['r1']))).toEqual(['git show HEAD:a']);
+  });
+
   it('narrows legacy one-word entries or removes them', () => {
     const r = narrowLegacyCommands(
       ['pnpm test', 'pnpm', 'git', 'make', 'pnpm test'],

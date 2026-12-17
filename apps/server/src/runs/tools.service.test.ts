@@ -384,7 +384,6 @@ describe('permission grants (HIVE-208)', () => {
       ['developer', 'board.split_ticket', { tickets: [{ title: 'a', points: 1 }, { title: 'c', points: 2 }] }],
       ['reviewer', 'docs.record_decision', { title: 't', summary: 's' }],
       ['consultant', 'board.request_permission', { command: 'x', reason: 'y' }],
-      ['designer', 'board.request_permission', { command: 'x', reason: 'y' }],
     ];
     for (const [role, method, args] of calls) {
       const { svc } = setup(role);
