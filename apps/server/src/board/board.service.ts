@@ -94,6 +94,7 @@ import {
   attachments,
   boardColumns,
   comments,
+  epics,
   machines,
   projects,
   serverSettings,
@@ -210,6 +211,7 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   doneAt: t.doneAt?.toISOString() ?? null,
   archivedAt: t.archivedAt?.toISOString() ?? null,
   parentId: t.parentId ?? null,
+  epicId: t.epicId ?? null,
   acceptance: t.acceptance ?? {},
 });
 export const toComment = (c: CommentRow): Comment => ({
@@ -810,7 +812,7 @@ export class BoardService implements OnModuleInit {
    * HIVE-39: the consultant splits a ticket into sub-tickets (at least 2, dependencies by index, no cycles;
    * validated by the tool schema). The original stays as umbrella; sub-tickets start in "Bereit" (else the first column).
    */
-  async splitTicket(key: string, items: SplitTicketItem[]): Promise<{ created: string[] }> {
+  async splitTicket(key: string, items: SplitTicketItem[], epicName?: string): Promise<{ created: string[]; epicId: string | null }> {
     const { ticket, project } = await this.ticketByKey(key);
     if (ticket.parentId) throw new ConflictException('Ein Unter-Ticket lässt sich nicht weiter aufteilen');
     if (await this.hasChildren(ticket.id)) throw new ConflictException('Das Ticket hat schon Unter-Tickets');
@@ -820,6 +822,18 @@ export class BoardService implements OnModuleInit {
     if (dependencyError) throw new BadRequestException(dependencyError);
     const col = (await this.columnByName(project.id, 'Bereit')) ?? (await this.column(await this.firstColumn(project.id)));
     const rows = await this.db.transaction(async (tx) => {
+      // HIVE-185: with an epic name the umbrella and its sub-tickets share one epic (reused by name, else created);
+      // without one, sub-tickets inherit the epic of the umbrella ticket
+      let epicId = ticket.epicId;
+      if (epicName) {
+        const [existing] = await tx
+          .select()
+          .from(epics)
+          .where(and(eq(epics.projectId, project.id), eq(epics.name, epicName)));
+        epicId = existing?.id ?? (await tx.insert(epics).values({ projectId: project.id, name: epicName }).returning())[0]!.id;
+        await tx.update(tickets).set({ epicId }).where(eq(tickets.id, ticket.id));
+        ticket.epicId = epicId;
+      }
       const [{ n }] = (await tx
         .select({ n: count() })
         .from(tickets)
@@ -845,6 +859,7 @@ export class BoardService implements OnModuleInit {
             description: it.description ?? '',
             storyPoints: it.points,
             parentId: ticket.id,
+            epicId,
             dependsOn: (it.dependsOn ?? []).map((d) => ids[d]!),
             doneAt: isDoneColumn(col.name) ? new Date() : null,
           })
@@ -860,7 +875,7 @@ export class BoardService implements OnModuleInit {
         this.events.emit({ name: 'ticket.entered', data: { ticketId: r.id, projectId: project.id, columnId: col.id } });
     }
     this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
-    return { created: rows.map((r) => ticketKey(project.key, r.number)) };
+    return { created: rows.map((r) => ticketKey(project.key, r.number)), epicId: ticket.epicId };
   }
 
   /**
@@ -1577,7 +1592,7 @@ export class BoardService implements OnModuleInit {
     return rows.map((r) => r.id);
   }
 
-  private async emitTicketsById(ids: string[]): Promise<void> {
+  async emitTicketsById(ids: string[]): Promise<void> {
     if (!ids.length) return;
     const rows = await this.db
       .select({ t: tickets, p: projects.key, n: commentCount })
