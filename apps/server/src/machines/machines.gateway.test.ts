@@ -26,6 +26,8 @@ function setup() {
     touch: vi.fn(async () => null),
     touchThrottled: vi.fn(async () => undefined),
     pushToken: vi.fn(async () => undefined),
+    onConnected: vi.fn(),
+    onDisconnected: vi.fn(),
   };
   const gateway = new MachinesGateway(service as unknown as MachinesService);
   const client = new FakeClient();
