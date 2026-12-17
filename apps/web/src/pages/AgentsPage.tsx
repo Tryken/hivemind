@@ -95,7 +95,9 @@ export function AgentsPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-6 py-8">
-      <div className="small text-ink-muted">Hivemind</div>
+      <div className="small text-ink-muted">
+        Hivemind · <Link to="/agents/bibliothek">Agenten-Bibliothek</Link>
+      </div>
       <div className="flex items-baseline gap-3">
         <h1 className="display m-0">Agenten</h1>
         {runs.isSuccess && (queued.length > 0 || waiting.length > 0) && (
