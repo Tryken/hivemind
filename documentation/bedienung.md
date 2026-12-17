@@ -89,6 +89,13 @@ Im Ticket (und im Posteingang) siehst du dort den Abschnitt „Abnahme“. Er ze
 
 Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Systemtag „Rückfrage“ oder „Freigabe“, damit du sie auseinanderhältst. Bestehende Boards werden beim Update umgestellt: Die Spalte „Rückfrage“ heißt jetzt „Rückfrage / Freigabe“. Die Design-Spalte „Freigabe“ (siehe unten) bleibt eine eigene Spalte. Alte Agenten-Prompts, die „Rückfrage“ nennen, funktionieren weiter.
 
+### Wartet auf CI
+
+- Nach dem Push wartet das Ticket auf die CI-Prüfung. Es trägt den Tag „Wartet auf CI“ und gilt als geparkt (kein Stillstands-Alarm).
+- Zeitlimit: 45 Minuten. Ist die CI bis dahin nicht fertig, endet das Warten und du bekommst einen Eintrag im Posteingang.
+- Sind alle Prüfungen durch, steht das Ergebnis als Kommentar am Ticket und der Agent läuft weiter.
+- Erzeugt CI einen Screenshot-Commit, hängt Hivemind die geänderten Bilder als Anhänge ans Ticket.
+
 ## Backlog
 
 Der Backlog (Seitenleiste, auf dem Handy unter „Mehr“) sammelt Ideen, die noch nicht geplant sind. Tickets dort starten keinen Agenten, erzeugen keine Benachrichtigung, stehen nicht im Posteingang und zählen nicht in den Agentengrenzen.

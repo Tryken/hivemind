@@ -1,0 +1,72 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import {
+  CreateLibraryAgentInputSchema,
+  LinkProjectAgentInputSchema,
+  ResetAgentPromptInputSchema,
+  UpdateLibraryAgentInputSchema,
+} from '@ab/shared';
+import { parseBody } from '../common/zod';
+import { AgentsService } from './agents.service';
+
+@Controller()
+export class AgentsController {
+  constructor(private readonly agents: AgentsService) {}
+
+  @Get('agents')
+  list() {
+    return this.agents.list();
+  }
+
+  @Post('agents')
+  create(@Body() body: unknown) {
+    return this.agents.create(parseBody(CreateLibraryAgentInputSchema, body));
+  }
+
+  @Get('agents/:id')
+  get(@Param('id', ParseUUIDPipe) id: string) {
+    return this.agents.get(id);
+  }
+
+  @Patch('agents/:id')
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.agents.update(id, parseBody(UpdateLibraryAgentInputSchema, body));
+  }
+
+  @Post('agents/:id/duplicate')
+  duplicate(@Param('id', ParseUUIDPipe) id: string) {
+    return this.agents.duplicate(id);
+  }
+
+  @Delete('agents/:id')
+  @HttpCode(204)
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    await this.agents.remove(id);
+  }
+
+  @Get('agents/:id/versions')
+  versions(@Param('id', ParseUUIDPipe) id: string) {
+    return this.agents.versions(id);
+  }
+
+  @Post('agents/:id/reset-prompt')
+  @HttpCode(200)
+  resetPrompt(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.agents.resetPrompt(id, parseBody(ResetAgentPromptInputSchema, body).version);
+  }
+
+  @Get('projects/:key/agents')
+  projectAgents(@Param('key') key: string) {
+    return this.agents.projectAgents(key);
+  }
+
+  @Put('projects/:key/agents/:agentId')
+  link(@Param('key') key: string, @Param('agentId', ParseUUIDPipe) agentId: string, @Body() body: unknown) {
+    return this.agents.link(key, agentId, parseBody(LinkProjectAgentInputSchema, body ?? {}).enabled);
+  }
+
+  @Delete('projects/:key/agents/:agentId')
+  @HttpCode(204)
+  async unlink(@Param('key') key: string, @Param('agentId', ParseUUIDPipe) agentId: string) {
+    await this.agents.unlink(key, agentId);
+  }
+}
