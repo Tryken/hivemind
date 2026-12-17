@@ -49,7 +49,7 @@ export function parseVersion(output: string): string | undefined {
 }
 
 interface Tool {
-  id: 'git' | 'node' | 'pnpm' | 'codegraph';
+  id: 'git' | 'node' | 'pnpm' | 'gh' | 'codegraph';
   label: string;
   command: (platform: NodeJS.Platform) => string;
   hint: string;
@@ -80,6 +80,14 @@ const TOOLS: Tool[] = [
     command: win('pnpm'),
     hint: 'pnpm fehlt. Installiere es mit npm.',
     installCommand: 'npm i -g pnpm',
+  },
+  {
+    // Windows: gh.exe is found through PATH by the shell, so the plain name works there too
+    id: 'gh',
+    label: 'GitHub CLI',
+    command: plain('gh'),
+    hint: 'gh fehlt. Ohne die GitHub CLI scheitern Läufe beim Pushen und bei Pull Requests. Installiere sie und starte die App danach neu.',
+    installCommand: 'winget install GitHub.cli',
   },
   {
     id: 'codegraph',
