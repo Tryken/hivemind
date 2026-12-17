@@ -3,8 +3,10 @@ import { mockApi } from './mock-api';
 
 // HIVE-195: der Code-Block lädt asynchron (Code + CI); vor dem Bild warten, bis er fertig ist (kein Layout-Sprung)
 const shot = async (page: Page, name: string) => {
-  await expect(page.getByRole('status', { name: 'Code lädt' })).toHaveCount(0);
-  await page.waitForLoadState('networkidle');
+  // kurzes, nicht fatales Warten (Ladezustands-Tests lassen Anfragen absichtlich hängen)
+  await expect(page.getByRole('status', { name: 'Code lädt' }))
+    .toHaveCount(0, { timeout: 2000 })
+    .catch(() => undefined);
   await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
 };
 
