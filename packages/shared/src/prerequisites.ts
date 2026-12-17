@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Voraussetzungs-Check der Windows-App (HIVE-27): eine Komponente pro Eintrag. */
-export const PrerequisiteIdSchema = z.enum(['git', 'node', 'pnpm', 'codegraph', 'claude-login', 'repo-path']);
+export const PrerequisiteIdSchema = z.enum(['git', 'node', 'pnpm', 'gh', 'codegraph', 'claude-login', 'repo-path']);
 export type PrerequisiteId = z.infer<typeof PrerequisiteIdSchema>;
 
 export const PrerequisiteResultSchema = z.object({
