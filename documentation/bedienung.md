@@ -110,6 +110,7 @@ Der Backlog (Seitenleiste, auf dem Handy unter „Mehr“) sammelt Ideen, die no
 
 - **Tags:** Karten zeigen ihre Tags als Chips. Systemtags („Rückfrage“, „Freigabe“) sind farbig hinterlegt, setzt nur das Board und fallen nach deiner Antwort weg. Eigene Tags fügst du im Ticket-Panel hinzu (siehe unten).
 - **Nach Tags filtern:** Über der Spalten-Ansicht wählst du Tags aus. Mehrere Tags gelten zusammen (UND): Es erscheinen nur Tickets, die alle gewählten Tags tragen. Der Server sucht dabei in allen Tickets des Projekts, nicht nur in den geladenen Karten. „Filter zurücksetzen“ zeigt wieder alles.
+- **Epic auf der Karte und Epic-Filter:** Gehört ein Ticket zu einem Epic, zeigt die Karte einen Chip mit dem Epic-Namen und dem Fortschritt (fertige von allen Tickets, z. B. 2/5). Unter der Tag-Leiste wählst du Epics zum Filtern aus. Mehrere Epics gelten alternativ (ODER), weil ein Ticket nur ein Epic hat. Auf dem Handy scrollt die Leiste seitwärts.
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
 - **Ticket-Typen:** Jedes Ticket ist eine Story (Standard) oder ein Bug. Beim Anlegen wählst du den Typ unter dem Titelfeld. Die Karte zeigt ein Symbol (Lesezeichen für Story, Käfer für Bug) mit Farbe, Screenreader lesen „Story“ oder „Bug“. Bestehende Tickets sind Stories.
 - **Filter:** Oben rechts filterst du das Board nach Alle, Story oder Bug. Passt kein Ticket, steht dort ein Hinweis, mit „Alle“ siehst du wieder alles.
