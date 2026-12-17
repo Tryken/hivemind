@@ -28,6 +28,8 @@ const open = (over: Partial<LibraryAgent> = {}, extra: Parameters<typeof mockApi
   const calls = mockApi({
     'GET /agents/:id': () => ({ ...agent, ...over }),
     'GET /agents/:id/versions': () => versions,
+    'GET /agents/:id/column-prompts': () => [{ columnId: 'c1', columnName: 'Offen', projectKey: 'HIVE', prompt: 'Alt' }],
+    'PUT /agents/:id/column-prompts/:columnId': (b) => ({ columnId: 'c1', columnName: 'Offen', projectKey: 'HIVE', ...(b as object) }),
     'PATCH /agents/:id': (b) => ({ ...agent, ...over, ...(b as object) }),
     ...extra,
   });
@@ -41,6 +43,14 @@ describe('AgentDetailPage', () => {
     renderAt(<AgentDetailPage />, '/agents/a1', '/agents/:agentId');
     expect(screen.getByLabelText('Lädt')).toBeTruthy();
     expect(await screen.findByText('Das hat nicht geklappt')).toBeTruthy();
+  });
+
+  it('edits and saves a column prompt', async () => {
+    const calls = open();
+    const field = await screen.findByLabelText('HIVE · Offen');
+    fireEvent.change(field, { target: { value: 'Neu' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(JSON.stringify(calls)).toContain('Neu'));
   });
 
   it('shows empty state for an unknown agent', async () => {

@@ -2,6 +2,7 @@ import { ConflictException, Inject, Injectable, NotFoundException, Unprocessable
 import { and, asc, count, desc, eq } from 'drizzle-orm';
 import {
   LOCAL_ONLY_BUILTIN_ROLES,
+  type AgentColumnPrompt,
   type AgentPromptVersion,
   type CreateLibraryAgentInput,
   type LibraryAgent,
@@ -204,6 +205,39 @@ export class AgentsService {
       }
     }
     return { linkId: link!.id, enabled: link!.enabled, agent: await this.dto(agent) };
+  }
+
+  /** HIVE-213: column prompts of an agent across all projects it is linked to. */
+  async columnPrompts(agentId: string): Promise<AgentColumnPrompt[]> {
+    await this.row(agentId);
+    const rows = await this.db
+      .select({
+        columnId: boardColumns.id,
+        columnName: boardColumns.name,
+        position: boardColumns.position,
+        projectKey: projects.key,
+        prompt: projectAgentColumnPrompts.prompt,
+      })
+      .from(projectAgentColumnPrompts)
+      .innerJoin(projectAgents, eq(projectAgents.id, projectAgentColumnPrompts.projectAgentId))
+      .innerJoin(boardColumns, eq(boardColumns.id, projectAgentColumnPrompts.columnId))
+      .innerJoin(projects, eq(projects.id, projectAgents.projectId))
+      .where(eq(projectAgents.agentId, agentId))
+      .orderBy(asc(projects.key), asc(boardColumns.position));
+    return rows.map(({ position: _p, ...r }) => r);
+  }
+
+  async setColumnPrompt(agentId: string, columnId: string, prompt: string): Promise<AgentColumnPrompt> {
+    const links = await this.db.select({ id: projectAgents.id }).from(projectAgents).where(eq(projectAgents.agentId, agentId));
+    const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, columnId));
+    const link = col ? await this.db.select().from(projectAgents).where(and(eq(projectAgents.agentId, agentId), eq(projectAgents.projectId, col.projectId))) : [];
+    if (!col || !link[0] || !links.length) throw new NotFoundException('Spalte nicht gefunden');
+    await this.db
+      .insert(projectAgentColumnPrompts)
+      .values({ projectAgentId: link[0].id, columnId, prompt })
+      .onConflictDoUpdate({ target: [projectAgentColumnPrompts.projectAgentId, projectAgentColumnPrompts.columnId], set: { prompt } });
+    const hit = (await this.columnPrompts(agentId)).find((c) => c.columnId === columnId);
+    return hit!;
   }
 
   async unlink(key: string, agentId: string): Promise<void> {

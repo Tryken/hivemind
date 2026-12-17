@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AgentPromptVersion, AgentRunLocation, LibraryAgent, UpdateLibraryAgentInput } from '@ab/shared';
+import type { AgentColumnPrompt, AgentPromptVersion, AgentRunLocation, LibraryAgent, UpdateLibraryAgentInput } from '@ab/shared';
 import { api } from './client';
 
 /** HIVE-212: server-wide agent library. */
@@ -66,6 +66,18 @@ export function useUpdateLibraryAgent(id: string) {
       qc.setQueryData(agentLibraryKeys.one(id), a);
       if (input.basePrompt !== undefined) void qc.invalidateQueries({ queryKey: agentLibraryKeys.versions(id) });
     },
+  });
+}
+
+export const useAgentColumnPrompts = (id: string) =>
+  useQuery({ queryKey: [...agentLibraryKeys.one(id), 'column-prompts'], queryFn: () => api<AgentColumnPrompt[]>(`/agents/${id}/column-prompts`) });
+
+export function useSaveColumnPrompt(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { columnId: string; prompt: string }) =>
+      api<AgentColumnPrompt>(`/agents/${id}/column-prompts/${v.columnId}`, { method: 'PUT', body: { prompt: v.prompt } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...agentLibraryKeys.one(id), 'column-prompts'] }),
   });
 }
 

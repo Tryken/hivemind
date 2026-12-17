@@ -142,6 +142,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
           slotReserve: 1,
           slotMax: 3,
         });
+      if (path === '/agents/a1/column-prompts')
+        return json([
+          { columnId: 'c1', columnName: 'Offen', projectKey: 'HIVE', prompt: 'Lies zuerst die Akzeptanzkriterien.' },
+          { columnId: 'c2', columnName: 'Review', projectKey: 'HIVE', prompt: '' },
+        ]);
       if (path === '/agents/a1/versions')
         return json([
           { id: 'v2', agentId: 'a1', version: 2, basePrompt: 'Du bist der Entwickler. Arbeite genau ein Ticket ab und halte dich an die Regeln.', createdAt: '2026-12-02T10:00:00.000Z' },

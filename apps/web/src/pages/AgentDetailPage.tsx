@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Bot, ChevronDown, ChevronRight } from 'lucide-react';
-import { LOCAL_ONLY_BUILTIN_ROLES, type AgentPromptVersion, type AgentRunLocation, type LibraryAgent } from '@ab/shared';
-import { useAgentVersions, useLibraryAgent, useResetAgentPrompt, useUpdateLibraryAgent } from '../api/agent-library';
+import { LOCAL_ONLY_BUILTIN_ROLES, type AgentColumnPrompt, type AgentPromptVersion, type AgentRunLocation, type LibraryAgent } from '@ab/shared';
+import { useAgentColumnPrompts, useAgentVersions, useLibraryAgent, useSaveColumnPrompt, useResetAgentPrompt, useUpdateLibraryAgent } from '../api/agent-library';
 import { ApiError } from '../api/client';
 import { AREAS, LEVEL_LABEL, TEMPLATES, levelsOf, templateOf, toolsOf, type Level } from '../components/agent-permissions';
 import { Button, EmptyState, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
@@ -105,6 +105,48 @@ export function PromptEditor({ agent, versions }: { agent: LibraryAgent; version
         </div>
       </div>
       {error && <p role="alert" className="small text-error">{errText(error)}</p>}
+    </Section>
+  );
+}
+
+function ColumnPromptRow({ agentId, c }: { agentId: string; c: AgentColumnPrompt }) {
+  const save = useSaveColumnPrompt(agentId);
+  const [text, setText] = useState(c.prompt);
+  useEffect(() => setText(c.prompt), [c.prompt]);
+  return (
+    <li className="flex flex-col gap-2 rounded-md border border-line p-2">
+      <Field label={`${c.projectKey} · ${c.columnName}`}>
+        <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="secondary" disabled={text === c.prompt} loading={save.isPending} onClick={() => save.mutate({ columnId: c.columnId, prompt: text })}>
+          Speichern
+        </Button>
+        {save.error && <span role="alert" className="small text-error">{errText(save.error)}</span>}
+      </div>
+    </li>
+  );
+}
+
+/** Extra prompt per board column; loads separately so an error does not block the other sections. */
+export function ColumnPrompts({ agentId }: { agentId: string }) {
+  const q = useAgentColumnPrompts(agentId);
+  return (
+    <Section title="Spalten-Prompts">
+      <p className="small text-ink-muted">Zusatz je Spalte, wenn der Agent dort startet.</p>
+      {q.isPending ? (
+        <Skeleton aria-label="Lädt" className="h-24 w-full" />
+      ) : q.isError ? (
+        <ErrorState message="Die Spalten-Prompts konnten nicht geladen werden" onRetry={() => void q.refetch()} />
+      ) : q.data.length === 0 ? (
+        <p className="small text-ink-muted">Noch keine Spalten-Prompts. Ohne Zusatz nutzt der Agent nur den Haupt-Prompt.</p>
+      ) : (
+        <ul className="flex max-h-[420px] flex-col gap-2 overflow-auto">
+          {q.data.map((c) => (
+            <ColumnPromptRow key={c.columnId} agentId={agentId} c={c} />
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }
@@ -283,7 +325,10 @@ export function AgentDetailPage() {
       ) : (
         <>
           <h1 className="text-[20px] font-semibold">{agent.data.name}</h1>
-          <PromptEditor agent={agent.data} versions={versions.data ?? []} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <PromptEditor agent={agent.data} versions={versions.data ?? []} />
+            <ColumnPrompts agentId={agent.data.id} />
+          </div>
           <PermissionsEditor agent={agent.data} />
           <SlotsEditor agent={agent.data} />
         </>

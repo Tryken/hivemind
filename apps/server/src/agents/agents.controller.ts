@@ -3,6 +3,7 @@ import {
   CreateLibraryAgentInputSchema,
   LinkProjectAgentInputSchema,
   ResetAgentPromptInputSchema,
+  UpdateAgentColumnPromptInputSchema,
   UpdateLibraryAgentInputSchema,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
@@ -52,6 +53,16 @@ export class AgentsController {
   @HttpCode(200)
   resetPrompt(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.agents.resetPrompt(id, parseBody(ResetAgentPromptInputSchema, body).version);
+  }
+
+  @Get('agents/:id/column-prompts')
+  columnPrompts(@Param('id', ParseUUIDPipe) id: string) {
+    return this.agents.columnPrompts(id);
+  }
+
+  @Put('agents/:id/column-prompts/:columnId')
+  setColumnPrompt(@Param('id', ParseUUIDPipe) id: string, @Param('columnId', ParseUUIDPipe) columnId: string, @Body() body: unknown) {
+    return this.agents.setColumnPrompt(id, columnId, parseBody(UpdateAgentColumnPromptInputSchema, body).prompt);
   }
 
   @Get('projects/:key/agents')

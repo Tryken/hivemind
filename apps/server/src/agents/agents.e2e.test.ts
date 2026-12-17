@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { AgentPromptVersion, LibraryAgent, ProjectAgent } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agents } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { agents, boardColumns, projects } from '../db/schema';
 import { createTestApp, sessionCookie } from '../test-utils';
 
 describe('agent library API (HIVE-207)', () => {
@@ -55,6 +56,26 @@ describe('agent library API (HIVE-207)', () => {
     expect(((await call('GET', '/projects/ZWEI/agents')).json() as ProjectAgent[])[0]!.enabled).toBe(true);
     expect((await call('PUT', `/projects/NOPE/agents/${a.id}`, {})).statusCode).toBe(404);
     expect((await call('PUT', `/projects/EINS/agents/00000000-0000-4000-8000-000000000000`, {})).statusCode).toBe(404);
+  });
+
+  it('column prompts are read and saved per linked project column (HIVE-213)', async () => {
+    const a = await create();
+    const [col] = await app.get<Db>(DB).select().from(boardColumns);
+    expect((await call('GET', `/agents/${a.id}/column-prompts`)).json()).toEqual([]);
+    // not linked yet
+    expect((await call('PUT', `/agents/${a.id}/column-prompts/${col!.id}`, { prompt: 'x' })).statusCode).toBe(404);
+    await call('PUT', `/projects/EINS/agents/${a.id}`, {});
+    await call('PUT', `/projects/ZWEI/agents/${a.id}`, {});
+    const key = (await app.get<Db>(DB).select().from(projects).where(eq(projects.id, col!.projectId)))[0]!.key;
+    await call('PUT', `/projects/${key}/agents/${a.id}`, {});
+    const res = await call('PUT', `/agents/${a.id}/column-prompts/${col!.id}`, { prompt: 'Zusatz' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ columnId: col!.id, prompt: 'Zusatz', projectKey: key });
+    await call('PUT', `/agents/${a.id}/column-prompts/${col!.id}`, { prompt: 'Zweimal' });
+    const list = (await call('GET', `/agents/${a.id}/column-prompts`)).json() as { prompt: string }[];
+    expect(list.map((c) => c.prompt)).toEqual(['Zweimal']);
+    expect((await call('PUT', `/agents/${a.id}/column-prompts/${col!.id}`, {})).statusCode).toBe(400);
+    expect((await call('GET', '/agents/00000000-0000-4000-8000-000000000000/column-prompts')).statusCode).toBe(404);
   });
 
   it('delete only without project links', async () => {
