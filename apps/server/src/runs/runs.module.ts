@@ -4,7 +4,7 @@ import { MachinesModule } from '../machines/machines.module';
 import { DocsModule } from '../docs/docs.module';
 import { GithubModule } from '../github/github.module';
 import { RunsController } from './runs.controller';
-import { ChatController } from './chat.controller';
+import { ChatController, OrchestratorChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { RunsService } from './runs.service';
 import { QUEUE_CLOCK, QueueService } from './queue.service';
@@ -23,7 +23,7 @@ const loadAgentSdk: SdkLoader = async () =>
 
 @Module({
   imports: [BoardModule, MachinesModule, DocsModule, RunnerModule, GithubModule],
-  controllers: [RunsController, ChatController, CiWebhookController],
+  controllers: [RunsController, ChatController, OrchestratorChatController,CiWebhookController],
   providers: [
     CiWaitService,
     ScreenshotAttachService,

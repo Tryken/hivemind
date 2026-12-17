@@ -135,6 +135,34 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     expect(j).toBeGreaterThan(i);
   });
 
+  it('HIVE-220: folder gone but still registered: prunes and retries add with -f', async () => {
+    const calls: string[][] = [];
+    let failed = false;
+    const fake: Git = async (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'branch') return '  HM-1-a\n';
+      if (args[0] === 'worktree' && args[1] === 'add' && !args.includes('-f') && !failed) {
+        failed = true;
+        throw new Error("fatal: 'x' is a missing but already registered worktree; use 'add -f' to override");
+      }
+      return '';
+    };
+    await ensureWorktree('/r', 'HM-1-a', 'dev', fake, () => false);
+    const adds = calls.filter((a) => a[0] === 'worktree' && a[1] === 'add');
+    expect(adds).toHaveLength(2);
+    expect(adds[1]).toContain('-f');
+    expect(calls.filter((a) => a[1] === 'prune')).toHaveLength(2);
+  });
+
+  it('HIVE-220: other add errors are not retried', async () => {
+    const fake: Git = async (_cwd, args) => {
+      if (args[0] === 'branch') return '  HM-1-a\n';
+      if (args[1] === 'add') throw new Error('fatal: something else');
+      return '';
+    };
+    await expect(ensureWorktree('/r', 'HM-1-a', 'dev', fake, () => false)).rejects.toThrow(/something else/);
+  });
+
   it('checkpoint commits WIP and pushes only the ticket branch', async () => {
     const calls: string[][] = [];
     const run = async (_cwd: string, args: string[]) => {
