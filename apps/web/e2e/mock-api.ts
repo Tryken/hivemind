@@ -77,7 +77,30 @@ export interface MockOptions {
   einrichtung?: boolean;
   /** HIVE-152: archive view lists archived tickets */
   archiv?: boolean;
+  /** HIVE-212: agent library lists agents (state leer = none, fehler = request fails) */
+  bibliothek?: boolean;
 }
+
+const libAgent = (id: string, name: string, builtinRole: string | null, projectCount: number, runLocation: 'local' | 'server') => ({
+  id,
+  name,
+  builtinRole,
+  basePrompt: '',
+  modelRule: { model: 'sonnet', modelTiers: [] },
+  permissions: { tools: [], commands: [], maxTurns: 40, maxTokensPerTicket: 0 },
+  runLocation,
+  slotReserve: 0,
+  slotMax: null,
+  projectCount,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  updatedAt: '2026-12-01T10:00:00.000Z',
+});
+const libraryAgents = [
+  libAgent('a1', 'Entwickler', 'developer', 3, 'local'),
+  libAgent('a2', 'Reviewer', 'reviewer', 3, 'local'),
+  libAgent('a3', 'Orchestrator', 'orchestrator', 1, 'server'),
+  libAgent('a4', 'Doku-Pfleger', null, 0, 'server'),
+];
 
 const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
 const abnahmeTicket = {
@@ -107,6 +130,8 @@ export async function mockApi(page: Page, opts: MockOptions) {
         ? json({ username: 'sven', totpEnabled: true, role: opts.admin ? 'admin' : 'owner' })
         : json({ message: 'Nicht angemeldet' }, 401);
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
+    if (opts.bibliothek && path === '/agents' && route.request().method() === 'GET' && opts.state !== 'fehler' && opts.state !== 'laden')
+      return json(opts.state === 'leer' ? [] : libraryAgents);
     if (opts.state === 'fehler') return json({ message: 'Interner Fehler' }, 500);
     if (opts.state === 'laden') return new Promise<void>(() => undefined);
     if (path === '/github/accounts' && route.request().method() === 'GET')

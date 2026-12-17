@@ -12,6 +12,7 @@ import {
   FolderKanban,
   Gauge,
   Inbox,
+  Library,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -147,6 +148,7 @@ const workNav: NavDef[] = [
   // `/` redirects to the inbox on phones (HIVE-117), so the project list is linked as `/projekte` (HIVE-134).
   { label: 'Projekte', to: '/projekte', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
   { label: 'Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
+  { label: 'Bibliothek', to: '/agents/bibliothek', icon: ic(Library), isActive: (p) => p === '/agents/bibliothek' },
   { label: 'Verbrauch', to: '/usage', icon: ic(Gauge), isActive: (p) => p === '/usage' },
   { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
   { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },
