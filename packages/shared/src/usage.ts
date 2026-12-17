@@ -17,6 +17,8 @@ export const UsageTicketSchema = z.object({
   points: StoryPointsSchema.nullable(),
   /** input + output tokens */
   tokens: count,
+  /** HIVE-182: cache tokens, kept apart from `tokens` (and from every budget) */
+  cache: count.default(0),
   runs: count,
   /** developer runs after the first one = sent back from review */
   returns: count,
@@ -135,11 +137,13 @@ export function aggregateUsage(
       title: r.title,
       points: r.points,
       tokens: 0,
+      cache: 0,
       runs: 0,
       returns: 0,
       done: r.done,
     };
     t.tokens += tok;
+    t.cache += r.cache;
     t.runs += 1;
     if (r.role === 'developer') t.returns += 1;
     tickets.set(r.ticketKey, t);

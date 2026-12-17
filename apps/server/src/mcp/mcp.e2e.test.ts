@@ -313,7 +313,7 @@ describe('MCP connector (OAuth + tools)', () => {
       systemTags: [],
     });
     await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
-    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'] });
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'], runs: expect.any(Array) });
     const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
       project: 'COZY',
       tags: ['bug'],
@@ -466,6 +466,12 @@ describe('MCP connector (OAuth + tools)', () => {
     const byId = await call<{ entries: unknown[] }>('get_run_activity', { ticket: created.key, runId: run!.id });
     expect(byId.entries).toHaveLength(3);
     await expect(call('get_run_activity', { ticket: created.key, runId: 'gibtsnicht' })).rejects.toThrow(/Lauf nicht gefunden/);
+    // HIVE-182: get_ticket hands out new and cache tokens separately per run, old rows (0) stay readable
+    await db.update(agentRuns).set({ inputTokens: 493, outputTokens: 0, cacheTokens: 1_030_228, turns: 23 });
+    const withRuns = await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key });
+    expect(withRuns.runs[0]).toMatchObject({ neueTokens: 493, cacheTokens: 1_030_228, turns: 23 });
+    await db.update(agentRuns).set({ inputTokens: 0, outputTokens: 0, cacheTokens: 0, turns: 0 });
+    expect((await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key })).runs[0]).toMatchObject({ neueTokens: 0, cacheTokens: 0, turns: 0 });
     await db.update(agentRuns).set({ live: null });
     expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
     // a ticket without runs

@@ -25,6 +25,7 @@ const run = (over: Partial<AgentRun> = {}): AgentRun => ({
   inputTokens: 1000,
   outputTokens: 200,
   cacheTokens: 50,
+  turns: 0,
   error: null,
   startedAt: null,
   finishedAt: null,

@@ -710,7 +710,14 @@ export class McpToolsService implements OnModuleInit {
       attachments: d.attachments.map((a) => a.fileName),
       runs: (await this.runs.forTicket(key))
         .slice(0, 5)
-        .map((r) => ({ role: r.role, status: r.status, tokens: r.inputTokens + r.outputTokens })),
+        .map((r) => ({
+          role: r.role,
+          status: r.status,
+          tokens: r.inputTokens + r.outputTokens,
+          neueTokens: r.inputTokens + r.outputTokens,
+          cacheTokens: r.cacheTokens,
+          turns: r.turns,
+        })),
     };
   }
 

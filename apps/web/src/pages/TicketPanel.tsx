@@ -586,7 +586,14 @@ export function TicketPanel({
             </Link>
           )}
           {detail.data.usage ? (
-            <TokenMeter used={detail.data.usage.tokensUsed} limit={detail.data.usage.tokenBudget} label="Tokens des Tickets" />
+            <>
+              <TokenMeter used={detail.data.usage.tokensUsed} limit={detail.data.usage.tokenBudget} label="Neue Tokens des Tickets" />
+              <p className="small m-0 text-ink-muted" data-testid="ticket-cache-tokens">
+                Cache-Tokens: {(detail.data.usage.cacheTokens ?? 0).toLocaleString('de-DE')} · Summe:{' '}
+                {(detail.data.usage.tokensUsed + (detail.data.usage.cacheTokens ?? 0)).toLocaleString('de-DE')} · Züge:{' '}
+                {detail.data.usage.turns ?? 0}
+              </p>
+            </>
           ) : detail.isFetching ? (
             <Skeleton className="h-8 w-full" />
           ) : (

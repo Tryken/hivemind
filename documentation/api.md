@@ -108,7 +108,7 @@ Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_
 | `GET /inbox/stuck` | hängende Tickets (Typ `stuck`) für den Posteingang |
 | `GET /runs/active?project=KEY` | laufende und wartende Läufe aller (oder eines) Projekte mit `ticketKey`, `machineName`, `waitReason`, `live` (Tokens, Schritte, aktueller Schritt) |
 | `GET /runs/:id/activity?after=ID` | Verlauf eines Laufs, älteste zuerst, ab einer bekannten Zeile. Für abgeschlossene Läufe ohne gespeichertes Protokoll `404` „Protokoll nicht mehr vorhanden“ |
-| `GET /tickets/:key/runs` | Läufe eines Tickets, neueste zuerst; `activityAvailable` zeigt, ob das Protokoll noch gespeichert ist (HIVE-178) |
+| `GET /tickets/:key/runs` | Läufe eines Tickets, neueste zuerst; `activityAvailable` zeigt, ob das Protokoll noch gespeichert ist (HIVE-178). Je Lauf `inputTokens`, `outputTokens`, `cacheTokens` (getrennt) und `turns` (Züge, bei Altläufen 0). Das Ticket-Detail liefert in `usage` zusätzlich `cacheTokens` und `turns`, der Verbrauchsbericht `cache` je Ticket; der MCP-Befehl `get_ticket` je Lauf `neueTokens`, `cacheTokens`, `turns` (HIVE-182) |
 
 Aufbewahrung (HIVE-178): Pro Ticket bleiben die Protokolle der letzten 5 Läufe (`RUN_ACTIVITY_KEEP`); ältere werden beim Start eines neuen Laufs gelöscht, laufende und wartende Läufe nie. Das Connector-Werkzeug `get_run_activity` nimmt dazu optional `runId` (ohne Angabe: letzter Lauf; unbekannte ID: Fehlermeldung).
 
