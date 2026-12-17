@@ -647,13 +647,15 @@ export function wantsImages(
 export function onceCommands(
   comments: ReadonlyArray<{ question?: { permission?: { command: string } } | null; answers?: Record<string, unknown> | null }>,
   runId?: string,
+  lostRuns: ReadonlySet<string> = new Set(),
 ): string[] {
   const out: string[] = [];
   for (const c of comments) {
     const p = c.question?.permission;
-    // HIVE-90: a grant is used up by the first run that received it (`usedBy`); only that run may get it again (requeue)
+    // HIVE-90: a grant is used up by the first run that received it (`usedBy`); only that run may get it again (requeue).
+    // HIVE-222: a run that failed or was stopped (restart) did not use it up, so the next run gets it again.
     const usedBy = c.answers?.usedBy;
-    if (usedBy && usedBy !== runId) continue;
+    if (usedBy && usedBy !== runId && !lostRuns.has(String(usedBy))) continue;
     if (p && (c.answers?.decision === 'once' || c.answers?.decision === 'allow')) out.push(p.command);
   }
   return out;
