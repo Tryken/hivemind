@@ -1196,13 +1196,14 @@ export class BoardService implements OnModuleInit {
   }
 
   /** HIVE-90: marks the unused "Nur dieses Mal" grants of a ticket as used by this run. */
-  async consumeOnceGrants(key: string, runId: string): Promise<void> {
+  async consumeOnceGrants(key: string, runId: string, lostRuns: ReadonlySet<string> = new Set()): Promise<void> {
     const { ticket } = await this.ticketByKey(key);
     const rows = await this.db.select().from(comments).where(eq(comments.ticketId, ticket.id));
     for (const r of rows) {
       const q = r.question as StoredQuestion | null;
       const a = r.answers as Record<string, unknown> | null;
-      if (!q?.permission || !a || a.usedBy) continue;
+      // HIVE-222: grants of a failed/stopped run are free again
+      if (!q?.permission || !a || (a.usedBy && !lostRuns.has(String(a.usedBy)))) continue;
       if (a.decision !== 'once' && a.decision !== 'allow') continue;
       await this.db
         .update(comments)

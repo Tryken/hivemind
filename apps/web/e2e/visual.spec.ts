@@ -498,6 +498,47 @@ test.describe('Abnahme (HIVE-125)', () => {
   }
 });
 
+test.describe('Agenten-Bibliothek (HIVE-212)', () => {
+  const views = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const v of views) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+
+      test('Liste', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true });
+        await page.goto('/agents/bibliothek');
+        await expect(page.getByText('Doku-Pfleger')).toBeVisible();
+        await shot(page, `agenten-bibliothek-liste-${v.name}`);
+      });
+
+      test('Leer', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true, state: 'leer' });
+        await page.goto('/agents/bibliothek');
+        await expect(page.getByText('Noch keine Agenten')).toBeVisible();
+        await shot(page, `agenten-bibliothek-leer-${v.name}`);
+      });
+
+      test('Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true, state: 'fehler' });
+        await page.goto('/agents/bibliothek');
+        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible({ timeout: 30_000 });
+        await shot(page, `agenten-bibliothek-fehler-${v.name}`);
+      });
+
+      test('Anlegen', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true });
+        await page.goto('/agents/bibliothek');
+        await page.getByRole('button', { name: 'Agent anlegen' }).first().click();
+        await expect(page.getByRole('dialog', { name: 'Agent anlegen' })).toBeVisible();
+        await shot(page, `agenten-bibliothek-anlegen-${v.name}`);
+      });
+    });
+  }
+});
+
 test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
@@ -547,6 +588,33 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/posteingang');
     await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
+  });
+});
+
+// HIVE-165: Design-Seite am Handy
+test.describe('Design-Seite Handy (HIVE-165)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Liste', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'liste' });
+    await page.goto('/p/HIVE/design');
+    await expect(page.getByRole('button', { name: /design-seite-handy/ })).toBeVisible();
+    await shot(page, 'design-liste-handy');
+  });
+
+  test('Detail', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'liste' });
+    await page.goto('/p/HIVE/design');
+    await page.getByRole('button', { name: /design-seite-handy/ }).click();
+    await expect(page.getByRole('button', { name: 'Zurück zur Liste' })).toBeVisible();
+    await shot(page, 'design-detail-handy');
+  });
+
+  test('Leerer Zustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'leer' });
+    await page.goto('/p/HIVE/design');
+    await expect(page.getByText('Noch keine Entwürfe')).toBeVisible();
+    await shot(page, 'design-leer-handy');
   });
 });
 
@@ -713,6 +781,60 @@ test.describe('Releases (HIVE-128)', () => {
     });
   }
 });
+
+// HIVE-191: image viewer over the whole window
+for (const s of [
+  { name: 'desktop', viewport: { width: 1280, height: 800 }, touch: false },
+  { name: 'handy', viewport: { width: 390, height: 844 }, touch: true },
+]) {
+  test.describe(`Bildbetrachter ${s.name}`, () => {
+    test.use({ viewport: s.viewport, hasTouch: s.touch });
+
+    const open = async (page: Page) => {
+      await mockApi(page, { signedIn: true, bilder: true });
+      await page.goto('/p/HIVE/t/HIVE-1');
+      await page.getByRole('tab', { name: /Anhänge/ }).click();
+      await page.getByRole('button', { name: 'login-1.png vergrößern' }).click();
+      await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toBeVisible();
+    };
+
+    test('ganz sichtbar', async ({ page }) => {
+      await open(page);
+      await shot(page, `bildbetrachter-${s.name}`);
+    });
+
+    test('Zoom, Verschieben, Zurücksetzen, Blättern', async ({ page }) => {
+      await open(page);
+      const img = page.getByTestId('viewer-image');
+      const stage = page.getByTestId('viewer-stage');
+      const zoom = page.getByTestId('viewer-zoom');
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await expect(zoom).toHaveText('156 %');
+      if (!s.touch) {
+        const box = (await stage.boundingBox())!;
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        await page.mouse.move(cx, cy);
+        await page.mouse.wheel(0, -100);
+        await expect(zoom).not.toHaveText('156 %');
+        const before = await img.evaluate((e) => (e as HTMLElement).style.transform);
+        await page.mouse.down();
+        await page.mouse.move(cx + 40, cy + 30, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(() => img.evaluate((e) => (e as HTMLElement).style.transform)).not.toBe(before);
+        await shot(page, 'bildbetrachter-gezoomt-desktop');
+      }
+      await page.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
+      await expect(zoom).toHaveText('100 %');
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+      await expect(zoom).toHaveText('100 %');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toHaveCount(0);
+    });
+  });
+}
 
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });

@@ -63,6 +63,8 @@ export interface MockOptions {
   abnahme?: boolean;
   /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
   abnahmeFehler?: boolean;
+  /** HIVE-191: HIVE-1 has two image attachments. */
+  bilder?: boolean;
   /** HIVE-141: ISO expiry date of the mocked GitHub token; default none */
   tokenExpiresAt?: string;
   /** HIVE-132: CI of the ticket branches; leer = no runs, nicht-verbunden = no GitHub link */
@@ -73,7 +75,32 @@ export interface MockOptions {
   machines?: boolean;
   /** HIVE-152: archive view lists archived tickets */
   archiv?: boolean;
+  /** HIVE-165: design page drafts */
+  design?: 'liste' | 'leer';
+  /** HIVE-212: agent library lists agents (state leer = none, fehler = request fails) */
+  bibliothek?: boolean;
 }
+
+const libAgent = (id: string, name: string, builtinRole: string | null, projectCount: number, runLocation: 'local' | 'server') => ({
+  id,
+  name,
+  builtinRole,
+  basePrompt: '',
+  modelRule: { model: 'sonnet', modelTiers: [] },
+  permissions: { tools: [], commands: [], maxTurns: 40, maxTokensPerTicket: 0 },
+  runLocation,
+  slotReserve: 0,
+  slotMax: null,
+  projectCount,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  updatedAt: '2026-12-01T10:00:00.000Z',
+});
+const libraryAgents = [
+  libAgent('a1', 'Entwickler', 'developer', 3, 'local'),
+  libAgent('a2', 'Reviewer', 'reviewer', 3, 'local'),
+  libAgent('a3', 'Orchestrator', 'orchestrator', 1, 'server'),
+  libAgent('a4', 'Doku-Pfleger', null, 0, 'server'),
+];
 
 const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
 const abnahmeTicket = {
@@ -103,6 +130,8 @@ export async function mockApi(page: Page, opts: MockOptions) {
         ? json({ username: 'sven', totpEnabled: true, role: opts.admin ? 'admin' : 'owner' })
         : json({ message: 'Nicht angemeldet' }, 401);
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
+    if (opts.bibliothek && path === '/agents' && route.request().method() === 'GET' && opts.state !== 'fehler' && opts.state !== 'laden')
+      return json(opts.state === 'leer' ? [] : libraryAgents);
     if (opts.state === 'fehler') return json({ message: 'Interner Fehler' }, 500);
     if (opts.state === 'laden') return new Promise<void>(() => undefined);
     if (path === '/github/accounts' && route.request().method() === 'GET')
@@ -122,6 +151,26 @@ export async function mockApi(page: Page, opts: MockOptions) {
         total: 2,
         hasMore: false,
       });
+    // HIVE-165: design page; liste = two drafts, leer = none
+    if (opts.design && /^\/projects\/[^/]+\/design/.test(path)) {
+      const sub = path.replace(/^\/projects\/[^/]+\/design/, '');
+      if (sub === '/tokens') return json({ json: JSON.stringify({ color: { accent: '#6d5ef5', surface: '#ffffff' } }), css: ':root { --accent: #6d5ef5; }' });
+      if (sub === '/draft')
+        return json({ html: '<body style="margin:0;font:32px sans-serif;background:#eef"><h1>Entwurf</h1><p>Beispielinhalt</p></body>' });
+      return json({
+        stand: { source: 'github', ref: 'dev', commit: 'a1b2c3d4', fallbackReason: null },
+        drafts:
+          opts.design === 'leer'
+            ? []
+            : [
+                { id: 'HIVE-165', name: 'design-seite-handy', path: 'design/drafts/HIVE-165.html', previewUrl: null, screenshots: [] },
+                { id: 'P-02', name: 'board', path: 'design/P-02-board.html', previewUrl: null, screenshots: [] },
+              ],
+        syncedAt: '2026-01-01T00:00:00.000Z',
+        fileCount: 2,
+        syncError: null,
+      });
+    }
     // HIVE-129: machine with reported health
     if (opts.machines && path === '/machines')
       return json([
@@ -159,6 +208,35 @@ export async function mockApi(page: Page, opts: MockOptions) {
       ]);
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
     if (path === '/projects/HIVE/pause-all' && route.request().method() === 'POST') return json({ paused: true, stopped: 2 });
+    // HIVE-191: ticket with two image attachments for the viewer
+    if (opts.bilder) {
+      if (path.startsWith('/attachments/'))
+        return route.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          body: Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            'base64',
+          ),
+        });
+      if (path === '/tickets/HIVE-1' && route.request().method() === 'GET') {
+        const att = (id: string, fileName: string) => ({
+          id,
+          ticketId: 't1',
+          fileName,
+          mimeType: 'image/png',
+          sizeBytes: 100,
+          createdAt: '2026-12-01T09:00:00.000Z',
+        });
+        return json({
+          ticket: tickets[0],
+          comments: [],
+          attachments: [att('00000000-0000-0000-0000-000000000001', 'login-1.png'), att('00000000-0000-0000-0000-000000000002', 'login-2.png')],
+          children: [],
+          parentKey: null,
+        });
+      }
+    }
     // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
     if (opts.ci) {
       const linked = opts.ci !== 'nicht-verbunden';

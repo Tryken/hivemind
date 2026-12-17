@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-165: Design-Seite Handy</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:var(--space-2) 0}
+.row{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.m{width:390px;max-width:100%;height:760px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.status{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-5);font-size:12px;color:var(--ink-muted)}
+.top{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--line);flex:none}
+.top h1{margin:0;font-size:18px;flex:1}
+.back{width:44px;height:44px;display:inline-grid;place-items:center;border-radius:var(--radius-md);font-size:22px;color:var(--ink);background:var(--surface);border:1px solid var(--line);flex:none}
+.tabs{display:flex;gap:var(--space-1);padding:var(--space-3) var(--space-4);flex:none}
+.tab{flex:1;height:44px;display:grid;place-items:center;border-radius:var(--radius-md);font-size:14px;color:var(--ink-muted);border:1px solid var(--line)}
+.tab.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.stand{margin:0 var(--space-4) var(--space-3);padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);font-size:12px;color:var(--ink-muted);display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);flex:none}
+.scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 var(--space-4) var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-2)}
+.thumb{aspect-ratio:16/10;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface-sunken);overflow:hidden;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2)}
+.thumb i{display:block;height:6px;border-radius:3px;background:var(--line)}
+.thumb i.a{background:var(--accent);width:30%}
+.thumb .g{display:flex;gap:var(--space-1);flex:1}
+.thumb .g b{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm,4px)}
+.meta{padding:0 var(--space-1) var(--space-1);display:flex;flex-direction:column;gap:2px}
+.meta .n{font-size:15px;font-weight:600}
+.meta .s{font-size:12px;color:var(--ink-muted);display:flex;justify-content:space-between;gap:var(--space-2)}
+.mono{font-family:var(--font-mono)}
+.btn{height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:14px;background:var(--surface);white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.viewer{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--surface-sunken);touch-action:none}
+.page{position:absolute;background:#fff;border:1px solid var(--line);display:flex;flex-direction:column;gap:8px;padding:12px;color:#222;font-size:10px}
+.page i{display:block;height:8px;border-radius:4px;background:#d6d9e0}
+.page i.a{background:var(--accent);width:30%}
+.page .g{display:flex;gap:8px;flex:1}
+.page .g b{flex:1;border:1px solid #d6d9e0;border-radius:4px}
+.fit .page{left:0;right:0;top:120px;height:230px}
+.zoom .page{left:-200px;top:-20px;width:1000px;height:625px}
+.bar{flex:none;display:flex;gap:var(--space-2);align-items:center;padding:var(--space-2) var(--space-4) calc(var(--space-2) + 34px);border-top:1px solid var(--line);background:var(--bg);font-size:12px;color:var(--ink-muted)}
+.bar .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint{position:absolute;left:50%;transform:translateX(-50%);bottom:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1) var(--space-3);font-size:12px;color:var(--ink-muted);white-space:nowrap}
+.lbl{position:absolute;right:var(--space-3);top:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:2px var(--space-2);font-size:12px}
+.sec{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2)}
+.sec h3{margin:0;font-size:13px;color:var(--ink-muted)}
+.sw{display:flex;align-items:center;gap:var(--space-3);font-size:13px}
+.sw b{width:44px;height:28px;border-radius:var(--radius-md);border:1px solid var(--line);flex:none}
+.sw span:last-child{margin-left:auto;color:var(--ink-muted);font-family:var(--font-mono);font-size:12px}
+.sk{background:var(--surface-sunken);border:1px solid var(--line);border-radius:var(--radius-lg);height:190px;opacity:.7}
+.empty{text-align:center;padding:var(--space-8) var(--space-4);color:var(--ink-muted);font-size:14px;border:1px dashed var(--line);border-radius:var(--radius-lg);display:flex;flex-direction:column;gap:var(--space-2);align-items:center;margin:var(--space-2) 0}
+.empty b{color:var(--ink);font-size:16px}
+.errbox{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px;display:flex;flex-direction:column;gap:var(--space-3);align-items:flex-start}
+.nav{flex:none;height:56px;border-top:1px solid var(--line);background:var(--surface);display:flex;justify-content:space-around;align-items:center;font-size:11px;color:var(--ink-muted);padding-bottom:0}
+.nav .on{color:var(--accent-text)}
+@media (prefers-reduced-motion:no-preference){.btn{transition:background var(--duration-fast,120ms)}}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-165: Design-Seite auf dem Handy (390 px)</h2>
+<p><b>Liste:</b> Eine Spalte, volle Breite. Jede Karte: Vorschaubild (16:10), Name, Ticket-Kennung (Mono) und Datum. Tippfläche ist die ganze Karte. Der Stand-Streifen ist auf eine Zeile eingeklappt („Stand: dev · a1b2c3d · vor 3 Min“), „Jetzt abgleichen“ steht daneben, die langen Warnungen erscheinen nur bei Bedarf darunter.</p>
+<p><b>Reiter:</b> „Entwürfe“ und „Design-System“ als zwei gleich breite Reiter (44 px hoch). Design-System zeigt Farben, Schrift und Komponenten als Abschnitte untereinander, kein Raster, keine seitliche Scrollfläche. Die rohen Token-Dateien liegen eingeklappt am Ende.</p>
+<p><b>Betrachter:</b> Tippen öffnet den Entwurf im Vollbild als eigener History-Eintrag (<span class="mono">?d=…</span>), die Zurück-Geste des Browsers führt zur Liste. Oben links Zurück-Pfeil, 44 × 44 px, unterhalb der Safe-Area. Beim Öffnen ist der ganze Entwurf auf Breite eingepasst („ganz sichtbar“). Zwei Finger zoomen, ein Finger verschiebt (nur bei Zoom), Doppeltippen zoomt auf 200 % bzw. zurück auf „ganz sichtbar“. Nur das Bild zoomt: <span class="mono">touch-action: none</span> auf der Fläche, Seite und Viewport-Meta bleiben fest. Kopfzeile und untere Leiste sind fest (Leiste mit Safe-Area unten): links Zoomstand, rechts „Einpassen“.</p>
+<p><b>Zustände:</b> Skeleton (Kartenplatzhalter, im Betrachter ein Platzhalter für die Fläche), leer („Noch keine Entwürfe“), Fehler mit „Erneut laden“. Bei reduzierter Bewegung springt das Doppeltippen ohne Animation. Alle Farben, Abstände und Radien sind Tokens aus <span class="mono">packages/ui</span>; die weiße Entwurfsfläche ist der Inhalt des Entwurfs selbst, keine UI-Farbe.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Liste (Reiter Entwürfe)</h2>
+<div class="row">
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><h1>Design</h1></div>
+    <div class="tabs"><span class="tab on">Entwürfe</span><span class="tab">Design-System</span></div>
+    <div class="stand"><span>Stand: dev · a1b2c3d · vor 3 Min</span><span class="btn" style="height:36px">Abgleichen</span></div>
+    <div class="scroll">
+      <div class="card"><div class="thumb"><i class="a"></i><i></i><div class="g"><b></b><b></b><b></b></div></div><div class="meta"><span class="n">Archiv</span><span class="s"><span class="mono">HIVE-152</span><span>14.12.2026</span></span></div></div>
+      <div class="card"><div class="thumb"><i class="a"></i><i></i><div class="g"><b></b><b></b></div></div><div class="meta"><span class="n">Token-Ablauf</span><span class="s"><span class="mono">HIVE-141</span><span>09.12.2026</span></span></div></div>
+      <div class="card"><div class="thumb"><i class="a"></i><i></i><div class="g"><b></b></div></div><div class="meta"><span class="n">Backlog</span><span class="s"><span class="mono">HIVE-131</span><span>02.12.2026</span></span></div></div>
+    </div>
+    <div class="nav"><span>Board</span><span>Posteingang</span><span class="on">Design</span><span>Mehr</span></div>
+  </div>
+
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><h1>Design</h1></div>
+    <div class="tabs"><span class="tab">Entwürfe</span><span class="tab on">Design-System</span></div>
+    <div class="scroll">
+      <div class="sec"><h3>Farben</h3>
+        <div class="sw"><b style="background:var(--bg)"></b><span>Hintergrund</span><span>--bg</span></div>
+        <div class="sw"><b style="background:var(--surface)"></b><span>Fläche</span><span>--surface</span></div>
+        <div class="sw"><b style="background:var(--accent)"></b><span>Akzent</span><span>--accent</span></div>
+        <div class="sw"><b style="background:var(--error)"></b><span>Fehler</span><span>--error</span></div>
+      </div>
+      <div class="sec"><h3>Schrift</h3>
+        <div style="font-size:24px;font-weight:600">Titel 24</div>
+        <div style="font-size:16px">Fließtext 16, Sans</div>
+        <div class="mono" style="font-size:13px">HIVE-165 · Mono 13</div>
+      </div>
+      <div class="sec"><h3>Komponenten</h3>
+        <span class="btn p">Primärer Knopf</span>
+        <span class="btn">Sekundärer Knopf</span>
+        <div class="stand" style="margin:0"><span>Stand-Zeile</span></div>
+      </div>
+      <div class="sec"><h3>Token-Dateien</h3><span class="btn">tokens.json anzeigen</span><span class="btn">tokens.css anzeigen</span></div>
+    </div>
+    <div class="nav"><span>Board</span><span>Posteingang</span><span class="on">Design</span><span>Mehr</span></div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">2 · Betrachter im Vollbild: eingepasst (beim Öffnen) und gezoomt</h2>
+<div class="row">
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><span class="back" aria-label="Zurück">←</span><h1>Archiv</h1><span class="mono" style="font-size:12px;color:var(--ink-muted)">HIVE-152</span></div>
+    <div class="viewer fit"><div class="page"><i class="a"></i><i></i><div class="g"><b></b><b></b><b></b></div></div><span class="lbl">Ganz sichtbar</span><span class="hint">Doppeltippen zum Zoomen</span></div>
+    <div class="bar"><span class="t">Zwei Finger zoomen, ein Finger verschiebt</span><span class="btn">Einpassen</span></div>
+  </div>
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><span class="back" aria-label="Zurück">←</span><h1>Archiv</h1><span class="mono" style="font-size:12px;color:var(--ink-muted)">HIVE-152</span></div>
+    <div class="viewer zoom"><div class="page"><i class="a"></i><i></i><div class="g"><b></b><b></b><b></b></div></div><span class="lbl">200 %</span></div>
+    <div class="bar"><span class="t">Doppeltippen: zurück auf ganz sichtbar</span><span class="btn p">Einpassen</span></div>
+  </div>
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="top"><span class="back" aria-label="Zurück">←</span><h1>Archiv</h1><span class="mono" style="font-size:12px;color:var(--ink-muted)">HIVE-152</span></div>
+    <div class="viewer"><div class="sk" style="position:absolute;inset:var(--space-4);height:auto"></div></div>
+    <div class="bar"><span class="t">Entwurf lädt …</span></div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Zustände der Liste: Skeleton, leer, Fehler</h2>
+<div class="row">
+  <div class="m" style="height:520px"><div class="top"><h1>Design</h1></div><div class="tabs"><span class="tab on">Entwürfe</span><span class="tab">Design-System</span></div><div class="scroll" role="status" aria-label="Entwürfe laden"><div class="sk"></div><div class="sk"></div></div></div>
+  <div class="m" style="height:520px"><div class="top"><h1>Design</h1></div><div class="tabs"><span class="tab on">Entwürfe</span><span class="tab">Design-System</span></div><div class="scroll"><div class="empty"><b>Noch keine Entwürfe</b><span>Sobald der Ordner design/ deines Repos abgeglichen ist, erscheinen die Entwürfe hier.</span><span class="btn">Jetzt abgleichen</span></div></div></div>
+  <div class="m" style="height:520px"><div class="top"><h1>Design</h1></div><div class="tabs"><span class="tab on">Entwürfe</span><span class="tab">Design-System</span></div><div class="scroll"><div class="errbox"><span>Die Entwürfe konnten nicht geladen werden. Server nicht erreichbar.</span><span class="btn">Erneut laden</span></div></div></div>
+</div>
+</div>
+
+</body>
+</html>

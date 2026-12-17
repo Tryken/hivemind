@@ -37,7 +37,8 @@
         <section class="area" data-area="agenten" aria-labelledby="agenten-title" hidden>
           <h1 id="agenten-title">Agenten</h1>
           <section class="token">
-            <p class="muted">Keine Läufe auf diesem Rechner.</p>
+            <p class="muted" id="agents-empty">Keine Läufe auf diesem Rechner.</p>
+            <ul class="agent-list" id="agents-list" aria-label="Laufende Agenten"></ul>
           </section>
         </section>
 
@@ -57,6 +58,13 @@
             <button type="button" id="open-log-dir" class="secondary">Ordner öffnen</button>
           </div>
           <p class="muted">Ohne Agenten-Ausgaben, Geheimnisse maskiert.</p>
+          <div class="row">
+            <label><input type="checkbox" id="log-errors" /> Nur Fehler</label>
+            <button type="button" id="log-copy" class="secondary">Kopieren</button>
+            <button type="button" id="log-refresh" class="secondary">Aktualisieren</button>
+          </div>
+          <pre id="log-view" aria-live="polite" tabindex="0"></pre>
+          <p id="log-empty" class="muted" hidden>Keine Einträge.</p>
         </section>
 
         <section class="area" data-area="einstellungen" aria-labelledby="settings-title" hidden>
@@ -104,6 +112,13 @@
             <label class="check"
               ><input name="logToServer" type="checkbox" /> Protokoll an den Server senden (ohne Agenten-Ausgaben,
               Geheimnisse maskiert)</label
+            >
+            <label class="check"
+              ><input name="notifyQuestions" type="checkbox" /> Tray-Meldung bei offener Rückfrage oder
+              Freigabe</label
+            >
+            <label class="check"
+              ><input name="notifyDisconnect" type="checkbox" /> Tray-Meldung bei abgerissener Verbindung</label
             >
             <fieldset class="dev">
               <legend>Entwicklereinstellungen</legend>

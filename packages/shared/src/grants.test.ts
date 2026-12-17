@@ -72,7 +72,8 @@ describe('grants (HIVE-208)', () => {
     expect(hasLevel(g, 'code', 'publish')).toBe(true);
     expect(mayMoveTo(g, 'Bereit')).toBe(true);
     expect(mayMoveTo(g, 'Review')).toBe(false);
-    expect(mayUseTool(g, 'board.request_permission')).toBe(false);
+    expect(mayUseTool(g, 'board.request_permission')).toBe(true); // HIVE-222
+    expect(mayUseTool(resolveGrant('reviewer'), 'board.request_permission')).toBe(true);
   });
 
   it('developer sends UI work to Design and to Review; asks for permissions and records decisions', () => {

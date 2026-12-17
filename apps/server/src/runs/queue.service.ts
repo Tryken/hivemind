@@ -29,7 +29,9 @@ import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
 export const IN_PROGRESS_COLUMN = 'In Arbeit';
-export const QUEUE_CLOCK = Symbol('QUEUE_CLOCK');
+/** HIVE-223: how long a machine may be offline before its running runs are given up and re-queued */
+export const MACHINE_OFFLINE_GRACE_MS = 10 * 60_000;
+export const QUEUE_CLOCK =Symbol('QUEUE_CLOCK');
 export type Clock = () => number;
 export type PauseReason = 'limit' | 'weekly' | 'budget' | 'daily' | 'update';
 
@@ -98,13 +100,25 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.unsubscribe = this.events.subscribe((e) => void this.onEvent(e));
-    this.timer = setInterval(() => void this.watchdog().then(() => this.tick()), 10_000);
+    this.timer = setInterval(() => void this.requeueLostMachines().then(() => this.watchdog()).then(() => this.tick()), 10_000);
     this.timer.unref?.();
   }
 
   onModuleDestroy(): void {
     this.unsubscribe?.();
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** HIVE-223: machines that are offline, with the time they went away (epoch ms). */
+  private readonly offlineSince = new Map<string, number>();
+
+  /** HIVE-223: runs of machines that stayed offline longer than the grace period go back to the queue (F-33). */
+  async requeueLostMachines(): Promise<void> {
+    for (const [id, since] of [...this.offlineSince]) {
+      if (this.now() - since < MACHINE_OFFLINE_GRACE_MS) continue;
+      this.offlineSince.delete(id);
+      await this.runs.requeueMachine(id);
+    }
   }
 
   /** Last saved windows (survive a server restart until a machine reports fresh ones). */
@@ -588,13 +602,17 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         baseBranch: config.baseBranch,
         branch: '',
         repoPath,
-        systemPrompt: systemPrompt('orchestrator', config.orchestrator.prompt),
+        // HIVE-210: server-wide prompt first, then the project's own rules; the tool list is fixed in ORCHESTRATOR_PROMPT
+        systemPrompt: systemPrompt(
+          'orchestrator',
+          [await this.runs.orchestratorPrompt(), config.orchestrator.prompt].filter((s) => s.trim()).join('\n'),
+        ),
         ...this.fileMerge(project, 'orchestrator'),
         prompt: chatPrompt({
           projectName: project.name,
           projectDoc: project.projectDoc,
           board: await this.board.board(project.key),
-          messages: await this.chat.recent(project.id, 12),
+          messages: await this.chat.recent(12),
         }),
       });
     }
@@ -603,9 +621,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const detail = await this.board.ticketDetail(key);
     const config = await this.runs.configFor(project.id);
     const branch = ticketBranch(key, detail.ticket.title);
-    const once = onceCommands(detail.comments, run.id);
+    // HIVE-222: a grant used by a run that failed or was stopped is not used up
+    const usedBy = detail.comments.map((c) => (c.answers as Record<string, unknown> | null)?.usedBy).filter((x): x is string => typeof x === 'string');
+    const lost = await this.runs.lostRunIds(usedBy);
+    const once = onceCommands(detail.comments, run.id, lost);
     // HIVE-90: this run uses up the "Nur dieses Mal" grants; later runs of the ticket do not get them
-    if (once.length) await this.board.consumeOnceGrants(key, run.id);
+    if (once.length) await this.board.consumeOnceGrants(key, run.id, lost);
     return RunStartSchema.parse({
       runId: run.id,
       role,
@@ -675,7 +696,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       });
       if (queued) await this.tick();
     } else if (e.name === 'machine.upserted') {
-      if (!e.data.online && (await this.runs.requeueMachine(e.data.id)) === 0) return;
+      // HIVE-223: a short drop must not stop its runs; they keep running on the machine, which reports
+      // their result after reconnecting. Only after the grace period they go back to the queue.
+      if (e.data.online) this.offlineSince.delete(e.data.id);
+      else if (!this.offlineSince.has(e.data.id)) this.offlineSince.set(e.data.id, this.now());
       await this.tick();
     } else if (e.name === 'runs.cancel') {
       for (const r of e.data.runs) {
