@@ -94,7 +94,7 @@ export type ClaudeTokenPush = z.infer<typeof ClaudeTokenPushSchema>;
 
 /** HIVE-49: result of a forced app update (only with auto-update switched on in the app) */
 export const AppUpdateResultSchema = z.object({
-  result: z.enum(['installing', 'current', 'busy', 'disabled', 'dev']),
+  result: z.enum(['installing', 'current', 'busy', 'disabled', 'dev', 'building']),
   version: z.string().optional(),
   /** HIVE-64: with `busy`, the tickets the app considers active */
   activeTickets: z.array(z.string()).optional(),

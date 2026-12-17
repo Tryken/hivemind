@@ -524,7 +524,7 @@ function refreshTray() {
         : []),
       { type: 'separator' },
       { label: 'Einstellungen öffnen', click: openSettings },
-      { label: 'Nach Updates suchen', click: () => void autoUpdater.checkForUpdates() },
+      { label: 'Nach Updates suchen', click: () => checkSafely() },
       { type: 'separator' },
       { label: 'Hivemind beenden', click: () => app.quit() },
     ]),
@@ -615,7 +615,7 @@ function setupUpdater() {
     if (decision === 'wait-for-agents') pendingUpdate = info;
   });
   if (app.isPackaged) {
-    void autoUpdater.checkForUpdates();
+    checkSafely();
     scheduleUpdateChecks();
   }
 }
@@ -624,18 +624,26 @@ let retryTimer: NodeJS.Timeout | undefined;
 /** 404 on latest.yml/installer = release still uploading: not an error, retry in 10 minutes. */
 function reportUpdateError(err: Error) {
   const message = err.message.split('\n')[0]!;
-  applog.error(`Update fehlgeschlagen${isReleasePending(err.message) ? ' (Release noch nicht fertig)' : ''}`, err);
-  if (!isReleasePending(err.message)) return setUpdatePhase({ phase: 'error', message });
+  if (!isReleasePending(err.message)) {
+    applog.error('Update fehlgeschlagen', err);
+    return setUpdatePhase({ phase: 'error', message });
+  }
+  applog.info('Update wird noch gebaut (Release noch nicht fertig), neue Prüfung in 2 Minuten');
   setUpdatePhase({ phase: 'pending' });
   clearTimeout(retryTimer);
-  retryTimer = setTimeout(() => void autoUpdater.checkForUpdates().catch(() => undefined), 10 * 60 * 1000);
+  retryTimer = setTimeout(() => checkSafely(), 2 * 60 * 1000);
+}
+
+/** checkForUpdates never rejects unhandled: errors go through reportUpdateError */
+function checkSafely() {
+  autoUpdater.checkForUpdates().catch((err: Error) => reportUpdateError(err));
 }
 
 let updateTimer: NodeJS.Timeout | undefined;
 /** re-armed when the auto-update setting changes */
 function scheduleUpdateChecks() {
   if (updateTimer) clearInterval(updateTimer);
-  updateTimer = setInterval(() => void autoUpdater.checkForUpdates(), updateInterval(settings.autoUpdate));
+  updateTimer = setInterval(() => checkSafely(), updateInterval(settings.autoUpdate));
 }
 
 function pendingVersion(): string {
@@ -646,7 +654,7 @@ function pendingVersion(): string {
 ipcMain.handle('update:state', () => (app.isPackaged ? updatePhase : { phase: 'dev' }));
 ipcMain.handle('update:check', () => {
   if (!app.isPackaged) return setUpdatePhase({ phase: 'dev' });
-  void autoUpdater.checkForUpdates().catch((err: Error) => reportUpdateError(err));
+  checkSafely();
 });
 ipcMain.handle('update:install', async () => {
   if (updatePhase.phase !== 'ready') return;

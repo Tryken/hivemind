@@ -52,7 +52,7 @@ In Portainer den Stack öffnen und „Pull and redeploy“ wählen. Datenbank-Mi
 
 Die App prüft alle sechs Stunden auf neue Versionen, lädt sie im Hintergrund und fragt dann: „Jetzt aktualisieren“ oder „Später“. Laufen gerade Agenten, wartet die Frage, bis sie fertig sind.
 
-Wird ein Release gerade erst gebaut, steht unter „Software aktualisieren“ der Hinweis „Update wird noch gebaut.“. Das ist kein Fehler: Die App prüft nach zehn Minuten automatisch erneut. Der Workflow legt das Release zuerst als Entwurf an und veröffentlicht es erst, wenn alle Dateien hochgeladen sind.
+Wird ein Release gerade erst gebaut, steht unter „Software aktualisieren“ der Hinweis „Update wird noch gebaut.“. Das ist kein Fehler: Die App prüft nach zwei Minuten automatisch erneut und schreibt dazu nur einen Hinweis (INFO) ins Protokoll. „App aktualisieren“ am Rechner meldet in dieser Zeit „Update wird noch gebaut“ statt eines Fehlers. Der Workflow legt das Release zuerst als Entwurf an und veröffentlicht es erst, wenn alle Dateien hochgeladen sind.
 
 ## Windows-Warnung
 
