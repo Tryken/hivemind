@@ -428,7 +428,6 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await expect(page.getByRole('button', { name: 'Kommentar-Aktionen' })).toHaveCount(1);
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await expect(page.getByRole('menuitem', { name: 'Löschen' })).toBeVisible();
-        await page.waitForTimeout(500); // Menü-Animation und Code-Block-Layout einschwingen lassen
         await shot(page, `kommentar-menue-${v.name}`);
       });
 
