@@ -7,6 +7,7 @@ import {
   RunnableRoleSchema,
   RunStartSchema,
   roleRunsOnServer,
+  roleSlotAvailable,
   ticketBranch,
   type BoardEvent,
   type DailyBudgetAction,
@@ -477,6 +478,18 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         nonReview.set(project.id, others);
         if (others >= limit - 1) continue;
       }
+      // HIVE-209: reserved / maximum slots per agent role; the rest is the shared pool (column rank order)
+      const slotRoles = this.slotRoles(project);
+      if (Object.values(slotRoles).some((s) => s.reserved || s.max != null)) {
+        const counts: Record<string, number> = {};
+        for (const r of Object.keys(slotRoles)) {
+          const key = `${project.id}:${r}`;
+          const n = roleRunning.get(key) ?? (await this.runs.countRunningRole(project.id, r));
+          roleRunning.set(key, n);
+          counts[r] = n;
+        }
+        if (!roleSlotAvailable({ role: run.role, limit, running: counts, roles: slotRoles })) continue;
+      }
       // HIVE-76: per-column limit (agents of this role at once)
       const colLimit = await this.columnLimit(run);
       if (colLimit !== null) {
@@ -487,11 +500,21 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       }
       if (await this.dispatch(run, project, onServer)) {
         running.set(project.id, busy + 1);
-        if (colLimit !== null) roleRunning.set(`${project.id}:${run.role}`, roleRunning.get(`${project.id}:${run.role}`)! + 1);
+        const rk = `${project.id}:${run.role}`;
+        if (roleRunning.has(rk)) roleRunning.set(rk, roleRunning.get(rk)! + 1);
         if (run.role !== 'reviewer' && nonReview.has(project.id)) nonReview.set(project.id, nonReview.get(project.id)! + 1);
         if (forced) await this.board.setForceStart(run.ticketId!, false);
       }
     }
+  }
+
+  /** HIVE-209: reserved/maximum slots of the ticket roles of a project (from its stored agent config) */
+  private slotRoles(project: typeof projects.$inferSelect): Record<string, { reserved: number; max: number | null }> {
+    const stored = (project.agentConfig ?? {}) as Record<string, { reservedSlots?: number; maxSlots?: number | null } | undefined>;
+    const out: Record<string, { reserved: number; max: number | null }> = {};
+    for (const r of ['consultant', 'developer', 'reviewer', 'designer'])
+      out[r] = { reserved: stored[r]?.reservedSlots ?? 0, max: stored[r]?.maxSlots ?? null };
+    return out;
   }
 
   /** HIVE-76: agent limit of the column the run's ticket sits in; null = none */

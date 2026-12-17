@@ -1,4 +1,4 @@
-import { Inject, Injectable, InternalServerErrorException, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { Inject, Injectable, InternalServerErrorException, Optional, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -11,6 +11,8 @@ import { CONFIG, type AppConfig } from '../config';
 import { EventsService } from '../events/events.service';
 import { writeFailure } from '../fs-error';
 import { BoardService, toAttachment } from './board.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { makeThumbnail } from './thumbnail';
 
 /** Types a browser may render inline; everything else downloads (SVG/HTML could run script). */
 const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'application/pdf']);
@@ -32,6 +34,7 @@ export class AttachmentsService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly board: BoardService,
     private readonly events: EventsService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   private root = () => resolve(this.config.dataDir, 'attachments');
@@ -53,6 +56,19 @@ export class AttachmentsService {
       // the agent (attach_file) and the browser both get the reason instead of a bare "Internal server error"
       throw new InternalServerErrorException(`Anhang konnte nicht gespeichert werden: ${writeFailure(e, this.root())}`);
     }
+    // HIVE-179: thumbnail (max 320 px wide); failures never block the upload
+    let thumbPath: string | null = null;
+    if (file.mimeType === 'image/png') {
+      try {
+        const thumb = makeThumbnail(file.data);
+        if (thumb) {
+          thumbPath = join(ticket.id, `thumb-${randomUUID()}.png`);
+          await writeFile(join(this.root(), thumbPath), thumb);
+        }
+      } catch {
+        thumbPath = null;
+      }
+    }
     const [row] = await this.db
       .insert(attachments)
       .values({
@@ -61,11 +77,36 @@ export class AttachmentsService {
         mimeType: file.mimeType || 'application/octet-stream',
         sizeBytes: file.data.length,
         storagePath: rel,
+        thumbPath,
       })
       .returning();
     const dto = toAttachment(row!);
     this.events.emit({ name: 'attachment.created', data: { ...dto, projectId: ticket.projectId } });
+    if (file.mimeType.startsWith('image/') && !name.startsWith(SCREENSHOT_PREFIX))
+      await this.notifyScreenshots(ticket.id, ticketKey.toUpperCase(), 1);
     return dto;
+  }
+
+  /** HIVE-179: in-app notification about new screenshots on a ticket */
+  async notifyScreenshots(ticketId: string, key: string, count: number): Promise<void> {
+    if (!this.notifications) return;
+    try {
+      await this.notifications.create(
+        'screenshot',
+        count === 1 ? `Neuer Screenshot an ${key}` : `${count} neue Screenshots an ${key}`,
+        ticketId,
+      );
+    } catch {
+      /* a failed bell entry must not fail the upload */
+    }
+  }
+
+  async openThumbnail(id: string): Promise<{ stream: ReadStream }> {
+    const [row] = await this.db.select().from(attachments).where(eq(attachments.id, id));
+    if (!row?.thumbPath) throw new NotFoundException('Vorschaubild nicht gefunden');
+    const path = resolve(this.root(), row.thumbPath);
+    if (!path.startsWith(this.root())) throw new NotFoundException('Vorschaubild nicht gefunden');
+    return { stream: createReadStream(path) };
   }
 
   /** Metadata only (no bytes). Project boundary: the ticket must belong to `projectId`, else 404. */

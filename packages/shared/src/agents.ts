@@ -52,8 +52,12 @@ export const RoleConfigSchema = z.object({
   enabled: z.boolean().optional(),
   /** HIVE-91: where this role runs; only orchestrator and consultant can run on the server. Missing = project runLocation */
   runLocation: z.enum(['local', 'server']).optional(),
+  /** HIVE-209: slots reserved for this role (0/missing = none) */
+  reservedSlots: z.number().int().min(0).max(8).optional(),
+  /** HIVE-209: at most this many runs of this role at once (null/missing = only the project limit) */
+  maxSlots: z.number().int().min(1).max(8).nullable().optional(),
 });
-export type RoleConfig = z.infer<typeof RoleConfigSchema>;
+export type RoleConfig= z.infer<typeof RoleConfigSchema>;
 
 /** HIVE-91: what the settings page edits per role. `triggerColumn` is the column name whose entry starts the role. */
 export const AgentRoleSettingsSchema = z.object({
@@ -62,6 +66,8 @@ export const AgentRoleSettingsSchema = z.object({
   triggerColumn: z.string().min(1).nullable(),
   maxTurns: z.number().int().min(1).max(500),
   maxTokensPerTicket: z.number().int().min(0),
+  reservedSlots: z.number().int().min(0).max(8).optional(),
+  maxSlots: z.number().int().min(1).max(8).nullable().optional(),
 });
 export type AgentRoleSettings = z.infer<typeof AgentRoleSettingsSchema>;
 export const SETTINGS_ROLES = ['orchestrator', 'consultant', 'developer', 'reviewer', 'designer'] as const;
@@ -981,6 +987,46 @@ export function targetAgentCount(i: TargetAgentInput): TargetAgents {
   const throttleReason =
     count < max ? `gedrosselt: Tagesbudget zu ${Math.round(Math.min(1, Math.max(0, used)) * 100)} % verbraucht` : null;
   return { count, overridden: false, throttleReason };
+}
+
+// ---------- HIVE-209: reserved and maximum slots per agent role ----------
+export interface RoleSlots {
+  /** slots only this role may use (0 = none) */
+  reserved?: number | null;
+  /** at most this many at once (null/undefined = no own limit) */
+  max?: number | null;
+}
+
+/** German error when the reservations do not fit the project maximum (or a role reserves more than its maximum), else null. */
+export function slotReservationError(roles: Record<string, RoleSlots | undefined>, projectMax: number): string | null {
+  let sum = 0;
+  for (const [role, s] of Object.entries(roles)) {
+    const r = s?.reserved ?? 0;
+    sum += r;
+    if (s?.max != null && r > s.max) return `Reservierung von ${role} (${r}) ist größer als sein Maximum (${s.max})`;
+  }
+  return sum > projectMax ? `Die Reservierungen (${sum}) übersteigen das Projekt-Maximum (${projectMax})` : null;
+}
+
+/**
+ * HIVE-209: may one more run of `role` start? `running` = running runs per role. Slots a role has reserved but not
+ * yet used stay free for it; the remaining slots form a shared pool for everybody (order = column rank, as before).
+ */
+export function roleSlotAvailable(i: {
+  role: string;
+  limit: number;
+  running: Record<string, number>;
+  roles: Record<string, RoleSlots | undefined>;
+}): boolean {
+  const own = i.running[i.role] ?? 0;
+  const s = i.roles[i.role];
+  if (s?.max != null && own >= s.max) return false;
+  const total = Object.values(i.running).reduce((a, b) => a + b, 0);
+  if (total >= i.limit) return false;
+  if (own < (s?.reserved ?? 0)) return true; // inside the own reservation
+  let held = 0; // reserved slots of the other roles that are still unused
+  for (const [r, o] of Object.entries(i.roles)) if (r !== i.role) held += Math.max(0, (o?.reserved ?? 0) - (i.running[r] ?? 0));
+  return total + held < i.limit;
 }
 
 /** "3 von 1–8, gedrosselt: …" / "…, übersteuert" */

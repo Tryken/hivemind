@@ -397,10 +397,15 @@ export const AttachmentSchema = z.object({
   fileName: z.string(),
   mimeType: z.string(),
   sizeBytes: z.number().int(),
+  /** HIVE-179: a server-made thumbnail exists */
+  hasThumbnail: z.boolean().optional(),
   createdAt: iso,
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 export const attachmentUrl = (a: Pick<Attachment, 'id'>): string => `/api/attachments/${a.id}`;
+export const attachmentThumbUrl = (a: Pick<Attachment, 'id'>): string => `/api/attachments/${a.id}/thumbnail`;
+/** HIVE-179: stable anchor id of the attachments section in the ticket panel */
+export const ATTACHMENTS_ANCHOR = 'anhaenge';
 /** Chat image reference `attachment:<ticket>/<id>` (F-15); the model only ever sees this text. */
 export const ATTACHMENT_REF_RE = /attachment:([A-Za-z][A-Za-z0-9]{1,9}-\d+)\/([0-9a-fA-F-]{36})/g;
 export interface AttachmentRef {
@@ -474,7 +479,7 @@ export function parseTicketKey(key: string): { projectKey: string; number: numbe
 }
 
 /** F-07 */
-export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit', 'offline']);
+export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit', 'offline', 'screenshot']);
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
 export const NotificationSchema = z.object({
   id: z.string(),
