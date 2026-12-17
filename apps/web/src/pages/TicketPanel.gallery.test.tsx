@@ -25,6 +25,85 @@ describe('Lightbox', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('is portaled to body and closes on backdrop click', () => {
+    const onClose = vi.fn();
+    renderAt(<Lightbox images={list} index={0} onIndex={vi.fn()} onClose={onClose} />, '/', '/');
+    expect(screen.getByRole('dialog').parentElement).toBe(document.body);
+    fireEvent.click(screen.getByTestId('viewer-image'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('viewer-stage'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('zooms by buttons and wheel, resets, and resets on paging', () => {
+    const { rerender } = renderAt(<Lightbox images={list} index={0} onIndex={vi.fn()} onClose={vi.fn()} />, '/', '/');
+    const zoom = () => screen.getByTestId('viewer-zoom').textContent;
+    expect(zoom()).toBe('100 %');
+    fireEvent.click(screen.getByRole('button', { name: 'Vergrößern' }));
+    expect(zoom()).toBe('125 %');
+    fireEvent.wheel(screen.getByTestId('viewer-stage'), { deltaY: -100 });
+    expect(zoom()).toBe('156 %');
+    fireEvent.click(screen.getByRole('button', { name: 'Zurücksetzen' }));
+    expect(zoom()).toBe('100 %');
+    fireEvent.click(screen.getByRole('button', { name: 'Vergrößern' }));
+    rerender(<Lightbox images={list} index={1} onIndex={vi.fn()} onClose={vi.fn()} />);
+    expect(zoom()).toBe('100 %');
+  });
+
+  it('zooms with keys, traps Tab and pinches with two pointers', () => {
+    renderAt(<Lightbox images={list} index={0} onIndex={vi.fn()} onClose={vi.fn()} />, '/', '/');
+    const dialog = screen.getByRole('dialog');
+    const zoom = () => screen.getByTestId('viewer-zoom').textContent;
+    fireEvent.keyDown(dialog, { key: '+' });
+    expect(zoom()).toBe('125 %');
+    fireEvent.keyDown(dialog, { key: '-' });
+    expect(zoom()).toBe('100 %');
+    fireEvent.keyDown(dialog, { key: '+' });
+    fireEvent.keyDown(dialog, { key: '0' });
+    expect(zoom()).toBe('100 %');
+    const buttons = screen.getAllByRole('button').filter((b) => !(b as HTMLButtonElement).disabled);
+    buttons[buttons.length - 1]!.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+
+    const stage = screen.getByTestId('viewer-stage');
+    const ptr = (type: string, id: number, x: number) => {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0 });
+      Object.defineProperty(ev, 'pointerId', { value: id });
+      fireEvent(stage, ev);
+    };
+    ptr('pointerdown', 1, 0);
+    ptr('pointerdown', 2, 100);
+    ptr('pointermove', 2, 200);
+    expect(zoom()).toBe('200 %');
+    ptr('pointercancel', 2, 200);
+    ptr('pointerup', 1, 0);
+  });
+
+  it('pans only when zoomed', () => {
+    renderAt(<Lightbox images={list} index={0} onIndex={vi.fn()} onClose={vi.fn()} />, '/', '/');
+    const stage = screen.getByTestId('viewer-stage');
+    const img = screen.getByTestId('viewer-image');
+    // jsdom has no PointerEvent: use mouse events with a pointerId
+    const ptr = (type: string, x: number, y: number) => {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      fireEvent(stage, ev);
+    };
+    const drag = () => {
+      ptr('pointerdown', 0, 0);
+      ptr('pointermove', 30, 20);
+      ptr('pointerup', 30, 20);
+    };
+    drag();
+    expect(img.style.transform).toContain('translate(0px, 0px)');
+    fireEvent.click(screen.getByRole('button', { name: 'Vergrößern' }));
+    drag();
+    expect(img.style.transform).toContain('translate(30px, 20px)');
+  });
 });
 
 describe('Gallery', () => {
