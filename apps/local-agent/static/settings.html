@@ -54,6 +54,13 @@
             <button type="button" id="open-log-dir" class="secondary">Ordner öffnen</button>
           </div>
           <p class="muted">Ohne Agenten-Ausgaben, Geheimnisse maskiert.</p>
+          <div class="row">
+            <label><input type="checkbox" id="log-errors" /> Nur Fehler</label>
+            <button type="button" id="log-copy" class="secondary">Kopieren</button>
+            <button type="button" id="log-refresh" class="secondary">Aktualisieren</button>
+          </div>
+          <pre id="log-view" aria-live="polite" tabindex="0"></pre>
+          <p id="log-empty" class="muted" hidden>Keine Einträge.</p>
         </section>
 
         <section class="area" data-area="einstellungen" aria-labelledby="settings-title" hidden>

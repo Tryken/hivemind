@@ -93,6 +93,18 @@ window.hivemind.onUpdate(showUpdate);
 document.getElementById('open-log').addEventListener('click', () => window.hivemind.openLog(false));
 document.getElementById('open-log-dir').addEventListener('click', () => window.hivemind.openLog(true));
 
+// Log view (HIVE-203): last lines only, optional errors-only filter.
+const logErrors = document.getElementById('log-errors');
+async function refreshLog() {
+  const lines = await window.hivemind.viewLog(logErrors.checked);
+  document.getElementById('log-view').textContent = lines.join('\n');
+  document.getElementById('log-empty').hidden = lines.length > 0;
+}
+logErrors.addEventListener('change', refreshLog);
+document.getElementById('log-refresh').addEventListener('click', refreshLog);
+document.getElementById('log-copy').addEventListener('click', () => window.hivemind.copyLog(logErrors.checked));
+refreshLog();
+
 // Prerequisites section (HIVE-27). Built with textContent only, no innerHTML.
 const prereqBox = document.getElementById('prereq');
 const recheck = document.getElementById('recheck');

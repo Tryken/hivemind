@@ -1,5 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { execFile } from 'node:child_process';
 import { AppLog } from '../app-log';
+import { copyEntries, openFolderCommand, VIEW_LINES } from '../log-view';
 import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
 import { autoUpdater } from 'electron-updater';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -649,9 +651,15 @@ export function onAgentsIdle() {
 }
 
 ipcMain.handle('log:open', async (_e, folder: unknown) => {
-  const target = folder === true || !existsSync(applog.file) ? dirname(applog.file) : applog.file;
-  await shell.openPath(target);
+  if (folder === true) {
+    const { command, args } = openFolderCommand(process.platform, dirname(applog.file));
+    execFile(command, args, () => undefined); // explorer.exe exits 1 even on success
+    return;
+  }
+  await shell.openPath(existsSync(applog.file) ? applog.file : dirname(applog.file));
 });
+ipcMain.handle('log:view', (_e, errorsOnly: unknown) => applog.view(VIEW_LINES, errorsOnly === true));
+ipcMain.handle('log:copy', (_e, errorsOnly: unknown) => copyEntries(applog.view(VIEW_LINES, errorsOnly === true), clipboard));
 ipcMain.handle('text:copy', (_e, text: unknown) => {
   if (typeof text === 'string' && text.length <= 200) clipboard.writeText(text);
 });
