@@ -175,6 +175,8 @@ async function init() {
   form.elements.autostart.checked = s.autostart;
   form.elements.autoUpdate.checked = Boolean(s.autoUpdate);
   form.elements.logToServer.checked = Boolean(s.logToServer);
+  form.elements.notifyQuestions.checked = s.notifyQuestions !== false;
+  form.elements.notifyDisconnect.checked = s.notifyDisconnect !== false;
   const version = await window.hivemind.version();
   document.getElementById('version').textContent = '';
   document.getElementById('app-version').textContent = version;
@@ -189,10 +191,54 @@ form.addEventListener('submit', async (e) => {
   input.autostart = form.elements.autostart.checked;
   input.autoUpdate = form.elements.autoUpdate.checked;
   input.logToServer = form.elements.logToServer.checked;
+  input.notifyQuestions = form.elements.notifyQuestions.checked;
+  input.notifyDisconnect = form.elements.notifyDisconnect.checked;
   const result = await window.hivemind.save(input);
   for (const el of document.querySelectorAll('.error'))
     el.textContent = result.ok ? '' : (result.errors[el.dataset.for] ?? '');
   document.getElementById('saved').textContent = result.ok ? 'Gespeichert. Verbindung wird aufgebaut.' : '';
 });
+
+// Running agents (HIVE-200): polled every 2 s while the area is visible; texts via textContent only.
+async function refreshAgents() {
+  if (document.querySelector('[data-area="agenten"]').hidden) return;
+  const rows = await window.hivemind.agents().catch(() => []);
+  const list = document.getElementById('agents-list');
+  document.getElementById('agents-empty').hidden = rows.length > 0;
+  list.replaceChildren(
+    ...rows.map((r) => {
+      const li = document.createElement('li');
+      li.className = 'agent-row';
+      const info = document.createElement('div');
+      info.className = 'agent-info';
+      const head = document.createElement('strong');
+      head.textContent = `${r.ticket} · ${r.role}`;
+      const step = document.createElement('span');
+      step.className = 'muted';
+      step.textContent = `${r.step} · ${r.duration}`;
+      info.append(head, step);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'secondary';
+      open.textContent = 'Ticket öffnen';
+      open.disabled = !r.url;
+      open.addEventListener('click', () => window.hivemind.openTicket(r.ticket));
+      const stop = document.createElement('button');
+      stop.type = 'button';
+      stop.className = 'secondary';
+      stop.textContent = 'Stoppen';
+      stop.addEventListener('click', async () => {
+        stop.disabled = true;
+        await window.hivemind.stopAgent(r.runId);
+        refreshAgents();
+      });
+      li.append(info, open, stop);
+      return li;
+    }),
+  );
+}
+setInterval(refreshAgents, 2000);
+window.addEventListener('hashchange', refreshAgents);
+refreshAgents();
 
 init();
