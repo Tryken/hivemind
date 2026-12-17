@@ -349,6 +349,8 @@ export const attachments = pgTable(
     mimeType: text('mime_type').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
     storagePath: text('storage_path').notNull(),
+    /** HIVE-179: server-side thumbnail (max 320 px wide), null if none was made */
+    thumbPath: text('thumb_path'),
     createdAt: createdAt(),
   },
   (t) => [index('attachments_ticket_idx').on(t.ticketId)],
