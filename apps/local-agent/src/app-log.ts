@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { onlyErrors, readTailText, toEntries, VIEW_LINES } from './log-view';
 
 /** HIVE-155: app log (one line per event), rotating, at most FILES x FILE_BYTES = 10 MB in total. */
 export const LOG_FILES = 5;
@@ -83,6 +84,22 @@ export class AppLog {
     const entries = this.entries();
     const list = onlyErrors ? entries.filter((l) => / (ERROR|WARN) /.test(l.slice(0, 40))) : entries;
     return list.slice(-n);
+  }
+
+  /** HIVE-203: last `n` entries for the log view; reads only the file ends, never the whole 10 MB. */
+  view(n = VIEW_LINES, errorsOnly = false): string[] {
+    let result: string[] = [];
+    for (let i = 0; i < this.files; i++) {
+      if (!existsSync(this.path(i))) continue;
+      try {
+        const e = toEntries(readTailText(this.path(i)));
+        result = [...(errorsOnly ? onlyErrors(e) : e), ...result];
+      } catch {
+        continue;
+      }
+      if (result.length >= n) break;
+    }
+    return result.slice(-n);
   }
 
   private entries(): string[] {

@@ -591,6 +591,33 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
   });
 });
 
+// HIVE-165: Design-Seite am Handy
+test.describe('Design-Seite Handy (HIVE-165)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Liste', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'liste' });
+    await page.goto('/p/HIVE/design');
+    await expect(page.getByRole('button', { name: /design-seite-handy/ })).toBeVisible();
+    await shot(page, 'design-liste-handy');
+  });
+
+  test('Detail', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'liste' });
+    await page.goto('/p/HIVE/design');
+    await page.getByRole('button', { name: /design-seite-handy/ }).click();
+    await expect(page.getByRole('button', { name: 'Zurück zur Liste' })).toBeVisible();
+    await shot(page, 'design-detail-handy');
+  });
+
+  test('Leerer Zustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'leer' });
+    await page.goto('/p/HIVE/design');
+    await expect(page.getByText('Noch keine Entwürfe')).toBeVisible();
+    await shot(page, 'design-leer-handy');
+  });
+});
+
 test.describe('Neues Ticket (HIVE-126)', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
