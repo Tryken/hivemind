@@ -89,6 +89,13 @@ Im Ticket (und im Posteingang) siehst du dort den Abschnitt „Abnahme“. Er ze
 
 Rückfragen und Freigaben teilen sich eine Spalte. Das Board setzt dort den Systemtag „Rückfrage“ oder „Freigabe“, damit du sie auseinanderhältst. Bestehende Boards werden beim Update umgestellt: Die Spalte „Rückfrage“ heißt jetzt „Rückfrage / Freigabe“. Die Design-Spalte „Freigabe“ (siehe unten) bleibt eine eigene Spalte. Alte Agenten-Prompts, die „Rückfrage“ nennen, funktionieren weiter.
 
+### Wartet auf CI
+
+- Nach dem Push wartet das Ticket auf die CI-Prüfung. Es trägt den Tag „Wartet auf CI“ und gilt als geparkt (kein Stillstands-Alarm).
+- Zeitlimit: 45 Minuten. Ist die CI bis dahin nicht fertig, endet das Warten und du bekommst einen Eintrag im Posteingang.
+- Sind alle Prüfungen durch, steht das Ergebnis als Kommentar am Ticket und der Agent läuft weiter.
+- Erzeugt CI einen Screenshot-Commit, hängt Hivemind die geänderten Bilder als Anhänge ans Ticket.
+
 ## Backlog
 
 Der Backlog (Seitenleiste, auf dem Handy unter „Mehr“) sammelt Ideen, die noch nicht geplant sind. Tickets dort starten keinen Agenten, erzeugen keine Benachrichtigung, stehen nicht im Posteingang und zählen nicht in den Agentengrenzen.
@@ -228,7 +235,9 @@ Auf dem Board oben rechts „Orchestrator“ (oder Strg+K, „Projekt: Orchestra
 
 - **Tickets anlegen**, auch viele auf einmal. Eine Markdown-Liste mit `- [ ]` und `- [x]` reicht: Offenes landet in „Neu“ (der Consultant übernimmt), Kleines und Klares in „Bereit“, Erledigtes in „Fertig“.
 - **Stand abfragen**, z. B. „Was liegt in Bereit?“.
-- **Tickets lesen** (`get_ticket`): Standardmäßig Titel, Spalte, Akzeptanzkriterien (die Checkliste aus der Beschreibung) und der letzte Kommentar. Mit `full=true` kommt der ganze Kommentarverlauf dazu. Anhänge erscheinen nur als Verweis (Name und ID), nie mit Inhalt.
+- **Tickets lesen** (`get_ticket`): Standardmäßig Titel, Spalte, Akzeptanzkriterien (die Checkliste aus der Beschreibung) und der letzte Kommentar. Mit `full=true` kommt der ganze Kommentarverlauf dazu. Anhänge erscheinen nur als Verweis (Name und ID), nie mit Inhalt. Zusätzlich liefert `get_ticket` „blockiert durch“ (`blockedBy`: Key, Titel, Spalte und Erledigt-Flag der Vorgänger, ohne Vorgänger eine leere Liste) und die Gegenrichtung `blocks` (Tickets, die auf dieses warten). `get_board` nennt pro Karte ihre Vorgänger (`blockedBy`) inklusive Spalte, damit du ohne Startversuch siehst, worauf ein Ticket wartet.
+
+**Abhängigkeiten im Board:** Ein Ticket startet erst, wenn alle Vorgänger in „Fertig“ liegen. Solange das nicht der Fall ist, zeigt die Karte „wartet auf HIVE-X (Spalte)“. Liegt der Vorgänger in „Bereit zum Testen“, steht dort hervorgehoben „wartet auf Abnahme durch Sven“, und der Vorgänger zeigt „blockiert N Tickets“. Im Ticket-Detail listet der Abschnitt „Blockiert durch“ die Vorgänger mit Link und Spalte, darunter „Blockiert“ die Tickets, die von diesem abhängen. Zyklen zwischen Tickets lehnt der Server ab.
 - **Tickets bearbeiten** (`update_ticket`): Titel, Beschreibung, Priorität, Storypunkte und zugewiesene Rolle. Mindestens ein Feld ist nötig, es gelten dieselben Regeln wie in der Oberfläche, und Fehler meldet er auf Deutsch. Die Änderung erscheint sofort im Board. Beide Werkzeuge gelten nur für Tickets des eigenen Projekts.
 - **Agenten starten oder stoppen**, wenn du ihn darum bittest.
 - **Dieselben Werkzeuge wie der Connector** (für das eigene Projekt): Tickets verschieben (`move_ticket`, Spalten mit Agent starten ihn) und kommentieren (`comment_ticket`, Autor „Orchestrator“), offene Rückfragen lesen und beantworten (`list_open_questions`, `answer_question`), laufende Läufe und ihr Protokoll (`list_runs`, `get_run_activity`), Warteschlange, Board, Projekt, Suche, Rechner, Versionen und Benachrichtigungen lesen, Agentenzahl, Pausen (`pause_project`, `pause_all`, `resume_all`), Spalten, Tagesbudget und Doku-Neuaufbau steuern sowie CI-Läufe ansehen und Workflows starten.

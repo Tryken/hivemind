@@ -1445,10 +1445,12 @@ export class BoardService implements OnModuleInit {
         type: blocker.type,
         doneAt: blocker.doneAt,
         projectKey: projects.key,
+        column: boardColumns.name,
       })
       .from(ticketDependencies)
       .innerJoin(blocker, eq(blocker.id, ticketDependencies.blockedById))
       .innerJoin(projects, eq(projects.id, blocker.projectId))
+      .innerJoin(boardColumns, eq(boardColumns.id, blocker.columnId))
       .where(
         inArray(
           ticketDependencies.ticketId,
@@ -1458,10 +1460,53 @@ export class BoardService implements OnModuleInit {
       .orderBy(asc(ticketDependencies.createdAt), asc(blocker.number));
     const byTicket = new Map<string, TicketBlocker[]>();
     for (const r of rows) {
-      const entry: TicketBlocker = { id: r.id, key: ticketKey(r.projectKey, r.number), title: r.title, done: !!r.doneAt, type: r.type };
+      const entry: TicketBlocker = {
+        id: r.id,
+        key: ticketKey(r.projectKey, r.number),
+        title: r.title,
+        done: !!r.doneAt,
+        type: r.type,
+        column: r.column,
+      };
       byTicket.set(r.ticketId, [...(byTicket.get(r.ticketId) ?? []), entry]);
     }
-    return list.map((t) => ({ ...t, blockedBy: byTicket.get(t.id) ?? [] }));
+    // HIVE-181: reverse direction (tickets waiting for these), also one query for the whole batch
+    const waiter = alias(tickets, 'waiter');
+    const back = await this.db
+      .select({
+        blockerId: ticketDependencies.blockedById,
+        id: waiter.id,
+        number: waiter.number,
+        title: waiter.title,
+        type: waiter.type,
+        doneAt: waiter.doneAt,
+        projectKey: projects.key,
+        column: boardColumns.name,
+      })
+      .from(ticketDependencies)
+      .innerJoin(waiter, eq(waiter.id, ticketDependencies.ticketId))
+      .innerJoin(projects, eq(projects.id, waiter.projectId))
+      .innerJoin(boardColumns, eq(boardColumns.id, waiter.columnId))
+      .where(
+        inArray(
+          ticketDependencies.blockedById,
+          list.map((t) => t.id),
+        ),
+      )
+      .orderBy(asc(waiter.number));
+    const blocksOf = new Map<string, TicketBlocker[]>();
+    for (const r of back) {
+      const entry: TicketBlocker = {
+        id: r.id,
+        key: ticketKey(r.projectKey, r.number),
+        title: r.title,
+        done: !!r.doneAt,
+        type: r.type,
+        column: r.column,
+      };
+      blocksOf.set(r.blockerId, [...(blocksOf.get(r.blockerId) ?? []), entry]);
+    }
+    return list.map((t) => ({ ...t, blockedBy: byTicket.get(t.id) ?? [], blocks: blocksOf.get(t.id) ?? [] }));
   }
 
   /** Keys of predecessors that are not finished and merged yet (empty = free to start). */
