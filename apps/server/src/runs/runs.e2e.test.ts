@@ -185,11 +185,10 @@ describe('agent runs, queue and board tools', () => {
     expect(r.map((x) => x.status)).toEqual(['running', 'done', 'done']);
     expect(r[1]!.finishedAt).not.toBeNull();
 
-    // finishing to "Bereit zum Testen" notifies, and no new run follows (no trigger there)
-    await machine.call('board.move_status', { runId: machine.starts[2]!.runId, column: 'Bereit zum Testen' });
+    // HIVE-208: "Bereit zum Testen" is not a target column of the developer (the reviewer hands over there)
+    const refused = await machine.call('board.move_status', { runId: machine.starts[2]!.runId, column: 'Bereit zum Testen' });
+    expect(refused.error!.message).toMatch(/nicht erlaubt/);
     await finish(machine.starts[2]!.runId, 'done');
-    const kinds = ((await req('GET', '/notifications')).json() as Notification[]).map((n) => n.kind);
-    expect(kinds).toContain('ready');
     expect(machine.starts).toHaveLength(3);
   });
 

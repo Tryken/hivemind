@@ -11,6 +11,8 @@ import {
   DailyBudgetActionSchema,
   PrioritySchema,
   RunnableRoleSchema,
+  mayMoveTo,
+  type PermissionGrant,
   StoryPointsSchema,
   TicketTypeSchema,
   type TicketType,
@@ -40,7 +42,7 @@ import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
-type Who = McpPrincipal & { orchestrator?: boolean };
+type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
@@ -72,16 +74,21 @@ export class McpToolsService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.agentTools.registerOrchestratorOps((projectId, name, args) => this.orchestratorOp(projectId, name, args));
+    this.agentTools.registerOrchestratorOps((projectId, name, args, grant) => this.orchestratorOp(projectId, name, args, grant));
   }
 
   /**
    * HIVE-148: runs one connector tool for the orchestrator of a project: same code as the MCP tool, principal
    * limited to this project. Only tools of ORCHESTRATOR_OPS (no delete, no update, no settings).
    */
-  async orchestratorOp(projectId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+  async orchestratorOp(
+    projectId: string,
+    name: string,
+    args: Record<string, unknown>,
+    grant: PermissionGrant,
+  ): Promise<unknown> {
     if (!Object.hasOwn(ORCHESTRATOR_OPS, name)) throw new NotFoundException(`Unbekanntes Werkzeug ${name}`);
-    const who: Who = { grantId: 'orchestrator', userId: NIL_UUID, projectIds: [projectId], orchestrator: true };
+    const who: Who = { grantId: 'orchestrator', userId: NIL_UUID, projectIds: [projectId], orchestrator: true, grant };
     const handlers = new Map<string, (a: never) => Promise<unknown>>();
     this.server(who, handlers);
     const { runId: _r, ...rest } = args;
@@ -111,7 +118,7 @@ export class McpToolsService implements OnModuleInit {
     // HIVE-138: same access rule as for agents (GithubCiService.checkCiAccess), here as orchestrator: any branch
     tool(
       'ci_status',
-      'CI-Läufe eines Branches: Name, Status, Ergebnis, Zeitpunkt, bei Fehler der fehlgeschlagene Schritt.',
+      'CI-Läufe eines Branches: Name, Status, Ergebnis, Zeitpunkt, bei Fehler der fehlgeschlagene Schritt und die Fehlermeldungen (Testname, Datei:Zeile, Text; begrenzt) des neuesten roten Laufs.',
       { project: projectArg, branch: z.string().min(1).max(200) },
       async (a) => this.ci.status(await this.ciActor(who, a.project), a.branch),
       true,
@@ -182,6 +189,9 @@ export class McpToolsService implements OnModuleInit {
       async (a) => {
         const { project } = await this.ticket(who, a.ticket);
         const col = await this.column(project.id, a.column);
+        // HIVE-208: a grant limits the target columns (the human's connector has none)
+        if (who.grant && !mayMoveTo(who.grant, col.name))
+          throw new Error(`Verschieben nach „${col.name}“ ist nicht erlaubt`);
         return brief(await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 }));
       },
     );

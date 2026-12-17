@@ -224,12 +224,12 @@ describe('QueueService edge cases', () => {
       id: 'p1', machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, reserveReviewSlot: false,
       minParallelAgents: 1, maxParallelAgents: 3, overrideParallelAgents: null, overrideDay: null, dailyTokenBudget: null,
     };
-    function setup(opts: { project?: object; colLimit: number | null; queued: string[]; running?: number; roleRunning?: number; nonReview?: number; claimOk?: boolean }) {
+    function setup(opts: { project?: object; colLimit: number | null; queued: string[]; running?: number; roleRunning?: number; byRole?: Record<string, number>; nonReview?: number; claimOk?: boolean }) {
       resetAgentState();
       const runs = {
         queued: vi.fn(async () => opts.queued.map((role, i) => ({ id: `r${i}`, projectId: 'p1', role, ticketId: 't' }))),
         countRunning: vi.fn(async () => opts.running ?? 0),
-        countRunningRole: vi.fn(async () => opts.roleRunning ?? 0),
+        countRunningRole: vi.fn(async (_p: string, r: string) => opts.byRole?.[r] ?? opts.roleRunning ?? 0),
         countRunningNonReview: vi.fn(async () => opts.nonReview ?? 0),
         tokensSince: vi.fn(async () => 0),
         claim: vi.fn(async () => (opts.claimOk ? { id: 'x' } : null)),
@@ -296,6 +296,68 @@ describe('QueueService edge cases', () => {
       const b = setup({ project: reserve, colLimit: 1, queued: ['consultant'], running: 1, nonReview: 1, roleRunning: 1 });
       await b.q.tick();
       expect(b.runs.claim).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('HIVE-209: reserved and maximum slots per role', () => {
+    const proj = {
+      id: 'p1', machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, reserveReviewSlot: false,
+      minParallelAgents: 3, maxParallelAgents: 3, overrideParallelAgents: null, overrideDay: null, dailyTokenBudget: null,
+    };
+    function setup(agentConfig: object | null, queued: string[], byRole: Record<string, number>) {
+      resetAgentState();
+      const running = Object.values(byRole).reduce((a, b) => a + b, 0);
+      const runs = {
+        queued: vi.fn(async () => queued.map((role, i) => ({ id: `r${i}`, projectId: 'p1', role, ticketId: 't' }))),
+        countRunning: vi.fn(async () => running),
+        countRunningRole: vi.fn(async (_p: string, r: string) => byRole[r] ?? 0),
+        countRunningNonReview: vi.fn(async () => 0),
+        tokensSince: vi.fn(async () => 0),
+        claim: vi.fn(async () => null),
+      };
+      const q = new QueueService(
+        { select: () => ({ from: () => Object.assign(Promise.resolve([]), { where: async () => [{ ...proj, agentConfig, limit: null }] }) }) } as never,
+        () => Date.now(),
+        runs as never,
+        { hub: { isOnline: () => true, call: vi.fn() } } as never,
+        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []) } as never,
+        { emit: vi.fn(), subscribe: vi.fn() } as never,
+        { create: vi.fn() } as never,
+        {} as never,
+        {} as never,
+      );
+      (q as unknown as { payload: () => Promise<object> }).payload = async () => ({});
+      return { q, runs };
+    }
+
+    it('keeps a reserved slot free for its role', async () => {
+      const cfg = { reviewer: { reservedSlots: 1 } };
+      const dev = setup(cfg, ['developer'], { developer: 2 });
+      await dev.q.tick();
+      expect(dev.runs.claim).not.toHaveBeenCalled();
+      const rev = setup(cfg, ['reviewer'], { developer: 2 });
+      await rev.q.tick();
+      expect(rev.runs.claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('never lets a role exceed its maximum', async () => {
+      const capped = setup({ developer: { maxSlots: 1 } }, ['developer'], { developer: 1 });
+      await capped.q.tick();
+      expect(capped.runs.claim).not.toHaveBeenCalled();
+    });
+
+    it('queue honours reservations: the pool is free for others when the reservation is used', async () => {
+      const cfg = { reviewer: { reservedSlots: 1 } };
+      const ok = setup(cfg, ['developer'], { developer: 1, reviewer: 1 });
+      await ok.q.tick();
+      expect(ok.runs.claim).toHaveBeenCalledTimes(1);
+    });
+
+    it('regression: without reservations the pool is shared as before', async () => {
+      const r = setup(null, ['developer'], { developer: 2 });
+      await r.q.tick();
+      expect(r.runs.claim).toHaveBeenCalledTimes(1);
+      expect(r.runs.countRunningRole).not.toHaveBeenCalled();
     });
   });
 
