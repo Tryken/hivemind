@@ -40,6 +40,10 @@ export type UpdateLibraryAgentInput = z.infer<typeof UpdateLibraryAgentInputSche
 export const ResetAgentPromptInputSchema = z.object({ version: z.number().int().min(1) });
 export type ResetAgentPromptInput = z.infer<typeof ResetAgentPromptInputSchema>;
 
+/** HIVE-210: server-wide orchestrator prompt (extra rules); the tool list stays fixed in code. */
+export const OrchestratorSettingsSchema = z.object({ prompt: z.string().max(50000) });
+export type OrchestratorSettings = z.infer<typeof OrchestratorSettingsSchema>;
+
 export const LinkProjectAgentInputSchema = z.object({ enabled: z.boolean().default(true) });
 export type LinkProjectAgentInput = z.infer<typeof LinkProjectAgentInputSchema>;
 

@@ -84,8 +84,13 @@ Alle Endpunkte brauchen eine Sitzung. Der Token liegt nur verschlüsselt in der 
 
 | Endpunkt                   | Zweck                                       |
 | -------------------------- | ------------------------------------------- |
-| `GET /projects/:key/chat`  | `{ messages, busy }`                        |
-| `POST /projects/:key/chat` | `{ body }`, startet einen Orchestrator-Lauf |
+| `GET /orchestrator/chat`   | `{ messages, busy }`, ein Chat für den ganzen Server |
+| `POST /orchestrator/chat`  | `{ body, projectKey? }`, startet einen Orchestrator-Lauf |
+| `GET /projects/:key/chat`  | derselbe Chat wie oben                      |
+| `POST /projects/:key/chat` | `{ body }`, wie oben mit `:key` als Kontextprojekt |
+
+Der Chat gehört nicht mehr zu einem Projekt. Projektdokument, Board und Projekt-Regeln kommen aus dem Kontextprojekt: dem genannten `projectKey`, sonst dem Projekt der zuletzt benannten Nachricht, sonst dem ältesten Projekt. Gibt es kein Projekt, antwortet der Server mit 422. Bestehende Chats bleiben erhalten und stehen im gemeinsamen Verlauf.
+
 | `GET /projects/:key/docs` | `{ projectDoc }` |
 | `GET /projects/:key/docs/decisions` | `{ state: 'ok' \| 'empty' \| 'unavailable', items }`, Einträge mit `ticketKey` und `symbols`. `unavailable`, wenn Neo4j nicht erreichbar ist (Status 200, Ursache im Server-Log) |
 | `GET /projects/:key/docs/search?q=` | `{ hits, stub }`. **Platzhalter:** `hits` ist leer und `stub` true, bis F-21 angebunden ist |

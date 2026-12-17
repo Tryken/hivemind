@@ -331,7 +331,7 @@ export class McpToolsService implements OnModuleInit {
       { project: projectArg, message: z.string().trim().min(1).max(20_000) },
       async (a) => {
         await this.project(who, a.project);
-        const msg = await this.chat.send(a.project, a.message);
+        const msg = await this.chat.send(a.message, a.project);
         await this.queue.tick();
         return { id: msg.id };
       },
@@ -341,11 +341,14 @@ export class McpToolsService implements OnModuleInit {
       'Die letzten Nachrichten im Orchestrator-Chat und ob er gerade arbeitet.',
       { project: projectArg, limit: z.number().int().min(1).max(100).optional() },
       async (a) => {
-        await this.project(who, a.project);
-        const state = await this.chat.state(a.project);
+        const project = await this.project(who, a.project);
+        const state = await this.chat.state();
         return {
           busy: state.busy,
-          messages: state.messages.slice(-(a.limit ?? 20)).map((m) => ({ role: m.role, text: m.body, at: m.createdAt })),
+          // HIVE-210: the chat is server-wide; a connector sees only the messages of the project it may access
+          messages: state.messages
+            .filter((m) => m.projectId === project.id)
+            .slice(-(a.limit ?? 20)).map((m) => ({ role: m.role, text: m.body, at: m.createdAt })),
         };
       },
       true,
