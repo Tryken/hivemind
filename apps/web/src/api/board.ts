@@ -9,6 +9,7 @@ import type {
   Comment,
   CreateProjectInput,
   CreateTicketInput,
+  EpicWithProgress,
   GlobalSettings,
   Notification,
   Project,
@@ -45,6 +46,7 @@ export const boardApi = {
   board: (projectKey: string, tags: string[] = []) =>
     api<Board>(`/projects/${projectKey}/board${tagQuery(tags)}`),
   projectTags: (projectKey: string) => api<string[]>(`/projects/${projectKey}/tags`),
+  epics: (projectKey: string) => api<EpicWithProgress[]>(`/projects/${projectKey}/epics`),
   ticket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}`),
   createTicket: (projectKey: string, input: CreateTicketInput) =>
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
@@ -125,6 +127,9 @@ export const useFilteredBoard = (projectKey: string, tags: string[]) =>
 /** HIVE-22: custom tags used in the project (suggestions) */
 export const useProjectTags = (projectKey: string) =>
   useQuery({ queryKey: ['project-tags', projectKey] as const, queryFn: () => boardApi.projectTags(projectKey) });
+/** HIVE-186: epics of the project with progress (done of total tickets) */
+export const useProjectEpics = (projectKey: string) =>
+  useQuery({ queryKey: ['project-epics', projectKey] as const, queryFn: () => boardApi.epics(projectKey) });
 export const useTicket =(ticketKey: string | undefined) =>
   useQuery({
     queryKey: keys.ticket(ticketKey ?? ''),
