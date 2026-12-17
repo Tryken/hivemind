@@ -38,7 +38,7 @@ server {
 
 ## GitHub-Webhook für `wait_for_ci`
 
-Mit dem Werkzeug `wait_for_ci` beenden Entwickler und Reviewer ihren Lauf, solange die CI-Checks ihres Branches laufen. Das Ticket bekommt den Tag „Wartet auf CI“. Sobald alle Checks fertig sind, schreibt Hivemind ein Ergebnis als Kommentar (grün/rot, Namen fehlgeschlagener Jobs) und startet den Agenten derselben Rolle genau einmal neu. Pause und Limits der Queue gelten dabei weiter.
+Mit dem Werkzeug `wait_for_ci` beenden Entwickler, Reviewer und Designer ihren Lauf, solange die CI-Checks ihres Branches laufen. Das Ticket bekommt den Tag „Wartet auf CI“. Sobald alle Checks fertig sind, schreibt Hivemind ein Ergebnis als Kommentar (grün/rot, Namen fehlgeschlagener Jobs) und startet den Agenten derselben Rolle genau einmal neu. Pause und Limits der Queue gelten dabei weiter.
 
 Einrichtung im GitHub-Repository unter Settings → Webhooks → Add webhook:
 
