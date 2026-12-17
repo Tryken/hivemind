@@ -282,7 +282,7 @@ test.describe('Handy', () => {
     await shot(page, 'handy-posteingang-antwort');
     await page.getByRole('button', { name: 'Antworten' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
-    await page.getByRole('button', { name: 'Fertig' }).click();
+    await page.getByRole('button', { name: 'Bestanden' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
   });
 
