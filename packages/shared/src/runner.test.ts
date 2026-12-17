@@ -701,6 +701,32 @@ describe('RunManager', () => {
     expect(attempts).toBe(3);
   });
 
+  it('HIVE-223: a run keeps running while the server is unreachable and reports its result after reconnecting', async () => {
+    let online = false;
+    let finishAttempts = 0;
+    let finish!: () => void;
+    const gate = new Promise<void>((r) => (finish = r));
+    const s = setup(async function* () {
+      yield { type: 'assistant', message: {} };
+      await gate; // the run works on during the outage
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const base = s.request.getMockImplementation()!;
+    s.request.mockImplementation(async (m: string, p: unknown) => {
+      if (m === 'run.finished' && ++finishAttempts >= 4) online = true; // the connection is back on the 4th try
+      if (!online) throw new Error('Keine Verbindung zum Server');
+      return base(m, p);
+    });
+    s.mgr.start(start());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(s.mgr.activeIds).toEqual(['r1']); // still running, nothing stopped it
+    await expect(s.mgr.reconcile()).rejects.toThrow(); // sync fails offline and leaves the run alone
+    expect(s.mgr.activeIds).toEqual(['r1']);
+    finish(); // the run ends while offline; delivery retries until the server is reachable again
+    expect((await s.finished).status).toBe('done');
+    expect(finishAttempts).toBe(4);
+  });
+
   it('HIVE-55: stop during a hanging setup ends the run at once', async () => {
     let seenSignal: AbortSignal | undefined;
     const s = setup(async function* () {
