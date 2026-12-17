@@ -437,7 +437,7 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await open(page, 'fehler');
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
-        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Erneut versuchen' }).first()).toBeVisible();
         await shot(page, `kommentar-fehler-${v.name}`);
       });
     });

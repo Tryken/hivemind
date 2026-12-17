@@ -100,11 +100,11 @@ export function Acceptance({
         <Skeleton className="h-11 w-full" />
       </div>
     );
-  if (detail.isError || !detail.data)
+  const t = detail.data?.ticket;
+  if (detail.isError || !t)
     return <ErrorState message="Abnahme konnte nicht geladen werden" onRetry={() => void detail.refetch()} />;
 
-  const t = detail.data.ticket;
-  const criteria = parseCriteria(t.description);
+  const criteria = parseCriteria(t.description ?? '');
   const marks = t.acceptance ?? {};
   const doneCount = criteria.filter((c) => marks[c]).length;
   const complete = acceptanceComplete(criteria, marks);

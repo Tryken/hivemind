@@ -434,6 +434,9 @@ export async function mockApi(page: Page, opts: MockOptions) {
     }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
+    const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
+    if (detail && route.request().method() === 'GET' && tickets[Number(detail[1]) - 1])
+      return json({ ticket: tickets[Number(detail[1]) - 1], comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

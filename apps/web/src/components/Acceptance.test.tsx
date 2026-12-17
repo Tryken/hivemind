@@ -24,6 +24,12 @@ describe('Acceptance', () => {
     expect(await screen.findByText('Abnahme konnte nicht geladen werden')).toBeTruthy();
   });
 
+  it('does not crash without a ticket in the response', async () => {
+    mockApi({ 'GET /tickets/:key': () => [] as never });
+    renderAt(<Acceptance ticketKey="HIVE-4" doneColumnId="d" />, '/');
+    expect(await screen.findByText('Abnahme konnte nicht geladen werden')).toBeTruthy();
+  });
+
   it('shows an empty hint without criteria and allows passing', async () => {
     mockApi({ 'GET /tickets/:key': () => detail({ description: 'Text' }) });
     renderAt(<Acceptance ticketKey="HIVE-4" doneColumnId="d" />, '/');
