@@ -327,7 +327,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
           builtinRole: null,
           basePrompt: 'Prüfe Änderungen ausführlich.',
           modelRule: { model: 'opus' },
-          permissions: {},
+          permissions: { tools: ['Read', 'Grep'], commands: ['git diff'], maxTurns: 30 },
           runLocation: 'local',
           slotReserve: 0,
           slotMax: null,
