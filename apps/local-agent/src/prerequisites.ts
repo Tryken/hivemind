@@ -82,6 +82,14 @@ const TOOLS: Tool[] = [
     installCommand: 'npm i -g pnpm',
   },
   {
+    // Windows: gh.exe is found through PATH by the shell, so the plain name works there too
+    id: 'gh',
+    label: 'GitHub CLI',
+    command: plain('gh'),
+    hint: 'gh fehlt. Ohne die GitHub CLI scheitern Läufe beim Pushen und bei Pull Requests. Installiere sie und starte die App danach neu.',
+    installCommand: 'winget install GitHub.cli',
+  },
+  {
     id: 'codegraph',
     label: 'CodeGraph',
     command: win('codegraph'),
