@@ -432,6 +432,29 @@ describe('BoardPage', () => {
     expect(screen.getByTitle('Wartet außerdem auf CBS-3')).toBeTruthy();
   });
 
+  it('names the column of an open predecessor (HIVE-181)', () => {
+    const blockedBy = [{ id: 'a', key: 'CBS-1', title: 'A', done: false, column: 'In Arbeit' }];
+    renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
+    expect(screen.getByText('wartet auf CBS-1 (In Arbeit)')).toBeTruthy();
+  });
+
+  it('highlights waiting for acceptance when the predecessor is in "Bereit zum Testen" (HIVE-181)', () => {
+    const blockedBy = [{ id: 'a', key: 'CBS-1', title: 'A', done: false, column: 'Bereit zum Testen' }];
+    renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
+    expect(screen.getByText('wartet auf Abnahme durch Sven').className).toContain('font-semibold');
+  });
+
+  it('shows how many tickets a ticket in "Bereit zum Testen" blocks (HIVE-181)', () => {
+    const t = makeBoard().tickets[0]!;
+    const blocks = [
+      { id: 'x', key: 'CBS-7', title: 'X', done: false },
+      { id: 'y', key: 'CBS-8', title: 'Y', done: false },
+    ];
+    const columns = [{ id: t.columnId, name: 'Bereit zum Testen' }] as never;
+    renderAt(<TicketCard ticket={{ ...t, blocks }} columns={columns} />, '/');
+    expect(screen.getByText('blockiert 2 Tickets')).toBeTruthy();
+  });
+
   it('shows no lock once every predecessor is done', () => {
     const blockedBy = [{ id: 'a', key: 'CBS-1', title: 'A', done: true }];
     renderAt(<TicketCard ticket={{ ...makeBoard().tickets[0]!, blockedBy }} />, '/');
