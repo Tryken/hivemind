@@ -1,6 +1,7 @@
 export * from './activity';
 export * from './agent-library';
 export * from './agents';
+export * from './grants';
 export * from './auth';
 export * from './board';
 export * from './epics';
