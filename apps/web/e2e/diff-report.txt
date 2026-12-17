@@ -1,0 +1,1 @@
+::error::test-results/visual-Rückfrage-im-Ticket-cfbf8-allen-Tabs-ein-Scrollbalken/rueckfrage-verlauf-desktop-actual.png 1440x900: 90620 Pixel, x 945-1415, y-Bereiche 148-185, 193-223, 227-242, 249-280, 289-361, 367-445, 453-466, 472-502, 509-519, 546-575, 590-672, 685-697, 704-716, 727-754, 761-784, 792-806, 811-837, 844-856, 866-877, 885-899
