@@ -421,6 +421,7 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await expect(page.getByRole('button', { name: 'Kommentar-Aktionen' })).toHaveCount(1);
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await expect(page.getByRole('menuitem', { name: 'Löschen' })).toBeVisible();
+        await page.waitForTimeout(800); // Menü-Einblendung abwarten
         await shot(page, `kommentar-menue-${v.name}`);
       });
 
@@ -439,6 +440,7 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
         await expect(page.getByRole('button', { name: 'Erneut versuchen' }).first()).toBeVisible();
+        await page.waitForTimeout(800); // Einblendung abwarten
         await shot(page, `kommentar-fehler-${v.name}`);
       });
     });
@@ -585,6 +587,7 @@ test.describe('Neues Ticket (HIVE-126)', () => {
     await page.goto('/p/HIVE');
     await page.getByRole('button', { name: 'Alle anhalten' }).click();
     await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
+    await page.waitForTimeout(800); // Toast-Einblendung (JS-Animation) abwarten
     await shot(page, 'rueckgaengig-toast-handy');
   });
 });
