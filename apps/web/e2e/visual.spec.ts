@@ -1,14 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-// HIVE-195: der Code-Block lädt asynchron (Code + CI); vor dem Bild warten, bis er fertig ist (kein Layout-Sprung)
-const shot = async (page: Page, name: string) => {
-  // kurzes, nicht fatales Warten (Ladezustands-Tests lassen Anfragen absichtlich hängen)
-  await expect(page.getByRole('status', { name: 'Code lädt' }))
-    .toHaveCount(0, { timeout: 2000 })
-    .catch(() => undefined);
-  await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
-};
+const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
@@ -511,6 +504,9 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/p/HIVE/t/HIVE-1');
     await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
+    // HIVE-195: Code-Block ist im Lauf-Tab; erst Bild, wenn er geladen ist
+    await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Code lädt' })).toHaveCount(0);
   };
 
   test('Board mit CI-Symbolen', async ({ page }) => {
@@ -547,20 +543,6 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
       await open(page, 'normal');
       await shot(page, 'ci-builds-handy');
     });
-
-    test('Code-Block Handy', async ({ page }) => {
-      await open(page, 'normal');
-      await page.getByRole('button', { name: /Geänderte Dateien|Dateien/ }).first().click();
-      await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
-      await shot(page, 'code-block-handy');
-    });
-  });
-
-  test('Code-Block Desktop', async ({ page }) => {
-    await open(page, 'normal');
-    await page.getByRole('button', { name: /Geänderte Dateien|Dateien/ }).first().click();
-    await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
-    await shot(page, 'code-block-desktop');
   });
 
   test('Posteingang: CI rot bei Bereit zum Testen', async ({ page }) => {
@@ -568,6 +550,31 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/posteingang');
     await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
+  });
+});
+
+test.describe('Code-Block (HIVE-195)', () => {
+  const open = async (page: Page) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code' });
+    await code.getByRole('button', { name: /Dateien geändert/ }).click();
+    await expect(code.getByRole('link', { name: /Login\.tsx/ }).first()).toBeVisible();
+  };
+
+  test('Desktop', async ({ page }) => {
+    await open(page);
+    await shot(page, 'code-block-desktop');
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Handy', async ({ page }) => {
+      await open(page);
+      await shot(page, 'code-block-handy');
+    });
   });
 });
 
