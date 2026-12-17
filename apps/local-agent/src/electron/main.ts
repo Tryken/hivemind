@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, safeStorage, shell, Tray } from 'electron';
+import { ConnectionMonitor } from '../connection';
 import { AppLog } from '../app-log';
 import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
 import { autoUpdater } from 'electron-updater';
@@ -167,8 +168,33 @@ function setState(next: ConnectionState) {
     reconcileRuns();
   }
   refreshTray();
+  monitor.setState(next);
   win?.webContents.send('tunnel:state', state);
+  win?.webContents.send('connection:info', monitor.snapshot());
 }
+
+/** HIVE-199: offline reason, last-connected stamp and reconnect */
+const lastConnectedFile = () => join(app.getPath('userData'), 'last-connected.txt');
+const monitor = new ConnectionMonitor({
+  load: () => {
+    try {
+      return existsSync(lastConnectedFile()) ? readFileSync(lastConnectedFile(), 'utf8').trim() || null : null;
+    } catch {
+      return null;
+    }
+  },
+  save: (iso) => {
+    try {
+      writeFileSync(lastConnectedFile(), iso);
+    } catch (e) {
+      console.warn('Zeitpunkt der letzten Verbindung nicht gespeichert:', e);
+    }
+  },
+  networkOnline: () => net.isOnline(),
+  // source of "Update läuft": the app's own update download/install (the server sends no such signal)
+  updating: () => updatePhase.phase === 'downloading',
+  reconnect: () => startTunnel(),
+});
 
 /** HIVE-40: output filter for noisy commands, written next to the settings (a real file outside app.asar). */
 let filterPath: string | undefined;
@@ -660,6 +686,8 @@ ipcMain.handle('prereq:check', () => runPrereqCheck().catch(() => null));
 ipcMain.handle('settings:load', () => settings);
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('tunnel:state', () => state);
+ipcMain.handle('connection:info', () => monitor.snapshot());
+ipcMain.handle('connection:reconnect', () => monitor.reconnect());
 ipcMain.handle('token:masked', () => maskToken(token));
 ipcMain.handle('token:copy', () => clipboard.writeText(token));
 ipcMain.handle('token:regenerate', () => {

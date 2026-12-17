@@ -236,11 +236,13 @@ export async function ensureWorktree(
     if (head.trim()) throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
     // HIVE-157: not a working folder (anymore): set it aside instead of failing every run
     const trash = await sideline(dir);
-    await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
     await warn(
       `Arbeitsordner war defekt und wurde neu angelegt. Der alte Ordner liegt (falls nicht gepushte Änderungen darin waren) unter ${trash}`,
     );
   }
+  // the folder is gone (cleanup, sidelined above, deleted by hand) but git may still have it registered:
+  // "is a missing but already registered worktree" would fail every run
+  await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
   const known = await run(repoPath, ['branch', '--list', branch]);
   // Existing ticket branches stay untouched (no reset, no rebase)
   if (known.trim()) {
