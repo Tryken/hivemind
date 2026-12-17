@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, safeStorage, shell, Tray } from 'electron';
 import { ConnectionMonitor } from '../connection';
+import { agentActions } from '../agent-list';
 import { AppLog } from '../app-log';
 import { applyAutostart as applyAutostartTo, withActualAutostart } from '../autostart';
 import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
@@ -674,6 +675,16 @@ export function onAgentsIdle() {
   if (settings.autoUpdate) installSilently();
   else void promptUpdate(next);
 }
+
+/** HIVE-200: running agents list in the settings window */
+const agentList = agentActions({
+  runner,
+  serverUrl: () => settings?.serverUrl ?? '',
+  openExternal: (url) => shell.openExternal(url),
+});
+ipcMain.handle('agents:list', () => agentList.list());
+ipcMain.handle('agents:stop', (_e, runId: unknown) => agentList.stop(runId));
+ipcMain.handle('agents:open-ticket', (_e, ticketKey: unknown) => agentList.openTicket(ticketKey));
 
 ipcMain.handle('log:open', async (_e, folder: unknown) => {
   const target = folder === true || !existsSync(applog.file) ? dirname(applog.file) : applog.file;
