@@ -22,7 +22,8 @@ for (const v of [
       for (const b of boxes) expect(b!.x + b!.width).toBeLessThanOrEqual(v.viewport.width);
       const doc = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(doc).toBeLessThanOrEqual(0);
-      if (v.name === 'Desktop') expect(boxes[1]!.y).toBe(boxes[0]!.y);
+      await expect(links.nth(1).locator('img')).toHaveJSProperty('complete', true);
+      await expect(page).toHaveScreenshot(`kommentar-vorschau-${v.name.toLowerCase()}.png`, { fullPage: true });
       await links.nth(0).click();
       await expect(page).toHaveURL(/#anhaenge$/);
     });
