@@ -1,0 +1,2 @@
+::error::test-results/visual-Kommentar-löschen-H-0495c--Toast-und-Protokolleintrag/kommentar-entfernt-desktop-actual.png 1280x800: 68846 Pixel, x 785-1255, y-Bereiche 155-185, 200-328, 348-372, 383-384, 393-440, 455-481, 488-512, 529-552, 558-594, 626-728, 733-784
+::error::test-results/visual-Rechner-Zustand-Handy-aufgeklappt/handy-machines-zustand-actual.png 518x844: 17765 Pixel, x 25-364, y-Bereiche 329-354, 384-779
