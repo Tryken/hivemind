@@ -57,6 +57,8 @@ export interface MockOptions {
   rueckfrage?: 'normal' | 'hoch';
   /** HIVE-153: HIVE-1 hat einen eigenen und einen Agenten-Kommentar; fehler = Löschen schlägt fehl */
   kommentare?: 'normal' | 'fehler';
+  /** HIVE-179: HIVE-1 hat einen Kommentar mit zwei Screenshot-Vorschaubildern */
+  screenshots?: boolean;
   /** HIVE-125: HIVE-3 liegt in „Bereit zum Testen“ und hat Akzeptanzkriterien (einer abgehakt) */
   abnahme?: boolean;
   /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
@@ -322,6 +324,26 @@ export async function mockApi(page: Page, opts: MockOptions) {
       });
     }
     if (path === '/settings') return json({ archiveAfterDays: 14 });
+    // HIVE-179: Kommentar mit zwei Screenshots (Vorschaubilder) und ein reiner Textkommentar
+    if (opts.screenshots) {
+      const at = '2026-01-01T00:00:00.000Z';
+      const a1 = '11111111-1111-1111-1111-111111111111';
+      const a2 = '22222222-2222-2222-2222-222222222222';
+      const att = (id: string) => ({ id, ticketId: '1', fileName: `${id.slice(0, 2)}.png`, mimeType: 'image/png', sizeBytes: 1000, createdAt: at, hasThumbnail: true });
+      if (path.startsWith('/attachments/'))
+        return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#888"/></svg>' });
+      if (path === '/tickets/HIVE-1' && route.request().method() === 'GET')
+        return json({
+          ticket: tickets[0],
+          comments: [
+            { id: 's1', ticketId: '1', authorRole: 'developer', authorName: 'Developer', body: `Fertig attachment:HIVE-1/${a1} und attachment:HIVE-1/${a2}`, question: null, answers: null, createdAt: at },
+            { id: 's0', ticketId: '1', authorRole: 'developer', authorName: 'Developer', body: 'Reiner Textkommentar.', question: null, answers: null, createdAt: at },
+          ],
+          attachments: [att(a1), att(a2)],
+          children: [],
+          parentKey: null,
+        });
+    }
     // HIVE-153: eigener Kommentar (sven) und Agenten-Kommentar; Löschen liefert den entfernten Kommentar oder 500
     if (opts.kommentare) {
       const at = '2026-01-01T00:00:00.000Z';
