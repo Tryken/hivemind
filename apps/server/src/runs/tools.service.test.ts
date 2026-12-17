@@ -10,7 +10,7 @@ import { ORCHESTRATOR_OPS } from '@ab/shared';
 import { AgentToolsService } from './tools.service';
 
 function setup(role: string, projectId = 'p1') {
-  const run = { id: 'r1', role, projectId, ticketId: 't1' };
+  const run = { id: 'r1', role, projectId, ticketId: role === 'orchestrator' ? null : 't1' };
   const ci = { status: vi.fn(), run: vi.fn() };
   const board = { projectById: vi.fn(), board: vi.fn() };
   const docs = {
@@ -89,7 +89,7 @@ describe('orchestrator ops access table (HIVE-148)', () => {
           .map(([k, s]) => [k, sample(s as z.ZodType)]),
       );
       expect(await svc.handle('m', `orch.${op}`, { runId: 'r1', ...args })).toEqual({ ok: 1 });
-      expect(fn).toHaveBeenLastCalledWith('p1', op, expect.objectContaining({ runId: 'r1' }));
+      expect(fn).toHaveBeenLastCalledWith('p1', op, expect.objectContaining({ runId: 'r1' }), expect.objectContaining({ targetColumns: null }));
     }
   });
 
@@ -343,5 +343,60 @@ describe('orchestrator doc tools', () => {
     await svc.handle('m', 'docs.search', { runId: 'r1', query: 'x' });
     expect(docs.search).toHaveBeenCalledWith('p1', 'x', undefined);
     await expect(svc.handle('m', 'board.list_tickets', { runId: 'r1' })).rejects.toThrow(ForbiddenException);
+  });
+});
+
+describe('permission grants (HIVE-208)', () => {
+  function move(role: string) {
+    const s = setup(role);
+    const cols: Record<string, string> = { review: 'Review', fertig: 'Fertig', bereit: 'Bereit', design: 'Design' };
+    Object.assign(s.board, {
+      ticketByKey: vi.fn().mockResolvedValue({ ticket: { projectId: 'p1' } }),
+      columnByName: vi.fn(async (_p: string, n: string) => ({ id: `c-${n}`, name: cols[n.toLowerCase()] ?? n })),
+      moveTicket: vi.fn().mockResolvedValue({}),
+    });
+    return s as typeof s & { board: { moveTicket: ReturnType<typeof vi.fn> } };
+  }
+
+  it('rejects a move into a column outside the allowed targets', async () => {
+    const { svc, board } = move('developer');
+    await expect(svc.handle('m', 'board.move_status', { runId: 'r1', column: 'Fertig' })).rejects.toThrow(ForbiddenException);
+    expect(board.moveTicket).not.toHaveBeenCalled();
+    await svc.handle('m', 'board.move_status', { runId: 'r1', column: 'Review' });
+    expect(board.moveTicket).toHaveBeenCalledTimes(1);
+  });
+
+  it('per default agent: developer sends UI to Design, reviewer cannot move to Review, consultant cannot reach Fertig', async () => {
+    const dev = move('developer');
+    await dev.svc.handle('m', 'board.move_status', { runId: 'r1', column: 'Design' });
+    expect(dev.board.moveTicket).toHaveBeenCalled();
+    const rev = move('reviewer');
+    await expect(rev.svc.handle('m', 'board.move_status', { runId: 'r1', column: 'Review' })).rejects.toThrow(ForbiddenException);
+    const con = move('consultant');
+    await expect(con.svc.handle('m', 'board.move_status', { runId: 'r1', column: 'Fertig' })).rejects.toThrow(ForbiddenException);
+    const des = move('designer');
+    await des.svc.handle('m', 'board.move_status', { runId: 'r1', column: 'Bereit' });
+    expect(des.board.moveTicket).toHaveBeenCalled();
+  });
+
+  it('only roles with the right split tickets, record decisions or ask for permissions', async () => {
+    const calls: [string, string, Record<string, unknown>][] = [
+      ['developer', 'board.split_ticket', { tickets: [{ title: 'a', points: 1 }, { title: 'c', points: 2 }] }],
+      ['reviewer', 'docs.record_decision', { title: 't', summary: 's' }],
+      ['consultant', 'board.request_permission', { command: 'x', reason: 'y' }],
+      ['designer', 'board.request_permission', { command: 'x', reason: 'y' }],
+    ];
+    for (const [role, method, args] of calls) {
+      const { svc } = setup(role);
+      await expect(svc.handle('m', method, { runId: 'r1', ...args })).rejects.toThrow(/nicht erlaubt/);
+    }
+  });
+
+  it('a run without a ticket cannot use ticket tools, an unknown role nothing', async () => {
+    const { svc } = setup('orchestrator');
+    await expect(svc.handle('m', 'board.comment', { runId: 'r1', body: 'x' })).rejects.toThrow(/ohne Ticket nicht erlaubt/);
+    const stranger = setup('stranger');
+    await expect(stranger.svc.handle('m', 'board.comment', { runId: 'r1', body: 'x' })).rejects.toThrow(ForbiddenException);
+    await expect(stranger.svc.handle('m', 'docs.search', { runId: 'r1', query: 'x' })).resolves.toBeDefined();
   });
 });

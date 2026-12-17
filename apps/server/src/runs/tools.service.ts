@@ -17,6 +17,12 @@ import {
   permissionQuestion,
   UpdateTicketInputSchema,
   ungrantableReason,
+  isProjectTool,
+  mayMoveTo,
+  mayUseOp,
+  mayUseTool,
+  resolveGrant,
+  type PermissionGrant,
   ticketKey,
   budgetQuestion,
   type AgentsFileState,
@@ -52,19 +58,7 @@ const ROLE_NAME: Record<RunnableRole, string> = {
   reviewer: 'Reviewer',
   designer: 'Designer',
 };
-const ORCHESTRATOR_TOOLS = new Set<string>([
-  'board.list_tickets',
-  'board.list_attachments',
-  'board.read_ticket',
-  'board.edit_ticket',
-  'board.create_tickets',
-  'board.start_agent',
-  'board.stop_agent',
-  'board.set_ticket_dependency',
-]);
-/** HIVE-39: only the consultant may split tickets */
-const CONSULTANT_TOOLS = new Set<string>(['board.split_ticket']);
-/** read-only doc tools: allowed for every role (the orchestrator gets no record_decision) */
+/** read-only doc tools: open to every run (HIVE-208: what else a run may call comes from its permission grant) */
 const DOC_READ_TOOLS = new Set<string>(['docs.search', 'docs.expand', 'docs.toc']);
 /** Checklist lines (`- [ ] …` / `- [x] …`) of a ticket description. */
 export const acceptanceCriteria = (description: string): string[] =>
@@ -72,7 +66,12 @@ export const acceptanceCriteria = (description: string): string[] =>
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => /^[-*]\s+\[[ xX]\]\s/.test(l));
-type OrchestratorOpsRunner = (projectId: string, name: string, args: Record<string, unknown>) => Promise<unknown>;
+type OrchestratorOpsRunner = (
+  projectId: string,
+  name: string,
+  args: Record<string, unknown>,
+  grant: PermissionGrant,
+) => Promise<unknown>;
 const isOrchestratorOp = (m: string): boolean => m.startsWith('orch.') && Object.hasOwn(ORCHESTRATOR_OPS, m.slice(5));
 const isMethod = (m: string): m is BoardToolMethod => Object.hasOwn(BoardToolSchemas, m);
 
@@ -162,18 +161,18 @@ export class AgentToolsService implements OnModuleInit {
       const w = parsed.data as unknown as { name: string; branch: string; explicit?: boolean };
       return this.ci.run(actor, w.name, w.branch, w.explicit);
     }
-    const orchestrator = run.role === 'orchestrator';
+    // HIVE-208: the grant of the run's role decides (levels per area, single rights); unknown tools are denied
+    const grant = resolveGrant(run.role);
     const op = isOrchestratorOp(method);
-    const allowed = orchestrator
-      ? ORCHESTRATOR_TOOLS.has(method) || DOC_READ_TOOLS.has(method) || op
-      : !ORCHESTRATOR_TOOLS.has(method) && !op && (!CONSULTANT_TOOLS.has(method) || run.role === 'consultant');
+    const allowed = op ? mayUseOp(grant, method.slice('orch.'.length)) : mayUseTool(grant, method);
     if (!allowed) throw new ForbiddenException(`${method} ist für diese Rolle nicht erlaubt`);
     if (op) {
-      // HIVE-148: the same code as the MCP connector, limited to the project of the run
+      // HIVE-148: the same code as the MCP connector, limited to the project of the run and to its grant
       if (!this.orchestratorOps) throw new ServiceUnavailableException('Orchestrator-Werkzeuge sind nicht bereit');
-      return this.orchestratorOps(run.projectId, method.slice('orch.'.length), parsed.data as Record<string, unknown>);
+      return this.orchestratorOps(run.projectId, method.slice('orch.'.length), parsed.data as Record<string, unknown>, grant);
     }
-    if (orchestrator) return this.orchestrate(method, parsed.data, run);
+    if (isProjectTool(method) || (!run.ticketId && DOC_READ_TOOLS.has(method))) return this.orchestrate(method, parsed.data, run);
+    if (!run.ticketId) throw new ForbiddenException(`${method} ist ohne Ticket nicht erlaubt`);
     const key = await this.runs.ticketKeyOf(run);
     return this.dispatch(method, parsed.data, run, key);
   }
@@ -181,7 +180,7 @@ export class AgentToolsService implements OnModuleInit {
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
     // HIVE-23: hand-over comment; server runs have no worktree and send no checkpoint. Never blocks delivery.
-    if (result.checkpoint && run.ticketId && run.role !== 'orchestrator' && result.status !== 'done') {
+    if (result.checkpoint && run.ticketId && result.status !== 'done') {
       try {
         const key = await this.runs.ticketKeyOf(run);
         const role = run.role as RunnableRole;
@@ -196,7 +195,7 @@ export class AgentToolsService implements OnModuleInit {
       }
     }
     // HIVE-25: budget stop → question "continue with more budget or abort"; without an answer the run stays waiting
-    if (result.status === 'budget' && result.budget && run.ticketId && run.role !== 'orchestrator') {
+    if (result.status === 'budget' && result.budget && run.ticketId) {
       try {
         const role = run.role as RunnableRole;
         const used = (finished.inputTokens ?? 0) + (finished.outputTokens ?? 0);
@@ -211,7 +210,8 @@ export class AgentToolsService implements OnModuleInit {
       }
     }
     await this.runs.purgeActivity();
-    if (run.role === 'orchestrator') {
+    if (!run.ticketId) {
+      // runs without a ticket work on the project chat (F-15)
       const text =
         result.status === 'done'
           ? result.reply?.trim() || 'Erledigt.'
@@ -413,7 +413,6 @@ export class AgentToolsService implements OnModuleInit {
       case 'docs.index':
         return this.docs.index(run.projectId, (input as { files: { path: string; content: string }[] }).files);
       case 'docs.record_decision': {
-        if (run.role !== 'developer') throw new ForbiddenException('Entscheidungen hält der Entwickler fest');
         const { runId: _r, ...decision } = input as RecordDecisionInput & { runId: string };
         const saved = await this.docs.recordDecision(run.projectId, key, decision);
         if (decision.fundamental) {
@@ -467,6 +466,8 @@ export class AgentToolsService implements OnModuleInit {
         const { ticket } = await this.board.ticketByKey(key);
         const col = await this.board.columnByName(ticket.projectId, column);
         if (!col) throw new NotFoundException(`Spalte „${column}“ gibt es nicht`);
+        if (!mayMoveTo(resolveGrant(run.role), col.name))
+          throw new ForbiddenException(`Verschieben nach „${col.name}“ ist für diese Rolle nicht erlaubt`);
         await this.board.moveTicket(key, { columnId: col.id, position: 0 });
         if (/test/i.test(col.name)) await this.notifications.create('ready', `${key} ist bereit zum Testen`, ticket.id);
         return { ok: true };
@@ -500,7 +501,6 @@ export class AgentToolsService implements OnModuleInit {
         return { ok: true, note: 'Frage gestellt. Beende den Lauf jetzt.' };
       }
       case 'board.request_permission': {
-        if (run.role !== 'developer') throw new ForbiddenException('Freigaben fragt der Entwickler an');
         const { command, reason } = input as RequestPermissionInput;
         const blocked = ungrantableReason(command);
         if (blocked) throw new BadRequestException(`${blocked}. Dafür gibt es keine Freigabe.`);
