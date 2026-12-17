@@ -175,6 +175,8 @@ async function init() {
   form.elements.autostart.checked = s.autostart;
   form.elements.autoUpdate.checked = Boolean(s.autoUpdate);
   form.elements.logToServer.checked = Boolean(s.logToServer);
+  form.elements.notifyQuestions.checked = s.notifyQuestions !== false;
+  form.elements.notifyDisconnect.checked = s.notifyDisconnect !== false;
   const version = await window.hivemind.version();
   document.getElementById('version').textContent = '';
   document.getElementById('app-version').textContent = version;
@@ -189,6 +191,8 @@ form.addEventListener('submit', async (e) => {
   input.autostart = form.elements.autostart.checked;
   input.autoUpdate = form.elements.autoUpdate.checked;
   input.logToServer = form.elements.logToServer.checked;
+  input.notifyQuestions = form.elements.notifyQuestions.checked;
+  input.notifyDisconnect = form.elements.notifyDisconnect.checked;
   const result = await window.hivemind.save(input);
   for (const el of document.querySelectorAll('.error'))
     el.textContent = result.ok ? '' : (result.errors[el.dataset.for] ?? '');

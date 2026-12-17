@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, safeStorage, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, safeStorage, shell, Tray } from 'electron';
+import { createTrayNotifier } from '../tray-notify';
 import { ConnectionMonitor } from '../connection';
 import { agentActions } from '../agent-list';
 import { AppLog } from '../app-log';
@@ -156,8 +157,17 @@ async function syncAllDesigns() {
 const DESIGN_SYNC_INTERVAL_MS = 60 * 60_000;
 setInterval(() => void syncAllDesigns(), DESIGN_SYNC_INTERVAL_MS).unref();
 
+/** HIVE-204: tray notices (questions, approvals, lost connection), switchable in the settings */
+const trayNotify = createTrayNotifier({
+  prefs: () => settings,
+  show: (title, body) => {
+    if (Notification.isSupported()) new Notification({ title, body }).show();
+  },
+});
+
 function setState(next: ConnectionState) {
   const wasOnline = state === 'online';
+  if (wasOnline && next !== 'online' && next !== 'unconfigured') trayNotify('disconnected');
   if (next !== state) applog.info(`Server: ${next === 'online' ? 'verbunden' : `getrennt (${next})`}`);
   state = next;
   if (next !== 'online') clearClaudeToken(); // HIVE-36: no tunnel, no central token (e.g. revoked machine)
@@ -387,6 +397,11 @@ function startTunnel() {
         return runner.start(params);
       },
       'run.stop': (params) => runner.stop(params),
+      'notify': (params) => {
+        const kind = (params as { kind?: unknown } | null)?.kind;
+        if (kind === 'question' || kind === 'permission') trayNotify(kind);
+        return { ok: true };
+      },
     },
     onState: setState,
   });

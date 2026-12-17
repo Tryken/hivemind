@@ -19,6 +19,10 @@ export const SettingsSchema = z.object({
   autoUpdate: z.boolean().default(false),
   /** HIVE-155: send the app log (masked) to the server, so it can be read while the PC is off (default off) */
   logToServer: z.boolean().default(false),
+  /** HIVE-204: tray notice for open questions / approvals (default on) */
+  notifyQuestions: z.boolean().default(true),
+  /** HIVE-204: tray notice when the connection drops (default on) */
+  notifyDisconnect: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -28,6 +32,8 @@ export const defaultSettings = (hostname: string): Settings => ({
   autostart: true,
   autoUpdate: false,
   logToServer: false,
+  notifyQuestions: true,
+  notifyDisconnect: true,
 });
 
 export type SettingsResult = { ok: true; settings: Settings } | { ok: false; errors: Record<string, string> };
