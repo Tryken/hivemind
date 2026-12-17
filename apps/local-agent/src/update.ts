@@ -109,6 +109,39 @@ export function updateMessage(info: UpdateInfo): { title: string; detail: string
   };
 }
 
+/** HIVE-190: cleaning up agents must never keep the installer from starting (the app then stays down). */
+export const REAP_TIMEOUT_MS = 20_000;
+
+export interface RestartDeps {
+  writeMarker: () => void;
+  stopTunnel: () => void;
+  reapAll: () => Promise<unknown>;
+  /** silent install + start of the new version (`quitAndInstall(true, true)`) */
+  quitAndInstall: () => void;
+  note: (text: string) => void;
+  timeoutMs?: number;
+}
+
+/** Restart path after an update: marker, stop tunnel, reap agents (bounded), then install and relaunch. */
+export async function restartForUpdate(d: RestartDeps): Promise<void> {
+  d.note('Update: wird installiert, App startet neu');
+  d.writeMarker();
+  d.stopTunnel();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((res) => {
+    timer = setTimeout(() => {
+      d.note('Update: Aufräumen dauert zu lange, Installation startet trotzdem');
+      res();
+    }, d.timeoutMs ?? REAP_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([d.reapAll().catch(() => undefined), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+  d.quitAndInstall();
+}
+
 /** HIVE-49: what a forced update (from the server / connector) needs from the app */
 export interface ForceUpdateDeps {
   packaged: boolean;
