@@ -1,40 +1,38 @@
-# Agenten-Konfiguration (agents.yaml)
+# Agenten-Konfiguration
 
-Modelle, Prompts, Werkzeuge, Befehle und den Basis-Branch der Agenten kannst du pro Repo in einer Datei `agents.yaml` pflegen. Sie liegt im Wurzelverzeichnis des Repos (dem Projektordner auf dem Rechner) und wandert mit dem Code.
+Modelle, Prompts, Werkzeuge, Befehle und den Basis-Branch der Agenten pflegst du ausschließlich in Hivemind unter **Projekteinstellungen**. Die Konfiguration liegt auf dem Server. Eine Datei `agents.yaml` im Repo gibt es nicht mehr und wird nicht mehr gelesen.
 
 ## Reihenfolge
 
 Jeder Wert kommt aus der letzten Quelle, die ihn setzt:
 
 1. **Standard** (in Hivemind eingebaut)
-2. **agents.yaml** im Repo
-3. **Projekteinstellungen** in Hivemind
+2. **Projekteinstellungen** in Hivemind
 
-Die Projekteinstellungen haben das letzte Wort. Wenn du dort einen Wert festlegst oder per Freigabe einen Befehl erlaubst, gilt er auch dann, wenn die Datei etwas anderes sagt. Listen (`tools`, `commands`) werden ersetzt, nicht zusammengefügt.
+Wenn du dort einen Wert festlegst oder per Freigabe einen Befehl erlaubst, gilt er. Listen (`tools`, `commands`) werden ersetzt, nicht zusammengefügt. Änderungen gelten ab dem nächsten Lauf.
 
-Die Windows-App liest die Datei vor jedem Lauf neu. Änderungen gelten ab dem nächsten Lauf, ohne Neustart.
+## Berechtigungen
 
-## Beispiel
+Was ein Agent darf, steckt pro Rolle in zwei Listen: `tools` (erlaubte Werkzeuge) und `commands` (erlaubte Shell-Befehle). Befehle werden nie als Text ausgeführt, sondern von der Berechtigungsprüfung begrenzt (keine Verkettung, kein `git push`). Fehlt ein Befehl, fragt der Agent per Formular nach; du gibst ihn einmalig („Nur dieses Mal“) oder dauerhaft frei. `autoMerge` bleibt immer aus.
 
-```yaml
-# agents.yaml (alle Felder sind optional)
-baseBranch: main
+## Vorlagen
 
-developer:
-  model: sonnet
-  prompt: Halte dich an die Regeln aus CLAUDE.md.
-  tools: [Read, Glob, Grep, Edit, Write, Bash]
-  commands:
-    - pnpm test
-    - pnpm lint
-  maxTurns: 60
+Jede Rolle (`orchestrator`, `consultant`, `developer`, `reviewer`, `designer`) hat eine eingebaute System-Prompt-Vorlage mit dem Platzhalter `{{BASE}}` für den Basis-Branch. Dein Prompt-Zusatz in den Projekteinstellungen wird als „Project rules“ angehängt. Je Rolle sind `model`, `prompt`, `tools`, `commands`, `maxTurns` und `maxTokensPerTicket` einstellbar, dazu die Modellstufen nach Storypunkten.
 
-reviewer:
-  model: opus
-  maxTokensPerTicket: 400000
-```
+## Slots
 
-Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und `designer`. Je Abschnitt sind `model`, `prompt`, `tools`, `commands`, `maxTurns` und `maxTokensPerTicket` möglich. Unbekannte Felder werden ignoriert. `autoMerge` bleibt immer aus.
+Wie viele Agenten gleichzeitig laufen, steuert „Parallele Agenten“ (1 bis 8) in den Projekteinstellungen. Mit „Einen Slot für Reviews freihalten“ bleibt immer ein Platz für den Reviewer frei. Weitere Läufe warten in der Warteschlange auf einen freien Slot.
+
+## Migration von agents.yaml
+
+Bestehende Werte aus einer `agents.yaml` wirken nicht mehr. So übernimmst du sie:
+
+1. Öffne die Datei im Repo und **Projekteinstellungen > Agenten**.
+2. Übertrage `baseBranch` und je Rolle `model`, `prompt`, `tools`, `commands`, `maxTurns` und `maxTokensPerTicket` in die gleichnamigen Felder. Die Werte haben dieselbe Bedeutung wie vorher.
+3. Prüfe unter **Projekteinstellungen > Agenten-Konfiguration**, dass jeder Wert das Badge „Projekteinstellungen“ trägt.
+4. Lösche die `agents.yaml` aus dem Repo.
+
+Ohne diese Übernahme laufen die Agenten mit den Standardwerten.
 
 ## UI-Tickets und der Designer
 
@@ -49,20 +47,9 @@ Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und
 
 ## Sicherheit
 
-- Die Datei wird nur als Daten gelesen und gegen das Schema geprüft. Befehle daraus werden nie als Text ausgeführt, sondern wie Befehle aus den Projekteinstellungen von der Berechtigungsprüfung begrenzt (keine Verkettung, kein `git push`).
-- Gelesen wird nur `agents.yaml` direkt im Repo-Wurzelverzeichnis. Links, Ordner und Dateien über 64 KB werden abgelehnt.
-- Schreibe keine Zugangsdaten in die Datei. Sie liegt im Repo und ist für alle sichtbar, die es lesen können.
-
-## Wenn die Datei ungültig ist
-
-Der Lauf startet dann nicht. Die Fehlermeldung steht im Lauf des Tickets und nennt Datei, Zeile, Feld und Problem, zum Beispiel:
-
-```
-agents.yaml, Zeile 4: Feld „developer.maxTurns“ muss ein Wert vom Typ Zahl sein
-```
-
-Behebe den Fehler in der Datei und starte den Agenten erneut. Fehlt die Datei, läuft alles ohne Fehler mit Standard und Projekteinstellungen.
+- Die Konfiguration liegt nur auf dem Server, nicht im Repo. Ein Repo kann sie nicht verändern.
+- Schreibe keine Zugangsdaten in Prompts. Sie sind für alle sichtbar, die das Projekt sehen.
 
 ## Anzeige in den Projekteinstellungen
 
-Unter **Projekteinstellungen > Agenten-Konfiguration** siehst du jeden Wert und ein Badge, woher er kommt: Standard, agents.yaml oder Projekteinstellungen. Ob die Datei gefunden wurde, meldet die App bei jedem Lauf. Vor dem ersten Lauf steht dort „Keine agents.yaml gefunden“. Bei einer ungültigen Datei erscheint die Fehlermeldung.
+Unter **Projekteinstellungen > Agenten-Konfiguration** siehst du jeden Wert und ein Badge, woher er kommt: Standard oder Projekteinstellungen.

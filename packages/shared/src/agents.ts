@@ -10,7 +10,7 @@ import {
 import { STORY_POINTS, TicketTypeSchema } from './tickets';
 import { DocToolSchemas } from './docs';
 
-/** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
+/** F-02: per-role agent settings. Stored on the project, kept on the server only. */
 /** Roles that work on a ticket (column triggers, manual start). */
 export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
@@ -229,16 +229,14 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
   return out;
 }
 
-// ---------- HIVE-38: agents.yaml ----------
+// ---------- effective agent config ----------
 /** Where a value of the effective config comes from. Order of precedence: default < file < project. */
 export const CONFIG_SOURCES = ['default', 'file', 'project'] as const;
 export type ConfigSource = (typeof CONFIG_SOURCES)[number];
 export const CONFIG_ROLES = ['orchestrator', 'consultant', 'developer', 'reviewer', 'designer'] as const;
 export const ROLE_CONFIG_FIELDS = ['model', 'prompt', 'tools', 'maxTurns', 'maxTokensPerTicket', 'commands'] as const;
-export const AGENTS_FILE_NAME = 'agents.yaml';
-export const AGENTS_FILE_MAX_BYTES = 64 * 1024;
 
-/** The one place that decides the order of the sources: default < agents.yaml < project settings. */
+/** The one place that decides the order of the sources: default < (unused middle layer) < project settings. */
 export function resolveAgentConfig(file?: unknown, project?: unknown): AgentConfig {
   return mergeAgentConfig(DEFAULT_AGENT_CONFIG, file, project);
 }
@@ -259,18 +257,6 @@ export function configSources(file?: unknown, project?: unknown): Record<string,
       out[`${role}.${field}`] = pick(f[role]?.[field] !== undefined, p[role]?.[field] !== undefined);
   return out;
 }
-
-/** What the app found in the repo; it reports this to the server so the settings page can show it. */
-export const AgentsFileStateSchema = z.object({
-  status: z.enum(['ok', 'missing', 'invalid']),
-  /** validated override (status ok) */
-  config: AgentConfigOverrideSchema.optional(),
-  /** German message with file, line and field path (status invalid); never contains values */
-  error: z.string().max(2000).optional(),
-});
-export type AgentsFileState = z.infer<typeof AgentsFileStateSchema>;
-/** as stored on the project and shown in the settings */
-export const StoredAgentsFileSchema = AgentsFileStateSchema.extend({ readAt: z.string() });
 
 /** System prompt = role template (with `{{BASE}}`) + the base branch + the project's extra rules. */
 export function renderSystemPrompt(template: string, baseBranch: string, extra: string): string {
@@ -864,7 +850,6 @@ export const BoardToolSchemas = {
   /** HIVE-65: idle poll of the app (usage API), no run needed */
   'usage.report': z.object({ windows: RateWindowsSchema, note: z.string().max(300).nullable().optional() }),
   /** HIVE-38: the app reports what it found in `agents.yaml` before every run */
-  'agents.file': AgentsFileStateSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)

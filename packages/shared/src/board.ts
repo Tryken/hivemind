@@ -2,7 +2,6 @@ import { z } from 'zod';
 import type { MachineEvent } from './machines';
 import {
   AgentConfigSchema,
-  StoredAgentsFileSchema,
   AnswersSchema,
   CONFIG_SOURCES,
   StoredQuestionSchema,
@@ -497,8 +496,6 @@ export type AgentOverrideInput = z.infer<typeof AgentOverrideInputSchema>;
 export const AgentConfigViewSchema = z.object({
   effective: AgentConfigSchema,
   sources: z.record(z.enum(CONFIG_SOURCES)),
-  /** what the app found in agents.yaml at the last run; null = no run yet */
-  file: StoredAgentsFileSchema.nullable(),
 });
 export type AgentConfigView = z.infer<typeof AgentConfigViewSchema>;
 

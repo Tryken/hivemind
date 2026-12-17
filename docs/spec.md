@@ -3,7 +3,7 @@
 ## Core
 
 F-01 Multi-project. Project = name, machine, repo path or URL (local app clones), project doc (≤3k tokens: goal, architecture, key decisions), agent config, columns. On create: template config + doc, `codegraph init`.
-F-02 Agent config per project (`.agenten-board/agents.yaml`, zod-validated): per agent role, model, short system prompt, allowed tools/dirs/commands, trigger status, token limit/ticket, run location (local|server). Project: max parallel agents, orchestrator model (default opus), api-key switch.
+F-02 Agent config per project (stored on the server only, zod-validated; no repo file): per agent role, model, short system prompt, allowed tools/dirs/commands, trigger status, token limit/ticket, run location (local|server). Project: max parallel agents, orchestrator model (default opus), api-key switch.
 F-03 Board: dynamic columns (add/rename/reorder), drag & drop, optimistic updates. HIVE-131: column kind `backlog` left of "Neu" holds drafts (no agent, no queue, no inbox/notifications); own view `/p/:key/backlog` (P-01 shows only a "Backlog N" link); "Bereit" from the backlog needs description and criteria.
 F-04 Ticket: id, title, markdown description (+acceptance criteria), status, priority, story points (Fibonacci), assigned agent, affected files, attachments, comments (markdown), dependencies, branch, token usage, agent runs. Manual create/edit always possible.
 F-05 Ticket detail = side panel next to board (tabs: details, history, attachments, runs).

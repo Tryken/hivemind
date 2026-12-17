@@ -167,27 +167,14 @@ describe('run activity', () => {
     expect((await req('GET', `/runs/${ids[1]}/activity`)).statusCode).toBe(200);
   });
 
-  it('HIVE-38: stores what the app found in agents.yaml and shows the source of every value', async () => {
+  it('HIVE-38: shows the source of every value (default or project)', async () => {
     const settings = async () => (await req('GET', '/projects/HM/settings')).json().agentConfig;
-    expect((await settings()).file).toBeNull();
     expect((await settings()).sources['developer.model']).toBe('default');
-
-    const tools = app.get(AgentToolsService);
-    await tools.handle(machineId, 'agents.file', { runId, status: 'ok', config: { developer: { model: 'opus', maxTurns: 9 }, baseBranch: 'main' } });
     await app.get<Db>(DB).update(projects).set({ agentConfig: { developer: { model: 'haiku' } } });
     const ok = await settings();
-    expect(ok.file).toMatchObject({ status: 'ok' });
-    expect(ok.effective.developer).toMatchObject({ model: 'haiku', maxTurns: 9 });
-    expect(ok.effective.baseBranch).toBe('main');
-    expect(ok.sources).toMatchObject({ 'developer.model': 'project', 'developer.maxTurns': 'file', baseBranch: 'file', 'reviewer.model': 'default' });
-
-    await tools.handle(machineId, 'agents.file', { runId, status: 'invalid', error: 'agents.yaml, Zeile 4: Feld „developer.maxTurns“ ist zu klein' });
-    const bad = await settings();
-    expect(bad.file).toMatchObject({ status: 'invalid', error: expect.stringContaining('Zeile 4') });
-    expect(bad.sources['developer.maxTurns']).toBe('default'); // an invalid file counts for nothing
-    await tools.handle(machineId, 'agents.file', { runId, status: 'missing' });
-    expect((await settings()).file).toMatchObject({ status: 'missing' });
-    await expect(tools.handle(machineId, 'agents.file', { runId, status: 'kaputt' })).rejects.toThrow();
+    expect(ok.effective.developer).toMatchObject({ model: 'haiku' });
+    expect(ok.sources).toMatchObject({ 'developer.model': 'project', baseBranch: 'default', 'reviewer.model': 'default' });
+    await expect(app.get(AgentToolsService).handle(machineId, 'agents.file', { runId })).rejects.toThrow();
   });
 
   it('HIVE-91: edits agent settings, moves the trigger column and honours the switch', async () => {

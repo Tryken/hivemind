@@ -175,7 +175,7 @@ describe('HIVE-25 token budget', () => {
   });
 });
 
-describe('agents.yaml sources (HIVE-38)', () => {
+describe('config sources (HIVE-38)', () => {
   const file = {
     baseBranch: 'main',
     developer: { model: 'opus', prompt: 'Datei', tools: ['Read'], commands: ['pnpm test'], maxTurns: 5 },
@@ -217,8 +217,7 @@ describe('agents.yaml sources (HIVE-38)', () => {
     expect(renderSystemPrompt('x', 'main', '  Regel  ')).toBe('x\n\nProject rules:\nRegel');
   });
 
-  it('accepts the agents.file tool call', () => {
-    expect(BoardToolSchemas['agents.file'].safeParse({ runId: 'r', status: 'missing' }).success).toBe(true);
-    expect(BoardToolSchemas['agents.file'].safeParse({ runId: 'r', status: 'weird' }).success).toBe(false);
+  it('has no tool call for a repo file any more (HIVE-211)', () => {
+    expect(Object.keys(BoardToolSchemas)).not.toContain('agents.file');
   });
 });

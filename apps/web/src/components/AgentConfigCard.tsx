@@ -2,7 +2,7 @@ import { CONFIG_ROLES, ROLE_CONFIG_FIELDS, type AgentConfigView, type ConfigSour
 
 const SOURCE_LABEL: Record<ConfigSource, string> = {
   default: 'Standard',
-  file: 'agents.yaml',
+  file: 'Vorlage',
   project: 'Projekteinstellungen',
 };
 const SOURCE_STYLE: Record<ConfigSource, string> = {
@@ -42,26 +42,15 @@ const show = (v: unknown): string => {
 
 /** HIVE-38: effective agent config; every value shows whether it comes from the default, agents.yaml or the project. */
 export function AgentConfigCard({ view }: { view: AgentConfigView }) {
-  const { file, effective, sources } = view;
+  const { effective, sources } = view;
   return (
     <section className="flex flex-col gap-4 rounded-lg bg-surface-sunken p-5" aria-labelledby="agent-config-title">
       <h2 id="agent-config-title" className="heading m-0 text-ink">
         Agenten-Konfiguration
       </h2>
       <p className="m-0 text-[13px] text-ink-muted">
-        Reihenfolge: Standard, dann agents.yaml im Repo, dann diese Projekteinstellungen. Der spätere Wert gewinnt.
+        Reihenfolge: Standard, dann diese Projekteinstellungen. Der spätere Wert gewinnt.
       </p>
-      {file?.status === 'invalid' && (
-        <p role="alert" className="m-0 whitespace-pre-line text-[13px] text-error">
-          {file.error}
-        </p>
-      )}
-      {(!file || file.status === 'missing') && (
-        <p className="m-0 text-[13px] text-ink-muted">
-          Keine agents.yaml gefunden. {file ? '' : 'Sie wird vor dem nächsten Lauf gelesen.'}
-        </p>
-      )}
-      {file?.status === 'ok' && <p className="m-0 text-[13px] text-ink-muted">agents.yaml wurde beim letzten Lauf gelesen.</p>}
       <dl className="m-0 flex items-center justify-between gap-3 text-[13px]">
         <dt className="text-ink-muted">Basis-Branch</dt>
         <dd className="m-0 flex items-center gap-2">

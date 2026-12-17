@@ -19,7 +19,6 @@ import {
   ungrantableReason,
   ticketKey,
   budgetQuestion,
-  type AgentsFileState,
   type AskUserInput,
   type Comment,
   type PermissionRequest,
@@ -143,11 +142,6 @@ export class AgentToolsService implements OnModuleInit {
       const w = (parsed.data as RunProgress).windows;
       if (w) await this.queue.reportWindows(w);
       await this.runs.progress(run, parsed.data as RunProgress);
-      return { ok: true };
-    }
-    if (method === 'agents.file') {
-      const { runId: _r, ...state } = parsed.data as AgentsFileState & { runId: string };
-      await this.board.saveAgentsFile(run.projectId, state);
       return { ok: true };
     }
     if (method === 'ci.status' || method === 'ci.run_workflow' || method === 'ci.wait') {
