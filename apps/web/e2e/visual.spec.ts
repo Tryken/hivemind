@@ -740,8 +740,8 @@ for (const s of [
       const img = page.getByTestId('viewer-image');
       const stage = page.getByTestId('viewer-stage');
       const zoom = page.getByTestId('viewer-zoom');
-      await page.getByRole('button', { name: 'Vergrößern' }).click();
-      await page.getByRole('button', { name: 'Vergrößern' }).click();
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
       await expect(zoom).toHaveText('156 %');
       if (!s.touch) {
         const box = (await stage.boundingBox())!;
@@ -757,10 +757,10 @@ for (const s of [
         await expect.poll(() => img.evaluate((e) => (e as HTMLElement).style.transform)).not.toBe(before);
         await shot(page, 'bildbetrachter-gezoomt-desktop');
       }
-      await page.getByRole('button', { name: 'Zurücksetzen' }).click();
+      await page.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
       await expect(zoom).toHaveText('100 %');
-      await page.getByRole('button', { name: 'Vergrößern' }).click();
-      await page.getByRole('button', { name: 'Weiter' }).click();
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await page.getByRole('button', { name: 'Weiter', exact: true }).click();
       await expect(zoom).toHaveText('100 %');
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toHaveCount(0);
