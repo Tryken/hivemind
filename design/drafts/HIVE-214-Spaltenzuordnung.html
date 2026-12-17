@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-214: Agenten und Spalten</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;height:900px;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;height:1100px;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.item.danger{color:var(--error)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.page{display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.wrap{flex:1;display:grid;grid-template-columns:200px 1fr;gap:var(--space-6);padding:0 var(--space-8);min-height:0;overflow:hidden}
+.m .wrap{display:flex;flex-direction:column;gap:0;padding:0 var(--space-4)}
+.subnav{display:flex;flex-direction:column;gap:var(--space-1)}
+.tabs{display:flex;gap:var(--space-2);overflow-x:auto;padding-bottom:var(--space-3)}
+.tabs .item{white-space:nowrap;border:1px solid var(--line)}
+.tabs .item.on{border-color:var(--accent)}
+.body{display:flex;flex-direction:column;gap:var(--space-4);max-width:720px;min-width:0;overflow:hidden;padding-bottom:var(--space-10,80px)}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+.f{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.f label,.lbl{font-size:13px;font-weight:600}
+.hint{font-size:12px;color:var(--ink-muted)}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.spread{justify-content:space-between}
+.in{min-height:32px;border:1px solid var(--control-border,var(--line));background:var(--surface-sunken);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:14px;display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.in.focus{outline:2px solid var(--focus-ring)}
+.in.err{border-color:var(--error)}
+.ta{min-height:88px;align-items:flex-start;line-height:1.5;font-family:var(--font-mono);font-size:13px;display:block;white-space:pre-wrap}
+.chip{display:inline-flex;align-items:center;gap:var(--space-1);height:24px;padding:0 var(--space-2);border-radius:var(--radius-md);background:var(--accent-soft);color:var(--accent-text);font-size:12px;font-weight:600}
+.chip.mute{background:var(--surface-sunken);color:var(--ink-muted);font-weight:400;border:1px solid var(--line)}
+.badge{font-size:11px;padding:0 var(--space-2);border-radius:var(--radius-sm);border:1px solid var(--line);color:var(--ink-muted);white-space:nowrap}
+.badge.ok{border-color:var(--accent);color:var(--accent-text)}
+.warn{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.errbox{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.s{height:28px;font-size:13px}
+.pop{border:1px solid var(--line);background:var(--surface-raised);border-radius:var(--radius-lg);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-1)}
+.opt{display:grid;grid-template-columns:20px 1fr auto;gap:var(--space-3);align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);font-size:14px;min-height:40px}
+.opt.focus{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.opt .sub{grid-column:2/4;font-size:12px;color:var(--ink-muted)}
+.cb{width:16px;height:16px;border:1px solid var(--control-border,var(--line));border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--on-accent)}
+.cb.on{background:var(--accent);border-color:var(--accent)}
+.prompt{border-top:1px solid var(--line);padding-top:var(--space-4);display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-8);background:var(--surface-raised);border-top:1px solid var(--line)}
+.d .bar{left:240px}
+.m .bar{padding:var(--space-3) var(--space-4)}
+.bar .t{flex:1;font-size:13px;color:var(--accent-text);display:flex;align-items:center;gap:var(--space-2)}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.empty{align-items:center;text-align:center;padding:var(--space-8);color:var(--ink-muted);font-size:14px}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+.states{display:flex;gap:var(--space-5);flex-wrap:wrap}
+.states .board{width:360px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+@media (max-width:700px){.opt{min-height:44px}}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-214: Agenten und Spalten</h2>
+<p><b>Ort:</b> Abschnitt „Agenten“ der Projekteinstellungen (HIVE-111, <span class="kbd">/p/KEY/settings/agenten</span>), als neue Karte je Agent unter den Modell-Feldern. Speichern über die feste Leiste unten, wie in HIVE-111.</p>
+<p><b>Zuordnung:</b> Je Agent ein Mehrfachauswahl-Feld „Arbeitet in Spalten“. Gewählte Spalten erscheinen als Chips. Die Auswahl ist eine Liste mit Häkchen, Pfeiltasten und Leertaste bedienbar, Esc schließt.</p>
+<p><b>Zielspalten-Berechtigung:</b> Jede Zeile der Auswahl zeigt rechts, ob der Agent Tickets in diese Spalte verschieben darf: Badge „darf verschieben“ (Akzent) oder „nur lesen“ (gedämpft). Darunter eine Zeile mit Klartext. Die Chips tragen dasselbe Zeichen (Pfeil bei erlaubt). Die Berechtigung wird nur angezeigt, nicht hier geändert; sie kommt aus den Agentenrechten.</p>
+<p><b>Spaltenprompt:</b> Für jede zugeordnete Spalte ein Textfeld (Monospace, mehrzeilig) mit Zeichenzähler. Wird die Zuordnung entfernt, verschwindet das Feld, der Text bleibt serverseitig bis zum Speichern erhalten und es erscheint ein Hinweis. Leer ist erlaubt (dann gilt nur der Agentenprompt).</p>
+<p><b>Handy:</b> Karten einspaltig, die Auswahl öffnet sich als Liste über die ganze Breite mit 44px hohen Zeilen, das Badge rutscht unter den Spaltennamen.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Agenten mit Spaltenzuordnung, Prompts, ungespeicherte Änderungen</h2>
+<div class="board d">
+  <nav class="side" aria-label="Projekt"><div class="h">Projekt Cozy</div><div class="item">Board</div><div class="item">Dokumente</div><div class="item">Chat</div><div class="item on">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Projekteinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte"><div class="item">Allgemein</div><div class="item">Ordner und Rechner</div><div class="item on">Agenten <span class="dot"></span></div><div class="item">Budget und Limits</div><div class="item">Design-Abgleich</div><div class="item danger">Gefahrenzone</div></nav>
+      <div class="body">
+        <div class="card">
+          <div class="row spread"><div class="f"><label>Entwickler</label><span class="hint">Setzt Tickets im Feature-Branch um.</span></div><span class="badge">Modell Sonnet</span></div>
+          <div class="f"><label>Arbeitet in Spalten</label>
+            <div class="in" role="combobox" aria-label="Spalten für Entwickler"><span class="chip">Bereit ↗</span><span class="chip">In Arbeit ↗</span><span class="chip mute">Review</span><span class="hint" style="margin-left:auto">3 gewählt ▾</span></div>
+            <span class="hint">↗ = darf Tickets in diese Spalte verschieben.</span></div>
+          <div class="prompt"><div class="row spread"><label class="lbl">Spaltenprompt · Bereit</label><span class="hint">142 / 4000</span></div>
+            <div class="in ta">Lies die Akzeptanzkriterien, lege den Branch an und setze nur das Ticket um. Verschiebe nach „In Arbeit“, sobald du startest.</div></div>
+          <div class="prompt"><div class="row spread"><label class="lbl">Spaltenprompt · In Arbeit</label><span class="hint">0 / 4000</span></div>
+            <div class="in ta focus" style="color:var(--ink-muted)">Leer: es gilt nur der Agentenprompt.</div></div>
+          <div class="prompt"><div class="row spread"><label class="lbl">Spaltenprompt · Review</label><span class="hint">88 / 4000</span></div>
+            <div class="in ta">Prüfe den Diff gegen die Kriterien. Du darfst hier nichts verschieben.</div></div>
+        </div>
+        <div class="card">
+          <div class="row spread"><div class="f"><label>Consultant</label><span class="hint">Verfeinert Stories und schätzt Punkte.</span></div><span class="badge">Modell Haiku</span></div>
+          <div class="f"><label>Arbeitet in Spalten</label>
+            <div class="in"><span class="chip">Neu ↗</span><span class="hint" style="margin-left:auto">1 gewählt ▾</span></div></div>
+          <div class="prompt"><div class="row spread"><label class="lbl">Spaltenprompt · Neu</label><span class="hint">0 / 4000</span></div>
+            <div class="in ta" style="color:var(--ink-muted)">Leer: es gilt nur der Agentenprompt.</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="bar"><span class="t"><span class="dot"></span>Ungespeicherte Änderungen in Agenten</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Desktop · Spaltenauswahl offen mit Zielspalten-Berechtigung je Zeile</h2>
+<div class="board d" style="height:560px">
+  <nav class="side" aria-label="Projekt"><div class="h">Projekt Cozy</div><div class="item">Board</div><div class="item">Dokumente</div><div class="item">Chat</div><div class="item on">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind · Cozy</div><h1>Projekteinstellungen</h1></div>
+    <div class="wrap">
+      <nav class="subnav" aria-label="Abschnitte"><div class="item">Allgemein</div><div class="item">Ordner und Rechner</div><div class="item on">Agenten</div><div class="item">Budget und Limits</div></nav>
+      <div class="body">
+        <div class="card">
+          <div class="f"><label>Entwickler · Arbeitet in Spalten</label>
+            <div class="in focus"><span class="chip">Bereit ↗</span><span class="chip">In Arbeit ↗</span><span class="hint" style="margin-left:auto">2 gewählt ▴</span></div>
+            <div class="pop" role="listbox" aria-multiselectable="true" aria-label="Spalten">
+              <div class="opt"><span class="cb on">✓</span><span>Neu</span><span class="badge">nur lesen</span></div>
+              <div class="opt"><span class="cb on">✓</span><span>Bereit</span><span class="badge ok">darf verschieben</span></div>
+              <div class="opt focus"><span class="cb on">✓</span><span>In Arbeit</span><span class="badge ok">darf verschieben</span></div>
+              <div class="opt"><span class="cb"></span><span>Review</span><span class="badge ok">darf verschieben</span><span class="sub">Der Agent darf Tickets hierher verschieben.</span></div>
+              <div class="opt"><span class="cb"></span><span>Fertig</span><span class="badge">nur lesen</span><span class="sub">Der Agent sieht die Spalte, verschiebt aber nichts hinein.</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">Das Badge steht nie allein als Farbe, es trägt immer Text. Pfeil ↗ in den Chips ergänzt das für die geschlossene Ansicht.</p>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Zustände · Skeleton · Leer · Fehler beim Laden · Fehler beim Speichern · Gespeichert</h2>
+<div class="states">
+  <div class="board"><b>Skeleton</b>
+    <div class="sk" style="height:20px;width:40%"></div><div class="sk" style="height:32px"></div><div class="sk" style="height:12px;width:70%"></div><div class="sk" style="height:88px"></div></div>
+  <div class="board"><b>Leer · keine Spalten</b>
+    <div class="card empty"><span>Dieses Projekt hat noch keine Spalten.</span><span class="hint">Lege Spalten am Board an, dann kannst du Agenten zuordnen.</span><span class="btn p">Zum Board</span></div></div>
+  <div class="board"><b>Leer · Agent ohne Zuordnung</b>
+    <div class="card"><label class="lbl">Reviewer</label><div class="in"><span class="hint">Keine Spalte gewählt</span><span class="hint" style="margin-left:auto">▾</span></div>
+    <div class="warn">Ohne Spalte startet dieser Agent nie von selbst.</div></div></div>
+  <div class="board"><b>Fehler · Laden</b>
+    <div class="errbox">Agenten konnten nicht geladen werden: Server nicht erreichbar.</div><span class="btn" style="align-self:flex-start">Erneut versuchen</span></div>
+  <div class="board"><b>Fehler · Speichern</b>
+    <div class="f"><label class="lbl">Spaltenprompt · Review</label><div class="in ta err">…</div><span class="hint" style="color:var(--error)">Zu lang: 4120 / 4000 Zeichen.</span></div>
+    <div class="errbox">Speichern fehlgeschlagen. Deine Eingaben bleiben erhalten.</div>
+    <div class="row"><span class="btn">Verwerfen</span><span class="btn p">Erneut speichern</span></div></div>
+  <div class="board"><b>Speichern läuft · Gespeichert</b>
+    <div class="row"><span class="btn p" style="opacity:.6">Speichert …</span><span class="hint">Felder gesperrt</span></div>
+    <div class="warn">Gespeichert. Die Zuordnung gilt ab dem nächsten Lauf.</div></div>
+</div>
+</div>
+
+<!-- Board 4 -->
+<div>
+<h2 class="ab">4 · Handy · Karte mit Auswahl und Prompt</h2>
+<div style="display:flex;gap:var(--space-5);flex-wrap:wrap">
+<div class="board m">
+  <div class="head" style="padding:var(--space-4)"><div class="s">Hivemind · Cozy</div><h1 style="font-size:20px">Projekteinstellungen</h1></div>
+  <div class="wrap">
+    <nav class="tabs" aria-label="Abschnitte"><div class="item">Allgemein</div><div class="item">Ordner</div><div class="item on">Agenten <span class="dot"></span></div><div class="item">Budget</div><div class="item">Design</div></nav>
+    <div class="body">
+      <div class="card">
+        <div class="f"><label>Entwickler</label><span class="hint">Setzt Tickets im Feature-Branch um.</span></div>
+        <div class="f"><label>Arbeitet in Spalten</label>
+          <div class="in"><span class="chip">Bereit ↗</span><span class="chip">In Arbeit ↗</span><span class="hint" style="margin-left:auto">▾</span></div></div>
+        <div class="prompt"><div class="row spread"><label class="lbl">Prompt · Bereit</label><span class="hint">142 / 4000</span></div>
+          <div class="in ta">Lies die Akzeptanzkriterien, lege den Branch an und setze nur das Ticket um.</div></div>
+        <div class="prompt"><div class="row spread"><label class="lbl">Prompt · In Arbeit</label><span class="hint">0 / 4000</span></div>
+          <div class="in ta" style="color:var(--ink-muted)">Leer: es gilt nur der Agentenprompt.</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="bar"><span class="t"><span class="dot"></span>Ungespeichert</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+</div>
+<div class="board m">
+  <div class="head" style="padding:var(--space-4)"><div class="s">Hivemind · Cozy</div><h1 style="font-size:20px">Spalten wählen</h1></div>
+  <div class="wrap">
+    <div class="pop" role="listbox" aria-multiselectable="true">
+      <div class="opt"><span class="cb on">✓</span><span>Neu</span><span class="badge">nur lesen</span></div>
+      <div class="opt"><span class="cb on">✓</span><span>Bereit</span><span class="badge ok">darf verschieben</span></div>
+      <div class="opt"><span class="cb on">✓</span><span>In Arbeit</span><span class="badge ok">darf verschieben</span></div>
+      <div class="opt"><span class="cb"></span><span>Review</span><span class="badge ok">darf verschieben</span></div>
+      <div class="opt"><span class="cb"></span><span>Fertig</span><span class="badge">nur lesen</span></div>
+    </div>
+    <div class="row" style="margin-top:var(--space-4)"><span class="btn p" style="flex:1;justify-content:center;height:44px">Auswahl übernehmen (3)</span></div>
+  </div>
+</div>
+</div>
+</div>
+
+</body>
+</html>
