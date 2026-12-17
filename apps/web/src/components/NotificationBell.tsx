@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertTriangle, Bell, Check, Clock, HelpCircle, MessageSquare, WifiOff } from 'lucide-react';
+import { AlertTriangle, Bell, Check, Clock, HelpCircle, Image, MessageSquare, WifiOff } from 'lucide-react';
 import type { Notification, NotificationKind } from '@ab/shared';
 import { boardApi, useNotifications } from '../api/board';
 import { useUi } from '../stores/ui';
@@ -14,6 +14,7 @@ const KIND: Record<NotificationKind, [typeof Bell, string]> = {
   failed: [AlertTriangle, 'bg-error-soft text-error'],
   limit: [Clock, 'bg-wait-soft text-wait'],
   offline: [WifiOff, 'bg-error-soft text-error'],
+  screenshot: [Image, 'bg-run-soft text-run'],
 };
 
 /** F-07: bell with unread counter; entries jump to their ticket and get marked read. */
