@@ -266,7 +266,7 @@ export function AgentDetailPage() {
   const versions = useAgentVersions(agentId);
   return (
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 p-4">
-      <Link to="/agents" className="small text-ink-muted">
+      <Link to="/agents/bibliothek" className="small text-ink-muted">
         Zurück zu Agenten
       </Link>
       {agent.isPending ? (

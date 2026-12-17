@@ -1,10 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AgentPromptVersion, LibraryAgent, UpdateLibraryAgentInput } from '@ab/shared';
+import type { AgentPromptVersion, AgentRunLocation, LibraryAgent, UpdateLibraryAgentInput } from '@ab/shared';
 import { api } from './client';
 
+/** HIVE-212: server-wide agent library. */
+export const libraryKeys = { list: ['agent-library'] as const };
+
+/** HIVE-213: single agent and its prompt versions. */
 export const agentLibraryKeys = {
   one: (id: string) => ['agent-library', id] as const,
   versions: (id: string) => ['agent-library', id, 'versions'] as const,
+};
+
+export interface NewLibraryAgent {
+  name: string;
+  basePrompt: string;
+  runLocation: AgentRunLocation;
+}
+
+/** The server requires a model rule; the agent edits it later. */
+export const DEFAULT_MODEL_RULE = { model: 'sonnet', modelTiers: [] };
+
+export const libraryApi = {
+  list: () => api<LibraryAgent[]>('/agents'),
+  create: (input: NewLibraryAgent) =>
+    api<LibraryAgent>('/agents', { method: 'POST', body: { ...input, modelRule: DEFAULT_MODEL_RULE } }),
+  duplicate: (id: string) => api<LibraryAgent>(`/agents/${id}/duplicate`, { method: 'POST' }),
 };
 
 export const agentLibraryApi = {
@@ -14,6 +34,24 @@ export const agentLibraryApi = {
   resetPrompt: (id: string, version: number) =>
     api<LibraryAgent>(`/agents/${id}/reset-prompt`, { method: 'POST', body: { version } }),
 };
+
+export const useLibraryAgents = () => useQuery({ queryKey: libraryKeys.list, queryFn: libraryApi.list });
+
+export function useCreateLibraryAgent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: libraryApi.create,
+    onSuccess: () => qc.invalidateQueries({ queryKey: libraryKeys.list }),
+  });
+}
+
+export function useDuplicateLibraryAgent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: libraryApi.duplicate,
+    onSuccess: () => qc.invalidateQueries({ queryKey: libraryKeys.list }),
+  });
+}
 
 export const useLibraryAgent = (id: string) => useQuery({ queryKey: agentLibraryKeys.one(id), queryFn: () => agentLibraryApi.get(id) });
 export const useAgentVersions = (id: string) =>
