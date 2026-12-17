@@ -43,6 +43,7 @@ const CHECK_IDS: Record<string, MachineHealth['checks'][number]['id']> = {
   git: 'git',
   node: 'node',
   pnpm: 'pnpm',
+  gh: 'gh',
   codegraph: 'codegraph',
   'claude-login': 'claude',
 };
