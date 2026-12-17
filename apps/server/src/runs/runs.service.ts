@@ -274,6 +274,16 @@ export class RunsService {
     return [...latest.values()].map(toRun);
   }
 
+  /** HIVE-222: ids (of the given) of runs that ended failed or stopped; their one-time grants are not used up. */
+  async lostRunIds(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const rows = await this.db
+      .select({ id: agentRuns.id, status: agentRuns.status })
+      .from(agentRuns)
+      .where(inArray(agentRuns.id, [...new Set(ids)]));
+    return new Set(rows.filter((r) => r.status === 'failed' || r.status === 'stopped').map((r) => r.id));
+  }
+
   async get(id: string): Promise<RunRow> {
     const [row] = await this.db.select().from(agentRuns).where(eq(agentRuns.id, id));
     if (!row) throw new NotFoundException('Lauf nicht gefunden');
