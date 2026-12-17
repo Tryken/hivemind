@@ -1,7 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+// HIVE-195: der Code-Block lädt asynchron (Code + CI); vor dem Bild warten, bis er fertig ist (kein Layout-Sprung)
+const shot = async (page: Page, name: string) => {
+  await expect(page.getByRole('status', { name: 'Code lädt' })).toHaveCount(0);
+  await page.waitForLoadState('networkidle');
+  await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+};
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
