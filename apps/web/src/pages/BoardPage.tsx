@@ -47,6 +47,7 @@ import {
   useFilteredBoard,
   useLoadMore,
   useMoveTicket,
+  useProjectEpics,
   useProjectTags,
 } from '../api/board';
 import { useUi } from '../stores/ui';
@@ -54,7 +55,7 @@ import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
 import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
-import { dropTarget, filterBoard, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
+import { dropTarget, filterBoard, filterByEpic, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
 import { MobileBoard, useIsMobile } from '../board/MobileBoard';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
@@ -102,6 +103,8 @@ export function TicketCard({
   const open = openBlockers(ticket.blockedBy);
   // HIVE-181: a ticket in "Bereit zum Testen" shows how many tickets wait for Sven's acceptance
   const blocksOpen = (ticket.blocks ?? []).filter((b) => !b.done);
+  // HIVE-186: epic chip with progress; failed or unknown epic = no chip
+  const epic = useProjectEpics(projectKey ?? '').data?.find((e) => e.id === ticket.epicId);
   const ownColumn = columns?.find((c) => c.id === ticket.columnId)?.name;
   // HIVE-57: context menu (right click or ⋯) at a fixed screen position
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -204,6 +207,18 @@ export function TicketCard({
       {ownColumn === ACCEPTANCE_COLUMN && blocksOpen.length > 0 && (
         <div className="flex items-center gap-1 text-[12px] font-semibold text-wait">
           {blocksOpen.length === 1 ? 'blockiert 1 Ticket' : `blockiert ${blocksOpen.length} Tickets`}
+        </div>
+      )}
+      {epic && (
+        <div
+          data-testid="epic-chip"
+          title={`Epic ${epic.name}: ${epic.progress.doneTickets} von ${epic.progress.totalTickets} Tickets fertig`}
+          className="inline-flex max-w-full items-center gap-1 self-start rounded-sm bg-accent-soft px-[6px] text-[11px] font-medium text-ink"
+        >
+          <span className="truncate">{epic.name}</span>
+          <span className="shrink-0 text-ink-muted" aria-label={`${epic.progress.doneTickets} von ${epic.progress.totalTickets} fertig`}>
+            {epic.progress.doneTickets}/{epic.progress.totalTickets}
+          </span>
         </div>
       )}
       {(ticket.tags.length > 0 || ticket.systemTags.length > 0) && (
@@ -584,6 +599,49 @@ export function TagFilterBar({
   );
 }
 
+/** HIVE-186: epic filter bar (OR, a ticket has one epic). Scrolls sideways on phones. */
+export function EpicFilterBar({ projectKey }: { projectKey: string }) {
+  const epics = useProjectEpics(projectKey);
+  const selected = useUi((s) => s.epicFilter);
+  const toggle = useUi((s) => s.toggleEpic);
+  const clear = useUi((s) => s.clearEpics);
+  // no epics (or still failing quietly): the bar stays out of the way
+  if (epics.isSuccess && epics.data.length === 0) return null;
+  return (
+    <div
+      className="flex items-center gap-2 overflow-x-auto px-4 pt-2 md:flex-wrap"
+      role="group"
+      aria-label="Epic-Filter"
+    >
+      <span className="text-[12px] text-ink-muted">Epics</span>
+      {epics.isPending ? (
+        <Skeleton className="h-4 w-32" />
+      ) : epics.isError ? (
+        <span className="text-[12px] text-error">
+          Epics konnten nicht geladen werden{' '}
+          <button type="button" className="cursor-pointer underline" onClick={() => void epics.refetch()}>
+            Erneut versuchen
+          </button>
+        </span>
+      ) : (
+        epics.data.map((e) => (
+          <TagChip
+            key={e.id}
+            tag={`${e.name} ${e.progress.doneTickets}/${e.progress.totalTickets}`}
+            active={selected.includes(e.id)}
+            onClick={() => toggle(e.id)}
+          />
+        ))
+      )}
+      {selected.length > 0 && (
+        <Button variant="ghost" size="sm" onClick={clear}>
+          Filter zurücksetzen
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function BoardSkeleton() {
   return (
     <div className="flex gap-3 p-4" aria-label="Board lädt">
@@ -621,6 +679,7 @@ export function BoardPage() {
   const typeFilter = useUi((s) => s.typeFilter);
   const setTypeFilter = useUi((s) => s.setTypeFilter);
   const tagFilter = useUi((s) => s.tagFilter);
+  const epicFilter = useUi((s) => s.epicFilter);
   const filtered = useFilteredBoard(projectKey, tagFilter);
   const mobile = useIsMobile();
   const [mobileColumn, setMobileColumn] = useState<string | null>(null);
@@ -656,7 +715,7 @@ export function BoardPage() {
     columns: full.columns.filter((c) => !backlogIds.has(c.id)),
     tickets: full.tickets.filter((t) => !backlogIds.has(t.columnId)),
   };
-  const view = filterByType(data, typeFilter);
+  const view = filterByEpic(filterByType(data, typeFilter), epicFilter);
   const active = data.tickets.find((t) => t.id === activeId);
   const open = (t: Ticket) => navigate(`/p/${data.project.key}/t/${t.key}`);
 
@@ -724,6 +783,7 @@ export function BoardPage() {
           empty={data.tickets.length === 0}
           onRetry={() => void filtered.refetch()}
         />
+        <EpicFilterBar projectKey={data.project.key} />
         {data.tickets.length === 0 && tagFilter.length === 0 && (
           <EmptyState
             icon={<Plus size={20} />}
@@ -734,8 +794,12 @@ export function BoardPage() {
         {data.tickets.length > 0 && view.tickets.length === 0 && (
           <EmptyState
             icon={<Plus size={20} />}
-            title="Keine Tickets dieses Typs"
-            description="Wähle oben Alle, um das ganze Board zu sehen."
+            title={epicFilter.length > 0 ? 'Keine Tickets in diesen Epics' : 'Keine Tickets dieses Typs'}
+            description={
+              epicFilter.length > 0
+                ? 'Setz den Epic-Filter zurück, um das ganze Board zu sehen.'
+                : 'Wähle oben Alle, um das ganze Board zu sehen.'
+            }
           />
         )}
         <DndContext
