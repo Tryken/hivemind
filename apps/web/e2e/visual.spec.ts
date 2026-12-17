@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.002 });
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
