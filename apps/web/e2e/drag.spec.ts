@@ -41,13 +41,21 @@ async function setup(page: Page, opts: MoveOpts = {}, state?: 'viel') {
   await page.routeWebSocket(/\/api\/events/, (ws) => {
     socket = ws;
   });
+  // the answer carries the real ticket (same title/height), so only column and position change
+  const known = new Map<string, typeof t1>();
+  page.on('response', async (res) => {
+    if (!/\/api\/projects\/HIVE\/board$/.test(new URL(res.url()).pathname)) return;
+    const b = (await res.json().catch(() => null)) as { tickets?: (typeof t1)[] } | null;
+    for (const t of b?.tickets ?? []) known.set(t.key, t);
+  });
   await page.route(
     (u) => /^\/api\/tickets\/HIVE-\d+\/move$/.test(u.pathname),
     async (route) => {
       const body = route.request().postDataJSON() as { columnId: string; position: number };
       const key = /\/tickets\/(HIVE-\d+)\/move$/.exec(new URL(route.request().url()).pathname)![1]!;
       const n = Number(key.slice(5));
-      const moved = { ...t1, id: `t${n}`, key, number: n, columnId: body.columnId, position: body.position };
+      const orig = known.get(key) ?? { ...t1, id: `t${n}`, key, number: n };
+      const moved = { ...orig, columnId: body.columnId, position: body.position };
       const event = JSON.stringify({ id: 'e1', type: 'event', payload: { name: 'ticket.upserted', data: moved } });
       if (opts.wsFirst) socket?.send(event);
       if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
@@ -127,7 +135,7 @@ test.describe('Karte nach dem Loslassen', () => {
       const col = (await page.locator('[aria-label="Fertig"]').first().boundingBox())!;
       expect(end.x).toBeGreaterThanOrEqual(col.x - 1);
       expect(end.x).toBeLessThanOrEqual(col.x + col.width);
-      await expect(page.locator('[aria-label="Fertig"]').getByText('HIVE-1')).toBeVisible();
+      await expect(page.locator('[aria-label="Fertig"]').getByText('HIVE-1', { exact: true }).first()).toBeVisible();
     });
   }
 
@@ -144,14 +152,14 @@ test.describe('Karte nach dem Loslassen', () => {
     const rec = startRecording(page, 'HIVE-1');
     await page.getByRole('menuitem', { name: /Fertig/ }).first().click();
     expectMonotone(await rec);
-    await expect(page.locator('[aria-label="Fertig"]').getByText('HIVE-1')).toBeVisible();
+    await expect(page.locator('[aria-label="Fertig"]').getByText('HIVE-1', { exact: true }).first()).toBeVisible();
   });
 
   test('Serverfehler: Karte springt zurueck, Fehlermeldung erscheint', async ({ page }) => {
     await setup(page, { fail: true });
     await drag(page, 'HIVE-1', 'Fertig');
-    await expect(page.getByText('Verschieben fehlgeschlagen')).toBeVisible();
-    await expect(page.locator('[aria-label="Bereit"]').getByText('HIVE-1')).toBeVisible();
+    await expect(page.getByText('Verschieben fehlgeschlagen').first()).toBeVisible();
+    await expect(page.locator('[aria-label="Bereit"]').getByText('HIVE-1', { exact: true }).first()).toBeVisible();
   });
 
   test('prefers-reduced-motion: nur Setzen an die neue Stelle', async ({ page }) => {
