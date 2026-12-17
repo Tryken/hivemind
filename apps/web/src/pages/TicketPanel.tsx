@@ -829,7 +829,7 @@ export function TicketPanel({
                 {newAbove === 1 ? '1 neuer Kommentar oben' : `${newAbove} neue Kommentare oben`}
               </Button>
             )}
-            {(detail.data.comments?.length ?? 0) === 0 &&<p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
+            {(detail.data.comments?.length ?? 0) === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
             {/* display only: newest first; the data (and agent context) stays chronological */}
             {detail.data.comments
               .map((c, idx) => [c, idx] as const)
