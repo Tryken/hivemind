@@ -1,8 +1,10 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, safeStorage, shell, Tray } from 'electron';
+import { execFile } from 'node:child_process';
 import { createTrayNotifier } from '../tray-notify';
 import { ConnectionMonitor } from '../connection';
 import { agentActions } from '../agent-list';
 import { AppLog } from '../app-log';
+import { copyEntries, openFolderCommand, VIEW_LINES } from '../log-view';
 import { applyAutostart as applyAutostartTo, withActualAutostart } from '../autostart';
 import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
 import { autoUpdater } from 'electron-updater';
@@ -710,9 +712,15 @@ ipcMain.handle('agents:stop', (_e, runId: unknown) => agentList.stop(runId));
 ipcMain.handle('agents:open-ticket', (_e, ticketKey: unknown) => agentList.openTicket(ticketKey));
 
 ipcMain.handle('log:open', async (_e, folder: unknown) => {
-  const target = folder === true || !existsSync(applog.file) ? dirname(applog.file) : applog.file;
-  await shell.openPath(target);
+  if (folder === true) {
+    const { command, args } = openFolderCommand(process.platform, dirname(applog.file));
+    execFile(command, args, () => undefined); // explorer.exe exits 1 even on success
+    return;
+  }
+  await shell.openPath(existsSync(applog.file) ? applog.file : dirname(applog.file));
 });
+ipcMain.handle('log:view', (_e, errorsOnly: unknown) => applog.view(VIEW_LINES, errorsOnly === true));
+ipcMain.handle('log:copy', (_e, errorsOnly: unknown) => copyEntries(applog.view(VIEW_LINES, errorsOnly === true), clipboard));
 ipcMain.handle('text:copy', (_e, text: unknown) => {
   if (typeof text === 'string' && text.length <= 200) clipboard.writeText(text);
 });
