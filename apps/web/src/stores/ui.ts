@@ -52,6 +52,10 @@ interface UiState {
   tagFilter: string[];
   toggleTag: (tag: string) => void;
   clearTags: () => void;
+  /** HIVE-186: board epic filter (OR), epic ids */
+  epicFilter: string[];
+  toggleEpic: (id: string) => void;
+  clearEpics: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
 }
@@ -71,6 +75,10 @@ export const useUi = create<UiState>((set, get) => ({
   toggleTag: (tag) =>
     set((s) => ({ tagFilter: s.tagFilter.includes(tag) ? s.tagFilter.filter((t) => t !== tag) : [...s.tagFilter, tag] })),
   clearTags: () => set({ tagFilter: [] }),
+  epicFilter: [],
+  toggleEpic: (id) =>
+    set((s) => ({ epicFilter: s.epicFilter.includes(id) ? s.epicFilter.filter((e) => e !== id) : [...s.epicFilter, id] })),
+  clearEpics: () => set({ epicFilter: [] }),
   setSidebarCollapsed: (sidebarCollapsed) => {
     writeCollapsed(sidebarCollapsed);
     set({ sidebarCollapsed });
