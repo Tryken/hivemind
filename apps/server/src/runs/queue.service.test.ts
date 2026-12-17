@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
-import { QueueService } from './queue.service';
+import { MACHINE_OFFLINE_GRACE_MS, QueueService } from './queue.service';
 import { adjustAgentTarget, AGENT_STEP_MS, dayKey, projectAgentTarget, resetAgentState } from '../board/board.service';
 
 /** Edge cases the end-to-end test cannot provoke reliably (races, odd errors). */
@@ -817,6 +817,34 @@ describe('QueueService edge cases', () => {
       });
       await (q as unknown as { saveWindows: () => Promise<void> }).saveWindows();
     });
+  });
+
+  it('HIVE-223: re-queues the runs of an offline machine only after the grace period, not when it returns', async () => {
+    const { q, runs } = make(async () => ({}));
+    let t = 1000;
+    (q as unknown as { now: () => number }).now = () => t;
+    const requeue = vi.fn(async () => 1);
+    (runs as unknown as { requeueMachine: unknown }).requeueMachine = requeue;
+    (q as unknown as { tick: () => Promise<void> }).tick = async () => undefined;
+    const onEvent = (q as unknown as { onEvent: (e: object) => Promise<void> }).onEvent.bind(q);
+    const upsert = (id: string, online: boolean) => onEvent({ name: 'machine.upserted', data: { id, online } });
+
+    await upsert('m1', false);
+    t += 5_000;
+    await upsert('m1', false); // a second event does not restart the clock
+    await q.requeueLostMachines();
+    expect(requeue).not.toHaveBeenCalled();
+    t = 1000 + MACHINE_OFFLINE_GRACE_MS;
+    await q.requeueLostMachines();
+    expect(requeue).toHaveBeenCalledWith('m1');
+    await q.requeueLostMachines(); // forgotten once handled
+    expect(requeue).toHaveBeenCalledTimes(1);
+
+    await upsert('m2', false);
+    await upsert('m2', true); // back in time
+    t += MACHINE_OFFLINE_GRACE_MS * 2;
+    await q.requeueLostMachines();
+    expect(requeue).toHaveBeenCalledTimes(1);
   });
 
   it('wires and unwires its event subscription and timer', () => {
