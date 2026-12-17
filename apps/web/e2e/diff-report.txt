@@ -1,1 +1,1 @@
-::error::test-results/visual-Rechner-Zustand-Handy-aufgeklappt/handy-machines-zustand-actual.png 518x844: 17765 Pixel, x 25-364, y-Bereiche 329-354, 384-779
+::error::test-results/visual-Rechner-Zustand-Handy-aufgeklappt/handy-machines-zustand-actual.png 518x844: 16225 Pixel, x 25-364, y-Bereiche 329-354, 384-779
