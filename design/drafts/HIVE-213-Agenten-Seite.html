@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-213: Agenten-Seite</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.page{display:flex;flex-direction:column;min-width:0;padding-bottom:72px}
+.head{padding:var(--space-6) var(--space-8) var(--space-4);display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-4);flex-wrap:wrap}
+.m .head{padding:var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px;display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.m .head h1{font-size:20px}
+.content{padding:0 var(--space-8);display:flex;flex-direction:column;gap:var(--space-5);min-width:0}
+.m .content{padding:0 var(--space-4)}
+.top{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--space-5)}
+.m .top,.m .two{grid-template-columns:1fr}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-5)}
+.stack{display:flex;flex-direction:column;gap:var(--space-5);min-width:0}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+.card h3{margin:0;font-size:16px}
+.card .sub{font-size:12px;color:var(--ink-muted);margin-top:var(--space-1)}
+.ch{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-3);flex-wrap:wrap}
+.f{display:flex;flex-direction:column;gap:var(--space-1)}
+.f label{font-size:13px;font-weight:600}
+.hint{font-size:12px;color:var(--ink-muted)}
+.in{height:32px;border:1px solid var(--control-border,var(--line));background:var(--surface-sunken);border-radius:var(--radius-md);padding:0 var(--space-3);display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);font-size:14px}
+.in.focus{outline:2px solid var(--focus-ring)}
+.in.dis{opacity:.5}
+.ed{border:1px solid var(--control-border,var(--line));background:var(--surface-sunken);border-radius:var(--radius-md);padding:var(--space-3);font-family:var(--font-mono);font-size:13px;line-height:1.55;min-height:220px;white-space:pre-wrap;overflow:hidden}
+.ed.sm{min-height:0}
+.ed.focus{outline:2px solid var(--focus-ring)}
+.ed .cur{display:inline-block;width:1px;height:14px;background:var(--ink);vertical-align:middle}
+.edfoot{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);gap:var(--space-2);flex-wrap:wrap}
+.warn{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.row{display:flex;gap:var(--space-3);align-items:center}
+.wrapr{flex-wrap:wrap}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink);white-space:nowrap}
+.btn.sm{height:28px;padding:0 var(--space-3);font-size:13px}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.d{background:var(--error);color:var(--on-accent);border-color:var(--error);font-weight:600}
+.btn.o{border-color:var(--error);color:var(--error)}
+.btn.focus{outline:2px solid var(--focus-ring);outline-offset:2px}
+.chip{font-size:12px;padding:0 var(--space-2);border:1px solid var(--line);border-radius:var(--radius-sm);color:var(--ink-muted);display:inline-flex;align-items:center;height:20px;font-weight:400}
+.chip.a{background:var(--accent-soft);color:var(--accent-text);border-color:transparent}
+.ver{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden}
+.v{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);font-size:13px;border-bottom:1px solid var(--line)}
+.v:last-child{border-bottom:0}
+.v.on{background:var(--accent-soft);color:var(--accent-text)}
+.v .t{color:var(--ink-muted);font-size:12px}
+.v.on .t{color:var(--accent-text)}
+.col{border:1px solid var(--line);border-radius:var(--radius-md);display:flex;flex-direction:column}
+.col>.cl{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);font-size:14px}
+.col>.cb{padding:0 var(--space-3) var(--space-3)}
+.perm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.perm:first-of-type{border-top:0}
+.m .perm{grid-template-columns:1fr}
+.perm .n{font-size:14px;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden}
+.seg span{padding:0 var(--space-3);height:28px;display:flex;align-items:center;font-size:13px;color:var(--ink-muted);border-left:1px solid var(--line)}
+.seg span:first-child{border-left:0}
+.seg span.on{background:var(--accent);color:var(--on-accent);font-weight:600}
+.seg span.on.off{background:var(--surface-raised);color:var(--ink)}
+.m .seg{display:flex}.m .seg span{flex:1;justify-content:center;padding:0}
+.adv{border-top:1px solid var(--line);padding-top:var(--space-3);display:flex;flex-direction:column;gap:var(--space-3)}
+.adv .hd{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600}
+.tags{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.num{width:96px}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-8);background:var(--surface-raised);border-top:1px solid var(--line)}
+.d .bar{left:240px}
+.m .bar{padding:var(--space-3) var(--space-4)}
+.bar .t{flex:1;font-size:13px;color:var(--accent-text);display:flex;align-items:center;gap:var(--space-2)}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+.dlg{width:440px;max-width:90%;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4)}
+.dlg h3{margin:0;font-size:16px}
+.empty{align-items:center;text-align:center;padding:var(--space-6);color:var(--ink-muted);font-size:14px}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-213: Agenten-Seite</h2>
+<p><b>Aufbau:</b> Eine Seite pro Agent unter <span class="kbd">/agents/:id</span> (Bibliothek aus HIVE-207). Oben links der Prompt-Editor mit Versionsliste und „Zurücksetzen“, oben rechts die Spalten-Prompts als aufklappbare Liste. Darunter Berechtigungen (Vorlage, Stufe je Bereich, eingeklappt „Erweitert“), dann Slots und Laufort nebeneinander. Auf dem Handy steht alles untereinander in dieser Reihenfolge.</p>
+<p><b>Berechtigungen (Vorschlag):</b> Je Bereich eine Stufe <span class="kbd">Aus</span> · <span class="kbd">Lesen</span> · <span class="kbd">Ändern</span> · <span class="kbd">Voll</span>. Eine Vorlage setzt alle Stufen auf einmal, danach steht dort „Angepasst“, sobald eine Stufe abweicht. „Erweitert“ zeigt die rohen Felder (Werkzeuge, Befehle, maximale Runden, Token je Ticket). Die Bereichsnamen und Vorlagen kommen aus der Berechtigungs-API; hier stehen Beispielwerte.</p>
+<p><b>Laufort:</b> Entwickler, Reviewer und Designer laufen immer auf dem Rechner. Die Wahl ist dort gesperrt und erklärt warum. <b>Slots:</b> „Reserviert“ ist die Zahl Plätze, die der Agent immer bekommt; „Höchstens“ begrenzt ihn, leer = kein Limit. Reserviert darf nicht größer als Höchstens sein.</p>
+<p><b>Speichern:</b> Eine feste Leiste unten, nur bei ungespeicherten Änderungen. Der Prompt wird beim Speichern eine neue Version. „Zurücksetzen“ legt eine alte Version als neue Version wieder an, nichts wird gelöscht. Fokus: Tab durch Editor, Stufen (Pfeiltasten wechseln die Stufe), Leiste. Esc schließt den Dialog.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Entwickler-Agent, ungespeicherte Änderungen</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item on">Agenten</div><div class="item">Rechner</div><div class="item">Verbrauch</div><div class="item">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">Agenten · Bibliothek</div><h1>Entwickler <span class="chip">Eingebaut</span></h1></div><div class="hint">In 3 Projekten genutzt</div></div>
+    <div class="content">
+      <div class="top">
+        <div class="card">
+          <div class="ch"><div><h3>Prompt</h3><div class="sub">Gilt für alle Projekte, die diesen Agenten nutzen.</div></div><span class="chip a">Version 7 (Entwurf)</span></div>
+          <div class="ed focus">Du bist der Entwickler im Team. Setze genau ein Ticket um, arbeite im Feature-Branch und halte die Diffs klein.
+
+Lies zuerst die Akzeptanzkriterien. Schreibe Tests vor oder mit dem Code.<span class="cur"></span></div>
+          <div class="edfoot"><span>1 204 von 50 000 Zeichen</span><span>Letzte Version vor 2 Tagen</span></div>
+          <div class="f"><label>Versionen</label>
+            <div class="ver" role="list">
+              <div class="v on" role="listitem"><span>Version 7 · Entwurf <span class="t">· ungespeichert</span></span></div>
+              <div class="v" role="listitem"><span>Version 6 <span class="t">· vor 2 Tagen · Sven</span></span><span class="btn sm">Zurücksetzen</span></div>
+              <div class="v" role="listitem"><span>Version 5 <span class="t">· vor 9 Tagen · Sven</span></span><span class="btn sm">Zurücksetzen</span></div>
+              <div class="v" role="listitem"><span>Version 4 <span class="t">· vor 3 Wochen</span></span><span class="btn sm">Zurücksetzen</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div><h3>Spalten-Prompts</h3><div class="sub">Zusatz je Spalte, wenn der Agent dort startet.</div></div>
+          <div class="col"><div class="cl"><span>Neu</span><span class="chip">leer</span></div></div>
+          <div class="col"><div class="cl"><span>Bereit</span><span class="chip a">gesetzt</span></div>
+            <div class="cb"><div class="ed sm" style="min-height:96px;font-size:12px">Beginne mit einem Branch HIVE-… und lies die Akzeptanzkriterien.</div></div></div>
+          <div class="col"><div class="cl"><span>In Arbeit</span><span class="chip">leer</span></div></div>
+          <div class="col"><div class="cl"><span>Review</span><span class="chip a">gesetzt</span></div></div>
+          <div class="col"><div class="cl"><span>Fertig</span><span class="chip">leer</span></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="ch"><div><h3>Berechtigungen</h3><div class="sub">Was der Agent ohne Rückfrage darf.</div></div>
+          <div class="row"><span class="hint">Vorlage</span><div class="in" style="width:190px">Standard Entwickler <span>▾</span></div></div></div>
+        <div>
+          <div class="perm"><div><div class="n">Dateien</div><div class="hint">Im Arbeitsordner lesen und schreiben</div></div><div class="seg" role="radiogroup" aria-label="Dateien"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+          <div class="perm"><div><div class="n">Befehle</div><div class="hint">Shell, Build, Tests</div></div><div class="seg" role="radiogroup" aria-label="Befehle"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+          <div class="perm"><div><div class="n">Git</div><div class="hint">Commit und Push auf den Ticket-Branch</div></div><div class="seg" role="radiogroup" aria-label="Git"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+          <div class="perm"><div><div class="n">Netzwerk</div><div class="hint">Webzugriff und Paketquellen</div></div><div class="seg" role="radiogroup" aria-label="Netzwerk"><span>Aus</span><span class="on">Lesen</span><span>Ändern</span><span>Voll</span></div></div>
+          <div class="perm"><div><div class="n">Board</div><div class="hint">Tickets, Kommentare, Status</div></div><div class="seg" role="radiogroup" aria-label="Board"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+        </div>
+        <div class="adv"><div class="hd"><span>Erweitert</span><span class="chip">eingeklappt ▸</span></div></div>
+      </div>
+
+      <div class="two">
+        <div class="card">
+          <div><h3>Slots</h3><div class="sub">Wie viele Instanzen gleichzeitig laufen dürfen.</div></div>
+          <div class="row wrapr">
+            <div class="f"><label>Reserviert</label><div class="in num">1</div></div>
+            <div class="f"><label>Höchstens</label><div class="in num focus">3</div></div>
+          </div>
+          <span class="hint">Reserviert: immer frei für diesen Agenten. Höchstens: Obergrenze, leer = kein Limit.</span>
+        </div>
+        <div class="card">
+          <div><h3>Laufort</h3><div class="sub">Wo der Agent arbeitet.</div></div>
+          <div class="seg" style="align-self:flex-start" role="radiogroup" aria-label="Laufort"><span>Server</span><span class="on">Rechner</span></div>
+          <span class="hint">Entwickler, Reviewer und Designer arbeiten im Repo und laufen immer auf deinem Rechner. Die Wahl ist für sie gesperrt.</span>
+        </div>
+      </div>
+    </div>
+    <div class="bar"><span class="t"><span class="dot"></span>Ungespeicherte Änderungen: Prompt, Slots</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Desktop · Eigener Agent, Erweitert offen, Vorlage „Angepasst“, Laufort wählbar</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item on">Agenten</div><div class="item">Rechner</div><div class="item">Verbrauch</div><div class="item">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">Agenten · Bibliothek</div><h1>Doku-Prüfer</h1></div><div class="hint">In 1 Projekt genutzt</div></div>
+    <div class="content">
+      <div class="card">
+        <div class="ch"><div><h3>Berechtigungen</h3><div class="sub">Was der Agent ohne Rückfrage darf.</div></div>
+          <div class="row"><span class="chip a">Angepasst</span><div class="in" style="width:190px">Nur lesen <span>▾</span></div></div></div>
+        <div>
+          <div class="perm"><div><div class="n">Dateien</div></div><div class="seg"><span>Aus</span><span class="on">Lesen</span><span>Ändern</span><span>Voll</span></div></div>
+          <div class="perm"><div><div class="n">Befehle</div></div><div class="seg"><span class="on off">Aus</span><span>Lesen</span><span>Ändern</span><span>Voll</span></div></div>
+          <div class="perm"><div><div class="n">Board</div></div><div class="seg"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+        </div>
+        <div class="adv">
+          <div class="hd"><span>Erweitert</span><span class="chip">offen ▾</span></div>
+          <div class="f"><label>Werkzeuge</label><div class="tags"><span class="chip">Read</span><span class="chip">Grep</span><span class="chip">Glob</span><span class="chip">comment</span><span class="chip a">+ hinzufügen</span></div></div>
+          <div class="f"><label>Erlaubte Befehle</label><div class="ed sm" style="font-size:12px;min-height:56px">git status
+git diff</div><span class="hint">Ein Befehl pro Zeile.</span></div>
+          <div class="row wrapr">
+            <div class="f"><label>Maximale Runden</label><div class="in num">40</div></div>
+            <div class="f"><label>Token je Ticket</label><div class="in num">0</div><span class="hint">0 = kein Limit</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="two">
+        <div class="card">
+          <div><h3>Slots</h3></div>
+          <div class="row wrapr">
+            <div class="f"><label>Reserviert</label><div class="in num focus" style="border-color:var(--error)">4</div></div>
+            <div class="f"><label>Höchstens</label><div class="in num">2</div></div>
+          </div>
+          <div class="err">Reserviert darf nicht größer als Höchstens sein.</div>
+        </div>
+        <div class="card">
+          <div><h3>Laufort</h3></div>
+          <div class="seg" style="align-self:flex-start"><span class="on">Server</span><span>Rechner</span></div>
+          <span class="hint">Läuft ohne Repo auf dem Server. Der Agent braucht dafür den Claude-Token des Servers.</span>
+        </div>
+      </div>
+    </div>
+    <div class="bar"><span class="t" style="color:var(--error)"><span class="dot" style="background:var(--error)"></span>Speichern nicht möglich: Slots prüfen</span><span class="btn">Verwerfen</span><span class="btn p" style="opacity:.5">Speichern</span></div>
+  </div>
+</div>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Desktop · Zurücksetzen auf Version 5 (Bestätigung, Esc schließt)</h2>
+<div class="board d" style="min-height:520px">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item on">Agenten</div><div class="item">Rechner</div><div class="item">Verbrauch</div><div class="item">Einstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">Agenten · Bibliothek</div><h1>Entwickler <span class="chip">Eingebaut</span></h1></div></div>
+    <div class="content"><div class="card"><h3>Prompt</h3><div class="ed" style="min-height:120px">Du bist der Entwickler im Team. …</div></div></div>
+  </div>
+  <div class="scrim"><div class="dlg" role="alertdialog" aria-label="Prompt zurücksetzen">
+    <h3>Prompt auf Version 5 zurücksetzen?</h3>
+    <span class="hint" style="font-size:13px">Version 5 wird als neue Version 8 gespeichert. Der aktuelle Prompt bleibt in der Liste. Das gilt für alle 3 Projekte, die den Agenten nutzen.</span>
+    <div class="ed sm" style="font-size:12px;min-height:72px">Du bist der Entwickler. Setze das Ticket um …</div>
+    <div class="row" style="justify-content:flex-end"><span class="btn focus">Abbrechen</span><span class="btn p">Zurücksetzen</span></div>
+  </div></div>
+</div>
+</div>
+
+<!-- Board 4 -->
+<div>
+<h2 class="ab">4 · Zustände: Skeleton · Leer · Fehler</h2>
+<div style="display:flex;gap:var(--space-5);flex-wrap:wrap">
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Skeleton</b>
+    <div class="sk" style="height:24px;width:45%"></div>
+    <div class="sk" style="height:160px"></div>
+    <div class="sk" style="height:32px"></div><div class="sk" style="height:32px"></div>
+    <div class="sk" style="height:96px"></div>
+  </div>
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Leer · Neuer Agent ohne Prompt-Verlauf</b>
+    <div class="card empty"><span>Noch kein Prompt gespeichert.</span><span class="hint">Schreibe den ersten Prompt. Er wird Version 1.</span><span class="btn p">Prompt schreiben</span></div>
+    <div class="card empty"><span>Noch keine Spalten-Prompts.</span><span class="hint">Ohne Zusatz nutzt der Agent nur den Haupt-Prompt.</span></div>
+  </div>
+  <div class="board" style="width:360px;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)">
+    <b>Fehler</b>
+    <div class="err">Agent konnte nicht geladen werden: Server nicht erreichbar.</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span>
+    <div class="err">Berechtigungen konnten nicht geladen werden. Prompt, Slots und Laufort bleiben bearbeitbar.</div>
+  </div>
+</div>
+<p class="note">Jeder Block (Prompt, Spalten, Berechtigungen, Slots) lädt getrennt, ein Fehler blockiert die anderen nicht. Gespeichert wird nur, was geändert wurde.</p>
+</div>
+
+<!-- Board 5 -->
+<div>
+<h2 class="ab">5 · Handy · alles untereinander, Stufen als volle Breite</h2>
+<div class="board m">
+  <div class="page" style="padding-bottom:72px">
+    <div class="head"><div><div class="s">Agenten · Bibliothek</div><h1>Entwickler <span class="chip">Eingebaut</span></h1></div></div>
+    <div class="content">
+      <div class="card">
+        <div class="ch"><h3>Prompt</h3><span class="chip a">Version 7</span></div>
+        <div class="ed focus" style="min-height:140px">Du bist der Entwickler im Team. Setze genau ein Ticket um …<span class="cur"></span></div>
+        <div class="row" style="justify-content:space-between"><div class="in" style="flex:1">Version 7 <span>▾</span></div><span class="btn">Zurücksetzen</span></div>
+      </div>
+      <div class="card">
+        <h3>Spalten-Prompts</h3>
+        <div class="col"><div class="cl"><span>Neu</span><span class="chip">leer</span></div></div>
+        <div class="col"><div class="cl"><span>Bereit</span><span class="chip a">gesetzt</span></div></div>
+        <div class="col"><div class="cl"><span>Review</span><span class="chip a">gesetzt</span></div></div>
+      </div>
+      <div class="card">
+        <h3>Berechtigungen</h3>
+        <div class="in">Standard Entwickler <span>▾</span></div>
+        <div class="perm"><div class="n">Dateien</div><div class="seg"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+        <div class="perm"><div class="n">Befehle</div><div class="seg"><span>Aus</span><span>Lesen</span><span class="on">Ändern</span><span>Voll</span></div></div>
+        <div class="adv"><div class="hd"><span>Erweitert</span><span class="chip">▸</span></div></div>
+      </div>
+      <div class="card">
+        <h3>Slots</h3>
+        <div class="row"><div class="f" style="flex:1"><label>Reserviert</label><div class="in">1</div></div><div class="f" style="flex:1"><label>Höchstens</label><div class="in">3</div></div></div>
+      </div>
+      <div class="card">
+        <h3>Laufort</h3>
+        <div class="seg"><span>Server</span><span class="on">Rechner</span></div>
+        <span class="hint">Dieser Agent läuft immer auf deinem Rechner.</span>
+      </div>
+    </div>
+    <div class="bar"><span class="t"><span class="dot"></span>Ungespeichert</span><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+  </div>
+</div>
+</div>
+
+</body>
+</html>
