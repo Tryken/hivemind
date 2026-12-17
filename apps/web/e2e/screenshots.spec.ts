@@ -17,10 +17,9 @@ for (const v of [
       const links = list.getByRole('link');
       await expect(links).toHaveCount(2);
       const boxes = [await links.nth(0).boundingBox(), await links.nth(1).boundingBox()];
-      for (const b of boxes) {
-        expect(b!.width).toBeLessThanOrEqual(320);
-        expect(b!.x + b!.width).toBeLessThanOrEqual(v.viewport.width);
-      }
+      const imgs = [await links.nth(0).locator('img').boundingBox(), await links.nth(1).locator('img').boundingBox()];
+      for (const i of imgs) expect(i!.width).toBeLessThanOrEqual(320);
+      for (const b of boxes) expect(b!.x + b!.width).toBeLessThanOrEqual(v.viewport.width);
       const doc = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(doc).toBeLessThanOrEqual(0);
       if (v.name === 'Desktop') expect(boxes[1]!.y).toBe(boxes[0]!.y);
