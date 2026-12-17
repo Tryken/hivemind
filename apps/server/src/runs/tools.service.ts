@@ -480,8 +480,8 @@ export class AgentToolsService implements OnModuleInit {
         return { ok: true };
       }
       case 'board.split_ticket': {
-        const { tickets: items } = input as SplitTicketInput;
-        const { created } = await this.board.splitTicket(key, items);
+        const { tickets: items, epic } = input as SplitTicketInput;
+        const { created } = await this.board.splitTicket(key, items, epic);
         return { ok: true, created, note: 'Aufgeteilt. Das Ursprungsticket bleibt als Klammer; verschiebe es nicht.' };
       }
       case 'board.move_status': {

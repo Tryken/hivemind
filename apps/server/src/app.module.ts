@@ -3,6 +3,7 @@ import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
 import { AuthModule } from './auth/auth.module';
 import { BoardModule } from './board/board.module';
+import { AgentsModule } from './agents/agents.module';
 import { EventsModule } from './events/events.module';
 import { MachinesModule } from './machines/machines.module';
 import { DesignModule } from './design/design.module';
@@ -44,6 +45,7 @@ export class AppModule {
         PushModule,
         NotificationsModule,
         BoardModule,
+        AgentsModule,
         MachinesModule,
         DesignModule,
         RunsModule,

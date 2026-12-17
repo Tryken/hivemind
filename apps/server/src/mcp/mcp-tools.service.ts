@@ -673,7 +673,7 @@ export class McpToolsService implements OnModuleInit {
         more: b.hidden?.[c.id] ?? 0,
         tickets: b.tickets
           .filter((t) => t.columnId === c.id)
-          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null })),
+          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null, blockedBy: blockerList(t.blockedBy) })),
       })),
     };
   }
@@ -687,6 +687,8 @@ export class McpToolsService implements OnModuleInit {
     return {
       ...brief(d.ticket),
       column: col?.name,
+      blockedBy: blockerList(d.ticket.blockedBy),
+      blocks: blockerList(d.ticket.blocks),
       priority: d.ticket.priority,
       description: d.ticket.description,
       commentCount: d.ticket.commentCount,
@@ -775,6 +777,12 @@ export class McpToolsService implements OnModuleInit {
       .limit(1);
     return row ? { id: row.id, question: row.question as StoredQuestion } : null;
   }
+}
+
+/** HIVE-181: predecessors/dependents as key, title, column (and done flag) */
+function blockerList(list: Ticket['blockedBy']) {
+  // board.withBlockers always fills both lists for tickets from board/ticketDetail
+  return list!.map((b) => ({ key: b.key, title: b.title, column: b.column, done: b.done }));
 }
 
 function brief(t: Ticket) {
