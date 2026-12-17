@@ -1,6 +1,7 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-17 · thumbnails (HIVE-179) · server makes PNG thumbnails (max 320 px) with node:zlib itself, no sharp · new dependency was not approved; non-PNG/unsupported files get no thumbnail and the web falls back to the original
 2026-12-15 · server accounts (HIVE-140) · server agents use named accounts with a fine-grained GitHub token (Actions rw, Contents r, Metadata r, no admin), stored encrypted, never shown again · least privilege, token independent of a user machine
 2026-12-15 · repository binding (HIVE-140) · a project is bound to one account and its repository; the token is only used for that repository · limits blast radius of a leaked token
 2026-12-15 · agent pnpm add store check (HIVE-149) · before an agent install the app runs `pnpm store path` and warns/reports "Gemessene Ursache" when the store is on another volume than the worktree · turns a guess into a measured finding; tests hash `_deps` before/after pnpm add and check new cache generation per lockfile

@@ -116,7 +116,7 @@ export class McpToolsService implements OnModuleInit {
     // HIVE-138: same access rule as for agents (GithubCiService.checkCiAccess), here as orchestrator: any branch
     tool(
       'ci_status',
-      'CI-Läufe eines Branches: Name, Status, Ergebnis, Zeitpunkt, bei Fehler der fehlgeschlagene Schritt.',
+      'CI-Läufe eines Branches: Name, Status, Ergebnis, Zeitpunkt, bei Fehler der fehlgeschlagene Schritt und die Fehlermeldungen (Testname, Datei:Zeile, Text; begrenzt) des neuesten roten Laufs.',
       { project: projectArg, branch: z.string().min(1).max(200) },
       async (a) => this.ci.status(await this.ciActor(who, a.project), a.branch),
       true,

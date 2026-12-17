@@ -66,6 +66,7 @@ export class ScreenshotAttachService {
         this.log.warn(`Screenshot ${name} of ${key} not attached: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+    if (added > 0) await this.files.notifyScreenshots(row.t.id, key, added);
     return added;
   }
 }

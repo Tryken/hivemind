@@ -32,8 +32,14 @@ export interface CiRun {
   at: string | null;
   url: string | null;
   failedStep?: string;
+  /** HIVE-217: error messages of the failed jobs (newest red run only) */
+  failures?: string[];
+  failuresTruncated?: string;
   startedAt?: string;
 }
+
+const FAILURES_MAX = 10;
+const FAILURE_LEN = 300;
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -77,6 +83,7 @@ export class GithubCiService {
     this.expect(res, 'Die Läufe konnten nicht gelesen werden');
     const list = (res.body as { workflow_runs?: Array<Record<string, unknown>> } | null)?.workflow_runs ?? [];
     const runs: CiRun[] = [];
+    let detailed = false;
     for (const r of list) {
       const run: CiRun = {
         name: String(r.name ?? ''),
@@ -86,7 +93,16 @@ export class GithubCiService {
         url: typeof r.html_url === 'string' ? r.html_url : null,
       };
       if (typeof r.run_started_at === 'string') run.startedAt = r.run_started_at;
-      if (run.conclusion === 'failure') run.failedStep = await this.failedStep(repo, token, r.id);
+      if (run.conclusion === 'failure') {
+        // HIVE-217: error messages only for the newest red run, so the answer stays small
+        const info = await this.failedStep(repo, token, r.id, !detailed);
+        if (info.step !== undefined) run.failedStep = info.step;
+        if (info.failures) {
+          detailed = true;
+          run.failures = info.failures;
+          if (info.truncated) run.failuresTruncated = 'Meldungen gekürzt (Anzahl oder Länge begrenzt)';
+        }
+      }
       runs.push(run);
     }
     return { repo, branch, runs };
@@ -164,14 +180,43 @@ export class GithubCiService {
     return { started: RERUN_NAME, branch };
   }
 
-  private async failedStep(repo: string, token: string, runId: unknown): Promise<string | undefined> {
+  private async failedStep(repo: string, token: string, runId: unknown, withFailures = false): Promise<{ step?: string; failures?: string[]; truncated?: boolean }> {
     const res = await this.call(() => this.client.get(`/repos/${repo}/actions/runs/${runId}/jobs`, token));
-    if (res.status !== 200) return undefined;
-    const jobs = (res.body as { jobs?: Array<{ name?: string; conclusion?: string; steps?: Array<{ name?: string; conclusion?: string }> }> } | null)?.jobs ?? [];
-    const job = jobs.find((j) => j.conclusion === 'failure');
-    if (!job) return undefined;
+    if (res.status !== 200) return {};
+    const jobs =
+      (res.body as { jobs?: Array<{ id?: number; name?: string; conclusion?: string; steps?: Array<{ name?: string; conclusion?: string }> }> } | null)?.jobs ?? [];
+    const failed = jobs.filter((j) => j.conclusion === 'failure');
+    const job = failed[0];
+    if (!job) return {};
     const step = job.steps?.find((s) => s.conclusion === 'failure');
-    return step?.name ? `${job.name}: ${step.name}` : job.name;
+    const out: { step?: string; failures?: string[]; truncated?: boolean } = { step: step?.name ? `${job.name}: ${step.name}` : job.name };
+    if (withFailures) Object.assign(out, await this.annotations(repo, token, failed));
+    return out;
+  }
+
+  /** HIVE-217: error messages (annotations) of the failed jobs, capped in count and length. */
+  private async annotations(repo: string, token: string, jobs: Array<{ id?: number; name?: string }>): Promise<{ failures?: string[]; truncated?: boolean }> {
+    const lines: string[] = [];
+    let truncated = false;
+    for (const j of jobs) {
+      if (typeof j.id !== 'number') continue;
+      const res = await this.call(() => this.client.get(`/repos/${repo}/check-runs/${j.id}/annotations?per_page=${FAILURES_MAX + 1}`, token));
+      if (!Array.isArray(res.body)) continue;
+      for (const a of res.body as Array<Record<string, unknown>>) {
+        if (a.annotation_level !== 'failure') continue;
+        if (lines.length >= FAILURES_MAX) {
+          truncated = true;
+          break;
+        }
+        let msg = [j.name, `${a.path}:${a.start_line}`, a.title, a.message].filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim();
+        if (msg.length > FAILURE_LEN) {
+          msg = `${msg.slice(0, FAILURE_LEN)}…`;
+          truncated = true;
+        }
+        lines.push(msg);
+      }
+    }
+    return lines.length ? { failures: lines, ...(truncated ? { truncated } : {}) } : {};
   }
 
   /** Project → decrypted token and repository; without a linked account the tools are locked. */
