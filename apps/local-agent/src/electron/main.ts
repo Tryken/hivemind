@@ -621,7 +621,7 @@ function setupUpdater() {
 }
 
 let retryTimer: NodeJS.Timeout | undefined;
-/** 404 on latest.yml/installer = release still uploading: not an error, retry in 10 minutes. */
+/** 404 on latest.yml/installer = release still uploading: not an error, retry in 2 minutes. */
 function reportUpdateError(err: Error) {
   const message = err.message.split('\n')[0]!;
   if (!isReleasePending(err.message)) {
