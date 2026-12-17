@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('hivemind', {
   checkPrerequisites: () => ipcRenderer.invoke('prereq:check'),
   copyText: (text: string) => ipcRenderer.invoke('text:copy', text),
   openLog: (folder: boolean) => ipcRenderer.invoke('log:open', folder),
+  viewLog: (errorsOnly: boolean) => ipcRenderer.invoke('log:view', errorsOnly),
+  copyLog: (errorsOnly: boolean) => ipcRenderer.invoke('log:copy', errorsOnly),
   updateState: () => ipcRenderer.invoke('update:state'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
