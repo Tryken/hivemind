@@ -5,6 +5,8 @@ import {
   SUMMARY_MAX,
   mergeAgentConfig,
   pickModel,
+  pickModelByRule,
+  type OrchestratorSettings,
   type AgentRun,
   type ReportProgressInput,
   type RunFinished,
@@ -16,7 +18,8 @@ import {
   type RunProgress,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, comments, projects, runActivity, tickets } from '../db/schema';
+import { ORCHESTRATOR_SETTING_KEY } from '../db/agent-library';
+import { agentRuns, agents, appSettings, boardColumns, comments, projects, runActivity, tickets } from '../db/schema';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
@@ -91,6 +94,29 @@ export class RunsService {
     return mergeAgentConfig(DEFAULT_AGENT_CONFIG, p?.agentConfig);
   }
 
+  /** HIVE-210: the model comes from the library agent of the role (story point tiers); without one the project config decides. */
+  async modelFor(config: ReturnType<typeof mergeAgentConfig>, role: RunnableRole, points: number | null | undefined): Promise<string> {
+    const [agent] = await this.db.select({ rule: agents.modelRule }).from(agents).where(eq(agents.builtinRole, role));
+    return agent ? pickModelByRule(agent.rule, points) : pickModel(config, role, points);
+  }
+
+  /** HIVE-210: server-wide extra prompt of the orchestrator ('' if unset). */
+  async orchestratorPrompt(): Promise<string> {
+    const [row] = await this.db.select().from(appSettings).where(eq(appSettings.key, ORCHESTRATOR_SETTING_KEY));
+    const v = row?.value as { prompt?: unknown } | null | undefined;
+    return typeof v?.prompt === 'string' ? v.prompt : '';
+  }
+
+  async setOrchestratorPrompt(prompt: string): Promise<OrchestratorSettings> {
+    const [row] = await this.db.select().from(appSettings).where(eq(appSettings.key, ORCHESTRATOR_SETTING_KEY));
+    const value = { ...((row?.value as object | null) ?? {}), prompt };
+    await this.db
+      .insert(appSettings)
+      .values({ key: ORCHESTRATOR_SETTING_KEY, value })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+    return { prompt };
+  }
+
   /** Queues a run unless the ticket already has one queued, running or waiting for an answer. */
   /** A queued or running run of the ticket exists. */
   async hasOpenRun(ticketId: string): Promise<boolean> {
@@ -131,7 +157,7 @@ export class RunsService {
     for (const r of answered) this.publish(r);
     const [row] = await this.db
       .insert(agentRuns)
-      .values({ ticketId, projectId: ticket.projectId, role, model: pickModel(config, role, ticket.storyPoints), status: 'queued' })
+      .values({ ticketId, projectId: ticket.projectId, role, model: await this.modelFor(config, role, ticket.storyPoints), status: 'queued' })
       .returning();
     await this.db.update(tickets).set({ assignedRole: role }).where(eq(tickets.id, ticketId));
     await this.pruneActivity(ticketId);

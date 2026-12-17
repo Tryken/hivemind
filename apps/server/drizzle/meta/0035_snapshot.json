@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
   "id": "18fd762e-30a7-45af-bff2-dbd251531dc3",
+=======
+  "id": "a616afa2-e9b1-4b4e-929f-ab99a6e40c1e",
+>>>>>>> origin/dev
   "prevId": "e3acf4c3-57dd-4e5c-8ecb-57ad60885510",
   "version": "7",
   "dialect": "postgresql",
@@ -587,7 +591,11 @@
           "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
+<<<<<<< HEAD
           "notNull": true
+=======
+          "notNull": false
+>>>>>>> origin/dev
         },
         "role": {
           "name": "role",
@@ -649,7 +657,11 @@
           "columnsTo": [
             "id"
           ],
+<<<<<<< HEAD
           "onDelete": "cascade",
+=======
+          "onDelete": "set null",
+>>>>>>> origin/dev
           "onUpdate": "no action"
         },
         "chat_messages_run_id_agent_runs_id_fk": {
@@ -2259,6 +2271,7 @@
           "notNull": true,
           "default": false
         },
+<<<<<<< HEAD
         "last_head_sha": {
           "name": "last_head_sha",
           "type": "text",
@@ -2296,6 +2309,8 @@
           "primaryKey": false,
           "notNull": false
         },
+=======
+>>>>>>> origin/dev
         "acceptance": {
           "name": "acceptance",
           "type": "jsonb",

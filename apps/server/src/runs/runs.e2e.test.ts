@@ -12,12 +12,14 @@ import {
 } from '@ab/shared';
 import { createTestApp, signIn } from '../test-utils';
 import { QueueService } from './queue.service';
+import { ChatService } from './chat.service';
 import { RunsService } from './runs.service';
 import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
 import { eq } from 'drizzle-orm';
 import { DB, type Db } from '../db/db';
-import { agentRuns, comments, runActivity } from '../db/schema';
+import { agentRuns, agents, comments, runActivity } from '../db/schema';
+import { systemPromptTemplate } from './context';
 import { MachinesService } from '../machines/machines.service';
 
 const token = MACHINE_TOKEN_PREFIX + 'r'.repeat(43);
@@ -71,7 +73,7 @@ describe('agent runs, queue and board tools', () => {
   let machineId: string;
   let b: Board;
 
-  const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
+  const req = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
     app.inject({ method, url: '/api' + path, cookies, payload });
   const col = (name: string) => b.columns.find((c) => c.name === name)!;
   const detail = async (key: string) => (await req('GET', `/tickets/${key}`)).json() as TicketDetail;
@@ -421,6 +423,25 @@ describe('agent runs, queue and board tools', () => {
     expect((await chat()).busy).toBe(true); // re-queued until the reset
   });
 
+  it('HIVE-210: the orchestrator chat is server-wide, the project is only context', async () => {
+    type State = { messages: { projectId: string | null; body: string }[] };
+    const named = ((await req('GET', '/projects/HM/chat')).json() as State).messages.find((m) => m.projectId)!;
+    // no project named: the message is stored without project, the context project is the last one used
+    const sent = await req('POST', '/orchestrator/chat', { body: 'ohne Projekt' });
+    expect(sent.statusCode).toBe(201);
+    expect(sent.json()).toMatchObject({ projectId: null, body: 'ohne Projekt' });
+    expect(await app.get(ChatService).contextProject()).toEqual({ id: named.projectId, named: false });
+    // naming a project makes it the context of that message
+    const withKey = await req('POST', '/orchestrator/chat', { body: 'mit Projekt', projectKey: 'HM' });
+    expect(withKey.json()).toMatchObject({ projectId: named.projectId });
+    expect((await req('POST', '/orchestrator/chat', { body: 'x', projectKey: 'NOPE' })).statusCode).toBe(404);
+    // every entry point shows the same chat, independent of the project in the path
+    const server = (await req('GET', '/orchestrator/chat')).json() as State;
+    const project = (await req('GET', '/projects/HM/chat')).json() as State;
+    expect(server.messages.map((m) => m.body)).toEqual(project.messages.map((m) => m.body));
+    expect(server.messages.map((m) => m.body)).toEqual(expect.arrayContaining(['ohne Projekt', 'mit Projekt']));
+  });
+
   it('keeps ticket tools away from the orchestrator and vice versa', async () => {
     const consultant = machine.starts.find((s) => s.role !== 'orchestrator')!;
     const app2 = app.get(AgentToolsService);
@@ -584,6 +605,42 @@ describe('agent runs, queue and board tools', () => {
     const none = (await req('POST', '/projects/HM/tickets', { title: 'Offen', columnId: col('Bereit').id })).json();
     await until(async () => (await runs(none.key)).length === 1, 'run without points');
     expect((await runs(none.key))[0]!.model).toBe('sonnet');
+  });
+
+  it('HIVE-210: the model rule of the library agent decides per story points', async () => {
+    const db = app.get<Db>(DB);
+    const [agent] = await db
+      .insert(agents)
+      .values({
+        name: 'Regel-Entwickler',
+        builtinRole: 'developer',
+        basePrompt: 'x',
+        modelRule: { model: 'agent-base', modelTiers: [{ minPoints: 5, model: 'agent-big' }] },
+        permissions: { tools: [], commands: [], maxTurns: 10, maxTokensPerTicket: 0 },
+      })
+      .returning();
+    try {
+      const big = (await req('POST', '/projects/HM/tickets', { title: 'Regel gross', columnId: col('Bereit').id, storyPoints: 5 })).json();
+      await until(async () => (await runs(big.key)).length === 1, 'run with agent rule');
+      expect((await runs(big.key))[0]!.model).toBe('agent-big');
+      const small = (await req('POST', '/projects/HM/tickets', { title: 'Regel klein', columnId: col('Bereit').id, storyPoints: 2 })).json();
+      await until(async () => (await runs(small.key)).length === 1, 'run with agent default');
+      expect((await runs(small.key))[0]!.model).toBe('agent-base');
+      for (const k of [big.key, small.key]) await finish((await runs(k))[0]!.id, 'failed', { error: 'ende' });
+    } finally {
+      await db.delete(agents).where(eq(agents.id, agent!.id));
+    }
+  });
+
+  it('HIVE-210: the orchestrator prompt is server-wide and never changes the tools', async () => {
+    expect((await req('GET', '/orchestrator/settings')).json()).toEqual({ prompt: '' });
+    expect((await req('PUT', '/orchestrator/settings', { prompt: 'Antworte knapp' })).json()).toEqual({ prompt: 'Antworte knapp' });
+    expect((await req('GET', '/orchestrator/settings')).json()).toEqual({ prompt: 'Antworte knapp' });
+    expect((await req('PUT', '/orchestrator/settings', { prompt: 1 })).statusCode).toBe(400);
+    const tools = systemPromptTemplate('orchestrator');
+    expect(tools).toContain('create_tickets');
+    expect(tools).not.toContain('Antworte knapp');
+    await req('PUT', '/orchestrator/settings', { prompt: '' });
   });
 
   it('HIVE-81: a normal answer and a "Nur dieses Mal" approval both start the next run', async () => {
