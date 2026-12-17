@@ -1,1 +1,0 @@
-::error::test-results/visual-GitHub-Einstellunge-dc61c-server-Ablauf-Warnung-Handy/github-server-ablauf-handy-actual.png 390x844: 2876 Pixel, x 25-332, y-Bereiche 162-188, 223-234, 256-268, 386-386, 455-464, 571-596, 681-688, 726-751
