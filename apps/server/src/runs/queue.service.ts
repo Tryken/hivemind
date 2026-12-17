@@ -607,9 +607,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const detail = await this.board.ticketDetail(key);
     const config = await this.runs.configFor(project.id);
     const branch = ticketBranch(key, detail.ticket.title);
-    const once = onceCommands(detail.comments, run.id);
+    // HIVE-222: a grant used by a run that failed or was stopped is not used up
+    const usedBy = detail.comments.map((c) => (c.answers as Record<string, unknown> | null)?.usedBy).filter((x): x is string => typeof x === 'string');
+    const lost = await this.runs.lostRunIds(usedBy);
+    const once = onceCommands(detail.comments, run.id, lost);
     // HIVE-90: this run uses up the "Nur dieses Mal" grants; later runs of the ticket do not get them
-    if (once.length) await this.board.consumeOnceGrants(key, run.id);
+    if (once.length) await this.board.consumeOnceGrants(key, run.id, lost);
     return RunStartSchema.parse({
       runId: run.id,
       role,
