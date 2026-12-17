@@ -143,7 +143,7 @@ describe('agent runs, queue and board tools', () => {
       ['consultant', 'done'],
     ]);
     expect(r[1]).toMatchObject({ inputTokens: 100, outputTokens: 20, cacheTokens: 5, turns: 0 });
-    expect((await detail('HM-1')).usage).toMatchObject({ tokensUsed: expect.any(Number), cacheTokens: expect.any(Number), turns: expect.any(Number) });
+    expect((await detail('HM-1')).usage).toMatchObject({ tokensUsed: 120, cacheTokens: 5, turns: 0 });
     await until(async () => (await detail('HM-1')).ticket.columnId === col('In Arbeit').id, 'ticket in Arbeit');
   });
 
