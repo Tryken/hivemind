@@ -11,7 +11,7 @@ import {
   type TicketDetail,
 } from '@ab/shared';
 import { createTestApp, signIn } from '../test-utils';
-import { QueueService } from './queue.service';
+import { MACHINE_OFFLINE_GRACE_MS, QueueService } from './queue.service';
 import { ChatService } from './chat.service';
 import { RunsService } from './runs.service';
 import { RunControlService } from './run-control.service';
@@ -299,6 +299,14 @@ describe('agent runs, queue and board tools', () => {
     const queue = app.get(QueueService);
     const id = machine.starts[7]!.runId;
     machine.ws.close();
+    // HIVE-223: a short drop keeps the run running; only after the grace period it goes back to the queue
+    await until(async () => !app.get(MachinesService).hub.isOnline(machineId), 'offline');
+    await new Promise((r) => setTimeout(r, 200));
+    await queue.requeueLostMachines();
+    expect((await runs('HM-2'))[0]!.status).toBe('running');
+    const t0 = (queue as unknown as { now: () => number }).now();
+    (queue as unknown as { now: () => number }).now = () => t0 + MACHINE_OFFLINE_GRACE_MS + 1;
+    await queue.requeueLostMachines();
     await until(async () => (await runs('HM-2'))[0]!.status === 'queued', 'requeued');
     expect((await runs('HM-2'))[0]!.id).toBe(id);
 
