@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockApi, renderAt, status } from '../test-utils';
 import { DesignPage } from './DesignPage';
@@ -108,6 +108,42 @@ describe('DesignPage', () => {
     open();
     expect(await screen.findByText('Quelle Rechner')).toBeTruthy();
     expect(screen.getByText(/Rate-Limit ist erreicht, der Rechner liefert/)).toBeTruthy();
+  });
+
+  it('HIVE-165: Handy zeigt Karten, Reiter und Vollbild-Betrachter mit Zurück-Pfeil', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    mockApi({
+      'GET /projects/CBS/design': () => ({ syncedAt: null, drafts: [draft('P-01', 'start', '/api/img.png')] }),
+      'GET /projects/CBS/design/draft.*': () => ({ html: '<p>x</p>' }),
+      'GET /projects/CBS/design/tokens': () => ({ json: '{"a":1}', css: null }),
+    });
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Design-System' }));
+    expect(await screen.findByLabelText('tokens.json')).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: 'Entwürfe' }));
+    await userEvent.click(await screen.findByRole('button', { name: /start/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeTruthy();
+    const pane = screen.getByTestId('zoom-pane');
+    expect(pane.style.touchAction).toBe('none');
+    const content = screen.getByTestId('zoom-content');
+    // double tap zooms in, a second double tap returns to "fit"
+    const tap = () => {
+      fireEvent.pointerDown(pane, { pointerId: 1, clientX: 50, clientY: 50 });
+      fireEvent.pointerUp(pane, { pointerId: 1, clientX: 50, clientY: 50 });
+    };
+    tap();
+    tap();
+    const zoomed = content.style.transform;
+    expect(zoomed).toMatch(/scale\(/);
+    fireEvent.pointerDown(pane, { pointerId: 1, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(pane, { pointerId: 1, clientX: 40, clientY: 40 });
+    fireEvent.pointerDown(pane, { pointerId: 2, clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(pane, { pointerId: 2, clientX: 160, clientY: 50 });
+    fireEvent.pointerUp(pane, { pointerId: 2 });
+    fireEvent.pointerUp(pane, { pointerId: 1 });
+    await userEvent.click(screen.getByRole('button', { name: 'Zurück zur Liste' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows an error with retry', async () => {
