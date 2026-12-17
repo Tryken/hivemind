@@ -250,13 +250,15 @@
     {
       "idx": 35,
       "version": "7",
-<<<<<<< HEAD
-      "when": 1797503663393,
-      "tag": "0035_loop_brake",
-=======
       "when": 1797509130580,
       "tag": "0035_chat_server_wide",
->>>>>>> origin/dev
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797515806993,
+      "tag": "0036_loop_brake",
       "breakpoints": true
     }
   ]
