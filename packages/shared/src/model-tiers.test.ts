@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AGENT_CONFIG, mergeAgentConfig, pickModel, RoleConfigSchema } from './agents';
+import { DEFAULT_AGENT_CONFIG, mergeAgentConfig, pickModel, pickModelByRule, RoleConfigSchema } from './agents';
+
+describe('pickModelByRule (HIVE-210)', () => {
+  const rule = { model: 'a', modelTiers: [{ minPoints: 3, model: 'b' }, { minPoints: 8, model: 'c' }] };
+  it('picks the highest matching tier per agent rule', () => {
+    expect(pickModelByRule(rule, 2)).toBe('a');
+    expect(pickModelByRule(rule, 5)).toBe('b');
+    expect(pickModelByRule(rule, 13)).toBe('c');
+    expect(pickModelByRule(rule, null)).toBe('a');
+    expect(pickModelByRule({ model: 'x' }, 5)).toBe('x');
+  });
+});
 
 const cfg = mergeAgentConfig(DEFAULT_AGENT_CONFIG, {
   developer: { model: 'sonnet', modelTiers: [{ minPoints: 8, model: 'opus' }, { minPoints: 5, model: 'sonnet-x' }] },
