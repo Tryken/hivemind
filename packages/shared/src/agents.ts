@@ -928,13 +928,18 @@ export type BoardToolMethod = keyof typeof BoardToolSchemas;
 // ---------- orchestrator chat (F-15) ----------
 export const ChatMessageSchema = z.object({
   id: z.string(),
-  projectId: z.string(),
+  /** HIVE-210: context project of the message; null = no project named (the chat itself is server-wide). */
+  projectId: z.string().nullable(),
   role: z.enum(['user', 'orchestrator']),
   body: z.string(),
   createdAt: z.string(),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
-export const SendChatInputSchema = z.object({ body: z.string().trim().min(1).max(20_000) });
+export const SendChatInputSchema = z.object({
+  body: z.string().trim().min(1).max(20_000),
+  /** HIVE-210: optional context project for the server-wide chat. */
+  projectKey: z.string().trim().min(1).max(20).optional(),
+});
 export const ChatStateSchema = z.object({ messages: z.array(ChatMessageSchema), busy: z.boolean() });
 export type ChatState = z.infer<typeof ChatStateSchema>;
 

@@ -12,6 +12,7 @@ import {
 } from '@ab/shared';
 import { createTestApp, signIn } from '../test-utils';
 import { QueueService } from './queue.service';
+import { ChatService } from './chat.service';
 import { RunsService } from './runs.service';
 import { RunControlService } from './run-control.service';
 import { AgentToolsService } from './tools.service';
@@ -420,6 +421,25 @@ describe('agent runs, queue and board tools', () => {
       'limit text',
     );
     expect((await chat()).busy).toBe(true); // re-queued until the reset
+  });
+
+  it('HIVE-210: the orchestrator chat is server-wide, the project is only context', async () => {
+    type State = { messages: { projectId: string | null; body: string }[] };
+    const named = ((await req('GET', '/projects/HM/chat')).json() as State).messages.find((m) => m.projectId)!;
+    // no project named: the message is stored without project, the context project is the last one used
+    const sent = await req('POST', '/orchestrator/chat', { body: 'ohne Projekt' });
+    expect(sent.statusCode).toBe(201);
+    expect(sent.json()).toMatchObject({ projectId: null, body: 'ohne Projekt' });
+    expect(await app.get(ChatService).contextProject()).toEqual({ id: named.projectId, named: false });
+    // naming a project makes it the context of that message
+    const withKey = await req('POST', '/orchestrator/chat', { body: 'mit Projekt', projectKey: 'HM' });
+    expect(withKey.json()).toMatchObject({ projectId: named.projectId });
+    expect((await req('POST', '/orchestrator/chat', { body: 'x', projectKey: 'NOPE' })).statusCode).toBe(404);
+    // every entry point shows the same chat, independent of the project in the path
+    const server = (await req('GET', '/orchestrator/chat')).json() as State;
+    const project = (await req('GET', '/projects/HM/chat')).json() as State;
+    expect(server.messages.map((m) => m.body)).toEqual(project.messages.map((m) => m.body));
+    expect(server.messages.map((m) => m.body)).toEqual(expect.arrayContaining(['ohne Projekt', 'mit Projekt']));
   });
 
   it('keeps ticket tools away from the orchestrator and vice versa', async () => {

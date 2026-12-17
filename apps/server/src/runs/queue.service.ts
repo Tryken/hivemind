@@ -598,7 +598,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
           projectName: project.name,
           projectDoc: project.projectDoc,
           board: await this.board.board(project.key),
-          messages: await this.chat.recent(project.id, 12),
+          messages: await this.chat.recent(12),
         }),
       });
     }
