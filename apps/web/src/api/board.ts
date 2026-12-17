@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ARCHIVE_RUN_ACTIVE_MESSAGE } from '@ab/shared';
 import type {
+  AgentColumn,
+  ProjectAgent,
   AgentSettings,
   UpdateAgentSettings,
   Attachment,
@@ -88,6 +90,9 @@ export const boardApi = {
   globalSettings: () => api<GlobalSettings>('/settings'),
   updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
   agentSettings: (projectKey: string) => api<AgentSettings>(`/projects/${projectKey}/agent-settings`),
+  projectAgents: (projectKey: string) => api<ProjectAgent[]>(`/projects/${projectKey}/agents`),
+  setAgentColumns: (projectKey: string, agentId: string, columns: AgentColumn[]) =>
+    api<ProjectAgent>(`/projects/${projectKey}/agents/${agentId}/columns`, { method: 'PUT', body: { columns } }),
   updateAgentSettings: (projectKey: string, input: UpdateAgentSettings) =>
     api<AgentSettings>(`/projects/${projectKey}/agent-settings`, { method: 'PATCH', body: input }),
   modelSettings: (projectKey: string) => api<ModelSettings>(`/projects/${projectKey}/model-settings`),
@@ -328,7 +333,9 @@ export const useNotifications = () => useQuery({ queryKey: keys.notifications, q
 export const useProjectSettings = (projectKey: string) =>
   useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });
 
-export const useAgentSettings = (projectKey: string) =>
+export const useProjectAgents = (projectKey: string) =>
+  useQuery({ queryKey: ['project-agents', projectKey] as const, queryFn: () => boardApi.projectAgents(projectKey) });
+export const useAgentSettings =(projectKey: string) =>
   useQuery({ queryKey: ['agent-settings', projectKey] as const, queryFn: () => boardApi.agentSettings(projectKey) });
 
 export const useModelSettings =(projectKey: string) =>
