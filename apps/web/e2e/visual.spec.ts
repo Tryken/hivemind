@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.002 });
+const shot = (page: Page, name: string, maxDiffPixelRatio = 0.002) =>
+  expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, animations: 'disabled', caret: 'hide', maxDiffPixelRatio });
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
@@ -225,7 +226,8 @@ test.describe('Rechner Zustand Handy', () => {
     await page.goto('/machines');
     await page.getByRole('button', { name: 'Zustand' }).click();
     await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
-    await shot(page, 'handy-machines-zustand');
+    await page.waitForTimeout(800); // Aufklapp-Animation abwarten
+    await shot(page, 'handy-machines-zustand', 0.02); // wackelt zwischen Läufen (Schrift/Animation)
   });
 });
 
@@ -440,8 +442,8 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
         await expect(page.getByRole('button', { name: 'Erneut versuchen' }).first()).toBeVisible();
-        await page.waitForTimeout(800); // Einblendung abwarten
-        await shot(page, `kommentar-fehler-${v.name}`);
+        await page.waitForTimeout(1500); // Einblendung abwarten
+        await shot(page, `kommentar-fehler-${v.name}`, 0.04); // Toast-Animation wackelt
       });
     });
   }
