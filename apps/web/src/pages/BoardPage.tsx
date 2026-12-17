@@ -55,7 +55,7 @@ import { runState, useProjectRuns, useQueue } from '../api/runs';
 import { RunTimer } from '../components/RunInfo';
 import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
-import { dropTarget, filterBoard, filterByEpic, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
+import { applyMove, dropTarget, filterBoard, filterByEpic, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
 import { MobileBoard, useIsMobile } from '../board/MobileBoard';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
@@ -672,6 +672,7 @@ export function BoardPage() {
   const navigate = useNavigate();
   const board = useBoard(projectKey);
   const move = useMoveTicket(projectKey);
+  const reducedMotion = useReducedMotion();
   const runs = useProjectRuns(board.data?.project.id ?? '', projectKey);
   const queue = useQueue();
   const runByTicket = new Map((runs.data ?? []).map((r) => [r.ticketId ?? '', r]));
@@ -702,11 +703,26 @@ export function BoardPage() {
     if (staleLast) clearLastBoard(projectKey);
   }, [staleLast, projectKey]);
 
+  // HIVE-147: the query cache notifies asynchronously, so the card would still sit in the old column when dnd-kit
+  // measures the drop target. This local move is rendered in the same pass as the end of the drag and dropped
+  // as soon as the cache shows the same slot (or the move failed).
+  const [pendingMove, setPendingMove] = useState<{ id: string; columnId: string; position: number } | null>(null);
+  const settled = board.data?.tickets.find((t) => t.id === pendingMove?.id);
+  const pendingDone =
+    !!pendingMove && !!settled && settled.columnId === pendingMove.columnId && settled.position === pendingMove.position;
+  useEffect(() => {
+    if (pendingDone) setPendingMove(null);
+  }, [pendingDone]);
+
   if (board.isPending) return <BoardSkeleton />;
   if (staleLast) return <Navigate to="/projekte" replace />;
   if (board.isError)
     return <ErrorState message={(board.error as Error).message} onRetry={() => void board.refetch()} />;
-  const full = filterBoard(board.data, filtered.data, tagFilter);
+  const shown =
+    pendingMove && !pendingDone
+      ? applyMove(board.data, pendingMove.id, pendingMove.columnId, pendingMove.position)
+      : board.data;
+  const full = filterBoard(shown, filtered.data, tagFilter);
   // HIVE-131: the backlog is its own view; the board shows only a counter linking to it
   const backlogIds = new Set(full.columns.filter((c) => c.kind === 'backlog').map((c) => c.id));
   const backlogCount = full.tickets.filter((t) => backlogIds.has(t.columnId)).length;
@@ -727,7 +743,8 @@ export function BoardPage() {
     const target = dropTarget(data, String(e.over.id));
     if (!ticket || !target) return;
     if (ticket.columnId === target.columnId && ticket.position === target.position) return;
-    move.mutate({ ticket, ...target });
+    setPendingMove({ id: ticket.id, ...target });
+    move.mutate({ ticket, ...target }, { onSettled: () => setPendingMove(null) });
   };
 
   return (
@@ -826,7 +843,7 @@ export function BoardPage() {
               <AddColumn projectKey={data.project.key} />
             </div>
           )}
-          <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
+          <DragOverlay dropAnimation={reducedMotion ? null : { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
             {active ? <TicketCard ticket={active} run={runByTicket.get(active.id)} dragging /> : null}
           </DragOverlay>
         </DndContext>

@@ -20,6 +20,7 @@ import { toast } from '../ui/toast';
 import { AgentCountControl } from '../components/AgentCountControl';
 import { ModelSettingsCard } from '../components/ModelSettingsCard';
 import { AgentSettingsCard } from '../components/AgentSettingsCard';
+import { AgentColumnsCard } from '../components/AgentColumnsCard';
 import { serverTokenApi, useServerToken, useSetTokenStatus } from '../api/server-token';
 import { GithubSection } from './GithubSection';
 import { SETTINGS_SECTIONS, isSettingsSection, type SettingsSectionId } from './settings-sections';
@@ -453,6 +454,7 @@ function AgentenSection({ settings, guard }: { settings: ProjectSettings; guard:
       <AgentCountControl project={settings} />
       <AgentConfigCard view={settings.agentConfig} />
       <AgentSettingsCard projectKey={settings.key} />
+      <AgentColumnsCard projectKey={settings.key} />
       <ModelSettingsCard projectKey={settings.key} />
     </>
   );
