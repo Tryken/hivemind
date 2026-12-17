@@ -24,6 +24,7 @@ import { DocsPage } from './pages/DocsPage';
 import { DesignPage } from './pages/DesignPage';
 import { ConsentPage } from './auth/ConsentPage';
 import { AgentsPage } from './pages/AgentsPage';
+import { AgentSetupPage } from './pages/AgentSetupPage';
 import { UsagePage } from './pages/UsagePage';
 import { NotificationBell } from './components/NotificationBell';
 import { CommandPalette } from './components/CommandPalette';
@@ -155,6 +156,7 @@ export function App() {
           <Route path="/releases" element={<ReleasesPage />} />
           <Route path="/machines"element={<MachinesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/agents/:id/einrichtung" element={<AgentSetupPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/backlog" element={<BacklogPage />} />
