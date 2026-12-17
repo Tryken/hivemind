@@ -430,6 +430,7 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
         await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
         await expect(page.getByText('Bitte auch den Handy-Fall prüfen.')).toHaveCount(0);
+        await page.waitForTimeout(800); // Toast-Einblendung (JS-Animation) abwarten
         await shot(page, `kommentar-entfernt-${v.name}`);
       });
 
