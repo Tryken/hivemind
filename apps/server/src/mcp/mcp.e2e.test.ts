@@ -370,6 +370,18 @@ describe('MCP connector (OAuth + tools)', () => {
       blockedBy: 'COZY-1',
     });
     expect(dep.blockedBy.map((b) => b.key)).toEqual(['COZY-1']);
+    // HIVE-181: get_ticket and get_board show predecessors with column, and the reverse direction
+    const waiting = await call<{ blockedBy: { key: string; column: string }[]; blocks: unknown[] }>('get_ticket', { ticket: 'COZY-2' });
+    expect(waiting.blockedBy).toEqual([expect.objectContaining({ key: 'COZY-1', column: 'Bereit', done: false })]);
+    expect(waiting.blocks).toEqual([]);
+    const pred = await call<{ blocks: { key: string; column: string }[] }>('get_ticket', { ticket: 'COZY-1' });
+    expect(pred.blocks).toEqual([expect.objectContaining({ key: 'COZY-2' })]);
+    const depBoard = await call<{ columns: { tickets: { key: string; blockedBy: { key: string; column: string }[] }[] }[] }>(
+      'get_board',
+      { project: 'COZY' },
+    );
+    const card = depBoard.columns.flatMap((c) => c.tickets).find((x) => x.key === 'COZY-2')!;
+    expect(card.blockedBy).toEqual([expect.objectContaining({ key: 'COZY-1', column: 'Bereit' })]);
     await expect(call('set_dependency', { ticket: 'COZY-1', blockedBy: 'COZY-2' })).rejects.toThrow(/Zyklus/);
     await expect(call('set_dependency', { ticket: 'COZY-2', blockedBy: 'GEH-1' })).rejects.toThrow();
     const lifted = await call<{ blockedBy: unknown[] }>('set_dependency', {
