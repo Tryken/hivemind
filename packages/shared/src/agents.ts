@@ -9,6 +9,7 @@ import {
 } from './activity';
 import { STORY_POINTS, TicketTypeSchema } from './tickets';
 import { DocToolSchemas } from './docs';
+import { EpicNameSchema } from './epics';
 
 /** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
 /** Roles that work on a ticket (column triggers, manual start). */
@@ -767,6 +768,8 @@ export function splitDependencyError(items: { dependsOn?: number[] }[]): string 
   return items.some((_, i) => visit(i)) ? 'Die Abhängigkeiten der Unter-Tickets bilden einen Zyklus' : null;
 }
 export const SplitTicketInputSchema = z.object({
+  /** HIVE-185: optional epic name; the split ticket and its sub-tickets are put into that epic (created if missing) */
+  epic: EpicNameSchema.optional(),
   tickets: z
     .array(SplitTicketItemSchema)
     .min(SPLIT_MIN, `Eine Aufteilung braucht mindestens ${SPLIT_MIN} Unter-Tickets`)
