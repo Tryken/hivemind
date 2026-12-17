@@ -420,9 +420,8 @@ export const chatMessages = pgTable(
   'chat_messages',
   {
     id: id(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** HIVE-210: context project, nullable; the chat is server-wide */
+    projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
     role: text('role').notNull(), // user | orchestrator
     body: text('body').notNull(),
     runId: uuid('run_id').references(() => agentRuns.id, { onDelete: 'set null' }),
