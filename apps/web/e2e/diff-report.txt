@@ -1,2 +1,1 @@
-::error::test-results/visual-Kommentar-löschen-H-0495c--Toast-und-Protokolleintrag/kommentar-entfernt-desktop-actual.png 1280x800: 68846 Pixel, x 785-1255, y-Bereiche 155-185, 200-328, 348-372, 383-384, 393-440, 455-481, 488-512, 529-552, 558-594, 626-728, 733-784
-::error::test-results/visual-Neues-Ticket-HIVE-1-8c404-nach-„Alle-anhalten“-Handy-/rueckgaengig-toast-handy-actual.png 390x844: 17589 Pixel, x 0-389, y-Bereiche 79-116, 129-149, 163-173, 187-230, 266-277, 297-411, 812-814
+::error::test-results/visual-Kommentar-löschen-H-0495c--Toast-und-Protokolleintrag/kommentar-entfernt-desktop-actual.png 1280x800: 68843 Pixel, x 785-1255, y-Bereiche 155-185, 200-328, 348-372, 383-384, 393-440, 455-481, 488-512, 529-552, 558-594, 626-728, 733-784
