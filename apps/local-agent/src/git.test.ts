@@ -223,6 +223,14 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     expect(calls.some((a) => a[0] === 'fetch')).toBe(false);
   });
 
+  it('re-creates a worktree whose folder was deleted but is still registered in git', async () => {
+    const { repo } = await setup();
+    const dir = await ensureWorktree(repo, 'HM-7-gone', 'dev');
+    rmSync(dir, { recursive: true, force: true });
+    expect(await ensureWorktree(repo, 'HM-7-gone', 'dev')).toBe(dir);
+    expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-7-gone');
+  });
+
   it('warns on fetch failure and continues with the local base', async () => {
     const { origin, repo } = await setup();
     await git(repo, ['remote', 'set-url', 'origin', join(origin, 'missing')]);
