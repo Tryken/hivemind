@@ -388,7 +388,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/projects/HIVE/docs/toc') return json({ topics: [] });
     // Posteingang (Handy) lädt die Abnahme zu HIVE-3; ohne Antwort stürzt die Seite ab und `main` fehlt
     if (path === '/tickets/HIVE-3' && route.request().method() === 'GET')
-      return json({ ticket: abnahmeTicket, comments: [], attachments: [], children: [], parentKey: null });
+      return json({ ticket: { ...abnahmeTicket, acceptance: { 'Tokens sind sichtbar': 'checked', 'Dunkles Theme passt': 'checked', 'Doku ist aktualisiert': 'checked' } }, comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

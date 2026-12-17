@@ -282,7 +282,7 @@ test.describe('Handy', () => {
     await shot(page, 'handy-posteingang-antwort');
     await page.getByRole('button', { name: 'Antworten' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
-    await page.getByRole('button', { name: 'Fertig' }).click();
+    await page.getByRole('button', { name: 'Bestanden' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
   });
 
@@ -437,7 +437,8 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await open(page, 'fehler');
         await page.getByRole('button', { name: 'Kommentar-Aktionen' }).click();
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
-        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+        // nur der Toast; die Server-Anzeige der Seitenleiste kann ebenfalls „Erneut versuchen“ zeigen
+        await expect(page.locator('[aria-live="polite"]').getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
         await shot(page, `kommentar-fehler-${v.name}`);
       });
     });
