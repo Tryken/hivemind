@@ -47,6 +47,7 @@ export class MachinesGateway implements OnGatewayConnection {
     if (client.readyState !== client.OPEN) return; // app hung up during the lookup
     const hub = this.machines.hub;
     hub.attach(machine.id, client);
+    this.machines.onConnected(machine.id);
     this.log.log(`machine online: ${machine.name}`);
     await this.machines.touch(machine.id); // connect always writes
     void this.machines.pushToken(machine.id); // HIVE-36: only if enabled for this machine
@@ -60,7 +61,10 @@ export class MachinesGateway implements OnGatewayConnection {
     };
     for (const msg of early.splice(0)) handle(msg);
     client.on('close', () => {
-      if (hub.detach(machine.id, client)) void this.machines.touch(machine.id);
+      if (hub.detach(machine.id, client)) {
+        this.machines.onDisconnected(machine.id);
+        void this.machines.touch(machine.id);
+      }
     });
   }
 }
