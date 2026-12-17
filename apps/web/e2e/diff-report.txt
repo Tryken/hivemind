@@ -1,3 +1,0 @@
-::error::test-results/visual-Kommentar-löschen-H-0495c--Toast-und-Protokolleintrag/kommentar-entfernt-desktop-actual.png 1280x800: 68843 Pixel, x 785-1255, y-Bereiche 155-185, 200-328, 348-372, 383-384, 393-440, 455-481, 488-512, 529-552, 558-594, 626-728, 733-784
-::error::test-results/visual-Rechner-Zustand-Handy-aufgeklappt/handy-machines-zustand-actual.png 518x844: 17765 Pixel, x 25-364, y-Bereiche 329-354, 384-779
-::error::test-results/visual-Wartegrund-HIVE-124-Verbrauchsseite/verbrauch-desktop-actual.png 1280x1289: 22047 Pixel, x 8-246, y-Bereiche 12-33, 55-66, 84-100, 121-137, 156-172, 192-208, 227-245, 255-289, 300-316, 335-353, 368-382, 396-417, 433-453, 470-489, 506-523, 541-560, 577-586, 605-620, 636-656, 672-691, 709-772, 782-795
