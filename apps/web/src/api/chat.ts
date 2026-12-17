@@ -33,12 +33,13 @@ export function appendMessage(state: ChatState, msg: ChatMessage): ChatState {
 /** Live: new messages and whether the orchestrator is thinking (its run is queued or running). */
 export function applyChatEvent(qc: QueryClient, event: BoardEvent): void {
   if (event.name === 'chat.message') {
-    for (const [key, s] of qc.getQueriesData<ChatState>({ queryKey: ['chat', event.data.projectId] }))
+    // HIVE-210: the chat is server-wide, so every open chat page gets the message
+    for (const [key, s] of qc.getQueriesData<ChatState>({ queryKey: ['chat'] }))
       if (s) qc.setQueryData(key, appendMessage(s, event.data));
   }
   if (event.name === 'run.upserted' && event.data.role === 'orchestrator') {
     const busy = event.data.status === 'queued' || event.data.status === 'running';
-    for (const [key, s] of qc.getQueriesData<ChatState>({ queryKey: ['chat', event.data.projectId] }))
+    for (const [key, s] of qc.getQueriesData<ChatState>({ queryKey: ['chat'] }))
       if (s) qc.setQueryData(key, { ...s, busy });
   }
 }

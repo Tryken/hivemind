@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net,
 import { ConnectionMonitor } from '../connection';
 import { agentActions } from '../agent-list';
 import { AppLog } from '../app-log';
+import { applyAutostart as applyAutostartTo, withActualAutostart } from '../autostart';
 import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
 import { autoUpdater } from 'electron-updater';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -392,7 +393,7 @@ function startTunnel() {
 }
 
 function applyAutostart() {
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.autostart, args: ['--hidden'] });
+  applyAutostartTo(app, settings.autostart, app.isPackaged);
 }
 
 /** Repo paths seen in run.start (the app has no project list of its own); only paths, no secrets. */
@@ -693,7 +694,7 @@ ipcMain.handle('text:copy', (_e, text: unknown) => {
   if (typeof text === 'string' && text.length <= 200) clipboard.writeText(text);
 });
 ipcMain.handle('prereq:check', () => runPrereqCheck().catch(() => null));
-ipcMain.handle('settings:load', () => settings);
+ipcMain.handle('settings:load', () => withActualAutostart(settings, app, app.isPackaged));
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('tunnel:state', () => state);
 ipcMain.handle('connection:info', () => monitor.snapshot());
