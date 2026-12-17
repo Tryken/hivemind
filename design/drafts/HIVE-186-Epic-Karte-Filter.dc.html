@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Epic auf Karte und Filter (HIVE-186)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2);max-width:360px}
+.col{display:flex;flex-direction:column;min-width:0}
+.board{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.desk{width:760px;max-width:100%}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}
+.colh{font-size:12px;font-weight:600;color:var(--ink-muted);margin:0 0 var(--space-1)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.ico{width:14px;height:14px;flex:none}
+.tags{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.tag{padding:0 var(--space-2);border-radius:var(--radius-pill);border:1px solid var(--line);color:var(--ink-muted);font-size:12px;min-height:20px;display:inline-flex;align-items:center}
+/* Epic-Chip: Name + Zahl, darunter Mini-Balken. Die Zahl trägt die Information, der Balken ist nur Beiwerk */
+.epic{display:flex;flex-direction:column;gap:var(--space-1);min-width:0;align-self:stretch}
+.epic-chip{display:inline-flex;align-items:center;gap:var(--space-1);max-width:100%;min-height:20px;padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-text);font-size:12px;font-weight:600;align-self:flex-start;box-sizing:border-box}
+.epic-chip .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.epic-chip .p{font-family:var(--font-mono);font-weight:500;flex:none;color:var(--ink-muted)}
+.bar{height:4px;border-radius:var(--radius-pill);background:var(--surface-sunken);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+/* Filterleiste */
+.fbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}
+.fbar .lbl{font-size:12px;color:var(--ink-muted)}
+.opt{display:inline-flex;align-items:center;gap:var(--space-1);min-height:32px;padding:0 var(--space-3);border-radius:var(--radius-pill);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;font-weight:600;max-width:100%;box-sizing:border-box;cursor:pointer}
+.opt .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}
+.opt .p{font-family:var(--font-mono);font-weight:500;color:var(--ink-muted)}
+.opt.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
+.opt.on .p{color:var(--accent-text)}
+.opt .ico{display:none}
+.opt.on .ico{display:block}
+.scroll{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:var(--space-2);padding-bottom:var(--space-1)}
+.scroll .opt{flex:none}
+.ghost{min-height:44px;display:inline-flex;align-items:center;color:var(--accent-text);font-size:12px;text-decoration:underline;background:none;border:0;padding:0 var(--space-2)}
+.note{font-size:12px;color:var(--ink-muted)}
+.note.err{color:var(--error)}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.errbox{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--error-soft);color:var(--error);font-size:12px}
+</style>
+</head>
+<body>
+<!-- HIVE-186: Epic-Chip auf der Karte (Name + fertig/gesamt + Mini-Balken) und Epic-Filter über den Spalten. Nur Tokens; bei 360 px kein Überlauf. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-10"/></symbol>
+    <symbol id="i-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Handy, Karte: Epic-Chip unter dem Titel, vor den Tags. Name wird mit Auslassung gekürzt, „3/8“ bleibt immer sichtbar</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-186</span></div><span class="title">Epic auf Karte und Filter nach Epic</span>
+        <div class="epic"><span class="epic-chip" title="Epic Rechnungen: 3 von 8 Tickets fertig"><span class="n">Rechnungen</span><span class="p">3/8</span></span><div class="bar" role="progressbar" aria-label="Epic Rechnungen" aria-valuemin="0" aria-valuemax="8" aria-valuenow="3"><i style="width:37.5%"></i></div></div>
+        <div class="tags"><span class="tag">ui</span><span class="tag">web</span></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-201</span></div><span class="title">Export der Monatsübersicht mit sehr langem Titel, der umbricht</span>
+        <div class="epic"><span class="epic-chip"><span class="n">Steuer-Jahresabschluss und Meldungen an das Finanzamt</span><span class="p">12/40</span></span><div class="bar" role="progressbar" aria-label="Epic Steuer" aria-valuemin="0" aria-valuemax="40" aria-valuenow="12"><i style="width:30%"></i></div></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-150</span></div><span class="title">Ticket ohne Epic bleibt unverändert</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Fertiges Epic und leeres Epic (0/0): Haken statt Balken-Füllung, Zahl bleibt</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-120</span></div><span class="title">Login-Seite überarbeiten</span>
+        <div class="epic"><span class="epic-chip"><svg class="ico"><use href="#i-ok"/></svg><span class="n">Auth</span><span class="p">5/5</span></span><div class="bar" role="progressbar" aria-label="Epic Auth" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5"><i style="width:100%"></i></div></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-130</span></div><span class="title">Neues Epic, noch nichts fertig</span>
+        <div class="epic"><span class="epic-chip"><span class="n">Berichte</span><span class="p">0/1</span></span><div class="bar" role="progressbar" aria-label="Epic Berichte" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><i style="width:0"></i></div></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Handy, Filter über den Spalten: Chips in einer Zeile mit Seitwärts-Scroll (kein Umbruch in viele Zeilen). Mehrfachauswahl: ein Ticket hat nur ein Epic, daher ODER-Verknüpfung</p>
+    <div class="board">
+      <div class="fbar" role="group" aria-label="Epic-Filter">
+        <span class="lbl">Epic</span>
+        <button class="ghost" type="button">Filter zurücksetzen</button>
+      </div>
+      <div class="scroll">
+        <button class="opt on" type="button" aria-pressed="true"><svg class="ico"><use href="#i-ok"/></svg><span class="n">Rechnungen</span><span class="p">3/8</span></button>
+        <button class="opt on" type="button" aria-pressed="true"><svg class="ico"><use href="#i-ok"/></svg><span class="n">Auth</span><span class="p">5/5</span></button>
+        <button class="opt" type="button" aria-pressed="false"><span class="n">Berichte</span><span class="p">0/1</span></button>
+        <button class="opt" type="button" aria-pressed="false"><span class="n">Steuer-Jahresabschluss</span><span class="p">12/40</span></button>
+      </div>
+      <p class="note">Gewählt: Rechnungen, Auth</p>
+    </div>
+  </div>
+
+  <div class="col" style="flex:1 1 760px">
+    <p class="cap" style="max-width:none">4 · Desktop: Zeile „Epic“ direkt unter der Tag-Leiste, gleicher Abstand (px-4, gap-2). Chips brechen um, aktive Auswahl mit Haken + Farbe, nie nur Farbe</p>
+    <div class="board desk">
+      <div class="fbar" role="group" aria-label="Tag-Filter"><span class="lbl">Tags</span><span class="tag">ui</span><span class="tag">web</span><span class="tag">bug</span></div>
+      <div class="fbar" role="group" aria-label="Epic-Filter">
+        <span class="lbl">Epic</span>
+        <button class="opt on" type="button" aria-pressed="true"><svg class="ico"><use href="#i-ok"/></svg><span class="n">Rechnungen</span><span class="p">3/8</span></button>
+        <button class="opt" type="button" aria-pressed="false"><span class="n">Auth</span><span class="p">5/5</span></button>
+        <button class="opt" type="button" aria-pressed="false"><span class="n">Berichte</span><span class="p">0/1</span></button>
+        <button class="opt" type="button" aria-pressed="false"><span class="n">Steuer-Jahresabschluss</span><span class="p">12/40</span></button>
+        <button class="ghost" type="button">Filter zurücksetzen</button>
+      </div>
+      <div class="cols">
+        <div><p class="colh">Bereit</p>
+          <div class="card"><div class="top"><span class="key">HIVE-186</span></div><span class="title">Epic auf Karte und Filter nach Epic</span>
+            <div class="epic"><span class="epic-chip"><span class="n">Rechnungen</span><span class="p">3/8</span></span><div class="bar"><i style="width:37.5%"></i></div></div></div></div>
+        <div><p class="colh">In Arbeit</p>
+          <div class="card"><div class="top"><span class="key">HIVE-167</span></div><span class="title">CSV-Spalten festlegen</span>
+            <div class="epic"><span class="epic-chip"><span class="n">Rechnungen</span><span class="p">3/8</span></span><div class="bar"><i style="width:37.5%"></i></div></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · Zustände Filter: Laden, keine Epics, Fehler, Auswahl ohne Treffer</p>
+    <div class="board">
+      <div class="fbar" aria-busy="true"><span class="lbl">Epic</span><div class="sk" style="width:8rem;height:32px"></div><div class="sk" style="width:6rem;height:32px"></div></div>
+      <div class="fbar"><span class="lbl">Epic</span><span class="note">Noch keine Epics. Die Zeile bleibt sonst ausgeblendet, wenn das Projekt nie Epics hatte</span></div>
+      <div class="fbar" role="alert"><span class="lbl">Epic</span><span class="note err">Epics konnten nicht geladen werden</span><button class="ghost" type="button">Erneut laden</button></div>
+      <div class="fbar"><span class="lbl">Epic</span><button class="opt on" type="button" aria-pressed="true"><svg class="ico"><use href="#i-ok"/></svg><span class="n">Berichte</span><span class="p">0/1</span></button><span class="note">Kein Ticket in den gewählten Epics</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">6 · Zustände Karte: Epic-Fortschritt lädt (Name aus dem Ticket, Zahl folgt) und Fortschritt nicht ladbar (Name bleibt, Zahl fehlt)</p>
+    <div class="board">
+      <div class="card" aria-busy="true"><div class="top"><span class="key">HIVE-210</span></div><span class="title">Suche im Board</span>
+        <div class="epic"><span class="epic-chip"><span class="n">Suche</span><span class="sk" style="width:2rem;height:12px"></span></span><div class="bar"></div></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-211</span></div><span class="title">Tooltip-Fokus korrigieren</span>
+        <div class="epic"><span class="epic-chip" title="Fortschritt nicht ladbar"><span class="n">Suche</span><span class="p">–</span></span></div></div>
+    </div>
+    <p class="cap" style="margin-top:var(--space-2)">Der Chip ist kein Link; Klick auf die Karte öffnet wie bisher das Ticket. Der Chip wird nur gezeigt, wenn das Ticket ein Epic hat.</p>
+  </div>
+
+</div>
+</body>
+</html>
