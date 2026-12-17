@@ -203,11 +203,13 @@ export function useMoveTicket(projectKey: string) {
       if (v.ticket.columnId === v.columnId && v.ticket.position === v.position) return;
       toast.undo(`${v.ticket.key} verschoben`, () => void undoMove(qc, projectKey, v.ticket, v.columnId));
     },
-    onMutate: async (v) => {
-      await qc.cancelQueries({ queryKey: keys.board(projectKey) });
+    onMutate: (v) => {
+      // HIVE-147: update the cache synchronously, so the drop animation of the overlay ends at the new slot
+      // (an await before this made the overlay fly back to the old column first).
       const previous = qc.getQueryData<Board>(keys.board(projectKey));
       markLocalMove(v.ticket.id);
       if (previous) qc.setQueryData(keys.board(projectKey), applyMove(previous, v.ticket.id, v.columnId, v.position));
+      void qc.cancelQueries({ queryKey: keys.board(projectKey) });
       return { previous };
     },
     onError: (err, _v, ctx) => {
