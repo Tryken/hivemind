@@ -4,7 +4,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { eq } from 'drizzle-orm';
-import type { Project, Ticket } from '@ab/shared';
+import { resolveGrant, type Project, type Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
@@ -634,7 +634,18 @@ describe('MCP connector (OAuth + tools)', () => {
 
   describe('orchestrator tools (HIVE-148)', () => {
     const op = (projectId: string, name: string, args: Record<string, unknown> = {}) =>
-      app.get(McpToolsService).orchestratorOp(projectId, name, { runId: 'r', ...args });
+      app.get(McpToolsService).orchestratorOp(projectId, name, { runId: 'r', ...args }, resolveGrant('orchestrator'));
+
+    it('limits target columns by the grant (HIVE-208)', async () => {
+      const board = app.get(BoardService);
+      const t = await board.createTicket('COZY', { title: 'Begrenzt' });
+      const svc = app.get(McpToolsService);
+      const limited = { levels: { agents: 'read' }, rights: [], targetColumns: ['Fertig'] } as never;
+      await expect(svc.orchestratorOp(cozy.id, 'move_ticket', { ticket: t.key, column: 'Review' }, limited)).rejects.toThrow(
+        /nicht erlaubt/,
+      );
+      await svc.orchestratorOp(cozy.id, 'move_ticket', { ticket: t.key, column: 'Fertig' }, limited);
+    });
 
     it('moves, comments as Orchestrator and answers free-text and choice questions', async () => {
       const board = app.get(BoardService);
