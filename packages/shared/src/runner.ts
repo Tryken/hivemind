@@ -366,7 +366,7 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'search_docs',
     'expand_doc',
   ],
-  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'ci_status', 'run_workflow', 'wait_for_ci'],
+  reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'request_permission', 'report_progress', 'ci_status', 'run_workflow', 'wait_for_ci'],
 };
 export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
 export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
