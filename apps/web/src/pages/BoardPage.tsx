@@ -779,7 +779,7 @@ export function BoardPage() {
               <AddColumn projectKey={data.project.key} />
             </div>
           )}
-          <DragOverlay dropAnimation={reducedMotion ? null : { duration: 180, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
+          <DragOverlay dropAnimation={reducedMotion ? null : { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
             {active ? <TicketCard ticket={active} run={runByTicket.get(active.id)} dragging /> : null}
           </DragOverlay>
         </DndContext>
