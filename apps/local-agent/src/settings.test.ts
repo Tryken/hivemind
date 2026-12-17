@@ -10,7 +10,7 @@ const valid = {
 describe('settings', () => {
   it('accepts valid input and trims the trailing slash', () => {
     const r = validateSettings(valid);
-    expect(r).toEqual({ ok: true, settings: { ...valid, serverUrl: 'https://hm.example.de', autoUpdate: false, logToServer: false } });
+    expect(r).toEqual({ ok: true, settings: { ...valid, serverUrl: 'https://hm.example.de', autoUpdate: false, logToServer: false, notifyQuestions: true, notifyDisconnect: true } });
   });
 
   it('keeps the log-to-server option, default off', () => {
