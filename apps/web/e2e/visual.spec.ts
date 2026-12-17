@@ -540,6 +540,20 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
       await open(page, 'normal');
       await shot(page, 'ci-builds-handy');
     });
+
+    test('Code-Block Handy', async ({ page }) => {
+      await open(page, 'normal');
+      await page.getByRole('button', { name: /Geänderte Dateien|Dateien/ }).first().click();
+      await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
+      await shot(page, 'code-block-handy');
+    });
+  });
+
+  test('Code-Block Desktop', async ({ page }) => {
+    await open(page, 'normal');
+    await page.getByRole('button', { name: /Geänderte Dateien|Dateien/ }).first().click();
+    await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
+    await shot(page, 'code-block-desktop');
   });
 
   test('Posteingang: CI rot bei Bereit zum Testen', async ({ page }) => {
