@@ -315,7 +315,9 @@ Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budg
 
 ## Verbrauch
 
-Die Seite **Verbrauch** (Seitenleiste, auf dem Handy unter „Mehr“) zeigt, wohin die Tokens gehen. Im Projekt wählst du „Dieses Projekt“ oder „Alle Projekte“ und den Zeitraum (7, 30 oder 90 Tage). Alle Zahlen stammen aus den vorhandenen Läufen, es wird nichts zusätzlich erfasst.
+Die Seite **Verbrauch** (Seitenleiste, auf dem Handy unter „Mehr“) zeigt, wohin die Tokens gehen. Im Projekt wählst du „Dieses Projekt“ oder „Alle Projekte“ und den Zeitraum (7, 30 oder 90 Tage). Alle Zahlen stammen aus den vorhandenen Läufen. Neue Token (Eingabe + Ausgabe) und Cache-Token stehen getrennt, auch in der Ticket-Tabelle; Cache-Token zählen nie ins Budget. Läufe von vor der Umstellung zeigen 0 Züge.
+
+Im **Ticket-Panel** zeigt die Zeile unter dem Token-Verbrauch die Cache-Token des Tickets, die Summe aus neuen und Cache-Token sowie die Züge aller Läufe.
 
 - **Verlauf pro Tag:** Eingabe, Ausgabe und Cache; das Tagesbudget ist eine gestrichelte Linie. Die Budgets sind in Tokens umgerechnet, sobald heute schon Verbrauch gemessen wurde.
 - **Punkte gegen Tokens:** Jedes Ticket mit Punkten ist ein Punkt. Der Median je Punktwert erscheint erst ab 3 abgeschlossenen Tickets mit demselben Wert.

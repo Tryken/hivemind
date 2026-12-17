@@ -765,7 +765,7 @@ export class BoardService implements OnModuleInit {
   /** HIVE-89: token use of all runs of the ticket, its budget (HIVE-25), latest agent and work branch. */
   private async usageOf(ticket: TicketRow, project: ProjectRow): Promise<TicketUsage> {
     const runs = await this.db
-      .select({ role: agentRuns.role, status: agentRuns.status, inT: agentRuns.inputTokens, outT: agentRuns.outputTokens })
+      .select({ role: agentRuns.role, status: agentRuns.status, inT: agentRuns.inputTokens, outT: agentRuns.outputTokens, cache: agentRuns.cacheTokens, turns: agentRuns.turns })
       .from(agentRuns)
       .where(eq(agentRuns.ticketId, ticket.id))
       .orderBy(desc(agentRuns.createdAt));
@@ -779,6 +779,8 @@ export class BoardService implements OnModuleInit {
     const worked = runs.some((r) => r.role === 'developer' || r.role === 'designer');
     return {
       tokensUsed: runs.reduce((s, r) => s + r.inT + r.outT, 0),
+      cacheTokens: runs.reduce((s, r) => s + r.cache, 0),
+      turns: runs.reduce((s, r) => s + r.turns, 0),
       tokenBudget: ticketTokenBudget(maxTokens, ticket.storyPoints),
       agentRole: latest?.role ?? null,
       agentStatus: latest?.status ?? null,
