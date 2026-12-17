@@ -46,7 +46,7 @@ describe('ticket dependencies (HIVE-31)', () => {
     const a = await make('A');
     const b = await make('B');
     const set = await json<Ticket>('POST', `/tickets/${b.key}/dependencies`, { blockedBy: a.key });
-    expect(set.blockedBy).toEqual([{ id: a.id, key: a.key, title: 'A', done: false, type: 'story' }]);
+    expect(set.blockedBy).toEqual([{ id: a.id, key: a.key, title: 'A', done: false, type: 'story', column: 'Neu' }]);
     await json('POST', `/tickets/${b.key}/dependencies`, { blockedBy: a.key });
     expect((await json<TicketBlocker[]>('GET', `/tickets/${b.key}/dependencies`)).length).toBe(1);
     expect((await detail(b.key)).ticket.blockedBy?.length).toBe(1);
