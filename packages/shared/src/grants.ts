@@ -64,13 +64,13 @@ export const GRANT_TEMPLATES: Record<string, GrantTemplate> = {
   reviewer: {
     label: 'Reviewer',
     levels: { board: 'work', code: 'merge', ci: 'read', commands: 'builtin', agents: 'none' },
-    rights: [],
+    rights: ['request_permission'],
     targetColumns: ['Bereit', 'Bereit zum Testen', WAIT],
   },
   designer: {
     label: 'Designer',
     levels: { board: 'work', code: 'publish', ci: 'run', commands: 'builtin', agents: 'none' },
-    rights: ['design_files'],
+    rights: ['design_files', 'request_permission'],
     targetColumns: ['Bereit', WAIT],
   },
 };
