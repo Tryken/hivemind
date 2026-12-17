@@ -35,6 +35,7 @@ import {
   resolveAgentConfig,
   StoredAgentsFileSchema,
   SETTINGS_ROLES,
+  slotReservationError,
   roleRunsOnServer,
   type AgentSettings,
   type SettingsRole,
@@ -450,6 +451,8 @@ export class BoardService implements OnModuleInit {
       triggerColumn: role === 'orchestrator' ? null : (cols.find((col) => col.triggerRole === role)?.name ?? null),
       maxTurns: c[role].maxTurns,
       maxTokensPerTicket: c[role].maxTokensPerTicket,
+      reservedSlots: c[role].reservedSlots ?? 0,
+      maxSlots: c[role].maxSlots ?? null,
     });
     return {
       columns: cols.map((col) => col.name),
@@ -491,6 +494,14 @@ export class BoardService implements OnModuleInit {
         .where(and(eq(boardColumns.projectId, p.id), eq(boardColumns.triggerRole, role)));
       if (target) await this.db.update(boardColumns).set({ triggerRole: role }).where(eq(boardColumns.id, target.id));
     }
+    // HIVE-209: reservations must fit into the project maximum
+    const slotError = slotReservationError(
+      Object.fromEntries(
+        SETTINGS_ROLES.map((r) => [r, { reserved: next[r]?.reservedSlots as number | undefined, max: next[r]?.maxSlots as number | null | undefined }]),
+      ),
+      p.maxParallelAgents,
+    );
+    if (slotError) throw new BadRequestException(slotError);
     await this.db
       .update(projects)
       .set({ agentConfig: next })
@@ -516,6 +527,15 @@ export class BoardService implements OnModuleInit {
     }
     if (input.minParallelAgents !== undefined && input.minParallelAgents > (input.maxParallelAgents ?? p.maxParallelAgents))
       throw new BadRequestException('Min darf nicht größer als Max sein');
+    if (input.maxParallelAgents !== undefined) {
+      // HIVE-209: the new maximum must still cover the reservations
+      const stored = (p.agentConfig ?? {}) as Record<string, { reservedSlots?: number; maxSlots?: number | null } | undefined>;
+      const err = slotReservationError(
+        Object.fromEntries(SETTINGS_ROLES.map((r) => [r, { reserved: stored[r]?.reservedSlots, max: stored[r]?.maxSlots }])),
+        input.maxParallelAgents,
+      );
+      if (err) throw new BadRequestException(err);
+    }
     const [row] = await this.db.update(projects).set(
         input.paused === undefined || input.paused === p.paused
           ? patch
