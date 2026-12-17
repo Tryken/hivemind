@@ -36,6 +36,9 @@ export const UNAUTHORIZED_RETRY_MS = 15_000;
 /** 1 s, 2 s, 4 s … capped at 30 s */
 export const backoffMs = (attempt: number): number => Math.min(30_000, 1000 * 2 ** attempt);
 
+/** HIVE-223: first retry right away, then 1 s, 2 s, 4 s … capped at 30 s; never gives up */
+export const retryDelayMs = (attempt: number): number => (attempt === 0 ? 0 : backoffMs(attempt - 1));
+
 /**
  * F-31 / F-33: outbound tunnel to the server. Reconnects with backoff; an unknown or revoked token
  * is retried every 15 s so registering the machine in the server UI connects it without a restart.
@@ -133,7 +136,7 @@ export class TunnelClient {
           this.retry = null;
           if (!this.stopped) this.open();
         },
-        rejected ? UNAUTHORIZED_RETRY_MS : backoffMs(this.attempt++),
+        rejected ? UNAUTHORIZED_RETRY_MS : retryDelayMs(this.attempt++),
       );
     });
   }

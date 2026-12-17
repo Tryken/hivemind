@@ -77,6 +77,8 @@ export interface MockOptions {
   einrichtung?: boolean;
   /** HIVE-152: archive view lists archived tickets */
   archiv?: boolean;
+  /** HIVE-165: design page drafts */
+  design?: 'liste' | 'leer';
   /** HIVE-212: agent library lists agents (state leer = none, fehler = request fails) */
   bibliothek?: boolean;
 }
@@ -151,6 +153,26 @@ export async function mockApi(page: Page, opts: MockOptions) {
         total: 2,
         hasMore: false,
       });
+    // HIVE-165: design page; liste = two drafts, leer = none
+    if (opts.design && /^\/projects\/[^/]+\/design/.test(path)) {
+      const sub = path.replace(/^\/projects\/[^/]+\/design/, '');
+      if (sub === '/tokens') return json({ json: JSON.stringify({ color: { accent: '#6d5ef5', surface: '#ffffff' } }), css: ':root { --accent: #6d5ef5; }' });
+      if (sub === '/draft')
+        return json({ html: '<body style="margin:0;font:32px sans-serif;background:#eef"><h1>Entwurf</h1><p>Beispielinhalt</p></body>' });
+      return json({
+        stand: { source: 'github', ref: 'dev', commit: 'a1b2c3d4', fallbackReason: null },
+        drafts:
+          opts.design === 'leer'
+            ? []
+            : [
+                { id: 'HIVE-165', name: 'design-seite-handy', path: 'design/drafts/HIVE-165.html', previewUrl: null, screenshots: [] },
+                { id: 'P-02', name: 'board', path: 'design/P-02-board.html', previewUrl: null, screenshots: [] },
+              ],
+        syncedAt: '2026-01-01T00:00:00.000Z',
+        fileCount: 2,
+        syncError: null,
+      });
+    }
     // HIVE-129: machine with reported health
     if (opts.machines && path === '/machines')
       return json([
