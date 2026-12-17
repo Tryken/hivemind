@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import { ModelTierSchema } from './agents';
+
+/** HIVE-207: server-wide agent library (API contracts). */
+export const AgentRunLocationSchema = z.enum(['local', 'server']);
+export type AgentRunLocation = z.infer<typeof AgentRunLocationSchema>;
+
+/** Built-in roles that only ever run on the user's machine (they work in the repo). */
+export const LOCAL_ONLY_BUILTIN_ROLES = ['developer', 'reviewer', 'designer'] as const;
+
+const ModelRuleSchema = z.object({
+  model: z.string().min(1),
+  modelTiers: z
+    .array(ModelTierSchema)
+    .default([])
+    .refine((l) => new Set(l.map((t) => t.minPoints)).size === l.length, 'Doppelte Schwellen'),
+});
+
+const PermissionsSchema = z.object({
+  tools: z.array(z.string()).default([]),
+  commands: z.array(z.string()).default([]),
+  maxTurns: z.number().int().min(1).max(500).default(40),
+  maxTokensPerTicket: z.number().int().min(0).default(0),
+});
+
+export const CreateLibraryAgentInputSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  basePrompt: z.string().max(50000).default(''),
+  modelRule: ModelRuleSchema,
+  permissions: PermissionsSchema.default({}),
+  runLocation: AgentRunLocationSchema.default('local'),
+  slotReserve: z.number().int().min(0).max(50).default(0),
+  slotMax: z.number().int().min(1).max(50).nullable().default(null),
+});
+export type CreateLibraryAgentInput = z.infer<typeof CreateLibraryAgentInputSchema>;
+
+export const UpdateLibraryAgentInputSchema = CreateLibraryAgentInputSchema.partial();
+export type UpdateLibraryAgentInput = z.infer<typeof UpdateLibraryAgentInputSchema>;
+
+export const ResetAgentPromptInputSchema = z.object({ version: z.number().int().min(1) });
+export type ResetAgentPromptInput = z.infer<typeof ResetAgentPromptInputSchema>;
+
+export const LinkProjectAgentInputSchema = z.object({ enabled: z.boolean().default(true) });
+export type LinkProjectAgentInput = z.infer<typeof LinkProjectAgentInputSchema>;
+
+export const LibraryAgentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  builtinRole: z.string().nullable(),
+  basePrompt: z.string(),
+  modelRule: ModelRuleSchema,
+  permissions: PermissionsSchema,
+  runLocation: AgentRunLocationSchema,
+  slotReserve: z.number(),
+  slotMax: z.number().nullable(),
+  /** number of projects using the agent */
+  projectCount: z.number(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type LibraryAgent = z.infer<typeof LibraryAgentSchema>;
+
+export const AgentPromptVersionSchema = z.object({
+  id: z.string(),
+  version: z.number(),
+  prompt: z.string(),
+  createdAt: z.string(),
+});
+export type AgentPromptVersion = z.infer<typeof AgentPromptVersionSchema>;
+
+/** An agent as used in one project: the shared definition plus the project link. */
+export const ProjectAgentSchema = z.object({
+  linkId: z.string(),
+  enabled: z.boolean(),
+  agent: LibraryAgentSchema,
+});
+export type ProjectAgent = z.infer<typeof ProjectAgentSchema>;
