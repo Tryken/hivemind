@@ -313,7 +313,7 @@ describe('MCP connector (OAuth + tools)', () => {
       systemTags: [],
     });
     await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
-    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'] });
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'], runs: expect.any(Array) });
     const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
       project: 'COZY',
       tags: ['bug'],
