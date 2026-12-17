@@ -30,6 +30,7 @@ import {
   isReleasePending,
   updateInterval,
   updateMessage,
+  restartForUpdate,
   type UpdateInfo,
   type UpdatePhase,
 } from '../update';
@@ -523,17 +524,17 @@ function openSettings() {
 
 /** silent NSIS install (no installer window), app restarts afterwards */
 function installSilently() {
-  applog.info('Update: wird installiert, App startet neu');
-  writeUpdateMarker(updateMarker);
   // stop agents and the tunnel first, so the old app is gone quickly when the installer starts the new one
-  tunnel?.stop();
-  void reaper
-    .reapAll()
-    .catch(() => undefined)
-    .finally(() => {
+  void restartForUpdate({
+    note: (t) => applog.info(t),
+    writeMarker: () => writeUpdateMarker(updateMarker),
+    stopTunnel: () => tunnel?.stop(),
+    reapAll: () => reaper.reapAll(),
+    quitAndInstall: () => {
       reaped = true;
       autoUpdater.quitAndInstall(true, true);
-    });
+    },
+  });
 }
 
 async function promptUpdate(info: UpdateInfo) {

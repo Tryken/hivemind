@@ -55,7 +55,7 @@ export class NotificationsService {
       .returning({ id: notifications.id });
     const dto = (await this.list(200)).find((n) => n.id === row!.id)!;
     this.events.emit({ name: 'notification.created', data: dto });
-    const type = pushType ?? (kind === 'reply' ? null : kind);
+    const type = pushType ?? (kind === 'reply' || kind === 'offline' ? null : kind);
     if (type && this.push)
       void this.push.notify(type, {
         title: PUSH_TITLES[type],

@@ -59,7 +59,7 @@ export const queueReason = (q: {
 }): string =>
   q.run.ticketId === null
     ? 'Chat hat immer Vorrang'
-    : `Spalte „${q.columnName ?? '?'}“ (Rang ${q.columnPriority ?? 0}), Ticket-Priorität ${q.priority ?? 2}, dann Alter`;
+    : `${q.priority === 1 ? 'Priorität 1 zuerst, dann ' : ''}Spalte „${q.columnName ?? '?'}“ (Rang ${q.columnPriority ?? 0}), Ticket-Priorität ${q.priority ?? 2}, dann Alter`;
 
 export const ACTIVITY_MAX_PER_RUN = 2000;
 export const ACTIVITY_KEEP_DAYS = 30;
@@ -255,6 +255,7 @@ export class RunsService {
   }
 
   /**
+   * HIVE-193: tickets with priority 1 come before all others (then the same order). Otherwise
    * HIVE-76 start order: orchestrator chats first, then the column priority of the ticket's column (higher
    * first, default: further right), then ticket priority (1 dringend … 4 niedrig), then oldest first.
    */
@@ -277,6 +278,7 @@ export class RunsService {
       .where(eq(agentRuns.status, 'queued'))
       .orderBy(
         asc(sql`case when ${agentRuns.ticketId} is null then 0 else 1 end`),
+        asc(sql`case when ${tickets.priority} = 1 then 0 else 1 end`), // HIVE-193: Priorität 1 zuerst
         desc(sql`coalesce(${boardColumns.queuePriority}, 0)`),
         asc(sql`coalesce(${tickets.priority}, 0)`),
         asc(agentRuns.createdAt),
