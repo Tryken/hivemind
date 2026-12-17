@@ -736,6 +736,60 @@ test.describe('Releases (HIVE-128)', () => {
   }
 });
 
+// HIVE-191: image viewer over the whole window
+for (const s of [
+  { name: 'desktop', viewport: { width: 1280, height: 800 }, touch: false },
+  { name: 'handy', viewport: { width: 390, height: 844 }, touch: true },
+]) {
+  test.describe(`Bildbetrachter ${s.name}`, () => {
+    test.use({ viewport: s.viewport, hasTouch: s.touch });
+
+    const open = async (page: Page) => {
+      await mockApi(page, { signedIn: true, bilder: true });
+      await page.goto('/p/HIVE/t/HIVE-1');
+      await page.getByRole('tab', { name: /Anhänge/ }).click();
+      await page.getByRole('button', { name: 'login-1.png vergrößern' }).click();
+      await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toBeVisible();
+    };
+
+    test('ganz sichtbar', async ({ page }) => {
+      await open(page);
+      await shot(page, `bildbetrachter-${s.name}`);
+    });
+
+    test('Zoom, Verschieben, Zurücksetzen, Blättern', async ({ page }) => {
+      await open(page);
+      const img = page.getByTestId('viewer-image');
+      const stage = page.getByTestId('viewer-stage');
+      const zoom = page.getByTestId('viewer-zoom');
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await expect(zoom).toHaveText('156 %');
+      if (!s.touch) {
+        const box = (await stage.boundingBox())!;
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        await page.mouse.move(cx, cy);
+        await page.mouse.wheel(0, -100);
+        await expect(zoom).not.toHaveText('156 %');
+        const before = await img.evaluate((e) => (e as HTMLElement).style.transform);
+        await page.mouse.down();
+        await page.mouse.move(cx + 40, cy + 30, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(() => img.evaluate((e) => (e as HTMLElement).style.transform)).not.toBe(before);
+        await shot(page, 'bildbetrachter-gezoomt-desktop');
+      }
+      await page.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
+      await expect(zoom).toHaveText('100 %');
+      await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
+      await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+      await expect(zoom).toHaveText('100 %');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toHaveCount(0);
+    });
+  });
+}
+
 test('Ticket-Detail',async ({ page }) => {
   await mockApi(page, { signedIn: true });
   await page.goto('/p/HIVE/t/HIVE-1');

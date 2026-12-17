@@ -63,6 +63,8 @@ export interface MockOptions {
   abnahme?: boolean;
   /** HIVE-125: nur die Abnahme-Anfrage (Ticket-Detail von HIVE-3) schlägt fehl */
   abnahmeFehler?: boolean;
+  /** HIVE-191: HIVE-1 has two image attachments. */
+  bilder?: boolean;
   /** HIVE-141: ISO expiry date of the mocked GitHub token; default none */
   tokenExpiresAt?: string;
   /** HIVE-132: CI of the ticket branches; leer = no runs, nicht-verbunden = no GitHub link */
@@ -159,6 +161,35 @@ export async function mockApi(page: Page, opts: MockOptions) {
       ]);
     if (path === '/projects/HIVE/github/suggestion') return json({ suggestion: null });
     if (path === '/projects/HIVE/pause-all' && route.request().method() === 'POST') return json({ paused: true, stopped: 2 });
+    // HIVE-191: ticket with two image attachments for the viewer
+    if (opts.bilder) {
+      if (path.startsWith('/attachments/'))
+        return route.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          body: Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            'base64',
+          ),
+        });
+      if (path === '/tickets/HIVE-1' && route.request().method() === 'GET') {
+        const att = (id: string, fileName: string) => ({
+          id,
+          ticketId: 't1',
+          fileName,
+          mimeType: 'image/png',
+          sizeBytes: 100,
+          createdAt: '2026-12-01T09:00:00.000Z',
+        });
+        return json({
+          ticket: tickets[0],
+          comments: [],
+          attachments: [att('00000000-0000-0000-0000-000000000001', 'login-1.png'), att('00000000-0000-0000-0000-000000000002', 'login-2.png')],
+          children: [],
+          parentKey: null,
+        });
+      }
+    }
     // HIVE-132: CI display; ci 'nicht-verbunden' = project without GitHub link
     if (opts.ci) {
       const linked = opts.ci !== 'nicht-verbunden';

@@ -16,6 +16,7 @@ import {
   type TicketType,
 } from '@ab/shared';
 import { Dependencies } from '../components/Dependencies';
+import { Lightbox } from '../components/ImageViewer';
 import { Acceptance } from '../components/Acceptance';
 import { CommentMenu } from '../components/CommentMenu';
 import { COMMENT_REMOVED_LABEL } from '@ab/shared';
@@ -79,73 +80,7 @@ export function pickBeforeAfter(list: Attachment[]): { before: Attachment; after
   return before && after ? { before, after } : null;
 }
 
-/** HIVE-112: modal image viewer. Esc closes, arrows page, Tab stays inside the dialog. */
-export function Lightbox({
-  images,
-  index,
-  onIndex,
-  onClose,
-}: {
-  images: Attachment[];
-  index: number;
-  onIndex: (i: number) => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>('button')?.focus();
-    return () => previous?.focus?.();
-  }, []);
-  const current = images[index];
-  if (!current) return null;
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      onClose();
-    } else if (e.key === 'ArrowRight' && index < images.length - 1) onIndex(index + 1);
-    else if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
-    else if (e.key === 'Tab') {
-      const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) return;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  };
-  return (
-    <div
-      ref={ref}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Bildansicht: ${current.fileName}`}
-      onKeyDown={onKey}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-4"
-    >
-      <div className="flex items-center gap-2">
-        <Button size="sm" disabled={index === 0} onClick={() => onIndex(index - 1)}>
-          Zurück
-        </Button>
-        <span className="small text-white">
-          {index + 1} / {images.length} · {current.fileName}
-        </span>
-        <Button size="sm" disabled={index === images.length - 1} onClick={() => onIndex(index + 1)}>
-          Weiter
-        </Button>
-        <Button size="sm" variant="primary" onClick={onClose}>
-          Schließen
-        </Button>
-      </div>
-      <img src={attachmentUrl(current)} alt={current.fileName} className="max-h-[80vh] max-w-full rounded-md object-contain" />
-    </div>
-  );
-}
+export { Lightbox };
 
 /** HIVE-112: "Passt" / "Änderungen"; the answer goes into the history as a comment. */
 function Feedback({ ticketKey }: { ticketKey: string }) {
