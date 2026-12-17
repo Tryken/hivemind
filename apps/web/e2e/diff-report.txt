@@ -1,2 +1,0 @@
-::error::test-results/visual-Kommentar-löschen-HIVE-153-desktop-Menü/kommentar-menue-desktop-actual.png 1280x800: 105134 Pixel, x 35-1256, y-Bereiche 20-29, 60-60, 74-91, 144-162, 167-185, 189-219, 226-242, 249-276, 284-328, 337-349, 360-372, 382-409, 413-440, 444-458, 467-489, 500-512, 518-529, 541-575, 582-594, 615-795
-::error::test-results/visual-Rechner-Zustand-Handy-aufgeklappt/handy-machines-zustand-actual.png 518x844: 16225 Pixel, x 25-364, y-Bereiche 329-354, 384-779
