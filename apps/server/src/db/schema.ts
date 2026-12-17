@@ -161,6 +161,20 @@ export const boardColumns = pgTable(
   (t) => [index('columns_project_idx').on(t.projectId)],
 );
 
+/** HIVE-185: epics group tickets of a project; deleting an epic only clears `tickets.epic_id`. */
+export const epics = pgTable(
+  'epics',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('epics_project_idx').on(t.projectId)],
+);
+
 /** F-04 */
 export const tickets = pgTable(
   'tickets',
@@ -184,6 +198,8 @@ export const tickets = pgTable(
     dependsOn: jsonb('depends_on').$type<string[]>().notNull().default([]),
     /** HIVE-39: the umbrella ticket this one was split off from (null = normal ticket) */
     parentId: uuid('parent_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
+    /** HIVE-185: epic of this ticket (null = none); the ticket survives deleting the epic */
+    epicId: uuid('epic_id').references(() => epics.id, { onDelete: 'set null' }),
     branch: text('branch'),
     tokensUsed: integer('tokens_used').notNull().default(0),
     /** HIVE-22: custom tags and server-set system tags */
@@ -333,6 +349,8 @@ export const attachments = pgTable(
     mimeType: text('mime_type').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
     storagePath: text('storage_path').notNull(),
+    /** HIVE-179: server-side thumbnail (max 320 px wide), null if none was made */
+    thumbPath: text('thumb_path'),
     createdAt: createdAt(),
   },
   (t) => [index('attachments_ticket_idx').on(t.ticketId)],

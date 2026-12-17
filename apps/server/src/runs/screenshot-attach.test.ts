@@ -29,13 +29,21 @@ function setup(existing: string[] = []) {
     return { content: Buffer.from('png').toString('base64'), encoding: 'base64' };
   });
   const add = vi.fn(async () => ({}));
-  return { svc: new ScreenshotAttachService(db as never, { read } as never, { add } as never), read, add, selects };
+  const notifyScreenshots = vi.fn(async () => undefined);
+  return {
+    svc: new ScreenshotAttachService(db as never, { read } as never, { add, notifyScreenshots } as never),
+    read,
+    add,
+    notifyScreenshots,
+    selects,
+  };
 }
 
 describe('ScreenshotAttachService', () => {
   it('attaches only changed PNGs of the screenshot commit', async () => {
-    const { svc, add } = setup();
+    const { svc, add, notifyScreenshots } = setup();
     expect(await svc.onPush(push())).toBe(1);
+    expect(notifyScreenshots).toHaveBeenCalledWith('t1', 'HIVE-1', 1);
     expect(add).toHaveBeenCalledWith('HIVE-1', expect.objectContaining({ fileName: 'ci-screenshot-aaaaaaa-one.png', mimeType: 'image/png' }));
   });
 

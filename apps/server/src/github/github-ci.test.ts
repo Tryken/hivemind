@@ -120,6 +120,66 @@ describe('GithubCiService.status', () => {
     expect(JSON.stringify(out)).not.toContain('SECRET');
   });
 
+  it('HIVE-217: returns annotations of failed jobs, capped and marked when cut', async () => {
+    const { svc, client } = setup();
+    const many = Array.from({ length: 12 }, (_, i) => ({ annotation_level: 'failure', path: 'a.ts', start_line: i, message: 'x' }));
+    client.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/repos/o/r/actions/runs?')) {
+        return res(200, { workflow_runs: [{ id: 1, name: 'CI', status: 'completed', conclusion: 'failure' }] });
+      }
+      if (path.includes('/runs/1/jobs')) {
+        return res(200, { jobs: [{ id: 5, name: 'screenshots', conclusion: 'failure' }, { name: 'noid', conclusion: 'failure' }] });
+      }
+      if (path.includes('/check-runs/5/annotations')) return res(200, many);
+      return res(404);
+    });
+    const out = await svc.status(dev, 'HIVE-12-x');
+    expect(out.runs[0]!.failures).toHaveLength(10);
+    expect(out.runs[0]!.failures![0]).toBe('screenshots · a.ts:0 · x');
+    expect(out.runs[0]!.failuresTruncated).toContain('gekürzt');
+
+    client.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/repos/o/r/actions/runs?')) {
+        return res(200, { workflow_runs: [{ id: 1, conclusion: 'failure' }, { id: 2, conclusion: 'failure' }] });
+      }
+      if (path.includes('/jobs')) return res(200, { jobs: [{ id: 5, name: 'j', conclusion: 'failure' }] });
+      return res(200, [{ annotation_level: 'failure', title: 'T', message: 'm'.repeat(400) }, { annotation_level: 'warning', message: 'w' }]);
+    });
+    const long = await svc.status(dev, 'HIVE-12-x');
+    expect(long.runs[0]!.failures![0]!.length).toBeLessThanOrEqual(301);
+    expect(long.runs[0]!.failuresTruncated).toBeDefined();
+    expect(long.runs[1]!.failures).toBeUndefined();
+
+    client.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/repos/o/r/actions/runs?')) return res(200, { workflow_runs: [{ id: 1, conclusion: 'failure' }] });
+      if (path.includes('/jobs')) return res(200, { jobs: [{ id: 5, name: 'j', conclusion: 'failure' }] });
+      return res(200, [{ annotation_level: 'failure', path: 'b.ts', start_line: 3, message: 'kurz' }]);
+    });
+    const short = await svc.status(dev, 'HIVE-12-x');
+    expect(short.runs[0]!.failures).toEqual(['j · b.ts:3 · kurz']);
+    expect(short.runs[0]!.failuresTruncated).toBeUndefined();
+  });
+
+  it('HIVE-217: green or running runs and failing annotation calls give no failures, no error', async () => {
+    const { svc, client } = setup();
+    client.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/repos/o/r/actions/runs?')) {
+        return res(200, {
+          workflow_runs: [
+            { id: 1, status: 'completed', conclusion: 'success' },
+            { id: 2, status: 'in_progress', conclusion: null },
+            { id: 3, conclusion: 'failure' },
+          ],
+        });
+      }
+      if (path.includes('/jobs')) return res(200, { jobs: [{ id: 9, name: 'j', conclusion: 'failure' }] });
+      return res(500);
+    });
+    const out = await svc.status(dev, 'HIVE-12-x');
+    expect(out.runs.map((r) => r.failures)).toEqual([undefined, undefined, undefined]);
+    expect(out.runs[2]!.failedStep).toBe('j');
+  });
+
   it('copes with an empty answer and reports GitHub errors in German', async () => {
     const { svc, client } = setup();
     client.get.mockResolvedValueOnce(res(200, null));

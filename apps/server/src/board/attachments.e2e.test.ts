@@ -7,6 +7,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Attachment, TicketDetail } from '@ab/shared';
 import { createTestApp, multipart, signIn } from '../test-utils';
 import { AttachmentsService, safeFileName } from './attachments.service';
+import { encode, pngSize } from './thumbnail';
 
 describe('attachments', () => {
   let app: NestFastifyApplication;
@@ -35,6 +36,31 @@ describe('attachments', () => {
     expect(file.headers['content-type']).toBe('image/png');
     expect(file.headers['content-disposition']).toMatch(/^inline/);
     expect(file.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('HIVE-179: makes a thumbnail (max 320 px, smaller) and notifies about the screenshot', async () => {
+    const rgba = Buffer.alloc(900 * 500 * 4);
+    let seed = 12345;
+    for (let i = 0; i < rgba.length; i++) {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      rgba[i] = (seed >> 16) & 255;
+    }
+    const big = encode(900, 500, rgba);
+    const a = (await upload('shot.png', 'image/png', big)).json<Attachment>();
+    expect(a.hasThumbnail).toBe(true);
+    const thumb = await app.inject({ method: 'GET', url: `/api/attachments/${a.id}/thumbnail`, cookies });
+    expect(thumb.statusCode).toBe(200);
+    const body = thumb.rawPayload;
+    expect(pngSize(body)!.width).toBeLessThanOrEqual(320);
+    expect(body.length).toBeLessThan(big.length);
+    const list = (await app.inject({ method: 'GET', url: '/api/notifications', cookies })).json<{ kind: string; ticketKey: string }[]>();
+    expect(list.some((n) => n.kind === 'screenshot' && n.ticketKey === 'CBS-1')).toBe(true);
+  });
+
+  it('HIVE-179: no thumbnail for files that are not PNGs', async () => {
+    const a = (await upload('x.png', 'image/png')).json<Attachment>();
+    expect(a.hasThumbnail).toBe(false);
+    expect((await app.inject({ method: 'GET', url: `/api/attachments/${a.id}/thumbnail`, cookies })).statusCode).toBe(404);
   });
 
   it('removes the files when the ticket is deleted', async () => {

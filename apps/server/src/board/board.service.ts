@@ -35,6 +35,7 @@ import {
   resolveAgentConfig,
   StoredAgentsFileSchema,
   SETTINGS_ROLES,
+  slotReservationError,
   roleRunsOnServer,
   type AgentSettings,
   type SettingsRole,
@@ -94,6 +95,7 @@ import {
   attachments,
   boardColumns,
   comments,
+  epics,
   machines,
   projects,
   serverSettings,
@@ -210,6 +212,7 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   doneAt: t.doneAt?.toISOString() ?? null,
   archivedAt: t.archivedAt?.toISOString() ?? null,
   parentId: t.parentId ?? null,
+  epicId: t.epicId ?? null,
   acceptance: t.acceptance ?? {},
 });
 export const toComment = (c: CommentRow): Comment => ({
@@ -233,6 +236,7 @@ export const toAttachment = (a: typeof attachments.$inferSelect): Attachment => 
   fileName: a.fileName,
   mimeType: a.mimeType,
   sizeBytes: a.sizeBytes,
+  hasThumbnail: a.thumbPath != null,
   createdAt: a.createdAt.toISOString(),
 });
 
@@ -448,6 +452,8 @@ export class BoardService implements OnModuleInit {
       triggerColumn: role === 'orchestrator' ? null : (cols.find((col) => col.triggerRole === role)?.name ?? null),
       maxTurns: c[role].maxTurns,
       maxTokensPerTicket: c[role].maxTokensPerTicket,
+      reservedSlots: c[role].reservedSlots ?? 0,
+      maxSlots: c[role].maxSlots ?? null,
     });
     return {
       columns: cols.map((col) => col.name),
@@ -489,6 +495,14 @@ export class BoardService implements OnModuleInit {
         .where(and(eq(boardColumns.projectId, p.id), eq(boardColumns.triggerRole, role)));
       if (target) await this.db.update(boardColumns).set({ triggerRole: role }).where(eq(boardColumns.id, target.id));
     }
+    // HIVE-209: reservations must fit into the project maximum
+    const slotError = slotReservationError(
+      Object.fromEntries(
+        SETTINGS_ROLES.map((r) => [r, { reserved: next[r]?.reservedSlots as number | undefined, max: next[r]?.maxSlots as number | null | undefined }]),
+      ),
+      p.maxParallelAgents,
+    );
+    if (slotError) throw new BadRequestException(slotError);
     await this.db
       .update(projects)
       .set({ agentConfig: next })
@@ -514,6 +528,15 @@ export class BoardService implements OnModuleInit {
     }
     if (input.minParallelAgents !== undefined && input.minParallelAgents > (input.maxParallelAgents ?? p.maxParallelAgents))
       throw new BadRequestException('Min darf nicht größer als Max sein');
+    if (input.maxParallelAgents !== undefined) {
+      // HIVE-209: the new maximum must still cover the reservations
+      const stored = (p.agentConfig ?? {}) as Record<string, { reservedSlots?: number; maxSlots?: number | null } | undefined>;
+      const err = slotReservationError(
+        Object.fromEntries(SETTINGS_ROLES.map((r) => [r, { reserved: stored[r]?.reservedSlots, max: stored[r]?.maxSlots }])),
+        input.maxParallelAgents,
+      );
+      if (err) throw new BadRequestException(err);
+    }
     const [row] = await this.db.update(projects).set(
         input.paused === undefined || input.paused === p.paused
           ? patch
@@ -809,7 +832,7 @@ export class BoardService implements OnModuleInit {
    * HIVE-39: the consultant splits a ticket into sub-tickets (at least 2, dependencies by index, no cycles;
    * validated by the tool schema). The original stays as umbrella; sub-tickets start in "Bereit" (else the first column).
    */
-  async splitTicket(key: string, items: SplitTicketItem[]): Promise<{ created: string[] }> {
+  async splitTicket(key: string, items: SplitTicketItem[], epicName?: string): Promise<{ created: string[]; epicId: string | null }> {
     const { ticket, project } = await this.ticketByKey(key);
     if (ticket.parentId) throw new ConflictException('Ein Unter-Ticket lässt sich nicht weiter aufteilen');
     if (await this.hasChildren(ticket.id)) throw new ConflictException('Das Ticket hat schon Unter-Tickets');
@@ -819,6 +842,18 @@ export class BoardService implements OnModuleInit {
     if (dependencyError) throw new BadRequestException(dependencyError);
     const col = (await this.columnByName(project.id, 'Bereit')) ?? (await this.column(await this.firstColumn(project.id)));
     const rows = await this.db.transaction(async (tx) => {
+      // HIVE-185: with an epic name the umbrella and its sub-tickets share one epic (reused by name, else created);
+      // without one, sub-tickets inherit the epic of the umbrella ticket
+      let epicId = ticket.epicId;
+      if (epicName) {
+        const [existing] = await tx
+          .select()
+          .from(epics)
+          .where(and(eq(epics.projectId, project.id), eq(epics.name, epicName)));
+        epicId = existing?.id ?? (await tx.insert(epics).values({ projectId: project.id, name: epicName }).returning())[0]!.id;
+        await tx.update(tickets).set({ epicId }).where(eq(tickets.id, ticket.id));
+        ticket.epicId = epicId;
+      }
       const [{ n }] = (await tx
         .select({ n: count() })
         .from(tickets)
@@ -844,6 +879,7 @@ export class BoardService implements OnModuleInit {
             description: it.description ?? '',
             storyPoints: it.points,
             parentId: ticket.id,
+            epicId,
             dependsOn: (it.dependsOn ?? []).map((d) => ids[d]!),
             doneAt: isDoneColumn(col.name) ? new Date() : null,
           })
@@ -859,7 +895,7 @@ export class BoardService implements OnModuleInit {
         this.events.emit({ name: 'ticket.entered', data: { ticketId: r.id, projectId: project.id, columnId: col.id } });
     }
     this.emitTicket(toTicket(ticket, project.key, await this.countComments(ticket.id)));
-    return { created: rows.map((r) => ticketKey(project.key, r.number)) };
+    return { created: rows.map((r) => ticketKey(project.key, r.number)), epicId: ticket.epicId };
   }
 
   /**
@@ -1576,7 +1612,7 @@ export class BoardService implements OnModuleInit {
     return rows.map((r) => r.id);
   }
 
-  private async emitTicketsById(ids: string[]): Promise<void> {
+  async emitTicketsById(ids: string[]): Promise<void> {
     if (!ids.length) return;
     const rows = await this.db
       .select({ t: tickets, p: projects.key, n: commentCount })

@@ -9,6 +9,31 @@ const stateText = {
   unauthorized: 'Token im Server noch nicht eingetragen',
 };
 
+// Area navigation (HIVE-198). Ids match src/areas.ts.
+const areaIds = ['status', 'agenten', 'werkzeuge', 'protokoll', 'einstellungen'];
+function showArea() {
+  const id = areaIds.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'status';
+  for (const a of document.querySelectorAll('[data-area]')) a.hidden = a.dataset.area !== id;
+  for (const n of document.querySelectorAll('[data-nav]')) {
+    if (n.dataset.nav === id) n.setAttribute('aria-current', 'page');
+    else n.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('hashchange', showArea);
+showArea();
+
+// Theme: system preference first, toggle in Einstellungen.
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const btn = document.getElementById('theme-toggle');
+  btn.textContent = theme === 'dark' ? 'Dunkel' : 'Hell';
+  btn.setAttribute('aria-pressed', String(theme === 'dark'));
+}
+setTheme(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+document
+  .getElementById('theme-toggle')
+  .addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+
 function showState(state) {
   const el = document.getElementById('state');
   el.textContent = stateText[state] ?? state;
@@ -33,6 +58,15 @@ document.getElementById('regenerate').addEventListener('click', async () => {
 });
 
 window.hivemind.onState(showState);
+
+function showConnection(i) {
+  document.getElementById('reason').textContent = i.reasonText ?? '';
+  document.getElementById('last-connected').textContent = i.lastConnectedText;
+  document.getElementById('reconnect').hidden = i.state === 'online' || i.state === 'unconfigured';
+}
+document.getElementById('reconnect').addEventListener('click', () => window.hivemind.reconnect());
+window.hivemind.onConnection(showConnection);
+window.hivemind.connectionInfo().then(showConnection);
 
 // Same texts as src/update.ts updateLabel (the window has no bundler).
 function updateText(s) {
