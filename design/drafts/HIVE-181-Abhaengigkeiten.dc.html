@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Abhängigkeiten sichtbar (HIVE-181)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2);max-width:360px}
+.col{display:flex;flex-direction:column;min-width:0}
+.board{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.ico{width:14px;height:14px;flex:none}
+/* Hinweiszeile: Symbol + Text, nie nur Farbe */
+.dep{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--surface-sunken);color:var(--ink-muted);font-size:12px;min-width:0}
+.dep span{min-width:0;overflow-wrap:anywhere}
+.dep b{font-family:var(--font-mono);font-weight:600;color:var(--ink)}
+.dep i{font-style:normal;color:var(--ink-muted)}
+/* hervorgehoben: Vorgänger wartet auf Abnahme */
+.dep.accept{background:var(--wait-soft);color:var(--wait);font-weight:600;border:1px solid var(--wait)}
+.dep.accept b{color:var(--wait)}
+.dep.err{background:var(--error-soft);color:var(--error)}
+.chip{display:inline-flex;align-items:center;gap:var(--space-1);padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-text);font-size:12px;font-weight:600;align-self:flex-start;min-height:20px}
+.link{min-height:44px;display:inline-flex;align-items:center;color:var(--accent-text);font-size:12px;text-decoration:underline}
+.panel{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.panel h4{margin:0;font-size:13px}
+.panel small{color:var(--ink-muted);font-size:12px}
+.li{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);min-width:0}
+.li.accept{border-color:var(--wait);background:var(--wait-soft)}
+.li .t{flex:1 1 8rem;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.col-tag{font-size:12px;color:var(--ink-muted);padding:0 var(--space-2);border:1px solid var(--line);border-radius:var(--radius-pill)}
+.col-tag.accept{color:var(--wait);border-color:var(--wait);font-weight:600}
+.stand{font-size:12px;color:var(--ink-muted);display:flex;gap:var(--space-2);align-items:center}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+</style>
+</head>
+<body>
+<!-- HIVE-181: „wartet auf“ an Karte, Ticket-Detail und Stand-Zeile; Gegenrichtung „blockiert“. Nur Tokens, bei 360 px kein Überlauf. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-10"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h12M13 7l5 5-5 5"/></symbol>
+    <symbol id="i-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Vorher: HIVE-168 zeigt keinen Grund, warum es nicht startet</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-168</span></div><span class="title">Rechnungs-Export als CSV</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Karte: wartet auf HIVE-167 (Spalte). Test: HIVE-168 mit Vorgänger HIVE-167</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-168</span></div><span class="title">Rechnungs-Export als CSV</span>
+        <div class="dep"><svg class="ico"><use href="#i-lock"/></svg><span>wartet auf <b>HIVE-167</b> <i>(In Arbeit)</i></span></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-171</span></div><span class="title">Export-Vorlagen</span>
+        <div class="dep"><svg class="ico"><use href="#i-lock"/></svg><span>wartet auf <b>HIVE-167</b> <i>(In Arbeit)</i> und 1 weiteres</span></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Hervorgehoben: Vorgänger in „Bereit zum Testen“. Der Vorgänger selbst zeigt die Zahl blockierter Tickets</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-167</span></div><span class="title">CSV-Spalten festlegen</span>
+        <span class="chip"><svg class="ico"><use href="#i-out"/></svg>blockiert 2 Tickets</span></div>
+      <div class="card"><div class="top"><span class="key">HIVE-168</span></div><span class="title">Rechnungs-Export als CSV</span>
+        <div class="dep accept" role="status"><svg class="ico"><use href="#i-hand"/></svg><span>wartet auf Abnahme durch Sven <i>(HIVE-167)</i></span></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Ticket-Detail HIVE-168: Vorgänger mit Link und Spalte, Gegenrichtung „blockiert“</p>
+    <div class="panel">
+      <h4>Abhängigkeiten</h4>
+      <small>Wartet auf</small>
+      <a class="li accept"><svg class="ico"><use href="#i-hand"/></svg><b class="key">HIVE-167</b><span class="t">CSV-Spalten festlegen</span><span class="col-tag accept">Bereit zum Testen</span><small style="flex-basis:100%">wartet auf Abnahme durch Sven</small></a>
+      <a class="li"><svg class="ico"><use href="#i-lock"/></svg><b class="key">HIVE-150</b><span class="t">Zahlenformat vereinheitlichen</span><span class="col-tag">In Arbeit</span></a>
+      <small>Blockiert</small>
+      <a class="li"><svg class="ico"><use href="#i-out"/></svg><b class="key">HIVE-170</b><span class="t">Export per E-Mail</span><span class="col-tag">Bereit</span></a>
+      <a class="li"><svg class="ico"><use href="#i-out"/></svg><b class="key">HIVE-172</b><span class="t">Export planen</span><span class="col-tag">Backlog</span></a>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · Stand-Zeile (Warteschlange): HIVE-170 liegt in „Bereit“, steht aber in keiner Schlange</p>
+    <div class="board">
+      <div class="card"><div class="top"><span class="key">HIVE-170</span></div><span class="title">Export per E-Mail</span>
+        <div class="stand"><svg class="ico"><use href="#i-lock"/></svg><span>wartet auf Ticket HIVE-168</span></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">6 · Zustände: Laden, Leer (keine Abhängigkeit, kein Hinweis), Fehler</p>
+    <div class="board">
+      <div class="card" aria-busy="true"><div class="top"><span class="key">HIVE-173</span></div><span class="title">Suche im Board</span>
+        <div class="sk" style="width:100%;height:32px"></div></div>
+      <div class="card"><div class="top"><span class="key">HIVE-174</span></div><span class="title">Tooltip-Fokus korrigieren</span></div>
+      <div class="card"><div class="top"><span class="key">HIVE-175</span></div><span class="title">Passwort-Regeln anzeigen</span>
+        <div class="dep err" role="alert"><svg class="ico"><use href="#i-bad"/></svg><span>Abhängigkeiten nicht ladbar</span></div>
+        <a class="link">Erneut laden</a></div>
+    </div>
+    <p class="cap" style="margin-top:var(--space-2)">Zyklen: Der Server lehnt sie beim Anlegen ab; die Anzeige folgt nur einer Ebene.</p>
+  </div>
+
+</div>
+</body>
+</html>

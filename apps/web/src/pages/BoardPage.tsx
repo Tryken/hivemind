@@ -30,6 +30,8 @@ import { useMutation } from '@tanstack/react-query';
 import { Lock, MessageSquare, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import {
   openBlockers,
+  waitingHint,
+  ACCEPTANCE_COLUMN,
   SYSTEM_TAGS,
   type AgentRun,
   type Board,
@@ -98,6 +100,9 @@ export function TicketCard({
   const waitReason = useProjectWaitReasons(projectKey ?? '').data?.[ticket.key];
   const qc = useQueryClient();
   const open = openBlockers(ticket.blockedBy);
+  // HIVE-181: a ticket in "Bereit zum Testen" shows how many tickets wait for Sven's acceptance
+  const blocksOpen = (ticket.blocks ?? []).filter((b) => !b.done);
+  const ownColumn = columns?.find((c) => c.id === ticket.columnId)?.name;
   // HIVE-57: context menu (right click or ⋯) at a fixed screen position
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -190,8 +195,15 @@ export function TicketCard({
           title={open.length > 1 ? `Wartet außerdem auf ${open.slice(1).map((b) => b.key).join(', ')}` : undefined}
         >
           <Lock size={13} aria-hidden />
-          <span className="truncate">wartet auf {open[0]!.key}</span>
+          <span className={`truncate ${waitingHint(open[0]!).acceptance ? 'font-semibold' : ''}`}>
+            {waitingHint(open[0]!).text}
+          </span>
           {open.length > 1 && <span>+{open.length - 1}</span>}
+        </div>
+      )}
+      {ownColumn === ACCEPTANCE_COLUMN && blocksOpen.length > 0 && (
+        <div className="flex items-center gap-1 text-[12px] font-semibold text-wait">
+          {blocksOpen.length === 1 ? 'blockiert 1 Ticket' : `blockiert ${blocksOpen.length} Tickets`}
         </div>
       )}
       {(ticket.tags.length > 0 || ticket.systemTags.length > 0) && (
