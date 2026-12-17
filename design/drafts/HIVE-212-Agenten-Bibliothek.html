@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-212: Agenten-Bibliothek</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;display:flex;justify-content:space-between}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.page{display:flex;flex-direction:column;min-width:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4);display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-3);flex-wrap:wrap}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.m .head{padding:var(--space-4)}
+.m .head h1{font-size:20px}
+.body{padding:0 var(--space-8) var(--space-6);display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.m .body{padding:0 var(--space-4) var(--space-6)}
+.btn{height:28px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:13px;white-space:nowrap;background:var(--surface)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.f{outline:2px solid var(--accent);outline-offset:2px}
+.m .btn{height:40px}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.hint{font-size:12px;color:var(--ink-muted)}
+.badge{display:inline-flex;align-items:center;gap:var(--space-2);font-size:12px;background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:2px var(--space-2);white-space:nowrap}
+.badge.n{background:var(--surface-sunken);color:var(--ink-muted)}
+.ag{display:grid;grid-template-columns:minmax(0,1fr) 120px 150px auto;gap:var(--space-4);align-items:center;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface)}
+.ag .t{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag .sub{font-size:12px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag .u{font-size:13px;color:var(--ink-muted)}
+.ag.hl{border-color:var(--accent)}
+.m .ag{grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2)}
+.m .ag .t,.m .ag .sub{white-space:normal}
+.m .ag .acts{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2)}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);height:64px;border:1px solid var(--line);opacity:.7}
+.empty{text-align:center;padding:var(--space-8) var(--space-4);color:var(--ink-muted);font-size:14px;border:1px dashed var(--line);border-radius:var(--radius-lg);display:flex;flex-direction:column;gap:var(--space-2);align-items:center}
+.empty b{color:var(--ink);font-size:16px}
+.errbox{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:var(--space-4)}
+.dlg{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-5);max-width:480px;width:100%;display:flex;flex-direction:column;gap:var(--space-3)}
+.dlg h3{margin:0;font-size:16px}
+.dlg p{margin:0;font-size:13px;color:var(--ink-muted);line-height:1.5}
+.dlg .row{justify-content:flex-end}
+.m .dlg .row{flex-direction:column-reverse;align-items:stretch}
+.fld{display:flex;flex-direction:column;gap:var(--space-1);font-size:13px}
+.fld .in{border:1px solid var(--line);background:var(--surface-sunken);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);min-height:36px;display:flex;align-items:center}
+.fld .in.ta{align-items:flex-start;min-height:72px;color:var(--ink-muted)}
+.fld .in.foc{outline:2px solid var(--accent);outline-offset:1px}
+.fld .in.bad{border-color:var(--error)}
+.fld .er{color:var(--error);font-size:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}
+.m .two{grid-template-columns:1fr}
+.grid3{display:flex;gap:var(--space-5);flex-wrap:wrap}
+.grid3>.board{width:390px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.relw{position:relative;min-height:200px}
+.toast{position:absolute;left:var(--space-6);bottom:var(--space-5);background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-212: Agenten-Bibliothek (Liste, Anlegen, Duplizieren)</h2>
+<p><b>Ort:</b> Neuer Eintrag „Agenten“ in der Hauptnavigation (serverweit, nicht pro Projekt). Seite mit Kopfzeile, Hinweis und Knopf „Agent anlegen“.</p>
+<p><b>Liste:</b> Je Agent Name, Kurzinfo (Modell, Ausführung), Rolle („Standard“ für eingebaute, „Eigener“ sonst), Projekt-Verwendung („In 3 Projekten“, bei 0 „Nicht verwendet“) und Knopf „Duplizieren“. Eingebaute Agenten sind duplizierbar, nicht löschbar. Sortierung nach Name wie die API.</p>
+<p><b>Anlegen:</b> Dialog mit Name (Pflicht, max. 80 Zeichen), Basis-Prompt, Ausführung (Auf dem Rechner / Auf dem Server). Alles Weitere (Modell, Rechte, Plätze) bekommt Vorgaben und wird später im Agenten bearbeitet. Namenskonflikt zeigt die Serverfehlermeldung am Feld.</p>
+<p><b>Duplizieren:</b> Ein Klick, ohne Dialog. Die Kopie heißt „Name (Kopie)“, steht in der Liste mit Akzentrahmen und einer Meldung „Kopie angelegt“; Fokus springt auf die neue Zeile. Handy: Knöpfe 40 Pixel hoch, Zeile als Karte.</p>
+<p><b>Zustände:</b> Skeleton, leer, Fehler mit „Erneut laden“, je Desktop und Handy. Alle Farben und Abstände sind Tokens.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Desktop · Liste mit Daten, Kopie hervorgehoben</h2>
+<div class="board d relw" style="min-height:460px">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Allgemein</div><div class="item">Projekte</div><div class="item on">Agenten</div><div class="item">Rechner</div><div class="item">Verbrauch</div></nav>
+  <div class="page">
+    <div class="head"><div><div class="s">Serverweit</div><h1>Agenten</h1></div><span class="btn p">Agent anlegen</span></div>
+    <div class="body">
+      <div class="hint">Agenten gelten für alle Projekte. Eine Änderung wirkt überall, wo der Agent verwendet wird.</div>
+      <div class="ag"><div><div class="t">Berater</div><div class="sub">Modell nach Regel · Server</div></div><span class="badge">Standard</span><span class="u">In 4 Projekten</span><span class="btn">Duplizieren</span></div>
+      <div class="ag"><div><div class="t">Designer</div><div class="sub">Modell nach Regel · Rechner</div></div><span class="badge">Standard</span><span class="u">In 4 Projekten</span><span class="btn">Duplizieren</span></div>
+      <div class="ag"><div><div class="t">Entwickler</div><div class="sub">Modell nach Regel · Rechner</div></div><span class="badge">Standard</span><span class="u">In 3 Projekten</span><span class="btn f">Duplizieren</span></div>
+      <div class="ag hl"><div><div class="t">Release-Notizen (Kopie)</div><div class="sub">Modell nach Regel · Server</div></div><span class="badge n">Eigener</span><span class="u">Nicht verwendet</span><span class="btn">Duplizieren</span></div>
+      <div class="ag"><div><div class="t">Release-Notizen</div><div class="sub">Modell nach Regel · Server</div></div><span class="badge n">Eigener</span><span class="u">In 1 Projekt</span><span class="btn">Duplizieren</span></div>
+    </div>
+    <div class="toast" role="status">Kopie „Release-Notizen (Kopie)“ angelegt</div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">2 · Desktop · Dialog „Agent anlegen“, mit Namenskonflikt</h2>
+<div class="board d relw" style="min-height:520px">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Allgemein</div><div class="item">Projekte</div><div class="item on">Agenten</div><div class="item">Rechner</div></nav>
+  <div class="page"><div class="head"><div><div class="s">Serverweit</div><h1>Agenten</h1></div></div></div>
+  <div class="scrim"><div class="dlg" role="dialog" aria-labelledby="dl1"><h3 id="dl1">Agent anlegen</h3>
+    <div class="fld"><label>Name</label><div class="in bad foc">Release-Notizen</div><span class="er">Ein Agent mit diesem Namen existiert schon</span></div>
+    <div class="fld"><label>Basis-Prompt</label><div class="in ta">Schreibe aus den erledigten Tickets Release-Notizen auf Deutsch.</div></div>
+    <div class="fld"><label>Ausführung</label><div class="two"><span class="btn p">Auf dem Rechner</span><span class="btn">Auf dem Server</span></div></div>
+    <div class="row"><span class="btn">Abbrechen</span><span class="btn p">Anlegen</span></div></div></div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Handy · Liste, Dialog, Kopie-Meldung</h2>
+<div class="grid3">
+  <div class="board m relw" style="padding-bottom:var(--space-4)"><div class="head"><div><div class="s">Serverweit</div><h1>Agenten</h1></div><span class="btn p">Agent anlegen</span></div>
+    <div class="body">
+      <div class="ag"><div><div class="t">Entwickler</div><div class="sub">Modell nach Regel · Rechner</div></div><span class="badge">Standard</span><span class="u">In 3 Projekten</span><span class="acts"><span class="btn f">Duplizieren</span></span></div>
+      <div class="ag hl"><div><div class="t">Release-Notizen (Kopie)</div><div class="sub">Modell nach Regel · Server</div></div><span class="badge n">Eigener</span><span class="u">Nicht verwendet</span><span class="acts"><span class="btn">Duplizieren</span></span></div>
+    </div></div>
+  <div class="board m" style="min-height:420px"><div class="head"><div><div class="s">Serverweit</div><h1>Agenten</h1></div></div>
+    <div class="scrim"><div class="dlg" role="dialog"><h3>Agent anlegen</h3>
+      <div class="fld"><label>Name</label><div class="in foc">Release-Notizen</div></div>
+      <div class="fld"><label>Basis-Prompt</label><div class="in ta">Schreibe Release-Notizen …</div></div>
+      <div class="fld"><label>Ausführung</label><div class="two"><span class="btn p">Auf dem Rechner</span><span class="btn">Auf dem Server</span></div></div>
+      <div class="row"><span class="btn p">Anlegen</span><span class="btn">Abbrechen</span></div></div></div></div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Zustände Desktop: Skeleton, leer, Fehler</h2>
+<div class="grid3">
+  <div class="board"><b>Skeleton</b><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+  <div class="board"><b>Leer</b><div class="empty"><b>Noch keine Agenten</b><span>Lege einen eigenen Agenten an, der in Projekten verwendet werden kann.</span><span class="btn p">Agent anlegen</span></div></div>
+  <div class="board"><b>Fehler</b><div class="errbox"><span>Die Agenten konnten nicht geladen werden.</span><span class="btn">Erneut laden</span></div></div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">5 · Zustände Handy: Skeleton, leer, Fehler (Duplizieren fehlgeschlagen)</h2>
+<div class="grid3">
+  <div class="board m" style="padding:var(--space-4);gap:var(--space-3)"><b>Skeleton</b><div class="sk"></div><div class="sk"></div></div>
+  <div class="board m" style="padding:var(--space-4);gap:var(--space-3)"><b>Leer</b><div class="empty"><b>Noch keine Agenten</b><span>Lege einen eigenen Agenten an.</span><span class="btn p" style="align-self:stretch">Agent anlegen</span></div></div>
+  <div class="board m" style="padding:var(--space-4);gap:var(--space-3)"><b>Fehler</b><div class="errbox"><span>Der Agent konnte nicht dupliziert werden. Es wurde nichts angelegt.</span><span class="btn" style="align-self:stretch;flex:1">Erneut versuchen</span></div></div>
+</div>
+</div>
+
+</body>
+</html>
