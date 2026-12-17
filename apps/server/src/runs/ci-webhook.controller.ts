@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import { Public } from '../auth/public.decorator';
 import { CONFIG, type AppConfig } from '../config';
 import { CiWaitService } from './ci-wait.service';
+import { ScreenshotAttachService } from './screenshot-attach.service';
 
 /** True when `signature` (`sha256=<hex>`) is the HMAC of the raw body under `secret`. */
 export function validSignature(secret: string, raw: Buffer | string, signature: string | undefined): boolean {
@@ -19,6 +20,7 @@ export class CiWebhookController {
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly wait: CiWaitService,
+    private readonly screenshots: ScreenshotAttachService,
   ) {}
 
   @Public()
@@ -31,6 +33,10 @@ export class CiWebhookController {
       throw new UnauthorizedException('Ungültige Signatur');
     }
     const event = req.headers['x-github-event'];
+    if (event === 'push') {
+      await this.screenshots.onPush((body ?? {}) as Parameters<ScreenshotAttachService['onPush']>[0]);
+      return { ok: true };
+    }
     const p = (body ?? {}) as { check_suite?: { head_sha?: string }; workflow_run?: { head_sha?: string } };
     const sha = event === 'check_suite' ? p.check_suite?.head_sha : event === 'workflow_run' ? p.workflow_run?.head_sha : undefined;
     if (sha) await this.wait.onSha(sha);

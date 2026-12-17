@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, Plus, X } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { ACCEPTANCE_COLUMN, waitingHint } from '@ab/shared';
 import { useDependencies, useTicket } from '../api/board';
 import { Button, ErrorState, IconButton, Input, Skeleton } from '../ui/components';
 
@@ -9,6 +11,8 @@ export function Dependencies({ ticketKey }: { ticketKey: string }) {
   const { add, remove } = useDependencies(ticketKey);
   const [value, setValue] = useState('');
   const list = detail.data?.ticket.blockedBy ?? [];
+  const blocks = (detail.data?.ticket.blocks ?? []).filter((b) => !b.done);
+  const { projectKey } = useParams();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -30,9 +34,13 @@ export function Dependencies({ ticketKey }: { ticketKey: string }) {
           {list.map((b) => (
             <li key={b.id} className="flex items-center gap-2">
               <Lock size={13} className={b.done ? 'text-done' : 'text-wait'} aria-hidden />
-              <span className="mono text-ink-muted">{b.key}</span>
+              <Link to={`/p/${projectKey}/t/${b.key}`} className="mono text-ink-muted underline">
+                {b.key}
+              </Link>
               <span className="min-w-0 flex-1 truncate">{b.title}</span>
-              <span className={`small ${b.done ? 'text-done' : 'text-wait'}`}>{b.done ? 'fertig' : 'offen'}</span>
+              <span className={`small ${b.done ? 'text-done' : 'text-wait'}`}>
+                {b.done ? 'fertig' : b.column === ACCEPTANCE_COLUMN ? waitingHint(b).text : `offen (${b.column ?? 'unbekannt'})`}
+              </span>
               <IconButton
                 label={`${b.key} als Vorgänger entfernen`}
                 icon={<X size={14} />}
@@ -42,6 +50,20 @@ export function Dependencies({ ticketKey }: { ticketKey: string }) {
             </li>
           ))}
         </ul>
+      )}
+      {blocks.length > 0 && (
+        <div>
+          <h3 className="small m-0 text-ink-muted">Blockiert</h3>
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {blocks.map((b) => (
+              <li key={b.id}>
+                <Link to={`/p/${projectKey}/t/${b.key}`} className="mono text-ink-muted underline" title={b.title}>
+                  {b.key}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <form onSubmit={submit} className="flex items-center gap-2">
         <Input

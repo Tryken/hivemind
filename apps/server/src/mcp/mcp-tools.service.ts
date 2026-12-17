@@ -285,6 +285,24 @@ export class McpToolsService implements OnModuleInit {
       true,
     );
     tool(
+      'list_stalled_tickets',
+      'Tickets im Stillstand: in einer Agenten-Spalte seit 15 Min ohne Lauf und ohne Wartegrund (nicht geparkt). Mit Key, Spalte, Dauer, letztem Lauf und letztem Kommentar.',
+      { project: projectArg },
+      async (a) => {
+        await this.project(who, a.project);
+        return (await this.control.stalled(a.project)).map((s) => ({
+          ticket: s.ticket,
+          title: s.title,
+          column: s.column,
+          since: s.since,
+          minutes: s.minutes,
+          lastRun: s.lastRun,
+          lastComment: s.lastComment,
+        }));
+      },
+      true,
+    );
+    tool(
       'queue_state',
       'Warteschlange: laufende und wartende Agenten, Pause (5h-Limit, Wochenlimit, Wochenbudget, Tagesbudget, Update), 5h-/Wochen-Auslastung, Wochenobergrenze und Tagesbudget mit Übersteuerung.',
       {},
@@ -570,9 +588,9 @@ export class McpToolsService implements OnModuleInit {
       const p = await this.project(who, a.project);
       return this.docs.search(p.id, a.query);
     }, true);
-    tool('expand_doc', 'Details zu einem Treffer aus search_docs.', { project: projectArg, id: z.string().min(1).max(200) }, async (a) => {
+    tool('expand_doc', 'Details zu einem Treffer aus search_docs. Text höchstens 1500 Zeichen pro Aufruf: bei truncated=true mit offset=nextOffset weiterlesen; children listet Unterabschnitte.', { project: projectArg, id: z.string().min(1).max(200), offset: z.number().int().min(0).optional() }, async (a) => {
       const p = await this.project(who, a.project);
-      const node = await this.docs.expand(p.id, a.id);
+      const node = await this.docs.expand(p.id, a.id, { offset: a.offset });
       if (!node) throw new NotFoundException('Eintrag nicht gefunden');
       return node;
     }, true);
@@ -655,7 +673,7 @@ export class McpToolsService implements OnModuleInit {
         more: b.hidden?.[c.id] ?? 0,
         tickets: b.tickets
           .filter((t) => t.columnId === c.id)
-          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null })),
+          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null, blockedBy: blockerList(t.blockedBy) })),
       })),
     };
   }
@@ -669,6 +687,8 @@ export class McpToolsService implements OnModuleInit {
     return {
       ...brief(d.ticket),
       column: col?.name,
+      blockedBy: blockerList(d.ticket.blockedBy),
+      blocks: blockerList(d.ticket.blocks),
       priority: d.ticket.priority,
       description: d.ticket.description,
       commentCount: d.ticket.commentCount,
@@ -757,6 +777,12 @@ export class McpToolsService implements OnModuleInit {
       .limit(1);
     return row ? { id: row.id, question: row.question as StoredQuestion } : null;
   }
+}
+
+/** HIVE-181: predecessors/dependents as key, title, column (and done flag) */
+function blockerList(list: Ticket['blockedBy']) {
+  // board.withBlockers always fills both lists for tickets from board/ticketDetail
+  return list!.map((b) => ({ key: b.key, title: b.title, column: b.column, done: b.done }));
 }
 
 function brief(t: Ticket) {

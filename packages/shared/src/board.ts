@@ -180,8 +180,18 @@ export const TicketBlockerSchema = z.object({
   done: z.boolean(),
   /** HIVE-125: a bug ticket reported during acceptance blocks its origin */
   type: TicketTypeSchema.optional(),
+  /** HIVE-181: name of the column the ticket currently sits in */
+  column: z.string().optional(),
 });
 export type TicketBlocker = z.infer<typeof TicketBlockerSchema>;
+
+/** HIVE-181: column in which a predecessor waits for Sven's acceptance */
+export const ACCEPTANCE_COLUMN = 'Bereit zum Testen';
+/** HIVE-181: "wartet auf" hint text for one open predecessor */
+export const waitingHint = (b: Pick<TicketBlocker, 'key' | 'column'>): { text: string; acceptance: boolean } =>
+  b.column === ACCEPTANCE_COLUMN
+    ? { text: 'wartet auf Abnahme durch Sven', acceptance: true }
+    : { text: `wartet auf ${b.key}${b.column ? ` (${b.column})` : ''}`, acceptance: false };
 
 /** HIVE-125: acceptance checklist. Key = criterion text, value = ticked or knowingly skipped. */
 export const AcceptanceStateSchema = z.record(z.string(), z.enum(['checked', 'skipped']));
@@ -262,10 +272,14 @@ export const TicketSchema = z.object({
   archivedAt: iso.nullable().optional(),
   /** HIVE-31: tickets this one waits for (all, with status); omitted where not loaded */
   blockedBy: z.array(TicketBlockerSchema).optional(),
+  /** HIVE-181: reverse direction, tickets that wait for this one */
+  blocks: z.array(TicketBlockerSchema).optional(),
   /** HIVE-39: id of the umbrella ticket this one was split off from */
   parentId: z.string().nullable().optional(),
   /** HIVE-125: acceptance marks per criterion */
   acceptance: AcceptanceStateSchema.optional(),
+  /** HIVE-184: epic this ticket belongs to; absent/null = none (old data) */
+  epicId: z.string().nullable().optional(),
 });
 export type Ticket =z.infer<typeof TicketSchema>;
 
@@ -452,7 +466,7 @@ export function parseTicketKey(key: string): { projectKey: string; number: numbe
 }
 
 /** F-07 */
-export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit']);
+export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit', 'offline']);
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
 export const NotificationSchema = z.object({
   id: z.string(),

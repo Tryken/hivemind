@@ -40,6 +40,19 @@ const task = (comments: { authorName: string; body: string }[]) =>
     baseBranch: 'dev',
   });
 
+describe('HIVE-163 agent context stays chronological', () => {
+  it('lists comments oldest first, newest last', () => {
+    const prompt = task([
+      { authorName: 'Erster', body: 'alt' },
+      { authorName: 'Zweiter', body: 'mittel' },
+      { authorName: 'Dritter', body: 'neu' },
+    ].map((c, i) => ({ ...c, id: `c${i}`, authorRole: 'human' })));
+    expect(prompt).toContain('# Verlauf (neueste zuletzt)');
+    expect(prompt.indexOf('[Erster]')).toBeLessThan(prompt.indexOf('[Zweiter]'));
+    expect(prompt.indexOf('[Zweiter]')).toBeLessThan(prompt.indexOf('[Dritter]'));
+  });
+});
+
 describe('HIVE-60 comment diet', () => {
   const agent = (i: number) => ({ id: `a${i}`, authorRole: 'developer', authorName: 'Dev', body: `Text ${i}\nmehr`, summary: i === 1 ? 'Kurz 1' : null });
   const human = { id: 'h', authorRole: 'human', authorName: 'Sven', body: 'x'.repeat(3000) };
@@ -119,6 +132,14 @@ describe('systemPrompt', () => {
     expect(p).toContain('git push origin HEAD:HM-1-x');
     expect(p).not.toContain('HEAD:dev');
     expect(p).not.toContain('{{');
+  });
+
+  it('HIVE-192: names the exact screenshot call; designer asks for approval only with a PNG', () => {
+    const dev = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HIVE-5-x' });
+    expect(dev).toContain('gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-5-x');
+    const des = systemPrompt('designer', '', { baseBranch: 'dev', ticketBranch: 'HIVE-5-x' });
+    expect(des).toContain('only when at least one PNG');
+    expect(des).toContain('design/drafts/<TICKET>-<name>.html');
   });
 
   it('forbids pushing without a ticket branch and appends project rules', () => {
