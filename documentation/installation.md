@@ -80,10 +80,30 @@ Claude Code: `claude mcp add --transport http hivemind https://<deine-adresse>/a
 
 Installer `Hivemind-Setup-<version>.exe` vom GitHub-Release laden und starten. Ohne Code-Signing-Zertifikat zeigt Windows beim ersten Start eine SmartScreen-Warnung („Weitere Informationen“ → „Trotzdem ausführen“). Die App fragt vor jedem Update nach.
 
-Rechner verbinden:
+### Bereiche der App
 
-1. Die App öffnet beim ersten Start ihr Fenster (sonst Klick aufs Tray-Symbol). Dort die Server-Adresse eintragen, z. B. `https://hivemind.example.de`, und „Speichern und verbinden“.
-2. Im selben Fenster beim Rechner-Token auf „Kopieren“ klicken. Die App hat das Token selbst erzeugt und speichert es mit der Windows-Verschlüsselung (DPAPI).
+Das Fenster der App (Klick aufs Tray-Symbol) hat links eine Leiste mit fünf Bereichen:
+
+- **Status:** Verbindung zum Server (Zustand, Grund, Zeitpunkt der letzten Verbindung), „Neu verbinden“ und die Version.
+- **Agenten:** laufende Agenten auf diesem Rechner. Ohne Lauf steht dort „Keine Läufe auf diesem Rechner.“
+- **Werkzeuge:** der Werkzeug-Check (siehe „Voraussetzungen prüfen“).
+- **Protokoll:** die letzten Zeilen des App-Protokolls (siehe „Protokoll der App“).
+- **Einstellungen:** Rechner-Token („Kopieren“, „Neues Token erzeugen“), Version mit „Nach Updates suchen“ und „Jetzt aktualisieren“, Darstellung (hell/dunkel), Server-Adresse, Name des Rechners, „Mit Windows starten“, „Protokoll an den Server senden“, die beiden Tray-Meldungen und unter „Entwicklereinstellungen“ „Updates automatisch installieren, sobald kein Agent läuft“. „Speichern und verbinden“ übernimmt die Angaben.
+
+### Tray-Meldungen
+
+Die App zeigt eine Windows-Meldung am Tray-Symbol bei:
+
+- „Rückfrage offen“: Ein Agent wartet auf deine Antwort.
+- „Freigabe offen“: Ein Agent wartet auf deine Freigabe.
+- „Verbindung getrennt“: Die Verbindung zum Server ist abgerissen.
+
+In den Einstellungen schaltest du Rückfrage/Freigabe und die abgerissene Verbindung getrennt ab. Dieselbe Meldung erscheint höchstens einmal in 30 Sekunden, damit eine flackernde Verbindung nicht nervt.
+
+### Rechner verbinden
+
+1. Die App öffnet beim ersten Start ihr Fenster (sonst Klick aufs Tray-Symbol). Im Bereich „Einstellungen“ die Server-Adresse eintragen, z. B. `https://hivemind.example.de`, und „Speichern und verbinden“.
+2. Im selben Bereich beim Rechner-Token auf „Kopieren“ klicken. Die App hat das Token selbst erzeugt und speichert es mit der Windows-Verschlüsselung (DPAPI).
 3. In Hivemind oben rechts auf das Bildschirm-Symbol (Rechner), „Rechner hinzufügen“, Namen eingeben und das Token einfügen.
 4. Innerhalb von etwa 15 Sekunden springt der Rechner auf Online. Mit „Verbindung testen“ siehst du die Antwortzeit.
 5. In den Projekteinstellungen den Rechner und den Projektordner wählen.
@@ -110,19 +130,19 @@ Nie im Protokoll: Ausgaben der Agenten. Tokens und Passwörter werden maskiert (
 
 Die Größe ist begrenzt: höchstens 5 Dateien à 2 MB (10 MB gesamt), die älteste wird gelöscht.
 
-In den Einstellungen der App öffnen „Protokoll öffnen“ und „Ordner öffnen“ die Datei bzw. den Ordner.
+Im Bereich „Protokoll“ der App siehst du die letzten Einträge direkt. „Nur Fehler“ filtert auf Warnungen und Fehler, „Kopieren“ legt die Ansicht in die Zwischenablage, „Aktualisieren“ lädt neu. „Protokoll öffnen“ und „Ordner öffnen“ öffnen die Datei bzw. den Ordner.
 
 ### Protokoll ohne Zugriff auf den PC
 
 - **Option aus (Standard):** Solange die App läuft, fragt der Server sie über den Tunnel. Das MCP-Werkzeug `machine_info` liefert im Feld `log` die letzten Zeilen (`tail`) und die letzten Warnungen und Fehler (`errors`).
-- **Option „Protokoll an den Server senden“ an** (Einstellungen der App, Speichern und verbinden): Die App schickt neue Protokolleinträge beim Verbinden und danach alle 30 Sekunden an den Server (bereits maskiert, ohne Agenten-Ausgaben). Der Server speichert höchstens 10 MB pro Rechner, die ältesten Einträge fallen zuerst weg. Du liest sie auch bei ausgeschaltetem PC oder abgestürzter App:
+- **Option „Protokoll an den Server senden“ an** (Bereich „Einstellungen“ der App, Speichern und verbinden): Die App schickt neue Protokolleinträge beim Verbinden und danach alle 30 Sekunden an den Server (bereits maskiert, ohne Agenten-Ausgaben). Der Server speichert höchstens 10 MB pro Rechner, die ältesten Einträge fallen zuerst weg. Du liest sie auch bei ausgeschaltetem PC oder abgestürzter App:
   - MCP-Werkzeug `machine_info`: Ist der Rechner nicht erreichbar, antwortet es mit `online: false` und den letzten Einträgen in `storedLog`.
   - Server-Schnittstelle `GET /api/machines/<id>/log`: die letzten 200 Einträge samt Zeitpunkt der letzten Übertragung.
   - Ohne die Option bleibt `storedLog` leer.
 
 ## Voraussetzungen prüfen
 
-Im Einstellungsfenster der App zeigt der Bereich „Voraussetzungen“, ob der Rechner bereit für Developer- und Consultant-Läufe ist: Git, Node, pnpm, CodeGraph, Claude-Login und der Repo-Pfad je Projekt. Gefundene Komponenten zeigen ihre Version. Fehlt etwas, steht dort ein kurzer Hinweis und der Installationsbefehl, den du mit „Kopieren“ in die Zwischenablage legst und im Terminal ausführst. Die App installiert selbst nichts.
+In der App zeigt der Bereich „Werkzeuge“, ob der Rechner bereit für Developer- und Consultant-Läufe ist: Git, Node, pnpm, CodeGraph, Claude-Login und der Repo-Pfad je Projekt. Gefundene Komponenten zeigen ihre Version. Fehlt etwas, steht dort ein kurzer Hinweis und der Installationsbefehl, den du mit „Kopieren“ in die Zwischenablage legst und im Terminal ausführst. Die App installiert selbst nichts.
 
 - „Erneut prüfen“ startet alle Prüfungen neu, zum Beispiel nach einer Installation.
 - Jeder Befehl hat 5 Sekunden Zeit. Antwortet er nicht, steht der Eintrag als „Prüfung fehlgeschlagen“ da.
