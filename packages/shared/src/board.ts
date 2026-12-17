@@ -466,7 +466,7 @@ export function parseTicketKey(key: string): { projectKey: string; number: numbe
 }
 
 /** F-07 */
-export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit']);
+export const NotificationKindSchema = z.enum(['question', 'reply', 'ready', 'failed', 'limit', 'offline']);
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
 export const NotificationSchema = z.object({
   id: z.string(),
