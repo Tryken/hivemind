@@ -142,11 +142,20 @@ describe('GithubCiService.run', () => {
     client.get.mockResolvedValue(flows);
     client.post.mockResolvedValue(res(204));
     expect(await svc.run(dev, 'update screenshots', 'HIVE-12-x')).toEqual({ started: 'update screenshots', branch: 'HIVE-12-x' });
-    expect(client.post).toHaveBeenCalledWith('/repos/o/r/actions/workflows/8/dispatches', TOKEN, { ref: 'HIVE-12-x' });
+    expect(client.post).toHaveBeenCalledWith('/repos/o/r/actions/workflows/8/dispatches', TOKEN, { ref: 'dev', inputs: { branch: 'HIVE-12-x' } });
     await svc.run(orch, 'CI', 'main');
     expect(log.mock.calls[0]![0]).toBe('Start: developer · HIVE-12 · update screenshots · HIVE-12-x');
     expect(log.mock.calls[1]![0]).toBe('Start: orchestrator · ohne Ticket · CI · main');
     expect(JSON.stringify(log.mock.calls)).not.toContain('SECRET');
+  });
+
+  it('names the missing part and the correct call when the screenshot workflow cannot start (HIVE-192)', async () => {
+    const { svc, client } = setup();
+    client.get.mockResolvedValue(flows);
+    client.post.mockResolvedValue(res(422));
+    await expect(svc.run(dev, 'Update screenshots', 'HIVE-12-x')).rejects.toThrow(
+      'gh workflow run update-screenshots.yml --ref dev -f branch=HIVE-12-x',
+    );
   });
 
   it('explains a missing Actions right, a bad branch, a missing workflow and other failures', async () => {
