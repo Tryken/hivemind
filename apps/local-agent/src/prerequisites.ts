@@ -49,7 +49,7 @@ export function parseVersion(output: string): string | undefined {
 }
 
 interface Tool {
-  id: 'git' | 'node' | 'pnpm' | 'codegraph';
+  id: 'git' | 'node' | 'pnpm' | 'gh' | 'codegraph';
   label: string;
   command: (platform: NodeJS.Platform) => string;
   hint: string;

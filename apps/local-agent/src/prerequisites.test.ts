@@ -17,6 +17,11 @@ describe('parseVersion', () => {
     expect(parseVersion('2.0.1 (Claude Code)')).toBe('2.0.1');
     expect(parseVersion('1.0.0-beta.2\nmore')).toBe('1.0.0-beta.2');
   });
+  it('extracts the version from further tool outputs', () => {
+    expect(parseVersion('gh version 2.63.2 (2024-12-05)\nhttps://github.com/cli/cli')).toBe('2.63.2');
+    expect(parseVersion('codegraph 0.4.1\n')).toBe('0.4.1');
+    expect(parseVersion('10.2\n')).toBe('10.2');
+  });
   it('falls back to the first line, cut short', () => {
     expect(parseVersion('\nhello\nworld')).toBe('hello');
     expect(parseVersion('x'.repeat(100))).toHaveLength(40);
@@ -75,6 +80,17 @@ describe('checkPrerequisites', () => {
         : { ok: true, stdout: '1.0.0' };
     const r = await checkPrerequisites([], { ...base, run });
     expect(r.find((x) => x.id === 'gh')!.version).toBe('2.63.2');
+  });
+
+  it('gives every missing tool a hint and install command', async () => {
+    const run: RunFn = async () => ({ ok: false, reason: 'missing' });
+    const r = await checkPrerequisites([], { ...base, run });
+    for (const id of ['git', 'node', 'pnpm', 'gh', 'codegraph']) {
+      const x = r.find((e) => e.id === id)!;
+      expect(x.status).toBe('missing');
+      expect(x.hint).toBeTruthy();
+      expect(x.installCommand).toBeTruthy();
+    }
   });
 
   it('reports a timeout as error without install command', async () => {
