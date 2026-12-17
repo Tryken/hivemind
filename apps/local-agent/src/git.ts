@@ -236,15 +236,27 @@ export async function ensureWorktree(
     if (head.trim()) throw new Error(`Ordner ${dir} existiert, ist aber kein Arbeitsordner für ${branch}`);
     // HIVE-157: not a working folder (anymore): set it aside instead of failing every run
     const trash = await sideline(dir);
-    await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
     await warn(
       `Arbeitsordner war defekt und wurde neu angelegt. Der alte Ordner liegt (falls nicht gepushte Änderungen darin waren) unter ${trash}`,
     );
   }
+  // the folder is gone (cleanup, sidelined above, deleted by hand) but git may still have it registered:
+  // "is a missing but already registered worktree" would fail every run
+  await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
+  // HIVE-220: if git still refuses (e.g. locked entry survives the prune), prune once more and add with -f
+  const add = async (args: string[]): Promise<void> => {
+    try {
+      await run(repoPath, ['worktree', 'add', ...args]);
+    } catch (e) {
+      if (!/missing but already registered worktree/.test((e as Error).message)) throw e;
+      await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
+      await run(repoPath, ['worktree', 'add', '-f', ...args]);
+    }
+  };
   const known = await run(repoPath, ['branch', '--list', branch]);
   // Existing ticket branches stay untouched (no reset, no rebase)
   if (known.trim()) {
-    await run(repoPath, ['worktree', 'add', dir, branch]);
+    await add([dir, branch]);
     return dir;
   }
   // HIVE-23: a run on another machine may have pushed this branch; take it over from the remote
@@ -253,7 +265,7 @@ export async function ensureWorktree(
     () => '',
   );
   if (pushed.trim()) {
-    await run(repoPath, ['worktree', 'add', '-b', branch, dir, `origin/${branch}`]);
+    await add(['-b', branch, dir, `origin/${branch}`]);
     return dir;
   }
   // New branches start from the freshly fetched origin/<base>, not the possibly stale local branch
@@ -264,7 +276,7 @@ export async function ensureWorktree(
     () => true,
     () => false,
   );
-  await run(repoPath, ['worktree', 'add', '--no-track', '-b', branch, dir, hasRemote ? remote : base]);
+  await add(['--no-track', '-b', branch, dir, hasRemote ? remote : base]);
   return dir;
 }
 

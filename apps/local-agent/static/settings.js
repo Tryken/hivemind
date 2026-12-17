@@ -59,6 +59,15 @@ document.getElementById('regenerate').addEventListener('click', async () => {
 
 window.hivemind.onState(showState);
 
+function showConnection(i) {
+  document.getElementById('reason').textContent = i.reasonText ?? '';
+  document.getElementById('last-connected').textContent = i.lastConnectedText;
+  document.getElementById('reconnect').hidden = i.state === 'online' || i.state === 'unconfigured';
+}
+document.getElementById('reconnect').addEventListener('click', () => window.hivemind.reconnect());
+window.hivemind.onConnection(showConnection);
+window.hivemind.connectionInfo().then(showConnection);
+
 // Same texts as src/update.ts updateLabel (the window has no bundler).
 function updateText(s) {
   switch (s.phase) {

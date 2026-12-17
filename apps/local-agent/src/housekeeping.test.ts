@@ -37,6 +37,29 @@ describe('cleanupMergedWorktrees', () => {
     expect(s.calls).not.toContain('branch -D HIVE-2');
   });
 
+  it('HIVE-220: unregisters via worktree remove, then prunes vanished folders', async () => {
+    const s = setup(['HIVE-1']);
+    await cleanupMergedWorktrees(repo, 'dev', new Set(), {
+      git: s.git,
+      detach: s.detach,
+      list: () => ['HIVE-1'],
+      log: () => undefined,
+    });
+    const remove = s.calls.findIndex((c) => c.startsWith('worktree remove --force'));
+    expect(remove).toBeGreaterThanOrEqual(0);
+    expect(s.calls.at(-1)).toBe('worktree prune');
+  });
+
+  it('HIVE-220: a failing prune does not fail the cleanup', async () => {
+    const git = vi.fn(async (_cwd: string, args: string[]) => {
+      if (args[0] === 'worktree' && args[1] === 'prune') throw new Error('locked');
+      return '';
+    });
+    await expect(
+      cleanupMergedWorktrees(repo, 'dev', new Set(), { git, detach: async () => undefined, list: () => ['HIVE-1'], log: () => undefined }),
+    ).resolves.toEqual(['HIVE-1']);
+  });
+
   it('touches nothing when the fetch fails', async () => {
     const git = vi.fn(async () => {
       throw new Error('offline');
