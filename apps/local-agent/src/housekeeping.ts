@@ -72,6 +72,8 @@ export async function cleanupMergedWorktrees(
       // not merged (or no such branch): leave everything as it is
     }
   }
+  // HIVE-220: folders that vanished some other way must not stay registered ("missing but already registered")
+  await run(repoPath, ['worktree', 'prune']).catch(() => undefined);
   return removed;
 }
 

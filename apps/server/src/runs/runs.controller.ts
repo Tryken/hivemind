@@ -4,6 +4,7 @@ import {
   AnswersSchema,
   DEFAULT_USAGE_DAYS,
   DailyBudgetActionSchema,
+  OrchestratorSettingsSchema,
   RunnableRoleSchema,
   type UsagePreview,
   type UsageReport,
@@ -32,6 +33,17 @@ export class RunsController {
     private readonly control: RunControlService,
     private readonly usage: UsageService,
   ) {}
+
+  @Get('orchestrator/settings')
+  async orchestrator() {
+    return { prompt: await this.runs.orchestratorPrompt() };
+  }
+
+  @Put('orchestrator/settings')
+  @UseGuards(AdminGuard)
+  setOrchestrator(@Body() body: unknown) {
+    return this.runs.setOrchestratorPrompt(parseBody(OrchestratorSettingsSchema, body).prompt);
+  }
 
   @Get('queue')
   state(): Promise<QueueState> {

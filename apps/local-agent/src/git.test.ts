@@ -135,6 +135,34 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     expect(j).toBeGreaterThan(i);
   });
 
+  it('HIVE-220: folder gone but still registered: prunes and retries add with -f', async () => {
+    const calls: string[][] = [];
+    let failed = false;
+    const fake: Git = async (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === 'branch') return '  HM-1-a\n';
+      if (args[0] === 'worktree' && args[1] === 'add' && !args.includes('-f') && !failed) {
+        failed = true;
+        throw new Error("fatal: 'x' is a missing but already registered worktree; use 'add -f' to override");
+      }
+      return '';
+    };
+    await ensureWorktree('/r', 'HM-1-a', 'dev', fake, () => false);
+    const adds = calls.filter((a) => a[0] === 'worktree' && a[1] === 'add');
+    expect(adds).toHaveLength(2);
+    expect(adds[1]).toContain('-f');
+    expect(calls.filter((a) => a[1] === 'prune')).toHaveLength(2);
+  });
+
+  it('HIVE-220: other add errors are not retried', async () => {
+    const fake: Git = async (_cwd, args) => {
+      if (args[0] === 'branch') return '  HM-1-a\n';
+      if (args[1] === 'add') throw new Error('fatal: something else');
+      return '';
+    };
+    await expect(ensureWorktree('/r', 'HM-1-a', 'dev', fake, () => false)).rejects.toThrow(/something else/);
+  });
+
   it('checkpoint commits WIP and pushes only the ticket branch', async () => {
     const calls: string[][] = [];
     const run = async (_cwd: string, args: string[]) => {
@@ -221,6 +249,14 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     await ensureWorktree(repo, 'HM-6-old', 'dev', run);
     expect((await git(repo, ['rev-parse', 'HM-6-old'])).trim()).toBe(before);
     expect(calls.some((a) => a[0] === 'fetch')).toBe(false);
+  });
+
+  it('re-creates a worktree whose folder was deleted but is still registered in git', async () => {
+    const { repo } = await setup();
+    const dir = await ensureWorktree(repo, 'HM-7-gone', 'dev');
+    rmSync(dir, { recursive: true, force: true });
+    expect(await ensureWorktree(repo, 'HM-7-gone', 'dev')).toBe(dir);
+    expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-7-gone');
   });
 
   it('warns on fetch failure and continues with the local base', async () => {

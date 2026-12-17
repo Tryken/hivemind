@@ -588,13 +588,17 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         baseBranch: config.baseBranch,
         branch: '',
         repoPath,
-        systemPrompt: systemPrompt('orchestrator', config.orchestrator.prompt),
+        // HIVE-210: server-wide prompt first, then the project's own rules; the tool list is fixed in ORCHESTRATOR_PROMPT
+        systemPrompt: systemPrompt(
+          'orchestrator',
+          [await this.runs.orchestratorPrompt(), config.orchestrator.prompt].filter((s) => s.trim()).join('\n'),
+        ),
         ...this.fileMerge(project, 'orchestrator'),
         prompt: chatPrompt({
           projectName: project.name,
           projectDoc: project.projectDoc,
           board: await this.board.board(project.key),
-          messages: await this.chat.recent(project.id, 12),
+          messages: await this.chat.recent(12),
         }),
       });
     }
