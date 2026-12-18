@@ -72,10 +72,49 @@ export const AgentPromptVersionSchema = z.object({
 });
 export type AgentPromptVersion = z.infer<typeof AgentPromptVersionSchema>;
 
+/** HIVE-215: setup chat with the orchestrator; a change is only a proposal until the user confirms it. */
+export const SetupProposalSchema = z.object({
+  id: z.string(),
+  /** the version number the proposal would create */
+  version: z.number(),
+  patch: UpdateLibraryAgentInputSchema,
+  status: z.enum(['open', 'applied', 'discarded']),
+});
+export type SetupProposal = z.infer<typeof SetupProposalSchema>;
+
+export const SetupMessageSchema = z.object({
+  id: z.string(),
+  author: z.enum(['user', 'orchestrator']),
+  body: z.string(),
+  createdAt: z.string(),
+  proposal: SetupProposalSchema.nullable(),
+});
+export type SetupMessage = z.infer<typeof SetupMessageSchema>;
+
+export const SetupChatStateSchema = z.object({ messages: z.array(SetupMessageSchema), busy: z.boolean() });
+export type SetupChatState = z.infer<typeof SetupChatStateSchema>;
+
+export const SendSetupMessageInputSchema = z.object({ body: z.string().trim().min(1).max(10000) });
+
+/** HIVE-214: an agent works in some columns of a project, each with its own column prompt. */
+export const COLUMN_PROMPT_MAX = 4000;
+export const AgentColumnSchema = z.object({
+  columnId: z.string(),
+  prompt: z.string().max(COLUMN_PROMPT_MAX).default(''),
+});
+export type AgentColumn = z.infer<typeof AgentColumnSchema>;
+export const SetAgentColumnsInputSchema = z.object({
+  columns: z
+    .array(AgentColumnSchema)
+    .refine((l) => new Set(l.map((c) => c.columnId)).size === l.length, 'Doppelte Spalte'),
+});
+export type SetAgentColumnsInput = z.infer<typeof SetAgentColumnsInputSchema>;
+
 /** An agent as used in one project: the shared definition plus the project link. */
 export const ProjectAgentSchema = z.object({
   linkId: z.string(),
   enabled: z.boolean(),
   agent: LibraryAgentSchema,
+  columns: z.array(AgentColumnSchema).default([]),
 });
 export type ProjectAgent = z.infer<typeof ProjectAgentSchema>;

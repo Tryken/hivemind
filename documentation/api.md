@@ -39,6 +39,8 @@ Alle Endpunkte liegen unter `/api` und brauchen eine Sitzung mit bestandener Zwe
 | `GET /attachments/:id`                                                     | Datei abrufen                                              |
 | `GET /notifications`, `POST /notifications/read`                           | Benachrichtigungen, `{ ids: [...] }` oder `{ ids: "all" }` |
 
+**Code (HIVE-195):** `GET /tickets/:key/code` liefert für den Block „Code“ im Ticket-Detail Branch, Links (`branch`, `compare`, `commits`; `null` ohne Branch oder GitHub-Verbindung), Commit-Kurzinfo (`ahead`, `lastCommitAt`, `lastCommitMessage`) und die geänderten Dateien mit `status` (`new`, `changed`, `deleted`), `additions`, `deletions` und Link in den GitHub-Vergleich; `state` ist `ok`, `gone` (Branch gelöscht oder gemergt) oder `error`. GitHub kappt die Dateiliste bei 300 (`truncated`). Das MCP-Werkzeug `get_ticket` liefert dazu `branch`, `links` und `commits` (`ahead`, `lastCommitAt`, `lastCommitMessage`), bei GitHub-Fehlern `null` statt eines Fehlers. Vergleichsbasis ist die Basis-Branch des Projekts, sonst `dev`.
+
 **Tags (HIVE-22):** Jedes Ticket trägt `tags` (eigene) und `systemTags` (vom Server). `PATCH /tickets/:key` und das MCP-Werkzeug `update_ticket` akzeptieren `tags` (Liste, ersetzt die bisherigen): kleingeschrieben, 1 bis 24 Zeichen (Buchstaben, Ziffern, Leerzeichen, `_ . -`), höchstens 10, Duplikate entfallen. „Rückfrage“ und „Freigabe“ sind reserviert und werden mit 400 abgelehnt. `get_board` (mit optionalem `tags`-Filter) und `get_ticket` liefern beide Felder. Spalten werden auch über den alten Namen „Rückfrage“ gefunden (`move_ticket`, `create_tickets`).
 
 ## Rechner

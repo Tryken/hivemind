@@ -5,6 +5,7 @@ import {
   applyMove,
   dropTarget,
   filterByType,
+  filterByEpic,
   filterBoard,
   hasOlderComments,
   hasTags,
@@ -36,6 +37,28 @@ const t = (id: string, columnId: string, position: number, extra: Partial<Ticket
   createdAt: '',
   updatedAt: '',
   ...extra,
+});
+
+describe('filterByEpic (HIVE-186)', () => {
+  const withEpics = (): Board => ({
+    ...board(),
+    tickets: [
+      t('1', 'c1', 0, { epicId: 'e1' }),
+      t('2', 'c1', 1, { epicId: 'e2' }),
+      t('3', 'c1', 2, { epicId: null }),
+      t('4', 'c1', 3),
+    ],
+  });
+  it('returns the same board without selection', () => {
+    const b = withEpics();
+    expect(filterByEpic(b, [])).toBe(b);
+  });
+  it('keeps tickets of one epic', () => {
+    expect(filterByEpic(withEpics(), ['e1']).tickets.map((x) => x.id)).toEqual(['1']);
+  });
+  it('combines several epics with OR and drops tickets without epic', () => {
+    expect(filterByEpic(withEpics(), ['e1', 'e2']).tickets.map((x) => x.id)).toEqual(['1', '2']);
+  });
 });
 
 describe('filterByType (HIVE-30)', () => {

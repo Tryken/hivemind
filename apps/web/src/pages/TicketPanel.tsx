@@ -47,6 +47,7 @@ import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { WaitReasonSection } from '../components/WaitReason';
 import { BuildsSection } from '../components/Ci';
+import { CodeSection } from '../components/Code';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -530,9 +531,9 @@ export function TicketPanel({
           <div role="tablist" aria-label="Ticket-Bereiche" className="flex gap-1 border-b border-line">
             {(
               [
-                ['history', 'Verlauf', detail.data.comments.length],
+                ['history', 'Verlauf', detail.data.comments?.length ?? 0],
                 ['run', 'Lauf', undefined],
-                ['files', 'Anhänge', detail.data.attachments.length],
+                ['files', 'Anhänge', detail.data.attachments?.length ?? 0],
               ] as const
             ).map(([value, label, count]) => (
               <button
@@ -783,6 +784,7 @@ export function TicketPanel({
             </>
           )}
 
+          {tab === 'run' && <CodeSection ticketKey={t.key} />}
           {tab === 'run' && <BuildsSection ticketKey={t.key} projectKey={board.project.key} />}
 
           {tab === 'files' && (
@@ -827,7 +829,7 @@ export function TicketPanel({
                 {newAbove === 1 ? '1 neuer Kommentar oben' : `${newAbove} neue Kommentare oben`}
               </Button>
             )}
-            {detail.data.comments.length === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
+            {(detail.data.comments?.length ?? 0) === 0 && <p className="small m-0 text-ink-muted">Noch keine Kommentare.</p>}
             {/* display only: newest first; the data (and agent context) stays chronological */}
             {detail.data.comments
               .map((c, idx) => [c, idx] as const)

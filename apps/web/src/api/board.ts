@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ARCHIVE_RUN_ACTIVE_MESSAGE } from '@ab/shared';
 import type {
+  AgentColumn,
+  ProjectAgent,
   AgentSettings,
   UpdateAgentSettings,
   Attachment,
@@ -9,6 +11,7 @@ import type {
   Comment,
   CreateProjectInput,
   CreateTicketInput,
+  EpicWithProgress,
   GlobalSettings,
   Notification,
   Project,
@@ -45,6 +48,7 @@ export const boardApi = {
   board: (projectKey: string, tags: string[] = []) =>
     api<Board>(`/projects/${projectKey}/board${tagQuery(tags)}`),
   projectTags: (projectKey: string) => api<string[]>(`/projects/${projectKey}/tags`),
+  epics: (projectKey: string) => api<EpicWithProgress[]>(`/projects/${projectKey}/epics`),
   ticket: (ticketKey: string) => api<TicketDetail>(`/tickets/${ticketKey}`),
   createTicket: (projectKey: string, input: CreateTicketInput) =>
     api<Ticket>(`/projects/${projectKey}/tickets`, { method: 'POST', body: input }),
@@ -88,6 +92,9 @@ export const boardApi = {
   globalSettings: () => api<GlobalSettings>('/settings'),
   updateGlobalSettings: (input: GlobalSettings) => api<GlobalSettings>('/settings', { method: 'PATCH', body: input }),
   agentSettings: (projectKey: string) => api<AgentSettings>(`/projects/${projectKey}/agent-settings`),
+  projectAgents: (projectKey: string) => api<ProjectAgent[]>(`/projects/${projectKey}/agents`),
+  setAgentColumns: (projectKey: string, agentId: string, columns: AgentColumn[]) =>
+    api<ProjectAgent>(`/projects/${projectKey}/agents/${agentId}/columns`, { method: 'PUT', body: { columns } }),
   updateAgentSettings: (projectKey: string, input: UpdateAgentSettings) =>
     api<AgentSettings>(`/projects/${projectKey}/agent-settings`, { method: 'PATCH', body: input }),
   modelSettings: (projectKey: string) => api<ModelSettings>(`/projects/${projectKey}/model-settings`),
@@ -125,6 +132,9 @@ export const useFilteredBoard = (projectKey: string, tags: string[]) =>
 /** HIVE-22: custom tags used in the project (suggestions) */
 export const useProjectTags = (projectKey: string) =>
   useQuery({ queryKey: ['project-tags', projectKey] as const, queryFn: () => boardApi.projectTags(projectKey) });
+/** HIVE-186: epics of the project with progress (done of total tickets) */
+export const useProjectEpics = (projectKey: string) =>
+  useQuery({ queryKey: ['project-epics', projectKey] as const, queryFn: () => boardApi.epics(projectKey) });
 export const useTicket =(ticketKey: string | undefined) =>
   useQuery({
     queryKey: keys.ticket(ticketKey ?? ''),
@@ -198,11 +208,13 @@ export function useMoveTicket(projectKey: string) {
       if (v.ticket.columnId === v.columnId && v.ticket.position === v.position) return;
       toast.undo(`${v.ticket.key} verschoben`, () => void undoMove(qc, projectKey, v.ticket, v.columnId));
     },
-    onMutate: async (v) => {
-      await qc.cancelQueries({ queryKey: keys.board(projectKey) });
+    onMutate: (v) => {
+      // HIVE-147: update the cache synchronously, so the drop animation of the overlay ends at the new slot
+      // (an await before this made the overlay fly back to the old column first).
       const previous = qc.getQueryData<Board>(keys.board(projectKey));
       markLocalMove(v.ticket.id);
       if (previous) qc.setQueryData(keys.board(projectKey), applyMove(previous, v.ticket.id, v.columnId, v.position));
+      void qc.cancelQueries({ queryKey: keys.board(projectKey) });
       return { previous };
     },
     onError: (err, _v, ctx) => {
@@ -328,7 +340,9 @@ export const useNotifications = () => useQuery({ queryKey: keys.notifications, q
 export const useProjectSettings = (projectKey: string) =>
   useQuery({ queryKey: keys.settings(projectKey), queryFn: () => boardApi.settings(projectKey) });
 
-export const useAgentSettings = (projectKey: string) =>
+export const useProjectAgents = (projectKey: string) =>
+  useQuery({ queryKey: ['project-agents', projectKey] as const, queryFn: () => boardApi.projectAgents(projectKey) });
+export const useAgentSettings =(projectKey: string) =>
   useQuery({ queryKey: ['agent-settings', projectKey] as const, queryFn: () => boardApi.agentSettings(projectKey) });
 
 export const useModelSettings =(projectKey: string) =>

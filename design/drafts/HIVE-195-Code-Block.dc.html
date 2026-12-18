@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Block Code im Ticket-Detail (HIVE-195)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.panel{box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.panel.m{width:360px}
+.panel.d{width:640px;max-width:100%}
+.h{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:0}
+.sec{display:flex;flex-direction:column;gap:var(--space-3)}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}
+.box{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);min-width:0}
+/* Kopf: Branch + CI */
+.head{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;justify-content:space-between}
+.branch{display:inline-flex;align-items:center;gap:var(--space-2);min-width:0;max-width:100%;min-height:44px;padding:0 var(--space-3);border:1px solid var(--control-border);border-radius:var(--radius-md);background:var(--surface-sunken);color:var(--ink);font-family:var(--font-mono);font-size:12px;cursor:pointer}
+.branch span{overflow-wrap:anywhere;text-align:left}
+.branch svg{width:16px;height:16px;flex:none;color:var(--ink-muted)}
+.ci{display:inline-flex;align-items:center;gap:var(--space-1);font-size:12px;font-weight:600;padding:var(--space-1) var(--space-2);border-radius:var(--radius-pill);flex:none}
+.ci svg{width:14px;height:14px}
+.ci.ok{color:var(--done);background:var(--done-soft)}
+.ci.bad{color:var(--error);background:var(--error-soft)}
+.ci.run{color:var(--run);background:var(--run-soft)}
+.ci.run svg{animation:spin 1.2s linear infinite}
+.ci.none{color:var(--ink-faint);background:var(--surface-sunken)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.copied{font-size:12px;color:var(--done)}
+.line{font-size:13px;color:var(--ink);margin:0}
+.line u{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+/* Links */
+.links{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.lnk{display:inline-flex;align-items:center;gap:var(--space-1);min-height:44px;padding:0 var(--space-3);border:1px solid var(--control-border);border-radius:var(--radius-md);background:var(--surface);color:var(--accent-text);font-size:13px;font-weight:600;text-decoration:none;flex:1 1 auto;justify-content:center}
+.lnk svg{width:14px;height:14px}
+/* Dateiliste */
+.sum{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+.sum .chev{width:16px;height:16px;color:var(--ink-muted);flex:none}
+.sum .l{display:inline-flex;align-items:center;gap:var(--space-2)}
+.add{color:var(--done);font-family:var(--font-mono);font-size:12px}
+.del{color:var(--error);font-family:var(--font-mono);font-size:12px}
+.files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.files li{border-bottom:1px solid var(--line)}
+.files li:last-child{border-bottom:0}
+.files a{display:flex;align-items:center;gap:var(--space-2);min-height:44px;padding:var(--space-1) 0;color:var(--ink);text-decoration:none;min-width:0}
+.files .p{flex:1 1 0;min-width:0;font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere}
+.files .p small{color:var(--ink-faint)}
+.st{flex:none;font-size:11px;font-weight:600;padding:0 var(--space-2);border-radius:var(--radius-pill);border:1px solid var(--line);color:var(--ink-muted);white-space:nowrap}
+.st.new{color:var(--done);border-color:var(--done)}
+.st.gone{color:var(--error);border-color:var(--error)}
+.nums{flex:none;display:inline-flex;gap:var(--space-2)}
+.note{font-size:12px;color:var(--ink-muted);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--warn-soft,var(--surface-sunken));border:1px solid var(--line)}
+.note a{color:var(--accent-text)}
+/* Zustände */
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk,.ci.run svg{animation:none}}
+.state{display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;padding:var(--space-3) var(--space-4);border:1px dashed var(--line);border-radius:var(--radius-lg);font-size:13px;color:var(--ink-muted)}
+.state b{color:var(--ink);font-size:14px}
+.state a{color:var(--accent-text)}
+.state.err{border-style:solid;border-color:var(--error);background:var(--error-soft)}
+.state.err b{color:var(--error)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.tip{align-self:flex-start;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--shadow-card);font-size:12px;color:var(--ink)}
+</style>
+</head>
+<body>
+<!-- HIVE-195: Block „Code“. Nur Tokens, Tippflächen 44 px, bei 360 px kein Überlauf. Status nie nur per Farbe: Text „neu / geändert / gelöscht“ und Zeichen +/−. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="c-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="c-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="c-run" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Handy (360 px): zugeklappt. Branch zum Kopieren, CI daneben, drei Links in Reihe, Summe als Aufklapp-Zeile</p>
+    <div class="panel m">
+      <div class="sec">
+        <h3 class="h">Code</h3>
+        <div class="box">
+          <div class="head">
+            <button class="branch" aria-label="Branch-Name kopieren"><svg><use href="#i-copy"/></svg><span>HIVE-195-ticket-detail-branch-mit-links-zu-github</span></button>
+            <span class="ci ok"><svg><use href="#c-ok"/></svg>CI grün</span>
+          </div>
+          <p class="line">5 Commits vor dev, letzter <u>vor 10 Minuten</u></p>
+          <span class="tip">16.12.2026, 14:32 Uhr · „HIVE-195: Entwurf Code-Block“</span>
+          <div class="links">
+            <a class="lnk" href="#">Branch<svg><use href="#i-ext"/></svg></a>
+            <a class="lnk" href="#">Änderungen<svg><use href="#i-ext"/></svg></a>
+            <a class="lnk" href="#">Commits<svg><use href="#i-ext"/></svg></a>
+          </div>
+          <button class="sum" aria-expanded="false"><span class="l">7 Dateien <span class="add">+182</span> <span class="del">−34</span></span><svg class="chev"><use href="#i-chev"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Handy: aufgeklappt. Pro Datei Status, +/−; Tipp öffnet die Änderung in GitHub</p>
+    <div class="panel m">
+      <div class="sec">
+        <h3 class="h">Code</h3>
+        <div class="box">
+          <div class="head">
+            <button class="branch" aria-label="Branch-Name kopieren"><svg><use href="#i-copy"/></svg><span>HIVE-195-ticket-detail-branch-mit-links-zu-github</span></button>
+            <span class="ci bad"><svg><use href="#c-bad"/></svg>CI rot</span>
+          </div>
+          <span class="copied" role="status">Branch kopiert</span>
+          <button class="sum" aria-expanded="true"><span class="l">7 Dateien <span class="add">+182</span> <span class="del">−34</span></span><svg class="chev" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>
+          <ul class="files">
+            <li><a href="#"><span class="p"><small>apps/web/src/ticket/</small>CodeBlock.tsx</span><span class="st new">neu</span><span class="nums"><span class="add">+96</span><span class="del">−0</span></span></a></li>
+            <li><a href="#"><span class="p"><small>apps/web/src/ticket/</small>TicketDetail.tsx</span><span class="st">geändert</span><span class="nums"><span class="add">+12</span><span class="del">−3</span></span></a></li>
+            <li><a href="#"><span class="p"><small>apps/server/src/github/</small>compare.service.ts</span><span class="st new">neu</span><span class="nums"><span class="add">+58</span><span class="del">−0</span></span></a></li>
+            <li><a href="#"><span class="p"><small>apps/server/src/</small>old-links.ts</span><span class="st gone">gelöscht</span><span class="nums"><span class="add">+0</span><span class="del">−31</span></span></a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Desktop: Branch und CI in einer Zeile, Links nebeneinander, Dateiliste zweizeilig-frei</p>
+    <div class="panel d">
+      <div class="sec">
+        <h3 class="h">Code</h3>
+        <div class="box">
+          <div class="head">
+            <button class="branch" aria-label="Branch-Name kopieren"><svg><use href="#i-copy"/></svg><span>HIVE-195-ticket-detail-branch-mit-links-zu-github</span></button>
+            <span class="ci run"><svg><use href="#c-run"/></svg>CI läuft</span>
+          </div>
+          <p class="line">5 Commits vor dev, letzter <u>vor 10 Minuten</u></p>
+          <div class="links">
+            <a class="lnk" href="#">Branch auf GitHub<svg><use href="#i-ext"/></svg></a>
+            <a class="lnk" href="#">Änderungen gegen dev<svg><use href="#i-ext"/></svg></a>
+            <a class="lnk" href="#">Commits<svg><use href="#i-ext"/></svg></a>
+          </div>
+          <button class="sum" aria-expanded="true"><span class="l">7 Dateien geändert <span class="add">+182</span> <span class="del">−34</span></span><svg class="chev" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>
+          <ul class="files">
+            <li><a href="#"><span class="p"><small>apps/web/src/ticket/</small>CodeBlock.tsx</span><span class="st new">neu</span><span class="nums"><span class="add">+96</span><span class="del">−0</span></span></a></li>
+            <li><a href="#"><span class="p"><small>apps/web/src/ticket/</small>TicketDetail.tsx</span><span class="st">geändert</span><span class="nums"><span class="add">+12</span><span class="del">−3</span></span></a></li>
+            <li><a href="#"><span class="p"><small>apps/server/src/</small>old-links.ts</span><span class="st gone">gelöscht</span><span class="nums"><span class="add">+0</span><span class="del">−31</span></span></a></li>
+          </ul>
+          <p class="note">Nur die ersten 300 Dateien werden angezeigt. <a href="#">Alle Änderungen auf GitHub ansehen</a></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Zustände des Blocks</p>
+    <div class="panel m">
+      <p class="cap" style="margin:0">Laden</p>
+      <div class="sec" aria-busy="true"><div class="sk" style="width:35%;height:14px"></div><div class="sk" style="width:100%;height:44px"></div><div class="sk" style="width:70%;height:16px"></div><div class="sk" style="width:100%;height:44px"></div></div>
+      <p class="cap" style="margin:0">Kein Branch (keine Links)</p>
+      <div class="state"><b>Kein Branch</b><span>Sobald ein Agent startet, erscheint hier sein Branch.</span></div>
+      <p class="cap" style="margin:0">Branch gelöscht oder gemergt (Leerzustand, kein Fehler)</p>
+      <div class="state"><b>Branch nicht mehr vorhanden</b><span>Er wurde gemergt oder gelöscht. Es gibt nichts zu vergleichen.</span></div>
+      <p class="cap" style="margin:0">Ohne GitHub-Anbindung: nur Branch-Name</p>
+      <div class="box"><div class="head"><button class="branch"><svg><use href="#i-copy"/></svg><span>HIVE-195-ticket-detail-branch</span></button></div><span class="line" style="color:var(--ink-muted)">GitHub ist nicht verbunden. <a href="#" style="color:var(--accent-text)">Zu den Einstellungen</a></span></div>
+      <p class="cap" style="margin:0">GitHub-Fehler oder Limit: Branch-Name bleibt</p>
+      <div class="state err" role="alert"><b>Änderungen nicht verfügbar</b><span>GitHub antwortet nicht oder das Limit ist erreicht.</span><button class="btn">Erneut laden</button></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
