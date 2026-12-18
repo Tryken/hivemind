@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-259: Bildbetrachter-Overlay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.win{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;height:700px}
+.m{width:390px;max-width:100%;height:760px}
+.head{position:absolute;left:0;right:0;top:0;height:48px;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-4);background:var(--surface);border-bottom:1px solid var(--line);font-size:13px}
+.head .crumb{color:var(--ink-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side{position:absolute;left:0;top:48px;bottom:0;width:240px;background:var(--surface);border-right:1px solid var(--line)}
+.panel{position:absolute;right:0;top:48px;bottom:0;width:480px;background:var(--surface);border-left:1px solid var(--line);padding:var(--space-5);font-size:13px;color:var(--ink-muted)}
+.m .panel{width:100%;border:0;left:0}
+.m .side{display:none}
+/* Overlay: Portal an document.body, fixed, inset 0, z-index über allem. Kopfleiste liegt darunter, nur abgedunkelt. */
+.viewer{position:absolute;inset:0;background:rgba(0,0,0,.85);display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);flex-wrap:nowrap;min-height:56px}
+.bar .name{font-size:13px;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.grp{display:flex;gap:var(--space-2);align-items:center;flex-shrink:0}
+.btn{height:32px;min-width:32px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;font-size:13px;white-space:nowrap}
+.btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.f{outline:2px solid var(--accent);outline-offset:2px}
+.btn.off{opacity:.4}
+.m .btn{height:44px;min-width:44px;padding:0}
+.zoom{font-family:var(--font-mono);font-size:12px;color:#fff;min-width:48px;text-align:center}
+.count{font-size:13px;color:#fff;min-width:48px;text-align:center;font-family:var(--font-mono)}
+.stage{flex:1;position:relative;display:grid;place-items:center;overflow:hidden;touch-action:none;padding:var(--space-4)}
+.stage.zoomed{cursor:grab}
+.img{height:100%;max-width:100%;aspect-ratio:16/10;border-radius:var(--radius-md);border:1px solid var(--line);background:linear-gradient(135deg,var(--surface-sunken),var(--surface));display:grid;place-items:center;color:var(--ink-muted);font-size:13px}
+.m .img{width:100%;height:auto;aspect-ratio:3/4}
+.img.big{height:auto;width:150%;transform:translate(-12%,-6%)}
+.hint{position:absolute;left:50%;bottom:var(--space-4);transform:translateX(-50%);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px;color:var(--ink-muted);white-space:nowrap;max-width:calc(100% - 2*var(--space-4));overflow:hidden;text-overflow:ellipsis}
+ul.n{margin:0;padding-left:var(--space-5);font-size:13px;color:var(--ink-muted);line-height:1.6;max-width:760px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+<symbol id="fwd" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</defs></svg>
+
+<div><h2 class="ab">Desktop: Overlay über allem, Kopfleiste dahinter unverdeckt (nur abgedunkelt), Bild so groß wie möglich</h2>
+<div class="win d">
+<div class="head"><span class="crumb">Hivemind / HIVE-12 / Anhänge</span><span class="btn">Neues Ticket</span><span class="btn">Suche</span></div>
+<div class="side"></div><div class="panel">Ticket-Detail, Tab „Anhänge“ (dahinter)</div>
+<div class="viewer" role="dialog" aria-modal="true" aria-label="Bildansicht: nachher.png">
+ <div class="bar">
+  <div class="grp"><span class="btn off" role="button" aria-label="Zurück"><svg><use href="#back"/></svg></span><span class="count">2 / 3</span><span class="btn" aria-label="Weiter"><svg><use href="#fwd"/></svg></span></div>
+  <span class="name">nachher.png</span>
+  <div class="grp"><span class="btn" aria-label="Verkleinern">−</span><span class="zoom">100 %</span><span class="btn" aria-label="Vergrößern">+</span><span class="btn">Zurücksetzen</span><span class="btn p f" aria-label="Schließen"><svg><use href="#x"/></svg></span></div></div>
+ <div class="stage"><div class="img">Bild füllt die Bühne</div></div>
+</div></div></div>
+
+<div><h2 class="ab">Desktop: gezoomt (300 %), Leiste bleibt eine Zeile, nichts überlappt</h2>
+<div class="win d">
+<div class="head"><span class="crumb">Hivemind / HIVE-12 / Anhänge</span><span class="btn">Neues Ticket</span><span class="btn">Suche</span></div>
+<div class="side"></div><div class="panel"></div>
+<div class="viewer">
+ <div class="bar">
+  <div class="grp"><span class="btn off" aria-label="Zurück"><svg><use href="#back"/></svg></span><span class="count">2 / 3</span><span class="btn" aria-label="Weiter"><svg><use href="#fwd"/></svg></span></div>
+  <span class="name">nachher.png</span>
+  <div class="grp"><span class="btn">−</span><span class="zoom">300 %</span><span class="btn">+</span><span class="btn">Zurücksetzen</span><span class="btn p" aria-label="Schließen"><svg><use href="#x"/></svg></span></div></div>
+ <div class="stage zoomed"><div class="img big">Ausschnitt</div><span class="hint">Ziehen zum Verschieben · Mausrad zum Zoomen</span></div>
+</div></div></div>
+
+<div><h2 class="ab">Handy: einzeilige Leiste, nur Icons mit aria-label (Zurück, Zähler, Weiter, Schließen); Zoom per Pinch, Wischen nach unten schließt</h2>
+<div class="win m">
+<div class="head"><span class="crumb">HIVE-12</span><span class="btn" style="padding:0 var(--space-2)">Suche</span></div>
+<div class="panel"></div>
+<div class="viewer">
+ <div class="bar" style="justify-content:space-between">
+  <span class="btn off" role="button" aria-label="Zurück"><svg><use href="#back"/></svg></span>
+  <span class="count" aria-label="Bild 1 von 3">1 / 3</span>
+  <span class="btn" role="button" aria-label="Weiter"><svg><use href="#fwd"/></svg></span>
+  <span class="btn p" role="button" aria-label="Schließen"><svg><use href="#x"/></svg></span></div>
+ <div class="stage"><div class="img">Bild passt</div><span class="hint">Pinch zoomt · nach unten wischen schließt</span></div>
+</div></div></div>
+
+<ul class="n">
+<li>Ursache im Ist-Zustand: Leiste und Bild liegen im Kontext der Kopfleiste bzw. des Anhänge-Tabs. Neu: Portal an document.body, fixed, inset 0, z-index über Kopfleiste und Panels, Hintergrund schwarz 85 %.</li>
+<li>Leiste oben eigenständig und einzeilig: links Zurück, Zähler, Weiter; Mitte Dateiname (abgeschnitten mit Ellipsis); rechts Zoom und Schließen. Handy: nur Icons, 44 px Trefferfläche, Dateiname und Zoom-Knöpfe entfallen.</li>
+<li>Schließen: Knopf, Escape, Wischen nach unten (Handy, nur bei Zoom 100 %), Klick auf den dunklen Hintergrund. Fokusfalle: Tab bleibt im Overlay, Fokus geht beim Schließen zurück auf das Vorschaubild.</li>
+<li>Gesten: Pinch zoomt, Ziehen verschiebt nur im Zoom; touch-action: none nur auf der Bühne. Wisch-Geste mit Mindestdistanz, damit die Browser-Zurück-Geste am Rand nicht kollidiert.</li>
+<li>Reduced Motion: bei prefers-reduced-motion: reduce kein Ein-/Ausblend- und kein Zoom-Übergang.</li>
+</ul>
+</body>
+</html>
