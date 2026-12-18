@@ -121,17 +121,41 @@ describe('TunnelClient', () => {
     sockets[0]!.emit('error', new Error('refused'));
     sockets[0]!.emit('close', 1006);
     expect(states.at(-1)).toBe('offline');
-    vi.advanceTimersByTime(999);
-    expect(sockets).toHaveLength(1);
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(0); // first retry right away
     expect(sockets).toHaveLength(2);
     sockets[1]!.emit('close', 1006);
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(999);
+    expect(sockets).toHaveLength(2);
+    vi.advanceTimersByTime(1);
     expect(sockets).toHaveLength(3);
-    sockets[2]!.emit('open');
     sockets[2]!.emit('close', 1006);
-    vi.advanceTimersByTime(1000); // attempt counter was reset
+    vi.advanceTimersByTime(2000);
     expect(sockets).toHaveLength(4);
+    sockets[3]!.emit('open');
+    sockets[3]!.emit('close', 1006);
+    vi.advanceTimersByTime(0); // attempt counter was reset
+    expect(sockets).toHaveLength(5);
+    client.stop();
+    vi.useRealTimers();
+  });
+
+  it('HIVE-223: retries at fixed 30 s intervals during a long outage and never gives up', () => {
+    const { client, sockets } = setup();
+    client.start();
+    let n = 1;
+    const delays: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      sockets[n - 1]!.emit('close', 1006);
+      let waited = 0;
+      vi.advanceTimersByTime(0);
+      while (sockets.length === n && waited < 60_000) {
+        vi.advanceTimersByTime(500);
+        waited += 500;
+      }
+      delays.push(waited);
+      n++;
+    }
+    expect(delays).toEqual([0, 1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000]);
     client.stop();
     vi.useRealTimers();
   });

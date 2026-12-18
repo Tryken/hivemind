@@ -73,9 +73,36 @@ export interface MockOptions {
   releases?: 'normal' | 'blockiert' | 'laeuft';
   /** HIVE-129: one online machine with reported health */
   machines?: boolean;
+  /** HIVE-215: setup chat of one agent with an open proposal and two versions */
+  einrichtung?: boolean;
   /** HIVE-152: archive view lists archived tickets */
   archiv?: boolean;
+  /** HIVE-165: design page drafts */
+  design?: 'liste' | 'leer';
+  /** HIVE-212: agent library lists agents (state leer = none, fehler = request fails) */
+  bibliothek?: boolean;
 }
+
+const libAgent = (id: string, name: string, builtinRole: string | null, projectCount: number, runLocation: 'local' | 'server') => ({
+  id,
+  name,
+  builtinRole,
+  basePrompt: '',
+  modelRule: { model: 'sonnet', modelTiers: [] },
+  permissions: { tools: [], commands: [], maxTurns: 40, maxTokensPerTicket: 0 },
+  runLocation,
+  slotReserve: 0,
+  slotMax: null,
+  projectCount,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  updatedAt: '2026-12-01T10:00:00.000Z',
+});
+const libraryAgents = [
+  libAgent('a1', 'Entwickler', 'developer', 3, 'local'),
+  libAgent('a2', 'Reviewer', 'reviewer', 3, 'local'),
+  libAgent('a3', 'Orchestrator', 'orchestrator', 1, 'server'),
+  libAgent('a4', 'Doku-Pfleger', null, 0, 'server'),
+];
 
 const testColumn = { id: 'c4', projectId: 'p1', name: 'Bereit zum Testen', position: 3, triggerRole: null };
 const abnahmeTicket = {
@@ -86,11 +113,19 @@ const abnahmeTicket = {
 };
 
 /** viel: one very long column plus filled neighbours (HIVE-145) */
+const perColumn = new Map<string, number>();
 const manyTickets = [
   ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, 'c1', `Lange Spalte ${i + 1}`)),
   ...Array.from({ length: 15 }, (_, i) => ticket(200 + i, 'c2', `Arbeit ${i + 1}`)),
   ...tickets,
-];
+]
+  // same order as before, but positions are the index in the column, as the server sends them (a drop uses them as index)
+  .sort((a, b) => a.position - b.position)
+  .map((t) => {
+    const position = perColumn.get(t.columnId) ?? 0;
+    perColumn.set(t.columnId, position + 1);
+    return { ...t, position };
+  });
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
@@ -105,6 +140,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
         ? json({ username: 'sven', totpEnabled: true, role: opts.admin ? 'admin' : 'owner' })
         : json({ message: 'Nicht angemeldet' }, 401);
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
+    if (opts.bibliothek && path === '/agents' && route.request().method() === 'GET' && opts.state !== 'fehler' && opts.state !== 'laden')
+      return json(opts.state === 'leer' ? [] : libraryAgents);
+    // The server itself is reachable in every scenario: without this the sidebar shows "Server nicht erreichbar"
+    // with a second "Erneut versuchen" button, which collides with the error state of the page under test.
+    if (path === '/health') return json({ status: 'ok', version: '0.1.0', uptimeSeconds: 60 });
     if (opts.state === 'fehler') return json({ message: 'Interner Fehler' }, 500);
     if (opts.state === 'laden') return new Promise<void>(() => undefined);
     if (path === '/github/accounts' && route.request().method() === 'GET')
@@ -124,6 +164,26 @@ export async function mockApi(page: Page, opts: MockOptions) {
         total: 2,
         hasMore: false,
       });
+    // HIVE-165: design page; liste = two drafts, leer = none
+    if (opts.design && /^\/projects\/[^/]+\/design/.test(path)) {
+      const sub = path.replace(/^\/projects\/[^/]+\/design/, '');
+      if (sub === '/tokens') return json({ json: JSON.stringify({ color: { accent: '#6d5ef5', surface: '#ffffff' } }), css: ':root { --accent: #6d5ef5; }' });
+      if (sub === '/draft')
+        return json({ html: '<body style="margin:0;font:32px sans-serif;background:#eef"><h1>Entwurf</h1><p>Beispielinhalt</p></body>' });
+      return json({
+        stand: { source: 'github', ref: 'dev', commit: 'a1b2c3d4', fallbackReason: null },
+        drafts:
+          opts.design === 'leer'
+            ? []
+            : [
+                { id: 'HIVE-165', name: 'design-seite-handy', path: 'design/drafts/HIVE-165.html', previewUrl: null, screenshots: [] },
+                { id: 'P-02', name: 'board', path: 'design/P-02-board.html', previewUrl: null, screenshots: [] },
+              ],
+        syncedAt: '2026-01-01T00:00:00.000Z',
+        fileCount: 2,
+        syncError: null,
+      });
+    }
     // HIVE-129: machine with reported health
     if (opts.machines && path === '/machines')
       return json([
@@ -210,6 +270,38 @@ export async function mockApi(page: Page, opts: MockOptions) {
             ? { 'HIVE-1': { state: 'failure', checkedAt: at }, 'HIVE-2': { state: 'running', checkedAt: at }, 'HIVE-3': { state: 'failure', checkedAt: at } }
             : {},
         });
+      // HIVE-195: block "Code" (branch, GitHub links, changed files)
+      if (/^\/tickets\/HIVE-\d+\/code$/.test(path)) {
+        const repo = 'https://github.com/sven/hivemind';
+        const file = (filename: string, status: string, additions: number, deletions: number, n: number) => ({
+          filename,
+          status,
+          additions,
+          deletions,
+          url: `${repo}/compare/dev...HIVE-1-login#diff-${n.toString(16).padStart(8, '0')}`,
+        });
+        return json({
+          linked,
+          branch: 'HIVE-1-login',
+          base: 'dev',
+          links: linked ? { branch: `${repo}/tree/HIVE-1-login`, compare: `${repo}/compare/dev...HIVE-1-login`, commits: `${repo}/commits/HIVE-1-login` } : null,
+          state: 'ok',
+          error: null,
+          ahead: linked ? 5 : null,
+          lastCommitAt: linked ? new Date(Date.now() - 10 * 60_000).toISOString() : null,
+          lastCommitMessage: linked ? 'HIVE-1: Login prüfen' : null,
+          additions: linked ? 142 : 0,
+          deletions: linked ? 18 : 0,
+          files: linked
+            ? [
+                file('apps/web/src/components/Login.tsx', 'changed', 96, 12, 1),
+                file('apps/web/src/components/Login.test.tsx', 'new', 40, 0, 2),
+                file('apps/server/src/old-login.ts', 'deleted', 0, 6, 3),
+              ]
+            : [],
+          truncated: false,
+        });
+      }
       if (/^\/tickets\/HIVE-\d+\/ci$/.test(path))
         return json({
           linked,
@@ -248,6 +340,44 @@ export async function mockApi(page: Page, opts: MockOptions) {
               }
             : null,
       });
+    }
+    const setup = /^\/agents\/([^/]+)(\/.*)?$/.exec(path);
+    if (opts.einrichtung && setup) {
+      const sub = setup[2] ?? '';
+      if (sub === '/setup-chat')
+        return json({
+          busy: false,
+          messages: [
+            { id: 'm1', author: 'user', body: 'Der Prüfer soll knapper antworten.', createdAt: '2026-01-01T10:00:00.000Z', proposal: null },
+            {
+              id: 'm2',
+              author: 'orchestrator',
+              body: 'Ich kürze die Vorgabe und setze das Modell auf Sonnet.',
+              createdAt: '2026-01-01T10:00:05.000Z',
+              proposal: { id: 'pr1', version: 3, status: 'open', patch: { basePrompt: 'Prüfe Änderungen knapp und nenne nur Mängel.', modelRule: { model: 'sonnet' } } },
+            },
+          ],
+        });
+      if (sub === '/versions')
+        return json([
+          { id: 'v2', version: 2, prompt: 'Prüfe Änderungen ausführlich.', createdAt: '2026-01-01T09:00:00.000Z' },
+          { id: 'v1', version: 1, prompt: 'Prüfe Änderungen.', createdAt: '2025-12-30T09:00:00.000Z' },
+        ]);
+      if (sub === '')
+        return json({
+          id: setup[1],
+          name: 'Prüfer',
+          builtinRole: null,
+          basePrompt: 'Prüfe Änderungen ausführlich.',
+          modelRule: { model: 'opus' },
+          permissions: { tools: ['Read', 'Grep'], commands: ['git diff'], maxTurns: 30 },
+          runLocation: 'local',
+          slotReserve: 0,
+          slotMax: null,
+          projectCount: 1,
+          createdAt: '2025-12-30T09:00:00.000Z',
+          updatedAt: '2026-01-01T09:00:00.000Z',
+        });
     }
     if (path === '/projects') return json([project]);
     if (opts.abnahme && path === '/projects/HIVE/board')
@@ -434,6 +564,10 @@ export async function mockApi(page: Page, opts: MockOptions) {
     }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
+    // Every known ticket has a detail: the inbox loads the acceptance of HIVE-3 without the option "abnahme" (HIVE-125).
+    const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
+    const known = detail && tickets[Number(detail[1]) - 1];
+    if (known && route.request().method() === 'GET') return json({ ticket: known, comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

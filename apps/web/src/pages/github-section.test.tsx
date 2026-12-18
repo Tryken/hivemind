@@ -47,7 +47,9 @@ describe('GithubSection', () => {
     // Entprellte Suche abwarten, sonst wird der Treffer während des Klicks neu gerendert.
     await new Promise((r) => setTimeout(r, 600));
     await userEvent.click(await screen.findByRole('button', { name: /sven\/hive/ }));
-    await waitFor(() => expect((screen.getByLabelText('Basis-Branch') as HTMLInputElement).value).toBe('main'));
+    await waitFor(() =>
+      expect((screen.getByLabelText('Basis-Branch') as HTMLInputElement).value).toBe('main'),
+    );
     expect(await screen.findByText(/verweist auf other\/thing/)).toBeTruthy();
     expect(screen.getByText('Ungespeicherte Änderungen')).toBeTruthy();
     await userEvent.clear(screen.getByLabelText('Basis-Branch'));

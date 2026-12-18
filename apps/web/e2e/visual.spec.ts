@@ -1,7 +1,28 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+/**
+ * HIVE-154: resolves when no element changed its scroll size for half a second (late blocks are in, fonts are applied).
+ * Every screenshot waits for it, so a block that arrives a moment later cannot shift the picture from run to run.
+ */
+const settled = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      let size = 0;
+      document.querySelectorAll('*').forEach((el) => (size += el.scrollHeight + el.scrollWidth));
+      const w = window as unknown as { __size?: number; __same?: number };
+      w.__same = w.__size === size ? (w.__same ?? 0) + 1 : 0;
+      w.__size = size;
+      return w.__same >= 5;
+    },
+    null,
+    { polling: 100 },
+  );
+
+const shot = async (page: Page, name: string) => {
+  await settled(page);
+  await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+};
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
@@ -45,7 +66,8 @@ test.describe('Backlog (HIVE-131)', () => {
   test('Fehlerzustand', async ({ page }) => {
     await mockApi(page, { signedIn: true, backlog: true, state: 'fehler' });
     await page.goto('/p/HIVE/backlog');
-    await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible();
+    // the error state of the page appears after the query retries (several seconds), not the one of the sidebar
+    await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible({ timeout: 30_000 });
     await shot(page, 'backlog-fehler');
   });
   test.describe('Handy', () => {
@@ -225,6 +247,9 @@ test.describe('Rechner Zustand Handy', () => {
     await page.goto('/machines');
     await page.getByRole('button', { name: 'Zustand' }).click();
     await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+    // HIVE-154: the click scrolls the wide table sideways to the button, by a few pixels more or less per run.
+    // Scroll everything back to the left so the picture is the same every time.
+    await page.evaluate(() => document.querySelectorAll('*').forEach((el) => void (el.scrollLeft = 0)));
     await shot(page, 'handy-machines-zustand');
   });
 });
@@ -282,7 +307,8 @@ test.describe('Handy', () => {
     await shot(page, 'handy-posteingang-antwort');
     await page.getByRole('button', { name: 'Antworten' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
-    await page.getByRole('button', { name: 'Fertig' }).click();
+    // HIVE-125: a ticket in "Bereit zum Testen" is finished with "Bestanden" (the acceptance replaced "Fertig")
+    await page.getByRole('button', { name: 'Bestanden' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
   });
 
@@ -414,6 +440,12 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await mockApi(page, { signedIn: true, kommentare });
         await page.goto('/p/HIVE/t/HIVE-1');
         await expect(page.getByText('Bitte auch den Handy-Fall prüfen.')).toBeVisible();
+        // HIVE-154: blocks of the panel arrive one after another and move the comments. A click in between scrolls the
+        // panel by a different amount, so the same picture came out shifted. Wait until the layout stands still, then
+        // bring the menu button to a fixed place ourselves: the click no longer scrolls.
+        await expect(page.getByRole('button', { name: 'Trotzdem starten' })).toBeVisible();
+        await settled(page);
+        await page.getByRole('button', { name: 'Kommentar-Aktionen' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
       };
 
       test('Menü', async ({ page }) => {
@@ -439,6 +471,24 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await page.getByRole('menuitem', { name: 'Löschen' }).click();
         await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
         await shot(page, `kommentar-fehler-${v.name}`);
+      });
+    });
+  }
+});
+
+test.describe('Einrichtungs-Chat (HIVE-215)', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  for (const v of [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ]) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+      test('Vorschlag mit Diff', async ({ page }) => {
+        await mockApi(page, { signedIn: true, einrichtung: true });
+        await page.goto(`/agents/${id}/einrichtung`);
+        await expect(page.getByText('Vorschlag, noch nicht übernommen')).toBeVisible();
+        await shot(page, `einrichtungs-chat-${v.name}`);
       });
     });
   }
@@ -498,12 +548,56 @@ test.describe('Abnahme (HIVE-125)', () => {
   }
 });
 
+test.describe('Agenten-Bibliothek (HIVE-212)', () => {
+  const views = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const v of views) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+
+      test('Liste', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true });
+        await page.goto('/agents/bibliothek');
+        await expect(page.getByText('Doku-Pfleger')).toBeVisible();
+        await shot(page, `agenten-bibliothek-liste-${v.name}`);
+      });
+
+      test('Leer', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true, state: 'leer' });
+        await page.goto('/agents/bibliothek');
+        await expect(page.getByText('Noch keine Agenten')).toBeVisible();
+        await shot(page, `agenten-bibliothek-leer-${v.name}`);
+      });
+
+      test('Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true, state: 'fehler' });
+        await page.goto('/agents/bibliothek');
+        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible({ timeout: 30_000 });
+        await shot(page, `agenten-bibliothek-fehler-${v.name}`);
+      });
+
+      test('Anlegen', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true });
+        await page.goto('/agents/bibliothek');
+        await page.getByRole('button', { name: 'Agent anlegen' }).first().click();
+        await expect(page.getByRole('dialog', { name: 'Agent anlegen' })).toBeVisible();
+        await shot(page, `agenten-bibliothek-anlegen-${v.name}`);
+      });
+    });
+  }
+});
+
 test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
     await page.goto('/p/HIVE/t/HIVE-1');
     await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
+    // HIVE-195: Code-Block ist im Lauf-Tab; erst Bild, wenn er geladen ist
+    await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Code lädt' })).toHaveCount(0);
   };
 
   test('Board mit CI-Symbolen', async ({ page }) => {
@@ -547,6 +641,58 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/posteingang');
     await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
+  });
+});
+
+test.describe('Code-Block (HIVE-195)', () => {
+  const open = async (page: Page) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code' });
+    await code.getByRole('button', { name: /Dateien geändert/ }).click();
+    await expect(code.getByRole('link', { name: /Login\.tsx/ }).first()).toBeVisible();
+  };
+
+  test('Desktop', async ({ page }) => {
+    await open(page);
+    await shot(page, 'code-block-desktop');
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Handy', async ({ page }) => {
+      await open(page);
+      await shot(page, 'code-block-handy');
+    });
+  });
+});
+
+// HIVE-165: Design-Seite am Handy
+test.describe('Design-Seite Handy (HIVE-165)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Liste', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'liste' });
+    await page.goto('/p/HIVE/design');
+    await expect(page.getByRole('button', { name: /design-seite-handy/ })).toBeVisible();
+    await shot(page, 'design-liste-handy');
+  });
+
+  test('Detail', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'liste' });
+    await page.goto('/p/HIVE/design');
+    await page.getByRole('button', { name: /design-seite-handy/ }).click();
+    await expect(page.getByRole('button', { name: 'Zurück zur Liste' })).toBeVisible();
+    await shot(page, 'design-detail-handy');
+  });
+
+  test('Leerer Zustand', async ({ page }) => {
+    await mockApi(page, { signedIn: true, design: 'leer' });
+    await page.goto('/p/HIVE/design');
+    await expect(page.getByText('Noch keine Entwürfe')).toBeVisible();
+    await shot(page, 'design-leer-handy');
   });
 });
 
