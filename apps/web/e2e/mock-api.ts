@@ -142,6 +142,27 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
     if (opts.bibliothek && path === '/agents' && route.request().method() === 'GET' && opts.state !== 'fehler' && opts.state !== 'laden')
       return json(opts.state === 'leer' ? [] : libraryAgents);
+    // HIVE-213: agent detail page (agent + prompt versions)
+    if (opts.bibliothek && opts.state !== 'fehler' && opts.state !== 'laden' && route.request().method() === 'GET') {
+      if (path === '/agents/a1')
+        return json({
+          ...libraryAgents[0],
+          basePrompt: 'Du bist der Entwickler. Arbeite genau ein Ticket ab und halte dich an die Regeln.',
+          permissions: { tools: ['Read', 'Edit', 'Bash'], commands: ['pnpm test'], maxTurns: 40, maxTokensPerTicket: 0 },
+          slotReserve: 1,
+          slotMax: 3,
+        });
+      if (path === '/agents/a1/column-prompts')
+        return json([
+          { columnId: 'c1', columnName: 'Offen', projectKey: 'HIVE', prompt: 'Lies zuerst die Akzeptanzkriterien.' },
+          { columnId: 'c2', columnName: 'Review', projectKey: 'HIVE', prompt: '' },
+        ]);
+      if (path === '/agents/a1/versions')
+        return json([
+          { id: 'v2', agentId: 'a1', version: 2, basePrompt: 'Du bist der Entwickler. Arbeite genau ein Ticket ab und halte dich an die Regeln.', createdAt: '2026-12-02T10:00:00.000Z' },
+          { id: 'v1', agentId: 'a1', version: 1, basePrompt: 'Du bist der Entwickler.', createdAt: '2026-12-01T10:00:00.000Z' },
+        ]);
+    }
     // The server itself is reachable in every scenario: without this the sidebar shows "Server nicht erreichbar"
     // with a second "Erneut versuchen" button, which collides with the error state of the page under test.
     if (path === '/health') return json({ status: 'ok', version: '0.1.0', uptimeSeconds: 60 });

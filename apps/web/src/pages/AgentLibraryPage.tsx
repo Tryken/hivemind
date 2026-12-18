@@ -101,7 +101,11 @@ function Row({ a, highlight, onDuplicate, busy }: { a: LibraryAgent; highlight: 
       ].join(' ')}
     >
       <div className="min-w-0">
-        <div className="truncate text-[14px] font-semibold">{a.name}</div>
+        <div className="truncate text-[14px] font-semibold">
+          <Link to={`/agents/${a.id}`} aria-label={`${a.name} bearbeiten`}>
+            {a.name}
+          </Link>
+        </div>
         <div className="small truncate text-ink-muted">
           Modell nach Regel · {a.runLocation === 'server' ? 'Server' : 'Rechner'}
         </div>

@@ -21,7 +21,7 @@
       </nav>
       <main>
         <section class="area" data-area="status" aria-labelledby="status-title">
-          <h1 id="status-title">Status</h1>
+          <div class="area-head"><h1 id="status-title">Status</h1></div>
           <section class="token" aria-labelledby="conn-title">
             <div class="row">
               <h2 id="conn-title">Verbindung</h2>
@@ -35,7 +35,7 @@
         </section>
 
         <section class="area" data-area="agenten" aria-labelledby="agenten-title" hidden>
-          <h1 id="agenten-title">Agenten</h1>
+          <div class="area-head"><h1 id="agenten-title">Agenten</h1></div>
           <section class="token">
             <p class="muted" id="agents-empty">Keine Läufe auf diesem Rechner.</p>
             <ul class="agent-list" id="agents-list" aria-label="Laufende Agenten"></ul>
@@ -43,7 +43,7 @@
         </section>
 
         <section class="area" data-area="werkzeuge" aria-labelledby="prereq-title" hidden>
-          <div class="row">
+          <div class="area-head">
             <h1 id="prereq-title">Werkzeuge</h1>
             <button type="button" id="recheck" class="secondary">Erneut prüfen</button>
           </div>
@@ -52,23 +52,16 @@
         </section>
 
         <section class="area" data-area="protokoll" aria-labelledby="log-title" hidden>
+          <div class="area-head"><h1 id="log-title">Protokoll</h1></div>
+          <p class="muted">Ohne Agenten-Ausgaben, Geheimnisse maskiert. Der volle Text öffnet in einem eigenen Fenster.</p>
           <div class="row">
-            <h1 id="log-title">Protokoll</h1>
-            <button type="button" id="open-log" class="secondary">Protokoll öffnen</button>
+            <button type="button" id="open-log">Protokoll öffnen</button>
             <button type="button" id="open-log-dir" class="secondary">Ordner öffnen</button>
           </div>
-          <p class="muted">Ohne Agenten-Ausgaben, Geheimnisse maskiert.</p>
-          <div class="row">
-            <label><input type="checkbox" id="log-errors" /> Nur Fehler</label>
-            <button type="button" id="log-copy" class="secondary">Kopieren</button>
-            <button type="button" id="log-refresh" class="secondary">Aktualisieren</button>
-          </div>
-          <pre id="log-view" aria-live="polite" tabindex="0"></pre>
-          <p id="log-empty" class="muted" hidden>Keine Einträge.</p>
         </section>
 
         <section class="area" data-area="einstellungen" aria-labelledby="settings-title" hidden>
-          <h1 id="settings-title">Einstellungen</h1>
+          <div class="area-head"><h1 id="settings-title">Einstellungen</h1></div>
           <section class="token" aria-labelledby="token-title">
             <h2 id="token-title">Rechner-Token</h2>
             <p class="muted">
