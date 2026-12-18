@@ -125,6 +125,42 @@ export const TicketCiSchema = z.object({
 });
 export type TicketCi = z.infer<typeof TicketCiSchema>;
 
+/** HIVE-195: block "Code" of the ticket detail: branch, GitHub links, commits and changed files against the base branch. */
+export const TicketCodeLinksSchema = z.object({ branch: z.string(), compare: z.string(), commits: z.string() });
+export type TicketCodeLinks = z.infer<typeof TicketCodeLinksSchema>;
+
+export const TICKET_CODE_FILE_STATUS = ['new', 'changed', 'deleted'] as const;
+export const TicketCodeFileSchema = z.object({
+  filename: z.string(),
+  status: z.enum(TICKET_CODE_FILE_STATUS),
+  additions: z.number().int(),
+  deletions: z.number().int(),
+  url: z.string(),
+});
+export type TicketCodeFile = z.infer<typeof TicketCodeFileSchema>;
+
+/**
+ * `links` is null without GitHub link or branch. `state`: ok = compare read, gone = branch deleted or merged
+ * (404), error = GitHub not readable (only branch name and links are shown).
+ */
+export const TicketCodeSchema = z.object({
+  linked: z.boolean(),
+  branch: z.string().nullable(),
+  base: z.string(),
+  links: TicketCodeLinksSchema.nullable(),
+  state: z.enum(['ok', 'gone', 'error']),
+  error: z.string().nullable(),
+  ahead: z.number().int().nullable(),
+  lastCommitAt: z.string().nullable(),
+  lastCommitMessage: z.string().nullable(),
+  additions: z.number().int(),
+  deletions: z.number().int(),
+  files: z.array(TicketCodeFileSchema),
+  /** GitHub lists at most 300 files */
+  truncated: z.boolean(),
+});
+export type TicketCode = z.infer<typeof TicketCodeSchema>;
+
 /** Per ticket key: the small card icon */
 export const ProjectCiSchema = z.object({
   linked: z.boolean(),

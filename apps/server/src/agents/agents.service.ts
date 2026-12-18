@@ -1,7 +1,8 @@
 import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { and, asc, count, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import {
   LOCAL_ONLY_BUILTIN_ROLES,
+  type AgentColumn,
   type AgentPromptVersion,
   type CreateLibraryAgentInput,
   type LibraryAgent,
@@ -176,12 +177,35 @@ export class AgentsService {
     const projectId = await this.projectId(key);
     const links = await this.db.select().from(projectAgents).where(eq(projectAgents.projectId, projectId));
     const all = new Map((await this.list()).map((a) => [a.id, a]));
+    const prompts = links.length
+      ? await this.db.select().from(projectAgentColumnPrompts).where(inArray(projectAgentColumnPrompts.projectAgentId, links.map((l) => l.id)))
+      : [];
     return links
       .flatMap((l) => {
         const agent = all.get(l.agentId);
-        return agent ? [{ linkId: l.id, enabled: l.enabled, agent }] : [];
+        const columns = prompts.filter((p) => p.projectAgentId === l.id).map((p) => ({ columnId: p.columnId, prompt: p.prompt }));
+        return agent ? [{ linkId: l.id, enabled: l.enabled, agent, columns }] : [];
       })
       .sort((a, b) => a.agent.name.localeCompare(b.agent.name));
+  }
+
+  /** HIVE-214: replaces the columns of an agent in a project (with their prompts) in one go. */
+  async setColumns(key: string, agentId: string, columns: AgentColumn[]): Promise<ProjectAgent> {
+    const projectId = await this.projectId(key);
+    const [link] = await this.db
+      .select()
+      .from(projectAgents)
+      .where(and(eq(projectAgents.projectId, projectId), eq(projectAgents.agentId, agentId)));
+    if (!link) throw new NotFoundException('Der Agent ist mit diesem Projekt nicht verknüpft');
+    const own = new Set(
+      (await this.db.select({ id: boardColumns.id }).from(boardColumns).where(eq(boardColumns.projectId, projectId))).map((c) => c.id),
+    );
+    if (columns.some((c) => !own.has(c.columnId))) throw new UnprocessableEntityException('Unbekannte Spalte');
+    await this.db.delete(projectAgentColumnPrompts).where(eq(projectAgentColumnPrompts.projectAgentId, link.id));
+    if (columns.length)
+      await this.db.insert(projectAgentColumnPrompts).values(columns.map((c) => ({ projectAgentId: link.id, columnId: c.columnId, prompt: c.prompt })));
+    const found = (await this.projectAgents(key)).find((p) => p.linkId === link.id);
+    return found!;
   }
 
   /** Links an agent to a project (or switches it on/off); the column prompts start empty for the trigger columns. */
@@ -203,7 +227,10 @@ export class AgentsService {
         if (rows.length) await this.db.insert(projectAgentColumnPrompts).values(rows).onConflictDoNothing();
       }
     }
-    return { linkId: link!.id, enabled: link!.enabled, agent: await this.dto(agent) };
+    const columns = (await this.db.select().from(projectAgentColumnPrompts).where(eq(projectAgentColumnPrompts.projectAgentId, link!.id))).map(
+      (p) => ({ columnId: p.columnId, prompt: p.prompt }),
+    );
+    return { linkId: link!.id, enabled: link!.enabled, agent: await this.dto(agent), columns };
   }
 
   async unlink(key: string, agentId: string): Promise<void> {
