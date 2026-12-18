@@ -380,17 +380,20 @@ Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. B
 - `get_board`: zeigt die Spalte „Fertig“ nur als Zahl, damit die Antwort klein bleibt.
 - `get_column(project, column, offset, limit)`: liefert die Tickets einer Spalte seitenweise, auch für „Fertig“.
 - `list_stalled_tickets(project)`: Tickets im Stillstand.
-
-**Noch offen (nicht vorhanden):** Die Werkzeuge für das Lagebild (der Server liefert es bereits unter `GET /api/situation`, der Connector bietet es noch nicht an), für Bild-Anhänge als Bild (HIVE-236) und zum Anlegen eines Projekts. Sie sind hier erst beschrieben, wenn sie im Connector stehen.
+- `get_situation`: Lagebild in einem Aufruf (Rahmen, Tickets mit Abweichungen als Kurzzeilen, Fertig und Backlog nur als Zahl).
+- `view_image(ticket, attachment)`: zeigt einen Bild-Anhang als Bild.
+- `create_project`: legt ein Projekt an, mit der Nachfrage-Regel in der Beschreibung.
+- `project_setup_info`: Hilfswerkzeug für die Nachfrage vor dem Anlegen. Es zeigt, ob das Repository im GitHub-Konto existiert, welche Rechner online sind und welche Ordner dort belegt sind.
 
 ### Nachfrage-Regel
 
-Soll Claude über den Connector ein Projekt anlegen, rät es nicht, sondern fragt im Gespräch nach:
+Soll Claude über den Connector ein Projekt anlegen, legt es nicht sofort an und rät nicht, sondern fragt im Gespräch nach:
 
 - Welcher Ordner auf dem Rechner soll es sein?
-- Weitere fehlende Angaben wie Basis-Branch, Agenten und Budget.
+- Welcher Basis-Branch?
+- Wie viele Agenten und welches Budget?
 
-Es wird **kein** Git-Repository angelegt, nur weil ein Projekt entsteht. Gibt es noch keins, bleibt die Repository-Zuordnung in der Konfiguration offen. Die Regel steht in der Werkzeugbeschreibung, damit jeder Client sie befolgt.
+Hilfsdaten dafür liefert `project_setup_info`. `create_project` legt **kein** Git-Repository an. Gibt es kein passendes, bleibt die Repository-Zuordnung offen und lässt sich später setzen. Die Regel steht in der Werkzeugbeschreibung (`CREATE_PROJECT_ASK_RULE`), damit jeder Client sie befolgt.
 
 ## Rechner
 
