@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Hivemind Protokoll</title>
+    <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="log.css" />
+  </head>
+  <body class="log-body">
+    <header class="log-bar">
+      <label class="check"><input type="checkbox" id="log-errors" /> Nur Fehler</label>
+      <input type="search" id="log-search" placeholder="Suchen" aria-label="Protokoll durchsuchen" autocomplete="off" />
+      <label class="check"><input type="checkbox" id="log-wrap" checked /> Zeilenumbruch</label>
+      <button type="button" id="log-copy" class="secondary">Kopieren</button>
+      <button type="button" id="log-refresh" class="secondary">Aktualisieren</button>
+    </header>
+    <div id="log-list" class="log-list wrap" aria-live="polite" tabindex="0"></div>
+    <p id="log-empty" class="muted log-empty" hidden>Keine Einträge.</p>
+    <script src="log.js"></script>
+  </body>
+</html>

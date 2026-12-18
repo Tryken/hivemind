@@ -601,6 +601,25 @@ function openSettings() {
   win.on('closed', () => (win = null));
 }
 
+/** HIVE-233: the full log in its own window (no terminal) */
+let logWin: BrowserWindow | null = null;
+function openLogWindow() {
+  if (logWin) return logWin.focus();
+  logWin = new BrowserWindow({
+    width: 900,
+    height: 640,
+    minWidth: 480,
+    minHeight: 320,
+    title: 'Hivemind Protokoll',
+    icon: join(__dirname, '../assets/icon.png'),
+    backgroundColor: '#0d0e11',
+    webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  logWin.removeMenu();
+  void logWin.loadFile(join(__dirname, '../static/log.html'));
+  logWin.on('closed', () => (logWin = null));
+}
+
 /** silent NSIS install (no installer window), app restarts afterwards */
 function installSilently() {
   // stop agents and the tunnel first, so the old app is gone quickly when the installer starts the new one
@@ -752,7 +771,10 @@ ipcMain.handle('log:open', async (_e, folder: unknown) => {
     execFile(command, args, () => undefined); // explorer.exe exits 1 even on success
     return;
   }
-  await shell.openPath(existsSync(applog.file) ? applog.file : dirname(applog.file));
+  openLogWindow();
+});
+ipcMain.handle('log:copy-text', (_e, text: unknown) => {
+  if (typeof text === 'string' && text.length <= 5_000_000) clipboard.writeText(text);
 });
 ipcMain.handle('log:view', (_e, errorsOnly: unknown) => applog.view(VIEW_LINES, errorsOnly === true));
 ipcMain.handle('log:copy', (_e, errorsOnly: unknown) => copyEntries(applog.view(VIEW_LINES, errorsOnly === true), clipboard));
