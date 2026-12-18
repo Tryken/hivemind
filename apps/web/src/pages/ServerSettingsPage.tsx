@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   SetUpdateWebhookInputSchema,
   SetWeeklyBudgetInputSchema,
+  STANDARD_GRANT_GROUPS,
+  STANDARD_GRANT_ROLES,
   type DailyBudgetAction,
   type QueueState,
   type UpdateCheckError,
@@ -337,7 +339,46 @@ function WeeklyBudgetCard() {
   );
 }
 
-/** HIVE-65: daily budget = (cap − total) ÷ days to reset; overrides hold for today only */
+/** HIVE-229: read-only list of the built-in commands that run without a permission request */
+export function StandardGrantsCard() {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5" aria-labelledby="std-grants-title">
+      <h2 id="std-grants-title" className="m-0 text-[15px] font-semibold text-ink">
+        Standard-Freigaben
+      </h2>
+      {STANDARD_GRANT_GROUPS.length === 0 ? (
+        <p className="m-0 text-[13px] text-ink-muted">Keine Standard-Freigaben hinterlegt. Jeder Befehl außerhalb der Projektliste fragt nach.</p>
+      ) : (
+        <>
+          <p className="m-0 text-[13px] text-ink-muted">
+            Diese Befehle laufen für Entwickler, Reviewer und Designer ohne Rückfrage. Die Liste ist fest und lässt sich hier nicht ändern.
+          </p>
+          {STANDARD_GRANT_GROUPS.map((g) => (
+            <div key={g.id} className="flex flex-col gap-2">
+              <h3 className="m-0 mt-2 text-[12px] font-normal uppercase tracking-wide text-ink-faint">{g.title}</h3>
+              {g.grants.map((x) => (
+                <div key={x.command} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-surface-sunken px-3 py-2">
+                  <code className="min-w-0 flex-[1_1_220px] break-words font-mono text-[12px] text-ink">{x.command}</code>
+                  <small className="min-w-0 flex-[1_1_180px] text-[12px] text-ink-muted">{x.description}</small>
+                </div>
+              ))}
+              {g.note && <p className="m-0 text-[12px] text-ink-muted">{g.note}</p>}
+            </div>
+          ))}
+          <ul className="m-0 flex list-none flex-wrap gap-1 p-0" aria-label="Gilt für">
+            {STANDARD_GRANT_ROLES.map((r) => (
+              <li key={r} className="rounded-md border border-line px-2 py-0.5 text-[11px] text-ink-muted">
+                {r}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** HIVE-65: daily budget =(cap − total) ÷ days to reset; overrides hold for today only */
 function DailyBudgetControls({ queue }: { queue: QueueState }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -459,6 +500,7 @@ export function ServerSettingsPage() {
       ) : admin ? (
         <>
           <WeeklyBudgetCard />
+          <StandardGrantsCard />
           <ProjectsCard />
           <GithubAccountsCard />
           <UpdateCard />

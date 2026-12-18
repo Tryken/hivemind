@@ -121,7 +121,7 @@ describe('orchestrator ops access table (HIVE-148)', () => {
 
 /** minimal valid value for a required op parameter */
 function sample(s: z.ZodType): unknown {
-  for (const v of ['HM-1', 'Bereit', 1, true, {}, [], 'today_off']) if (s.safeParse(v).success) return v;
+  for (const v of ['HM-1', 'Bereit', 1, true, {}, [], 'today_off', 'permanent']) if (s.safeParse(v).success) return v;
   return 'x';
 }
 
@@ -354,6 +354,7 @@ describe('permission grants (HIVE-208)', () => {
       ticketByKey: vi.fn().mockResolvedValue({ ticket: { projectId: 'p1' } }),
       columnByName: vi.fn(async (_p: string, n: string) => ({ id: `c-${n}`, name: cols[n.toLowerCase()] ?? n })),
       moveTicket: vi.fn().mockResolvedValue({}),
+      hasOpenQuestion: vi.fn().mockResolvedValue(false),
     });
     return s as typeof s & { board: { moveTicket: ReturnType<typeof vi.fn> } };
   }

@@ -30,10 +30,10 @@ export function ColumnTabs({
 }) {
   const activeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    activeRef.current?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+    activeRef.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [activeId]);
   return (
-    <div role="tablist" aria-label="Spalten" className="flex flex-none gap-1 overflow-x-auto px-4 pt-2">
+    <div role="tablist" aria-label="Spalten" className="flex flex-none gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {board.columns.map((c) => {
         const active = c.id === activeId;
         return (

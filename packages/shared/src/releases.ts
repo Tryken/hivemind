@@ -54,11 +54,50 @@ export interface ReleaseStep {
   state: ReleaseStepState;
 }
 
+/** HIVE-231: tickets stored for a version; `incomplete` = backfilled from git, assignment not certain. */
+export interface ReleaseTickets {
+  features: ChangelogEntry[];
+  fixes: ChangelogEntry[];
+  count: number;
+  incomplete: boolean;
+}
+
 export interface ReleaseVersion {
   tag: string;
   date: string | null;
   prerelease: boolean;
   notes: string;
+  tickets: ReleaseTickets;
+}
+
+export interface StoredReleaseTicket extends ChangelogEntry {
+  type: 'story' | 'bug';
+  incomplete: boolean;
+}
+
+/** Pure: groups stored rows into Neu / Fehlerbehebungen (sorted by ticket number, duplicates dropped). */
+export function groupReleaseTickets(rows: StoredReleaseTicket[]): ReleaseTickets {
+  const seen = new Set<string>();
+  const features: ChangelogEntry[] = [];
+  const fixes: ChangelogEntry[] = [];
+  const num = (k: string) => Number(k.split('-').pop()) || 0;
+  for (const r of [...rows].sort((a, b) => num(a.key) - num(b.key))) {
+    if (seen.has(r.key)) continue;
+    seen.add(r.key);
+    (r.type === 'bug' ? fixes : features).push({ key: r.key, title: r.title, storyPoints: r.storyPoints });
+  }
+  return { features, fixes, count: features.length + fixes.length, incomplete: rows.some((r) => r.incomplete) };
+}
+
+/** Pure: ticket keys (e.g. HIVE-12) mentioned in commit messages, unique, in order of appearance. */
+export function ticketKeysIn(text: string, projectKey: string): string[] {
+  const re = new RegExp(`\\b${projectKey}-(\\d+)`, 'g');
+  const out: string[] = [];
+  for (const m of text.matchAll(re)) {
+    const k = `${projectKey}-${Number(m[1])}`;
+    if (!out.includes(k)) out.push(k);
+  }
+  return out;
 }
 
 export type ReleaseBlock = 'ci_red' | 'ci_running' | 'ci_unknown' | 'not_linked';

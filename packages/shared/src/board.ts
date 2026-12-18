@@ -128,7 +128,10 @@ export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 export const WAIT_COLUMN_NAME = 'Rückfrage / Freigabe';
 export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
 /** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
-export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe', 'Wartet auf CI'] as const;
+export const LOOP_TAG = 'Angehalten: Schleife';
+/** HIVE-159: errors in a row / returns without a new commit before the ticket is stopped */
+export const DEFAULT_LOOP_THRESHOLD = 3;
+export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe', 'Wartet auf CI', LOOP_TAG] as const;
 /** HIVE-158a: system tag while a ticket waits for its CI run (time limit: CI_WAIT_LIMIT_MINUTES). */
 export const CI_WAIT_TAG = 'Wartet auf CI' as const;
 export const CI_WAIT_LIMIT_MINUTES = 45;
@@ -264,6 +267,11 @@ export const TicketSchema = z.object({
   tags: z.array(z.string()).default([]),
   /** HIVE-22: server-managed tags while an agent waits */
   systemTags: z.array(z.string()).default([]),
+  /** HIVE-159: why the loop brake stopped the ticket (null = not stopped) */
+  loopReason: z.string().nullable().optional(),
+  /** HIVE-159: branch HEAD the brake compared (short SHA) */
+  loopSha: z.string().nullable().optional(),
+  loopSince: iso.nullable().optional(),
   createdAt: iso,
   updatedAt: iso,
   /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */
@@ -303,19 +311,24 @@ export const CreateTicketInputSchema = z.object({
 });
 export type CreateTicketInput = z.input<typeof CreateTicketInputSchema>;
 
-export const UpdateTicketInputSchema = z
-  .object({
-    title: z.string().trim().min(1).max(200),
-    description: z.string().max(50_000),
-    type: TicketTypeSchema,
-    priority: PrioritySchema,
-    storyPoints: StoryPointsSchema.nullable(),
-    assignedRole: AgentRoleSchema.nullable(),
-    tags: TagsSchema,
-  })
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
+/** HIVE-244: the editable ticket fields; the UI, the REST API and the connector all validate with these rules */
+export const TicketFieldsSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(50_000),
+  type: TicketTypeSchema,
+  priority: PrioritySchema,
+  storyPoints: StoryPointsSchema.nullable(),
+  assignedRole: AgentRoleSchema.nullable(),
+  tags: TagsSchema,
+});
+export const UpdateTicketInputSchema = TicketFieldsSchema.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  'Nichts zu ändern',
+);
 export type UpdateTicketInput = z.infer<typeof UpdateTicketInputSchema>;
+/** HIVE-244: the one validation function for ticket changes (throws ZodError); undefined values count as not set */
+export const parseTicketUpdate = (input: Record<string, unknown>): UpdateTicketInput =>
+  UpdateTicketInputSchema.parse(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)));
 
 export const MoveTicketInputSchema = z.object({
   columnId: z.string().uuid(),
@@ -415,6 +428,10 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const TicketUsageSchema = z.object({
   /** input + output tokens of all runs of the ticket */
   tokensUsed: z.number().int().nonnegative(),
+  /** HIVE-182: cache tokens of all runs, kept apart from tokensUsed (never part of the budget) */
+  cacheTokens: z.number().int().nonnegative().default(0),
+  /** HIVE-182: model turns of all runs */
+  turns: z.number().int().nonnegative().default(0),
   /** budget per ticket (HIVE-25); null = none set */
   tokenBudget: z.number().int().nullable(),
   /** role of the latest run; null = no run yet */

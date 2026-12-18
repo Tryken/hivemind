@@ -1,9 +1,17 @@
-import { Inject, Injectable, InternalServerErrorException, Optional, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  Optional,
+  NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
+} from '@nestjs/common';
 import { createReadStream, type ReadStream } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { MAX_ATTACHMENT_BYTES, formatAttachmentRef, type Attachment } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { attachments, tickets } from '../db/schema';
@@ -12,7 +20,10 @@ import { EventsService } from '../events/events.service';
 import { writeFailure } from '../fs-error';
 import { BoardService, toAttachment } from './board.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { makeThumbnail } from './thumbnail';
+import { IMAGE_DEFAULT_EDGE, fitPng, makeThumbnail } from './thumbnail';
+
+/** HIVE-241: served images are at most this big */
+const IMAGE_MAX_OUT_BYTES = 1024 * 1024;
 
 /** Types a browser may render inline; everything else downloads (SVG/HTML could run script). */
 const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'application/pdf']);
@@ -128,6 +139,34 @@ export class AttachmentsService {
       mimeType: a.mimeType,
       ref: formatAttachmentRef(key, a.id),
     }));
+  }
+
+  /**
+   * HIVE-241: image attachment of a ticket, longest edge <= maxEdge and output <= 1 MB.
+   * PNG is scaled down (also when the input is > 2 MB). JPEG cannot be decoded here: it is served as is
+   * when it already fits 1 MB, otherwise rejected (413).
+   */
+  async image(ticketKey: string, id: string, maxEdge = IMAGE_DEFAULT_EDGE): Promise<{ data: Buffer; mimeType: string }> {
+    const { ticket } = await this.board.ticketByKey(ticketKey);
+    const [row] = await this.db
+      .select()
+      .from(attachments)
+      .where(and(eq(attachments.id, id), eq(attachments.ticketId, ticket.id)));
+    if (!row) throw new NotFoundException('Anhang nicht gefunden');
+    if (row.mimeType !== 'image/png' && row.mimeType !== 'image/jpeg')
+      throw new UnsupportedMediaTypeException('Der Anhang ist kein PNG- oder JPG-Bild');
+    const path = resolve(this.root(), row.storagePath);
+    if (!path.startsWith(this.root())) throw new NotFoundException('Anhang nicht gefunden');
+    const data = await readFile(path).catch(() => {
+      throw new NotFoundException('Anhang nicht gefunden');
+    });
+    if (row.mimeType === 'image/jpeg') {
+      if (data.length > IMAGE_MAX_OUT_BYTES) throw new PayloadTooLargeException('JPG-Bild ist größer als 1 MB und kann nicht verkleinert werden');
+      return { data, mimeType: row.mimeType };
+    }
+    const out = fitPng(data, maxEdge, IMAGE_MAX_OUT_BYTES);
+    if (!out) throw new UnsupportedMediaTypeException('Das PNG-Bild kann nicht gelesen werden');
+    return { data: out, mimeType: 'image/png' };
   }
 
   async open(id: string): Promise<{ meta: Attachment; stream: ReadStream; inline: boolean }> {

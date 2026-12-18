@@ -62,7 +62,7 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 
 | Endpunkt                                  | Zweck                                                    |
 | ----------------------------------------- | -------------------------------------------------------- |
-| `GET /queue`                              | `{ pausedUntil, running, queued }`                       |
+| `GET /queue`                              | `{ pausedUntil, running, queued, usageNote, … }`; `usageNote` nennt einen verworfenen, unplausiblen Wochenwert (HIVE-227) |
 | `GET /projects/:key/runs`                 | aktive Läufe (wartend, laufend, Rückfrage) je Ticket     |
 | `GET /tickets/:key/runs`                  | alle Läufe eines Tickets mit Tokens                      |
 | `POST /tickets/:key/runs`                 | `{ role: "consultant" \| "developer" }` von Hand starten |
@@ -110,7 +110,7 @@ Werkzeuge des Orchestrators über den Tunnel: `board.list_tickets`, `board.list_
 | `GET /inbox/stuck` | hängende Tickets (Typ `stuck`) für den Posteingang |
 | `GET /runs/active?project=KEY` | laufende und wartende Läufe aller (oder eines) Projekte mit `ticketKey`, `machineName`, `waitReason`, `live` (Tokens, Schritte, aktueller Schritt) |
 | `GET /runs/:id/activity?after=ID` | Verlauf eines Laufs, älteste zuerst, ab einer bekannten Zeile. Für abgeschlossene Läufe ohne gespeichertes Protokoll `404` „Protokoll nicht mehr vorhanden“ |
-| `GET /tickets/:key/runs` | Läufe eines Tickets, neueste zuerst; `activityAvailable` zeigt, ob das Protokoll noch gespeichert ist (HIVE-178) |
+| `GET /tickets/:key/runs` | Läufe eines Tickets, neueste zuerst; `activityAvailable` zeigt, ob das Protokoll noch gespeichert ist (HIVE-178). Je Lauf `inputTokens`, `outputTokens`, `cacheTokens` (getrennt) und `turns` (Züge, bei Altläufen 0). Das Ticket-Detail liefert in `usage` zusätzlich `cacheTokens` und `turns`, der Verbrauchsbericht `cache` je Ticket; der MCP-Befehl `get_ticket` je Lauf `neueTokens`, `cacheTokens`, `turns` (HIVE-182) |
 
 Aufbewahrung (HIVE-178): Pro Ticket bleiben die Protokolle der letzten 5 Läufe (`RUN_ACTIVITY_KEEP`); ältere werden beim Start eines neuen Laufs gelöscht, laufende und wartende Läufe nie. Das Connector-Werkzeug `get_run_activity` nimmt dazu optional `runId` (ohne Angabe: letzter Lauf; unbekannte ID: Fehlermeldung).
 
@@ -130,7 +130,25 @@ Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Eintr�
 | `POST /oauth/token` | form-urlencoded: `authorization_code` (PKCE S256 Pflicht, Code 10 min, einmalig) oder `refresh_token` (rotiert). Access-Token 1 h, Refresh 30 Tage |
 | `GET /oauth/grants`, `DELETE /oauth/grants/:id` | Verbundene Apps, trennen |
 
-MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_consumption` (Verbrauch eines Zeitraums, HIVE-234; auch für den Orchestrator), `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+
+Schlanke Abrufe (HIVE-236):
+
+- `get_situation`: Lagebild in einem Aufruf. Rahmen (Pause, Maschinen, Versionen, CI, Budgets), alle Tickets mit Abweichungen als Kurzzeilen, „Fertig“ und Backlog nur als Zahl.
+- `get_column(project, column, offset?, limit?)`: Tickets einer Spalte seitenweise als Kurzzeilen mit Gesamtzahl. Seitengröße Standard 20, Maximum 50.
+- `view_image(ticket, attachment)`: liefert ein PNG/JPG-Anhang als Bild, verkleinert auf höchstens 1 MB. Ist ein JPG nach dem Verkleinern größer als 1 MB, kommt `413`; ein nicht lesbares PNG ergibt `415`. Der Orchestrator hat das Werkzeug nicht. Regel: Bilder nur nach ausdrücklicher Erlaubnis durch Sven im Gespräch ansehen, denn Bilder kosten viele Tokens.
+
+## Releases (HIVE-128, HIVE-231)
+
+Nur für Admins.
+
+| Aufruf | Zweck |
+|---|---|
+| `GET /releases[?project=HIVE]` | Übersicht; jede Version in `versions` trägt `tickets` |
+| `GET /releases/tickets?tag=<Tag>[&project=HIVE]` | Tickets einer Version: `{ tag, tickets: { features, fixes, count, incomplete } }`; `features`/`fixes` sind `[{ key, title, storyPoints }]` (Neu, Fehlerbehebungen); `incomplete: true` = aus Git nachgetragen, Zuordnung unsicher; 404 bei unbekannter Version |
+| `POST /releases/dev` | Dev-Release starten (`{ confirm: true }`); speichert dabei die Tickets des Protokolls |
+
+Die Zuordnung Version → Tickets wird beim Start des Releases gespeichert (Key, Titel, Typ, Punkte) und bekommt den Tag, sobald die Version veröffentlicht ist. Umbrella-Tickets zählen nicht.
 
 ## Design-Entwürfe (HIVE-33)
 

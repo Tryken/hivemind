@@ -104,6 +104,10 @@ describe('grants (HIVE-208)', () => {
     expect(mayUseOp(o, 'start_agent')).toBe(true);
     expect(mayUseOp(o, 'stop_agent')).toBe(true);
     expect(mayUseOp(resolveGrant('developer'), 'move_ticket')).toBe(false);
+    // HIVE-228: only the orchestrator (and the connector), never the agent roles
+    expect(mayUseOp(o, 'set_weekly_budget')).toBe(true);
+    for (const r of ['developer', 'reviewer', 'designer', 'consultant'] as const)
+      expect(mayUseOp(resolveGrant(r), 'set_weekly_budget')).toBe(false);
     const noAgents = resolveGrant('orchestrator', { levels: { agents: 'read' } });
     expect(mayUseOp(noAgents, 'start_agent')).toBe(false);
     expect(mayUseOp(noAgents, 'stop_agent')).toBe(false);

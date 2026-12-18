@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import {
   AgentConfigOverrideSchema,
@@ -6,6 +6,9 @@ import {
   wantsImages,
   RunnableRoleSchema,
   RunStartSchema,
+  SetWeeklyCapInputSchema,
+  type SetWeeklyCapInput,
+  type WeeklyCapScope,
   roleRunsOnServer,
   roleSlotAvailable,
   ticketBranch,
@@ -42,6 +45,18 @@ interface DayState {
   allowance: number;
   override: 'off' | 'raise' | null;
   raisedBy: number | null;
+}
+
+/** HIVE-228: temporary weekly cap (`until_reset`): the value to fall back to and when (epoch ms of the weekly reset) */
+interface CapOverride {
+  previous: number | null;
+  until: number;
+}
+const CAP_OVERRIDE_KEY = 'weekly_cap_override';
+
+function parseCapOverride(raw: unknown): CapOverride | null {
+  const v = raw as Partial<CapOverride> | null | undefined;
+  return v && typeof v.until === 'number' && (v.previous === null || typeof v.previous === 'number') ? (v as CapOverride) : null;
 }
 
 function parseDay(raw: string | null | undefined): DayState | null {
@@ -85,6 +100,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private dailyEnabled = true;
   private day: DayState | null = null;
   private dailyNotified = false;
+  private capOverride: CapOverride | null = null;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -171,15 +187,93 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   /** HIVE-65: the weekly cap agents may use (percent), null = no budget. Cached; loaded once from the settings. */
   async weeklyBudget(): Promise<number | null> {
-    if (this.budgetLoaded) return this.budgetValue;
-    const [row] = await this.db
-      .select({ v: serverSettings.weeklyBudget, e: serverSettings.dailyEnabled, d: serverSettings.dailyState })
-      .from(serverSettings);
-    this.budgetValue = row?.v ?? null;
-    this.dailyEnabled = row?.e ?? true;
-    this.day = parseDay(row?.d);
-    this.budgetLoaded = true;
+    if (!this.budgetLoaded) {
+      const [row] = await this.db
+        .select({ v: serverSettings.weeklyBudget, e: serverSettings.dailyEnabled, d: serverSettings.dailyState })
+        .from(serverSettings);
+      this.budgetValue = row?.v ?? null;
+      this.dailyEnabled = row?.e ?? true;
+      this.day = parseDay(row?.d);
+      try {
+        const [o] = await this.db.select().from(appSettings).where(eq(appSettings.key, CAP_OVERRIDE_KEY));
+        this.capOverride = parseCapOverride(o?.value);
+      } catch (e) {
+        this.log.warn(`Temporäre Wochenobergrenze nicht lesbar: ${String(e)}`);
+      }
+      this.budgetLoaded = true;
+    }
+    await this.expireCapOverride();
     return this.budgetValue;
+  }
+
+  /** HIVE-228: after the weekly reset an `until_reset` cap falls back to the value it replaced */
+  private async expireCapOverride(): Promise<void> {
+    const o = this.capOverride;
+    if (!o || o.until > this.now()) return;
+    this.capOverride = null;
+    await this.saveCapOverride();
+    await this.saveWeeklyBudget(o.previous);
+    this.budgetValue = o.previous;
+    this.day = null;
+    await this.notifications.create(
+      'limit',
+      `Wochenobergrenze nach dem Wochen-Reset wieder auf ${o.previous === null ? 'aus' : `${o.previous} %`} (System)`,
+      null,
+    );
+  }
+
+  private async saveCapOverride(): Promise<void> {
+    if (!this.capOverride) {
+      await this.db.delete(appSettings).where(eq(appSettings.key, CAP_OVERRIDE_KEY));
+      return;
+    }
+    const value = this.capOverride;
+    await this.db
+      .insert(appSettings)
+      .values({ key: CAP_OVERRIDE_KEY, value })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+  }
+
+  private async saveWeeklyBudget(percent: number | null): Promise<void> {
+    await this.db
+      .insert(serverSettings)
+      .values({ id: 1, weeklyBudget: percent })
+      .onConflictDoUpdate({ target: serverSettings.id, set: { weeklyBudget: percent } });
+  }
+
+  /**
+   * HIVE-228: sets the weekly cap (connector/orchestrator). `permanent` replaces the value; `until_reset` holds until the
+   * weekly window resets, then the previous value applies again. A running agent is never stopped: lowering the cap below
+   * the usage only pauses the queue. Last write wins; every change is noted in the history (actor, old → new, validity).
+   */
+  async setWeeklyCap(input: SetWeeklyCapInput, actor: string): Promise<{ previous: number | null; value: number; scope: WeeklyCapScope; until: string | null }> {
+    const { value, scope } = SetWeeklyCapInputSchema.parse(input);
+    const previous = await this.weeklyBudget();
+    let until: number | null = null;
+    if (scope === 'until_reset') {
+      until = this.windows.seven_day?.resetsAt ?? null;
+      if (until === null || until <= this.now()) throw new BadRequestException('Der nächste Wochen-Reset ist unbekannt; „until_reset“ ist nicht möglich');
+      // chained until_reset changes keep the original value to fall back to
+      this.capOverride = { previous: this.capOverride ? this.capOverride.previous : previous, until };
+      await this.saveCapOverride();
+    } else if (this.capOverride) {
+      this.capOverride = null;
+      await this.saveCapOverride();
+    }
+    await this.saveWeeklyBudget(value);
+    this.budgetValue = value;
+    this.day = null;
+    const validity = until === null ? 'dauerhaft' : `bis zum Wochen-Reset (${new Date(until).toISOString()})`;
+    await this.notifications.create(
+      'limit',
+      `Wochenobergrenze von ${previous === null ? 'aus' : `${previous} %`} auf ${value} % gesetzt, ${validity} (${actor}, ${new Date(this.now()).toISOString()})`,
+      null,
+    );
+    await this.rollDay();
+    await this.evaluateBudget();
+    await this.publishState();
+    await this.tick();
+    return { previous, value, scope, until: until === null ? null : new Date(until).toISOString() };
   }
 
   private async persistDaily(): Promise<void> {
@@ -277,10 +371,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   async setWeeklyBudget(percent: number | null): Promise<QueueState> {
-    await this.db
-      .insert(serverSettings)
-      .values({ id: 1, weeklyBudget: percent })
-      .onConflictDoUpdate({ target: serverSettings.id, set: { weeklyBudget: percent } });
+    await this.saveWeeklyBudget(percent);
+    if (this.capOverride) {
+      this.capOverride = null; // HIVE-228: a change in the settings replaces a temporary cap
+      await this.saveCapOverride();
+    }
     this.budgetValue = percent;
     this.budgetLoaded = true;
     this.day = null; // a new cap changes today's allowance: recompute from the current level
@@ -294,16 +389,32 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
   async reportWindows(next: RateWindows, note: string | null = null): Promise<void> {
     await this.loadWindows();
+    const merged: RateWindows = { ...this.windows };
+    let discarded: string | null = null;
+    let known = false;
+    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
+      const old = merged[k];
+      // HIVE-227: the weekly value never drops before the reset; such a value is not credible and is dropped
+      if (k === 'seven_day' && old && old.utilization != null && w.utilization !== null && w.utilization < old.utilization) {
+        const live = old.resetsAt === null || old.resetsAt > this.now();
+        const turned = w.resetsAt !== null && old.resetsAt !== null && w.resetsAt > old.resetsAt + 86_400_000;
+        if (live && !turned) {
+          discarded = `Wochenwert ${w.utilization} % verworfen, es gilt weiter ${old.utilization} %`;
+          continue;
+        }
+      }
+      if (w.utilization != null) known = true;
+      // HIVE-79: an unknown value never overwrites a known one
+      merged[k] = w.utilization === null && old?.utilization != null ? { utilization: old.utilization, resetsAt: w.resetsAt ?? old.resetsAt } : w;
+    }
     // HIVE-87: only a known utilization clears the hint (rate_limit_events from runs carry null); a hint sets it
-    const known = Object.values(next).some((w) => w?.utilization != null);
     if (known) this.windowsAt = this.now();
-    const nextNote = known ? null : note ?? this.usageNote;
+    const nextNote = discarded ?? (known ? null : note ?? this.usageNote);
     const noteChanged = nextNote !== this.usageNote;
     this.usageNote = nextNote;
-    const merged: RateWindows = { ...this.windows };
-    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
-      // HIVE-79: an unknown value never overwrites a known one
-      merged[k] = w.utilization === null && merged[k]?.utilization != null ? { utilization: merged[k]!.utilization, resetsAt: w.resetsAt ?? merged[k]!.resetsAt } : w;
+    if (discarded && noteChanged) {
+      this.log.warn(discarded);
+      await this.notifications.create('limit', `Nutzungsabfrage unplausibel: ${discarded}`, null);
     }
     if (JSON.stringify(merged) === JSON.stringify(this.windows)) {
       // the values are the same, but "updated at" moved on
@@ -477,6 +588,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // HIVE-31: open predecessors hold the run back unless a human overrode the lock once
       const forced = !!run.ticketId && (await this.board.isForceStart(run.ticketId));
       if (run.ticketId && !forced && (await this.board.openBlockerKeys(run.ticketId)).length > 0) continue;
+      // HIVE-226: a ticket in "In Arbeit"/"Review" that touches the same files holds the run back (same override)
+      if (run.ticketId && !forced && (await this.board.fileLockKeys(run.ticketId)).length > 0) continue;
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
       let limit = limits.get(project.id);
@@ -685,7 +798,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
       if (col?.kind === 'backlog') return; // HIVE-131: drafts never start an agent
       const role = RunnableRoleSchema.safeParse(col?.triggerRole);
-      if (!role.success) return;
+      if (!role.success) {
+        await this.tick(); // HIVE-226: a ticket that left "In Arbeit"/"Review" may free a file lock
+        return;
+      }
       // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
       const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
       if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;

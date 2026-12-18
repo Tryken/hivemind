@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-215: Einrichtungs-Chat</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8);font-size:13px;line-height:18px}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.note{max-width:1000px;color:var(--ink-muted);line-height:1.5}
+.note b{color:var(--ink)}
+.row{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.frame{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden}
+.d{width:1100px;max-width:100%}
+.m{width:390px;max-width:100%}
+.s{width:390px;max-width:100%}
+.head{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);background:var(--surface)}
+.head .ti{font-weight:600;font-size:14px}
+.head .sub{color:var(--ink-muted);font-size:12px}
+.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 var(--space-2);border-radius:var(--radius-pill);font-size:12px;background:var(--surface-sunken);color:var(--ink-muted);border:1px solid var(--line)}
+.chip.run{background:var(--run-soft);color:var(--run);border-color:transparent}
+.tabs{display:none;gap:var(--space-1);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);background:var(--surface)}
+.m .tabs{display:flex}
+.tab{flex:1;text-align:center;padding:var(--space-2);border-radius:var(--radius-md);color:var(--ink-muted);font-weight:500}
+.tab.on{background:var(--surface-hover);color:var(--ink)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 300px;min-height:640px}
+.m .main,.s .main{grid-template-columns:minmax(0,1fr);min-height:0}
+.chat{display:flex;flex-direction:column;min-width:0;min-height:0}
+.log{flex:1;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+.msg{display:flex;flex-direction:column;gap:var(--space-1);max-width:86%;min-width:0}
+.msg.me{align-self:flex-end;align-items:flex-end}
+.bub{padding:var(--space-2) var(--space-3);border-radius:var(--radius-lg);overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line)}
+.me .bub{background:var(--accent-soft);border-color:transparent;color:var(--ink)}
+.who{font-size:12px;color:var(--ink-muted)}
+.m .msg{max-width:94%}
+.prop{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface-raised);overflow:hidden;box-shadow:var(--shadow-card);min-width:0}
+.prop .ph{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.prop .ph b{font-size:13px}
+.diff{font-family:var(--font-mono);font-size:12px;line-height:18px;overflow-x:auto}
+.dl{display:grid;grid-template-columns:28px 16px minmax(max-content,1fr);white-space:pre}
+.dl i{font-style:normal;color:var(--ink-faint);text-align:right;padding-right:var(--space-2);user-select:none}
+.dl u{text-decoration:none;text-align:center;color:var(--ink-faint)}
+.dl.add{background:var(--done-soft)}.dl.add u{color:var(--done)}
+.dl.del{background:var(--error-soft)}.dl.del u{color:var(--error)}
+.dl.fld{background:var(--surface-sunken);color:var(--ink-muted)}
+.dl.fld span{font-weight:600;color:var(--ink)}
+.pf{display:flex;gap:var(--space-2);padding:var(--space-3);border-top:1px solid var(--line);flex-wrap:wrap;align-items:center}
+.pf .hint{color:var(--ink-muted);font-size:12px;flex:1;min-width:140px}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:500;cursor:pointer}
+.btn.pri{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.btn.sm{height:28px;padding:0 var(--space-3)}
+.btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.btn svg,.ic svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.m .btn{min-height:44px}
+.status{font-size:12px;display:inline-flex;align-items:center;gap:6px;padding:2px var(--space-2);border-radius:var(--radius-pill)}
+.status.wait{background:var(--wait-soft);color:var(--wait)}
+.status.done{background:var(--done-soft);color:var(--done)}
+.status.off{background:var(--surface-sunken);color:var(--ink-muted)}
+.comp{display:flex;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-top:1px solid var(--line);background:var(--surface);align-items:flex-end}
+.inp{flex:1;min-height:36px;border:1px solid var(--control-border);border-radius:var(--radius-md);background:var(--surface-sunken);padding:var(--space-2) var(--space-3);color:var(--ink-faint)}
+.side{border-left:1px solid var(--line);background:var(--surface);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.m .side{border-left:0}
+.side h3{margin:0;font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.ver{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-raised)}
+.ver.sel{border-color:var(--accent);background:var(--accent-soft)}
+.ver .t{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.ver .t b{font-size:13px}
+.ver .mt{color:var(--ink-muted);font-size:12px;overflow-wrap:anywhere}
+.ver .ac{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.sk{border-radius:var(--radius-md);background:var(--surface-hover);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:var(--space-3);padding:var(--space-8) var(--space-4);color:var(--ink-muted)}
+.center b{color:var(--ink);font-size:14px}
+.big{width:40px;height:40px;border-radius:var(--radius-pill);display:grid;place-items:center;background:var(--surface-hover);color:var(--ink-muted)}
+.big svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.big.err{background:var(--error-soft);color:var(--error)}
+.sugg{display:flex;gap:var(--space-2);flex-wrap:wrap;justify-content:center}
+.sugg .chip{height:28px;color:var(--ink)}
+.errbar{display:flex;gap:var(--space-3);align-items:center;background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);flex-wrap:wrap}
+.errbar span{flex:1;min-width:160px}
+.confirm{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface-raised);box-shadow:var(--shadow-pop);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);max-width:380px}
+.confirm p{margin:0;color:var(--ink-muted)}
+.typing{display:inline-flex;gap:4px;padding:var(--space-2) var(--space-3)}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--ink-faint)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-215: Einrichtungs-Chat je Agent</h2>
+<p><b>Wo:</b> Einstellungen eines Agenten, Reiter „Einrichtung“. Desktop: Chat links, Spalte „Fassungen“ rechts. Handy: zwei Reiter „Chat“ und „Fassungen“, Chat zuerst.</p>
+<p><b>Ablauf:</b> Sven schreibt, der Orchestrator antwortet und schlägt eine Änderung vor. Der Vorschlag erscheint im Chat als <b>Diff der Agent-Konfiguration</b> (grün hinzugefügt, rot entfernt, je Feld gruppiert) mit „Übernehmen“ (Hauptknopf) und „Verwerfen“. Solange nichts bestätigt ist, bleibt die aktuelle Fassung unverändert; der Vorschlag trägt das Etikett „Vorschlag, noch nicht übernommen“. „Übernehmen“ legt eine neue Fassung an (Etikett „Aktuell“); „Verwerfen“ blendet den Diff als „Verworfen“ aus, es entsteht keine Fassung.</p>
+<p><b>Fassungen:</b> Liste, neueste oben, mit Nummer, Zeit und Kurztext der Änderung. Auswahl zeigt den Diff gegen die aktuelle Fassung; „Wiederherstellen“ fragt einmal nach und legt dann eine <b>neue</b> Fassung mit dem alten Inhalt an (der Verlauf bleibt vollständig). Die aktuelle Fassung hat keinen Knopf.</p>
+<p><b>Zustände:</b> Skeleton, leer, Fehler (Laden und Senden), Orchestrator denkt, Rechner offline. Keine neuen Tokens; Farben nur Tokens, Schaltflächen auf dem Handy mind. 44 px hoch, Animation entfällt bei reduzierter Bewegung. Texte in Du-Form, ohne Ausrufezeichen.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Desktop · Chat mit Vorschlag (Diff) und Fassungen</h2>
+<div class="frame d">
+ <div class="head"><span class="ti">Agent „Reviewer“ einrichten</span><span class="sub">mit dem Orchestrator</span><span class="sp"></span><span class="chip">Fassung 4 · aktuell</span></div>
+ <div class="main">
+  <div class="chat">
+   <div class="log">
+    <div class="msg me"><span class="who">Du · 14:02</span><div class="bub">Der Reviewer soll strenger sein und keine Dateien außerhalb von apps/ ändern dürfen.</div></div>
+    <div class="msg"><span class="who">Orchestrator · 14:02</span><div class="bub">Ich habe zwei Änderungen vorbereitet: Der Prompt verlangt jetzt eine Begründung je Beanstandung, und Schreibzugriffe sind auf <code>apps/**</code> begrenzt. Prüfe den Vorschlag und übernimm ihn, wenn er passt.</div></div>
+    <div class="prop" role="group" aria-label="Vorschlag für Fassung 5">
+     <div class="ph"><b>Vorschlag für Fassung 5</b><span class="status wait">Vorschlag, noch nicht übernommen</span><span class="sp"></span><span class="s2" style="color:var(--ink-muted);font-size:12px">2 Felder · +4 −2</span></div>
+     <div class="diff">
+      <div class="dl fld"><i></i><u></u><span>Prompt</span></div>
+      <div class="dl"><i>12</i><u> </u>Prüfe jede Änderung auf Fehler und Stil.</div>
+      <div class="dl del"><i>13</i><u>−</u>Nenne Probleme kurz.</div>
+      <div class="dl add"><i>13</i><u>+</u>Nenne jedes Problem mit Datei, Zeile und Begründung.</div>
+      <div class="dl add"><i>14</i><u>+</u>Bei Zweifel lehne die Änderung ab.</div>
+      <div class="dl fld"><i></i><u></u><span>Erlaubte Pfade (Schreiben)</span></div>
+      <div class="dl del"><i>3</i><u>−</u>**</div>
+      <div class="dl add"><i>3</i><u>+</u>apps/**</div>
+      <div class="dl add"><i>4</i><u>+</u>packages/**</div>
+     </div>
+     <div class="pf"><span class="hint">Es ändert sich nichts, bis du übernimmst.</span><button class="btn">Verwerfen</button><button class="btn pri"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>Übernehmen</button></div>
+    </div>
+    <div class="msg"><span class="typing" aria-label="Orchestrator schreibt"><i></i><i></i><i></i></span></div>
+   </div>
+   <div class="comp"><div class="inp">Nachricht an den Orchestrator</div><button class="btn pri">Senden</button></div>
+  </div>
+  <aside class="side" aria-label="Fassungen">
+   <h3>Fassungen <span class="chip">4</span></h3>
+   <div class="ver"><div class="t"><b>Fassung 4</b><span class="status done">Aktuell</span></div><div class="mt">Heute 11:40 · Modell auf Sonnet gesetzt</div></div>
+   <div class="ver sel"><div class="t"><b>Fassung 3</b><span class="status off">Ausgewählt</span></div><div class="mt">Gestern 17:15 · Prompt gekürzt</div><div class="ac"><button class="btn sm">Diff zeigen</button><button class="btn sm"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>Wiederherstellen</button></div></div>
+   <div class="ver"><div class="t"><b>Fassung 2</b></div><div class="mt">12.12. · Pfade eingeschränkt</div><div class="ac"><button class="btn sm">Auswählen</button></div></div>
+   <div class="ver"><div class="t"><b>Fassung 1</b></div><div class="mt">10.12. · Angelegt</div><div class="ac"><button class="btn sm">Auswählen</button></div></div>
+  </aside>
+ </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">2 · Desktop · Frühere Fassung wiederherstellen (Rückfrage)</h2>
+<div class="row">
+ <div class="confirm" role="dialog" aria-label="Fassung wiederherstellen">
+  <b style="font-size:14px">Fassung 3 wiederherstellen?</b>
+  <p>Es entsteht eine neue Fassung 5 mit dem Inhalt von Fassung 3. Fassung 4 bleibt im Verlauf erhalten.</p>
+  <div class="diff" style="border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden">
+   <div class="dl fld"><i></i><u></u><span>Modell</span></div>
+   <div class="dl del"><i>1</i><u>−</u>sonnet</div>
+   <div class="dl add"><i>1</i><u>+</u>opus</div>
+  </div>
+  <div style="display:flex;gap:var(--space-2);justify-content:flex-end"><button class="btn">Abbrechen</button><button class="btn pri">Wiederherstellen</button></div>
+ </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Handy · Reiter „Chat“ mit Vorschlag und Reiter „Fassungen“</h2>
+<div class="row">
+ <div class="frame m">
+  <div class="head"><span class="ti">Reviewer einrichten</span><span class="sp"></span><span class="chip">Fassung 4</span></div>
+  <div class="tabs" role="tablist"><span class="tab on" role="tab">Chat</span><span class="tab" role="tab">Fassungen</span></div>
+  <div class="main"><div class="chat">
+   <div class="log">
+    <div class="msg me"><span class="who">Du · 14:02</span><div class="bub">Der Reviewer soll strenger sein.</div></div>
+    <div class="msg"><span class="who">Orchestrator · 14:02</span><div class="bub">Ich habe den Prompt verschärft. Prüfe den Vorschlag.</div></div>
+    <div class="prop">
+     <div class="ph"><b>Vorschlag für Fassung 5</b><span class="status wait">Noch nicht übernommen</span></div>
+     <div class="diff">
+      <div class="dl fld"><i></i><u></u><span>Prompt</span></div>
+      <div class="dl del"><i>13</i><u>−</u>Nenne Probleme kurz.</div>
+      <div class="dl add"><i>13</i><u>+</u>Nenne jedes Problem mit Datei, Zeile und Begründung.</div>
+     </div>
+     <div class="pf"><button class="btn" style="flex:1">Verwerfen</button><button class="btn pri" style="flex:1">Übernehmen</button></div>
+    </div>
+   </div>
+   <div class="comp"><div class="inp">Nachricht</div><button class="btn pri">Senden</button></div>
+  </div></div>
+ </div>
+ <div class="frame m">
+  <div class="head"><span class="ti">Reviewer einrichten</span><span class="sp"></span><span class="chip">Fassung 4</span></div>
+  <div class="tabs" role="tablist"><span class="tab" role="tab">Chat</span><span class="tab on" role="tab">Fassungen</span></div>
+  <div class="main"><aside class="side">
+   <div class="ver"><div class="t"><b>Fassung 4</b><span class="status done">Aktuell</span></div><div class="mt">Heute 11:40 · Modell auf Sonnet gesetzt</div></div>
+   <div class="ver sel"><div class="t"><b>Fassung 3</b><span class="status off">Ausgewählt</span></div><div class="mt">Gestern 17:15 · Prompt gekürzt</div>
+    <div class="diff" style="border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden"><div class="dl del"><i>1</i><u>−</u>sonnet</div><div class="dl add"><i>1</i><u>+</u>opus</div></div>
+    <div class="ac"><button class="btn" style="flex:1">Wiederherstellen</button></div></div>
+   <div class="ver"><div class="t"><b>Fassung 2</b></div><div class="mt">12.12. · Pfade eingeschränkt</div></div>
+   <div class="ver"><div class="t"><b>Fassung 1</b></div><div class="mt">10.12. · Angelegt</div></div>
+  </aside></div>
+ </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Zustände · Skeleton, leer, Fehler (Handy-Breite, gelten auch am Desktop)</h2>
+<div class="row">
+ <div class="frame s">
+  <div class="head"><span class="ti">Reviewer einrichten</span></div>
+  <div class="log" aria-busy="true" aria-label="Lädt">
+   <div class="sk" style="height:44px;width:70%;align-self:flex-end"></div>
+   <div class="sk" style="height:64px;width:84%"></div>
+   <div class="sk" style="height:120px;width:100%"></div>
+   <div class="sk" style="height:36px;width:60%;align-self:flex-end"></div>
+  </div>
+ </div>
+ <div class="frame s">
+  <div class="head"><span class="ti">Reviewer einrichten</span><span class="sp"></span><span class="chip">Fassung 1</span></div>
+  <div class="chat" style="min-height:360px">
+   <div class="center"><span class="big"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg></span><b>Noch keine Unterhaltung</b><span>Sag dem Orchestrator, wie sich der Agent ändern soll. Änderungen siehst du erst als Vorschlag.</span>
+    <div class="sugg"><span class="chip">Strenger prüfen</span><span class="chip">Anderes Modell</span><span class="chip">Pfade einschränken</span></div></div>
+   <div class="comp"><div class="inp">Nachricht an den Orchestrator</div><button class="btn pri">Senden</button></div>
+  </div>
+ </div>
+ <div class="frame s">
+  <div class="head"><span class="ti">Reviewer einrichten</span></div>
+  <div class="chat" style="min-height:360px">
+   <div class="center"><span class="big err"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg></span><b>Der Chat lässt sich nicht laden</b><span>Prüfe deine Verbindung und versuche es noch einmal.</span><button class="btn">Erneut laden</button></div>
+  </div>
+ </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">5 · Zustände · Senden fehlgeschlagen, Übernehmen fehlgeschlagen, Rechner offline</h2>
+<div class="row">
+ <div class="frame s">
+  <div class="log">
+   <div class="msg me"><span class="who">Du · 14:05</span><div class="bub">Setze das Modell auf Opus.</div></div>
+   <div class="errbar" role="alert"><span>Die Nachricht wurde nicht gesendet.</span><button class="btn sm">Erneut senden</button></div>
+  </div>
+ </div>
+ <div class="frame s">
+  <div class="log">
+   <div class="prop">
+    <div class="ph"><b>Vorschlag für Fassung 5</b><span class="status wait">Noch nicht übernommen</span></div>
+    <div class="diff"><div class="dl del"><i>1</i><u>−</u>sonnet</div><div class="dl add"><i>1</i><u>+</u>opus</div></div>
+    <div class="pf"><div class="errbar" role="alert" style="flex-basis:100%"><span>Übernehmen fehlgeschlagen. Die Fassung bleibt unverändert.</span></div><button class="btn" style="flex:1">Verwerfen</button><button class="btn pri" style="flex:1">Erneut versuchen</button></div>
+   </div>
+  </div>
+ </div>
+ <div class="frame s">
+  <div class="log">
+   <div class="msg"><span class="who">Orchestrator · 14:02</span><div class="bub">Vorschlag verworfen.</div></div>
+   <div class="prop" style="opacity:.7"><div class="ph"><b>Vorschlag für Fassung 5</b><span class="status off">Verworfen</span></div></div>
+   <div class="errbar" style="background:var(--wait-soft);color:var(--wait)"><span>Dein Rechner ist offline. Der Orchestrator antwortet, sobald er wieder da ist.</span></div>
+  </div>
+  <div class="comp"><div class="inp">Nachricht an den Orchestrator</div><button class="btn pri">Senden</button></div>
+ </div>
+</div>
+</div>
+
+</body>
+</html>

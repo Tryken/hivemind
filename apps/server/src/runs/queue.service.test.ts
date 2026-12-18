@@ -14,6 +14,7 @@ function make(call: () => Promise<unknown>, claim: unknown = { id: 'r' }, budget
       }),
     }),
   };
+  (db as Record<string, unknown>).delete = () => ({ where: async () => undefined });
   const runs = { claim: vi.fn(async () => claim), setStatus: vi.fn(async () => ({})) };
   const notifications = { create: vi.fn(async () => ({})) };
   const machines = { hub: { call: vi.fn(call) } };
@@ -240,7 +241,7 @@ describe('QueueService edge cases', () => {
         () => Date.now(),
         runs as never,
         { hub: { isOnline: () => true, call: vi.fn() } } as never,
-        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []) } as never,
+        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []), fileLockKeys: vi.fn(async () => []) } as never,
         { emit: vi.fn(), subscribe: vi.fn() } as never,
         { create: vi.fn() } as never,
         {} as never,
@@ -320,7 +321,7 @@ describe('QueueService edge cases', () => {
         () => Date.now(),
         runs as never,
         { hub: { isOnline: () => true, call: vi.fn() } } as never,
-        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []) } as never,
+        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []), fileLockKeys: vi.fn(async () => []) } as never,
         { emit: vi.fn(), subscribe: vi.fn() } as never,
         { create: vi.fn() } as never,
         {} as never,
@@ -631,6 +632,33 @@ describe('QueueService edge cases', () => {
       expect((await q.state()).windows?.seven_day).toEqual({ utilization: 40, resetsAt: 8 });
     });
 
+    it('drops an implausible weekly value before the reset and keeps the last credible one (HIVE-227)', async () => {
+      const { q, runs, notifications } = make(async () => ({}), { id: 'r' }, 80);
+      stub(runs);
+      await q.reportWindows(week(75));
+      await q.reportWindows(week(1));
+      let s = await q.state();
+      expect(s.windows?.seven_day?.utilization).toBe(75);
+      expect(s.usageNote).toContain('1 %');
+      expect(s.daily?.base).toBe(75);
+      expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('unplausibel'), null);
+      await q.reportWindows({ five_hour: { utilization: 3, resetsAt: 1 } }); // seven_day missing
+      s = await q.state();
+      expect(s.windows?.seven_day?.utilization).toBe(75);
+      await q.reportWindows(week(75));
+      expect((await q.state()).windows?.seven_day?.utilization).toBe(75);
+      await q.reportWindows(week(82));
+      expect((await q.state()).pausedReason).toBe('budget');
+    });
+
+    it('accepts a lower weekly value after the week turned over (HIVE-227)', async () => {
+      const { q, runs } = make(async () => ({}), { id: 'r' }, 80);
+      stub(runs);
+      await q.reportWindows(week(75));
+      await q.reportWindows(week(2, 7_200_000 + 7 * 86_400_000));
+      expect((await q.state()).windows?.seven_day?.utilization).toBe(2);
+    });
+
     it('pauses agents once the weekly budget is reached, notifies once and lets nothing start', async () => {
       const { q, runs, notifications } = make(async () => ({}), { id: 'r' }, 70);
       stub(runs);
@@ -647,7 +675,7 @@ describe('QueueService edge cases', () => {
       await q.tick();
       expect((runs as unknown as { queued: ReturnType<typeof vi.fn> }).queued).toHaveBeenCalledTimes(before);
       // week drops below the budget again: pause ends, notification re-arms
-      await q.reportWindows(week(10));
+      await q.reportWindows(week(10, 7_200_000 + 7 * 86_400_000));
       expect((await q.state()).pausedReason).toBeNull();
       await q.reportWindows(week(80));
       expect(notifications.create).toHaveBeenCalledTimes(2);
@@ -729,7 +757,7 @@ describe('QueueService edge cases', () => {
       const { q } = setup(50);
       await q.reportWindows(week(60));
       expect((await q.state()).daily).toMatchObject({ allowance: 0, base: 60 });
-      await q.reportWindows(week(5));
+      await q.reportWindows(week(5, 7_200_000 + 7 * 86_400_000));
       expect((await q.state()).daily).toMatchObject({ base: 5 });
     });
 
@@ -760,6 +788,91 @@ describe('QueueService edge cases', () => {
       await q.dailyOverride({ action: 'today_off' });
       (q as unknown as { now: () => number }).now = () => DAY + 1;
       expect((await q.state()).daily?.override).toBeNull();
+    });
+
+    describe('weekly cap via connector (HIVE-228)', () => {
+      const cap = (q: unknown, value: unknown, scope: unknown = 'permanent') =>
+        (q as { setWeeklyCap: (i: never, a: string) => Promise<unknown> }).setWeeklyCap({ value, scope } as never, 'Connector');
+
+      it('rejects 0, 101 and non-numbers and keeps the cap', async () => {
+        const { q, settings } = setup();
+        for (const v of [0, 101, 'abc', null, 85.5]) await expect(cap(q, v)).rejects.toThrow();
+        expect(await q.weeklyBudget()).toBe(80);
+        expect(settings.saved).toHaveLength(0);
+      });
+
+      it('lifts a budget pause at once and notes actor, time, old → new and validity', async () => {
+        const { q, notifications } = setup();
+        await q.reportWindows(week(82));
+        expect((await q.state()).pausedReason).toBe('budget');
+        expect(await cap(q, 90)).toEqual({ previous: 80, value: 90, scope: 'permanent', until: null });
+        expect((await q.state()).pausedReason).toBeNull();
+        expect(notifications.create).toHaveBeenCalledWith(
+          'limit',
+          'Wochenobergrenze von 80 % auf 90 % gesetzt, dauerhaft (Connector, 1970-01-01T00:00:00.000Z)',
+          null,
+        );
+      });
+
+      it('pauses (never aborts) when the cap drops below the usage', async () => {
+        const { q } = setup(90);
+        await q.reportWindows(week(82));
+        await cap(q, 70);
+        expect((await q.state()).pausedReason).toBe('budget');
+      });
+
+      it('until_reset falls back to the previous value after the weekly reset, permanent stays', async () => {
+        const { q, notifications } = setup();
+        await q.reportWindows(week(82));
+        const r = (await cap(q, 90, 'until_reset')) as { until: string };
+        expect(r.until).toBe(new Date(2 * DAY).toISOString());
+        expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('bis zum Wochen-Reset'), null);
+        await cap(q, 95, 'until_reset'); // chained: still falls back to 80
+        expect(await q.weeklyBudget()).toBe(95);
+        (q as unknown as { now: () => number }).now = () => 2 * DAY + 1;
+        expect(await q.weeklyBudget()).toBe(80);
+        expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('wieder auf 80 %'), null);
+        await cap(q, 90, 'permanent');
+        (q as unknown as { now: () => number }).now = () => 5 * DAY;
+        expect(await q.weeklyBudget()).toBe(90);
+      });
+
+      it('until_reset needs a known reset time; a settings change drops a temporary cap', async () => {
+        const { q } = setup();
+        await expect(cap(q, 90, 'until_reset')).rejects.toThrow('Wochen-Reset');
+        await q.reportWindows(week(10));
+        await cap(q, 90, 'until_reset');
+        await q.setWeeklyBudget(60);
+        (q as unknown as { now: () => number }).now = () => 3 * DAY;
+        expect(await q.weeklyBudget()).toBe(60);
+      });
+
+      it('a permanent change replaces a running temporary cap (last write wins)', async () => {
+        const { q } = setup();
+        await q.reportWindows(week(10));
+        await cap(q, 90, 'until_reset');
+        await cap(q, 70, 'permanent');
+        (q as unknown as { now: () => number }).now = () => 3 * DAY;
+        expect(await q.weeklyBudget()).toBe(70);
+      });
+
+      it('works without a previous cap and falls back to off', async () => {
+        const { q, notifications } = setup(null);
+        await q.reportWindows(week(10));
+        await cap(q, 50, 'until_reset');
+        expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('von aus auf 50 %'), null);
+        (q as unknown as { now: () => number }).now = () => 3 * DAY;
+        expect(await q.weeklyBudget()).toBeNull();
+        expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('wieder auf aus'), null);
+      });
+
+      it('restores a saved temporary cap after a restart', async () => {
+        const { q, settings } = setup();
+        (q as unknown as { db: { select: () => unknown } }).db.select = () => ({
+          from: () => Object.assign(Promise.resolve(settings.rows), { where: async () => [{ value: { previous: 70, until: -1 } }] }),
+        });
+        expect(await q.weeklyBudget()).toBe(70);
+      });
     });
 
     it('persists the day and loads it again, ignoring broken data', async () => {

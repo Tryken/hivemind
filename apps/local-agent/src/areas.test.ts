@@ -38,6 +38,50 @@ describe('Bereichsnavigation', () => {
   });
 });
 
+describe('Kopfleiste und Scrollen (HIVE-233)', () => {
+  it.each(AREAS)('Bereich %s nutzt die feste Kopfleiste', (id) => {
+    expect(area(id)).toMatch(/<div class="area-head">[\s\S]*?<h1/);
+  });
+
+  it('Kopfleiste hat feste Höhe, nur der Inhalt scrollt senkrecht', () => {
+    const head = /\.area-head\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(head).toMatch(/height:\s*48px/);
+    expect(head).toMatch(/min-height:\s*48px/);
+    expect(head).toMatch(/max-height:\s*48px/);
+    expect(css).toMatch(/main\s*\{[^}]*overflow-y:\s*auto/);
+    expect(css).toMatch(/grid-template-columns:\s*160px minmax\(0, 1fr\)/);
+    expect(css).not.toMatch(/overflow-x:\s*hidden/);
+  });
+
+  it('Scrollbalken nutzt Tokens', () => {
+    expect(css).toMatch(/::-webkit-scrollbar-thumb\s*\{[^}]*var\(--control-border\)/);
+    expect(css).toMatch(/scrollbar-color:\s*var\(--control-border\)/);
+  });
+});
+
+describe('Protokoll-Fenster (HIVE-233)', () => {
+  const logHtml = readFileSync(join(dir, 'log.html'), 'utf8');
+  const logJs = readFileSync(join(dir, 'log.js'), 'utf8');
+
+  it('Bereich Protokoll hat nur den Knopf, keine Liste', () => {
+    const a = area('protokoll');
+    expect(a).toContain('id="open-log"');
+    expect(a).not.toContain('id="log-view"');
+  });
+
+  it('Fenster bietet Filter, Suche, Umbruch, Kopieren, Aktualisieren', () => {
+    for (const id of ['log-errors', 'log-search', 'log-wrap', 'log-copy', 'log-refresh']) {
+      expect(logHtml).toContain(`id="${id}"`);
+      expect(logJs).toContain(`'${id}'`);
+    }
+  });
+
+  it('mehrzeilige Einträge sind eingeklappt aufklappbar', () => {
+    expect(logJs).toContain("createElement('details')");
+    expect(logJs).toContain("createElement('summary')");
+  });
+});
+
 describe('Themes', () => {
   const block = (sel: string) => new RegExp(`\\[data-theme='${sel}'\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
   const bg = (b: string) => /--bg:\s*(#\w+)/.exec(b)?.[1];

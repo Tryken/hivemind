@@ -5,6 +5,17 @@ export const MCP_PATH = '/api/mcp';
 export const OAUTH_SCOPE = 'hivemind';
 export const CONNECTOR_AUTHOR = 'Claude (Connector)';
 
+/** HIVE-244: connector tools that agents never get (the orchestrator only gets ORCHESTRATOR_OPS) */
+export const CONNECTOR_ONLY_TOOLS = [
+  'create_ticket',
+  'delete_ticket',
+  'restore_ticket',
+  'delete_column',
+  'server_settings',
+  'ask_orchestrator',
+  'read_orchestrator_chat',
+] as const;
+
 /** Redirect URIs a client may register: Claude's hosted callbacks, any https URL, or loopback (Claude Code). */
 export function isAllowedRedirect(uri: string): boolean {
   let u: URL;

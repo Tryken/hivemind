@@ -142,6 +142,71 @@ describe('attachments', () => {
     await expect(svc.listForProject(project.id, 'CBS-99')).rejects.toMatchObject({ status: 404 });
   });
 
+  describe('HIVE-241: image endpoint', () => {
+    const noise = (w: number, h: number) => {
+      const rgba = Buffer.alloc(w * h * 4);
+      let seed = 777;
+      for (let i = 0; i < rgba.length; i++) {
+        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+        rgba[i] = (seed >> 16) & 255;
+      }
+      return encode(w, h, rgba);
+    };
+    const img = (id: string, q = '', key = 'CBS-1') =>
+      app.inject({ method: 'GET', url: `/api/tickets/${key}/attachments/${id}/image${q}`, cookies });
+
+    it('scales a large PNG (> 2 MB) to 1024 px and <= 1 MB', async () => {
+      const big = noise(2000, 1200);
+      expect(big.length).toBeGreaterThan(2 * 1024 * 1024);
+      const a = (await upload('big.png', 'image/png', big)).json<Attachment>();
+      const res = await img(a.id);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe('image/png');
+      expect(res.rawPayload.length).toBeLessThanOrEqual(1024 * 1024);
+      expect(pngSize(res.rawPayload)!.width).toBeLessThanOrEqual(1024);
+    }, 60_000);
+
+    it('honours maxEdge and serves small images unchanged', async () => {
+      const small = noise(40, 30);
+      const a = (await upload('s.png', 'image/png', small)).json<Attachment>();
+      expect((await img(a.id)).rawPayload.equals(small)).toBe(true);
+      const res = await img(a.id, '?maxEdge=20');
+      expect(pngSize(res.rawPayload)).toEqual({ width: 20, height: 15 });
+      expect((await img(a.id, '?maxEdge=abc')).statusCode).toBe(400);
+    });
+
+    it('serves a small JPEG as is and rejects a JPEG over 1 MB', async () => {
+      const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+      const a = (await upload('f.jpg', 'image/jpeg', jpg)).json<Attachment>();
+      const res = await img(a.id);
+      expect(res.headers['content-type']).toBe('image/jpeg');
+      expect(res.rawPayload.equals(jpg)).toBe(true);
+      const huge = (await upload('h.jpg', 'image/jpeg', Buffer.alloc(1024 * 1024 + 1))).json<Attachment>();
+      expect((await img(huge.id)).statusCode).toBe(413);
+    });
+
+    it('errors cleanly for non-images, broken PNGs, unknown tickets and foreign attachments', async () => {
+      const txt = (await upload('a.txt', 'text/plain', Buffer.from('hi'))).json<Attachment>();
+      expect((await img(txt.id)).statusCode).toBe(415);
+      const bad = (await upload('b.png', 'image/png')).json<Attachment>();
+      expect((await img(bad.id)).statusCode).toBe(415);
+      expect((await img(bad.id, '', 'CBS-99')).statusCode).toBe(404);
+      await app.inject({ method: 'POST', url: '/api/projects/CBS/tickets', payload: { title: 'Zwei' }, cookies });
+      expect((await img(bad.id, '', 'CBS-2')).statusCode).toBe(404);
+      expect((await img('00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
+    });
+
+    it('gives no access without a user session (agents, machine tokens)', async () => {
+      const a = (await upload('s.png', 'image/png', noise(40, 30))).json<Attachment>();
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/tickets/CBS-1/attachments/${a.id}/image`,
+        headers: { authorization: 'Bearer hm_mt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+      });
+      expect([401, 403]).toContain(res.statusCode);
+    });
+  });
+
   it('sanitises file names', () => {
     expect(safeFileName('../../etc/passwd')).toBe('__.._etc_passwd');
     expect(safeFileName('Größe ok.png')).toBe('Größe ok.png');

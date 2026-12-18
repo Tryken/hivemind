@@ -46,6 +46,7 @@ export const toRun = (r: RunRow): AgentRun => ({
   inputTokens: r.inputTokens,
   outputTokens: r.outputTokens,
   cacheTokens: r.cacheTokens,
+  turns: r.turns,
   error: r.error,
   startedAt: iso(r.startedAt),
   finishedAt: iso(r.finishedAt),
@@ -130,6 +131,8 @@ export class RunsService {
   async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
+    // HIVE-159: the loop brake holds the ticket until "Fortsetzen"
+    if (ticket.loopReason) return null;
     // HIVE-39: an umbrella ticket is never worked on itself; a sub-ticket waits for its dependencies
     if (role === 'developer') {
       if (await this.board.hasChildren(ticketId))
@@ -146,6 +149,9 @@ export class RunsService {
       .from(agentRuns)
       .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
     if (open) return null;
+    // HIVE-251: an open question belongs to its role; no other role starts on the ticket until it is answered
+    const asker = await this.board.openQuestionRole(ticketId);
+    if (asker && asker !== role) return null;
     // a run that waited for an answer is over once the ticket comes back
     const answered = await this.db
       .update(agentRuns)
@@ -408,6 +414,7 @@ export class RunsService {
               inputTokens: cur!.inputTokens + live.inputTokens,
               outputTokens: cur!.outputTokens + live.outputTokens,
               cacheTokens: cur!.cacheTokens + live.cacheTokens,
+              turns: cur!.turns + live.turns,
             }
           : {}),
         ...(status === 'running' ? {} : { live: status === 'queued' || status === 'waiting' ? keepProgress : null }),
@@ -516,6 +523,7 @@ export class RunsService {
         inputTokens: run.inputTokens + Math.max(result.usage.inputTokens, run.live?.inputTokens ?? 0),
         outputTokens: run.outputTokens + Math.max(result.usage.outputTokens, run.live?.outputTokens ?? 0),
         cacheTokens: run.cacheTokens + Math.max(result.usage.cacheTokens, run.live?.cacheTokens ?? 0),
+        turns: run.turns + (run.live?.turns ?? 0),
         finishedAt: status === 'queued' ? null : new Date(),
         live: status === 'queued' ? keepProgress : keepCalls,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),

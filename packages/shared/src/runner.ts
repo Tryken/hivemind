@@ -183,6 +183,8 @@ export interface RunnerDeps {
     baseBranch: string,
     lastStep?: string,
   ) => Promise<Checkpoint>;
+  /** HIVE-159: HEAD SHA of the worktree for the loop brake; must not throw, undefined if unknown */
+  headSha?: (worktree: string) => Promise<string | undefined>;
   /** after a finished reviewer run: remove worktree and branch if the branch is merged into the base */
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
   /** HIVE-58: after a finished reviewer run: send changed repo docs to the doc graph; must not throw */
@@ -968,6 +970,7 @@ export class RunManager {
             error: `Sicherung fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500),
           }),
         );
+    const headSha = worktree && this.deps.headSha ? await this.deps.headSha(worktree).catch(() => undefined) : undefined;
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
     if (p.role === 'reviewer' && status === 'done') {
@@ -986,6 +989,7 @@ export class RunManager {
     await this.deliver(
       {
         checkpoint,
+        headSha,
         runId: p.runId,
         status,
         usage,

@@ -34,10 +34,37 @@
   }
 }
 
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 body {
   @apply bg-bg text-ink font-sans antialiased;
   font-size: 14px;
   line-height: 21px;
+  touch-action: manipulation;
+}
+/* Layout tokens (HIVE-171): safe areas, nav height, minimum input size */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --nav-height: 4rem;
+  --input-font-size: 1rem;
+  /* z-index layers (HIVE-172): nav bar < backdrop < sheet */
+  --z-nav: 40;
+  --z-backdrop: 50;
+  --z-sheet: 60;
+}
+/* iOS zooms into inputs below 16px */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: var(--input-font-size);
+  }
 }
 :focus-visible {
   outline: 2px solid var(--focus-ring);

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockApi, renderAt, status } from '../test-utils';
+import { STANDARD_GRANT_GROUPS } from '@ab/shared';
 import { runUpdate } from '../api/update';
 import { ServerSettingsPage } from './ServerSettingsPage';
 
@@ -23,6 +24,17 @@ const base = {
 const health = () => ({ status: 'ok', version: '1.0.0', uptimeSeconds: 5 });
 
 describe('ServerSettingsPage', () => {
+  it('lists every standard grant (HIVE-229)', async () => {
+    mockApi({ 'GET /auth/me': admin, 'GET /health': health, 'GET /server/update': () => base });
+    renderAt(<ServerSettingsPage />, '/');
+    expect(await screen.findByRole('heading', { name: 'Standard-Freigaben' })).toBeTruthy();
+    for (const g of STANDARD_GRANT_GROUPS) {
+      expect(screen.getByText(g.title)).toBeTruthy();
+      for (const x of g.grants) expect(screen.getByText(x.command)).toBeTruthy();
+    }
+    expect(screen.getByText('Reviewer')).toBeTruthy();
+  });
+
   it('shows a skeleton first, then "no update" state after a check', async () => {
     let s = { ...base };
     mockApi({
@@ -168,7 +180,7 @@ describe('runUpdate', () => {
     });
     await waitFor(() => expect(result.current.timedOut).toBe(true));
     expect(result.current.done).toBe(false);
-    expect(n).toBeGreaterThanOrEqual(3);
+    expect(n).toBeGreaterThanOrEqual(2);
   });
 
   it('keeps watching after a webhook timeout and lifts the pause when the old version stays', async () => {

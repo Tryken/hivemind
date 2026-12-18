@@ -10,6 +10,7 @@ import { DesignModule } from './design/design.module';
 import { RunsModule } from './runs/runs.module';
 import { UpdateModule } from './update/update.module';
 import { GithubModule } from './github/github.module';
+import { SituationModule } from './situation/situation.module';
 import { McpModule } from './mcp/mcp.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PushModule } from './push/push.module';
@@ -52,6 +53,7 @@ export class AppModule {
         UpdateModule,
         McpModule,
         GithubModule,
+        SituationModule,
       ],
       controllers: [HealthController],
       providers: [HealthService],

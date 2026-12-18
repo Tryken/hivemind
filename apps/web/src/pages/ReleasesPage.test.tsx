@@ -1,14 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReleasesOverview } from '@ab/shared';
 import { ReleasesPage } from './ReleasesPage';
 
+const none = { features: [], fixes: [], count: 0, incomplete: false };
 const base: ReleasesOverview = {
   lastTag: 'v0.1.0-dev.7',
   changelog: { features: [], fixes: [], count: 2 },
   markdown: '## Neu\n- HIVE-1: Eins (2 Punkte)',
-  versions: [{ tag: 'v0.1.0-dev.7', date: '2026-11-28T10:00:00Z', prerelease: true, notes: '## Neu\n- HIVE-0: Alt' }],
+  versions: [{ tag: 'v0.1.0-dev.7', date: '2026-11-28T10:00:00Z', prerelease: true, notes: '## Neu\n- HIVE-0: Alt', tickets: none }],
   ci: { state: 'green', reason: null },
   blocked: null,
   running: null,
@@ -28,7 +30,9 @@ const respond = (overview: unknown, status = 200, post: { status: number; body: 
 
 const ui = () => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ReleasesPage />
+    <MemoryRouter>
+      <ReleasesPage />
+    </MemoryRouter>
   </QueryClientProvider>
 );
 
@@ -84,6 +88,37 @@ describe('ReleasesPage', () => {
     expect(screen.getByText('Noch kein Release')).toBeTruthy();
     expect(screen.getByText('App aktualisiert')).toBeTruthy();
     expect(screen.getByText('Release läuft')).toBeTruthy();
+  });
+
+  it('expands older versions with grouped tickets as links, flags incomplete ones and shows the empty state', async () => {
+    const v = (tag: string, tickets: unknown) => ({ tag, date: '2026-11-20T10:00:00Z', prerelease: true, notes: '', tickets });
+    respond({
+      ...base,
+      versions: [
+        v('v3', none),
+        v('v2', {
+          features: [{ key: 'HIVE-5', title: 'Fünf', storyPoints: 3 }],
+          fixes: [{ key: 'HIVE-6', title: 'Sechs', storyPoints: null }],
+          count: 2,
+          incomplete: true,
+        }),
+      ],
+    });
+    render(ui());
+    expect(await screen.findByText('Keine Tickets erfasst')).toBeTruthy();
+    expect(screen.queryByText('Fünf')).toBeNull();
+    const head = screen.getByRole('button', { name: /v2/ });
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText('Unvollständig')).toBeTruthy();
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Neu (1)')).toBeTruthy();
+    expect(screen.getByText('Fehlerbehebungen (1)')).toBeTruthy();
+    expect(screen.getByText('3 P')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /HIVE-5/ }).getAttribute('href')).toBe('/p/HIVE/t/HIVE-5');
+    expect(screen.getByText(/Nachgetragen aus Git/)).toBeTruthy();
+    fireEvent.click(head);
+    expect(screen.queryByText('Fünf')).toBeNull();
   });
 
   it('shows the failed state of a release', async () => {

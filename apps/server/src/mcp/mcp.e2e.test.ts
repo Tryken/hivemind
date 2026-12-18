@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { eq } from 'drizzle-orm';
-import { resolveGrant, type Project, type Ticket } from '@ab/shared';
+import { eq, isNull } from 'drizzle-orm';
+import { ORCHESTRATOR_OPS, resolveGrant, type Project, type Ticket } from '@ab/shared';
+import { AgentsService } from '../agents/agents.service';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, oauthGrants, projects, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
 import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -15,6 +16,7 @@ import { DocsService } from '../docs/docs.service';
 import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
+import { AttachmentsService } from '../board/attachments.service';
 import { McpToolsService } from './mcp-tools.service';
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -295,6 +297,30 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(bereit.tickets.map((x) => x.key)).toEqual(['COZY-1']);
     expect(bereit.tickets[0]!.agent).toBe('developer: queued');
     await expect(call('get_board', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    // HIVE-240: "Fertig" only as count + hint; get_column pages with total
+    const fertig = board.columns.find((c) => c.name === 'Fertig') as unknown as { count: number; hint: string; tickets: unknown[] };
+    expect(fertig).toMatchObject({ count: 0, tickets: [] });
+    expect(fertig.hint).toContain('get_column');
+    const pageOne = await call<{ total: number; tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', limit: 1 });
+    expect(pageOne.total).toBe(1);
+    expect(pageOne.tickets).toHaveLength(1);
+    expect(pageOne.tickets[0]!.length).toBeLessThanOrEqual(160);
+    expect(await call<{ tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', offset: 1 })).toMatchObject({ tickets: [] });
+    await expect(call('get_column', { project: 'COZY', column: 'Bereit', limit: 51 })).rejects.toThrow();
+    await expect(call('get_column', { project: 'COZY', column: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
+    // HIVE-242: situation picture, image tool with rule, image tool not for the orchestrator
+    const lage = await call<{ tickets: string[]; counts: { done: number } }>('get_situation');
+    expect(Array.isArray(lage.tickets)).toBe(true);
+    expect(lage.counts.done).toBe(0);
+    const view = (await client.listTools()).tools.find((x) => x.name === 'view_image')!;
+    expect(view.description).toContain('ausdrücklich erlaubt');
+    expect(view.description).toContain('im Gespräch');
+    expect(view.description).toContain('keine Rückfrage in Hivemind');
+    expect(Object.keys(ORCHESTRATOR_OPS)).not.toContain('view_image');
+    await expect(call('view_image', { ticket: 'GEH-1', attachment: 'x' })).rejects.toThrow();
+    vi.spyOn(app.get(AttachmentsService), 'image').mockResolvedValueOnce({ data: Buffer.from('png'), mimeType: 'image/png' });
+    const shown = await client.callTool({ name: 'view_image', arguments: { ticket: 'COZY-1', attachment: 'a1' } });
+    expect(shown.content).toEqual([{ type: 'image', data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }]);
 
     await call('update_ticket', { ticket: 'COZY-1', title: 'Login-Seite bauen', storyPoints: null });
     await expect(call('update_ticket', { ticket: 'COZY-1' })).rejects.toThrow(/Nichts zu ändern/);
@@ -313,7 +339,7 @@ describe('MCP connector (OAuth + tools)', () => {
       systemTags: [],
     });
     await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
-    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'] });
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'], runs: expect.any(Array) });
     // HIVE-195: branch, links and commit summary are part of get_ticket (null without branch / GitHub link)
     expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ branch: null, links: null, commits: null });
     const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
@@ -430,6 +456,31 @@ describe('MCP connector (OAuth + tools)', () => {
     await client.close();
   });
 
+  it('names the file lock as wait reason in list_runs and counts the run in queue_state (HIVE-226)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const description = '## Dateien\n- apps/api/src/agents/*\n';
+    const a = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Erst', description });
+    const b = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Danach', description });
+    await call('move_ticket', { ticket: a.key, column: 'In Arbeit' });
+    await call('move_ticket', { ticket: b.key, column: 'In Arbeit' });
+    const db = app.get<Db>(DB);
+    const [rowA] = await db.select().from(tickets).where(eq(tickets.number, Number(a.key.split('-')[1])));
+    // A is really running, B waits in the queue
+    await db.update(agentRuns).set({ status: 'running' }).where(eq(agentRuns.ticketId, rowA!.id));
+    const m = (await inject('POST', '/api/machines', { name: 'PC', token: 'hm_mt_' + 'f'.repeat(43) })).json();
+    await inject('PATCH', '/api/projects/COZY', { machineId: m.id });
+    await db.update(projects).set({ repoPath: '/repo' });
+    vi.spyOn(app.get(MachinesService).hub, 'isOnline').mockReturnValue(true);
+    const runs = await call<{ ticket: string; status: string; waitReason: string }[]>('list_runs');
+    expect(runs.find((r) => r.ticket === b.key)).toMatchObject({
+      status: 'queued',
+      waitReason: `wartet auf ${a.key} (gleiche Dateien)`,
+    });
+    expect(await call('queue_state')).toMatchObject({ queued: 1 });
+    await client.close();
+  });
+
   it('tells what the agents are doing right now', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
@@ -468,12 +519,84 @@ describe('MCP connector (OAuth + tools)', () => {
     const byId = await call<{ entries: unknown[] }>('get_run_activity', { ticket: created.key, runId: run!.id });
     expect(byId.entries).toHaveLength(3);
     await expect(call('get_run_activity', { ticket: created.key, runId: 'gibtsnicht' })).rejects.toThrow(/Lauf nicht gefunden/);
+    // HIVE-182: get_ticket hands out new and cache tokens separately per run, old rows (0) stay readable
+    await db.update(agentRuns).set({ inputTokens: 493, outputTokens: 0, cacheTokens: 1_030_228, turns: 23 });
+    const withRuns = await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key });
+    expect(withRuns.runs[0]).toMatchObject({ neueTokens: 493, cacheTokens: 1_030_228, turns: 23 });
+    await db.update(agentRuns).set({ inputTokens: 0, outputTokens: 0, cacheTokens: 0, turns: 0 });
+    expect((await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key })).runs[0]).toMatchObject({ neueTokens: 0, cacheTokens: 0, turns: 0 });
+    // HIVE-234: weighted figure + sum per ticket; old run (tokens, no cache, no turns) = unknown
+    await db.update(agentRuns).set({ inputTokens: 100, outputTokens: 0, cacheTokens: 1000, turns: 3 });
+    const summed = await call<{ runs: Record<string, unknown>[]; usage: Record<string, unknown> }>('get_ticket', { ticket: created.key });
+    expect(summed.runs[0]).toMatchObject({ gewichtet: 200 });
+    expect(summed.usage).toMatchObject({ neueTokens: 100, cacheTokens: 1000, turns: 3, gewichtet: 200, unknownCacheRuns: 0 });
+    await db.update(agentRuns).set({ inputTokens: 100, outputTokens: 0, cacheTokens: 0, turns: 0 });
+    const old = await call<{ runs: Record<string, unknown>[]; usage: Record<string, unknown> }>('get_ticket', { ticket: created.key });
+    expect(old.runs[0]).toMatchObject({ cacheTokens: null, gewichtet: 100 });
+    expect(old.usage).toMatchObject({ unknownCacheRuns: 1, cacheTokens: 0 });
+    const period = await call<{ totals: { neu: number; unknownRuns: number }; topTickets: unknown[]; perDay: unknown[] }>('get_consumption', {});
+    expect(period.totals.neu).toBeGreaterThan(0);
+    expect(period.totals.unknownRuns).toBeGreaterThan(0);
+    expect(period.topTickets.length).toBeLessThanOrEqual(5);
+    await expect(call('get_consumption', { from: '2026-02-01', to: '2026-01-01' })).rejects.toThrow(/Zeitraum/);
+    const today = new Date().toISOString().slice(0, 10);
+    await call('update_ticket', { ticket: created.key, storyPoints: 5 });
+    const scoped = await call<{ project: string; tokensPerPoint: { overall: number; perDay: unknown[] }; topTickets: { points: number }[] }>('get_consumption', { from: '2020-01-01', to: today, project: 'COZY', top: 1 });
+    expect(scoped).toMatchObject({ project: 'COZY', tokensPerPoint: { overall: 20 }, topTickets: [{ points: 5 }] });
+    expect(scoped.tokensPerPoint.perDay).toHaveLength(1);
+    // a run without ticket counts in the sums, not in the ticket list
+    const [firstRun] = await db.select().from(agentRuns);
+    await db.insert(agentRuns).values({ projectId: firstRun!.projectId, role: 'developer', model: 'm', ticketId: null, inputTokens: 7 });
+    const withLoose = await call<{ totals: { neu: number }; topTickets: unknown[] }>('get_consumption', {});
+    expect(withLoose.totals.neu).toBe(107);
+    expect(withLoose.topTickets).toHaveLength(1);
+    await db.delete(agentRuns).where(isNull(agentRuns.ticketId));
     await db.update(agentRuns).set({ live: null });
     expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
     // a ticket without runs
     await db.delete(agentRuns);
     expect(await call('get_run_activity', { ticket: created.key })).toEqual({ run: null, entries: [] });
     await client.close();
+  });
+
+  it('creates and changes projects (HIVE-245): helper data, UI rules, access', async () => {
+    const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url instanceof Request ? url.url : url);
+        if (!u.startsWith('https://api.github.com')) return realFetch(url, init); // the MCP client itself
+        return u.includes('/user/repos') ? reply([{ full_name: 'o/neu', default_branch: 'trunk' }]) : reply({ login: 'octo' });
+      }),
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const account = (await inject('POST', '/api/github/accounts', { label: 'A', token: 'ghp_SECRETSECRET1234' })).json();
+    const all = await mcp((await connect(null)).access_token);
+    expect(await all.call('project_setup_info', { githubAccountId: account.id, githubRepo: 'o/neu' })).toMatchObject({
+      repo: { exists: true, defaultBranch: 'trunk' },
+      machines: [],
+    });
+    await expect(all.call('create_project', { name: 'Neu', key: '1x' })).rejects.toThrow(/Kürzel/);
+    const created = await all.call<{ key: string; paused: boolean; githubRepo: string; githubBaseBranch: string }>('create_project', {
+      name: 'Neu',
+      key: 'neu',
+      description: 'Doku',
+      paused: true,
+      githubAccountId: account.id,
+      githubRepo: 'o/neu',
+    });
+    expect(created).toMatchObject({ key: 'NEU', paused: true, githubRepo: 'o/neu', githubBaseBranch: 'trunk' });
+    expect(await all.call('update_project', { project: 'NEU', name: 'Neuer', baseBranch: 'dev' })).toMatchObject({ name: 'Neuer', githubBaseBranch: 'dev' });
+    await expect(all.call('update_project', { project: 'NEU' })).rejects.toThrow(/Nichts zu ändern/);
+    await all.client.close();
+  });
+
+  it('limits project creation and change to the allowed projects (HIVE-245)', async () => {
+    const limited = await mcp((await connect([cozy.id])).access_token);
+    await expect(limited.call('create_project', { name: 'X', key: 'xx' })).rejects.toThrow(/nur der Nutzer/);
+    await expect(limited.call('update_project', { project: 'GEH', name: 'Y' })).rejects.toThrow(/Kein Zugriff/);
+    await limited.client.close();
   });
 
   it('runs the board: pause, agent count, columns, delete, archive, machines, notifications, docs', async () => {
@@ -503,6 +626,9 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('update_app', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     vi.spyOn(app.get(MachinesService), 'updateApp').mockResolvedValueOnce({ result: 'disabled' });
     expect(await call('update_app', { machine: 'pc' })).toEqual({ machine: 'PC', result: 'disabled' });
+    await expect(call('set_machine_settings', { machine: 'Nirgends', autostart: true })).rejects.toThrow(/gibt es nicht/);
+    vi.spyOn(app.get(MachinesService), 'setSettings').mockResolvedValueOnce({ logToServer: true, autostart: false });
+    expect(await call('set_machine_settings', { machine: 'pc', logToServer: true })).toEqual({ machine: 'PC', logToServer: true, autostart: false });
     expect(await call('update_server')).toEqual({ outcome: 'off' });
     // HIVE-138: CI tools run as orchestrator; without a linked GitHub account they are locked with one sentence
     await expect(call('ci_status', { project: 'COZY', branch: 'main' })).rejects.toThrow(/GitHub nicht angebunden/);
@@ -548,6 +674,25 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(withGraph).toMatchObject({ publicUrl: 'https://hm.example', neo4j: { url: 'http://graph:7474', passwordSet: true } });
     expect(JSON.stringify(withGraph)).not.toContain('geheim-123');
 
+    // HIVE-248: write settings (no secrets), validated like the UI, history entry per change
+    await expect(call('set_server_settings', {})).rejects.toThrow(/Mindestens eine Einstellung/);
+    await expect(call('set_server_settings', { weeklyCap: { value: 0, scope: 'permanent' } })).rejects.toThrow();
+    await expect(call('set_server_settings', { weeklyCap: { value: 101, scope: 'permanent' } })).rejects.toThrow();
+    const set = await call<{ weeklyCap: { value: number }; autoUpdate: { previous: boolean; value: boolean } }>('set_server_settings', {
+      weeklyCap: { value: 70, scope: 'permanent' },
+      autoUpdate: true,
+      claudeToken: 'sk-geheim',
+      appSecret: 'neu',
+    });
+    expect(set).toMatchObject({ weeklyCap: { value: 70 }, autoUpdate: { previous: false, value: true } });
+    expect(JSON.stringify(set)).not.toContain('sk-geheim');
+    expect(await app.get(UpdateService).autoUpdateEnabled()).toBe(true);
+    expect((await call<{ claudeTokenSet: boolean }>('server_settings')).claudeTokenSet).toBe(false);
+    const titles = (await app.get(NotificationsService).list()).map((n) => n.title);
+    expect(titles.some((t) => t.includes('Wochenobergrenze') && t.includes('70 %'))).toBe(true);
+    expect(titles.some((t) => t.includes('Auto-Update von aus auf an'))).toBe(true);
+    await call('set_server_settings', { autoUpdate: false });
+
     expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
@@ -556,6 +701,20 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('set_agent_override', { project: 'COZY', count: 8 })).rejects.toThrow(/zwischen 2 und 4/);
     expect(await call('set_agent_override', { project: 'COZY' })).toEqual({ project: 'COZY', effectiveAgents: 4, overridden: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3, min: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
+    // HIVE-246: settings of all sections, same rules as the UI
+    expect(await call('update_project_settings', { project: 'COZY', settings: { name: 'Cozy 2', projectDoc: 'Doku' } })).toMatchObject({ changed: ['name', 'projectDoc'] });
+    expect(await call('update_project_settings', { project: 'COZY', settings: { repoPath: null, archiveAfterDays: null } })).toMatchObject({ changed: ['repoPath', 'archiveAfterDays'] });
+    expect(await call('update_project_settings', { project: 'COZY', settings: { maxParallelAgents: 5, minParallelAgents: 2 } })).toMatchObject({ settings: { maxParallelAgents: 5, minParallelAgents: 2 } });
+    await expect(call('update_project_settings', { project: 'COZY', settings: { minParallelAgents: 6, maxParallelAgents: 5 } })).rejects.toThrow(/Min darf nicht größer/);
+    expect(await call('update_project_settings', { project: 'COZY', settings: { dailyTokenBudget: 50_000 } })).toMatchObject({ settings: { dailyTokenBudget: 50_000 } });
+    await expect(call('update_project_settings', { project: 'COZY', settings: { dailyTokenBudget: 5 } })).rejects.toThrow(/Mindestens 10.000/);
+    await expect(call('update_project_settings', { project: 'COZY', settings: { foo: 1 } })).rejects.toThrow(/Unbekannte Einstellung/);
+    await expect(call('update_project_settings', { project: 'GEH', settings: { name: 'x' } })).rejects.toThrow(/Kein Zugriff/);
+    expect(await call<{ roles: { developer: { maxTokensPerTicket: number } } }>('update_agent_settings', { project: 'COZY', roles: { developer: { maxTokensPerTicket: 123_456 } } })).toMatchObject({
+      roles: { developer: { maxTokensPerTicket: 123_456 } },
+    });
+    await expect(call('update_agent_settings', { project: 'COZY', roles: { developer: { maxTurns: 0 } } })).rejects.toThrow();
+    expect(await call('update_project_settings', { project: 'COZY', settings: { maxParallelAgents: 3, minParallelAgents: 3, name: 'COZY' } })).toMatchObject({ project: 'COZY' });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
     expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
     expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });
@@ -632,6 +791,67 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('list_open_questions')).toEqual([]);
     expect((await inject('GET', '/api/oauth/grants')).json()[0].projects).toEqual([]);
     await client.close();
+  });
+
+  describe('agent configuration (HIVE-247)', () => {
+    const rule = { model: 'sonnet', modelTiers: [] };
+
+    it('creates, updates and duplicates an agent', async () => {
+      const { client, call } = await mcp((await connect()).access_token);
+      const a = await call<{ id: string; name: string; slotReserve: number }>('create_agent', {
+        name: 'Tester',
+        basePrompt: 'v1',
+        modelRule: rule,
+        slotReserve: 1,
+        slotMax: 2,
+      });
+      expect(a).toMatchObject({ name: 'Tester', slotReserve: 1 });
+      const u = await call<{ basePrompt: string; slotMax: number }>('update_agent', { id: a.id, basePrompt: 'v2', slotMax: 3 });
+      expect(u).toMatchObject({ basePrompt: 'v2', slotMax: 3 });
+      const d = await call<{ id: string; name: string }>('duplicate_agent', { id: a.id });
+      expect(d.name).toBe('Tester (Kopie)');
+      expect(d.id).not.toBe(a.id);
+      await client.close();
+    });
+
+    it('rejects invalid slots and duplicate names like the UI', async () => {
+      const { client, call } = await mcp((await connect()).access_token);
+      await expect(call('create_agent', { name: 'X', modelRule: rule, slotReserve: 3, slotMax: 2 })).rejects.toThrow(/Reservierte Plätze/);
+      await expect(call('create_agent', { name: 'X', modelRule: rule, slotMax: 0 })).rejects.toThrow();
+      const a = await call<{ id: string }>('create_agent', { name: 'Eins', modelRule: rule });
+      await expect(call('create_agent', { name: 'Eins', modelRule: rule })).rejects.toThrow(/existiert schon/);
+      await expect(call('update_agent', { id: a.id, slotReserve: 5, slotMax: 2 })).rejects.toThrow(/Reservierte Plätze/);
+      await expect(call('update_agent', { id: a.id, runLocation: 'cloud' })).rejects.toThrow();
+      await client.close();
+    });
+
+    it('sets the column assignment and validates it', async () => {
+      const { client, call } = await mcp((await connect()).access_token);
+      const a = await call<{ id: string }>('create_agent', { name: 'Spalter', modelRule: rule });
+      const args = { project: 'COZY', agent: a.id, columns: [{ column: 'Neu', prompt: 'Sortiere' }] };
+      await expect(call('set_agent_columns', args)).rejects.toThrow(/nicht verknüpft/);
+      await app.get(AgentsService).link('COZY', a.id, true);
+      const r = await call<{ columns: { prompt: string }[] }>('set_agent_columns', args);
+      expect(r.columns).toMatchObject([{ prompt: 'Sortiere' }]);
+      await expect(call('set_agent_columns', { ...args, columns: [{ column: 'Neu' }, { column: 'Neu' }] })).rejects.toThrow(/Doppelte Spalte/);
+      await expect(call('set_agent_columns', { ...args, columns: [{ column: 'Gibt es nicht' }] })).rejects.toThrow(/gibt es nicht/);
+      await expect(call('set_agent_columns', { ...args, project: 'GEH' })).rejects.toThrow();
+      await client.close();
+    });
+
+    it('is limited to connectors with access to all projects', async () => {
+      const { client, call } = await mcp((await connect([cozy.id])).access_token);
+      await expect(call('create_agent', { name: 'Y', modelRule: rule })).rejects.toThrow(/alle Projekte/);
+      await client.close();
+    });
+
+    it('agents and the orchestrator cannot change agent configuration', async () => {
+      const svc = app.get(McpToolsService);
+      for (const name of ['create_agent', 'update_agent', 'duplicate_agent', 'set_agent_columns']) {
+        expect(Object.keys(ORCHESTRATOR_OPS)).not.toContain(name);
+        await expect(svc.orchestratorOp(cozy.id, name, {}, resolveGrant('orchestrator'))).rejects.toThrow(/Unbekanntes Werkzeug/);
+      }
+    });
   });
 
   describe('orchestrator tools (HIVE-148)', () => {

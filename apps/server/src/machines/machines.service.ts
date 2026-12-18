@@ -7,6 +7,10 @@ import {
   MachineHealthSchema,
   MachineInfoSchema,
   MachineLogPushSchema,
+  MachineSettingsResultSchema,
+  SetMachineSettingsSchema,
+  type MachineSettingsResult,
+  type SetMachineSettings,
   MACHINE_LOG_MAX_BYTES,
   type StoredMachineLog,
   type AppUpdateResult,
@@ -31,6 +35,13 @@ export const TOUCH_INTERVAL_MS = 60_000;
 export const OFFLINE_ALERT_MS = 10 * 60_000;
 /** HIVE-190: how long after an update trigger / last sighting a disconnect counts as "after the update". */
 export const OFFLINE_WATCH_WINDOW_MS = 30 * 60_000;
+/** HIVE-232: heartbeat age after which a machine counts as unexpectedly offline */
+export const STALE_CHECK_MS = 60_000;
+const STALE_GRACE_MS = 2 * 60 * 60_000;
+export const staleThresholdMs = (env = process.env.MACHINE_STALE_MINUTES): number => {
+  const n = Number(env);
+  return (Number.isFinite(n) && n > 0 ? n : 15) * 60_000;
+};
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** Handles a request the machine sends to the server (board tools, run results). Registered by the runs module. */
@@ -81,6 +92,32 @@ export class MachinesService {
 
   onApplicationBootstrap(): void {
     void this.watchAfterRestart().catch(() => undefined);
+    const t = setInterval(() => void this.checkStale().catch(() => undefined), STALE_CHECK_MS);
+    t.unref();
+  }
+
+  private readonly staleReported = new Map<string, number>();
+
+  /**
+   * HIVE-232: a machine without heartbeat for longer than the threshold (env MACHINE_STALE_MINUTES, default 15)
+   * gets one inbox entry per outage. Only machines last seen within the grace window are reported, so old
+   * machines that were switched off long ago stay quiet (also after a server restart).
+   */
+  async checkStale(now = Date.now(), thresholdMs = staleThresholdMs()): Promise<number> {
+    const rows = await this.db.select().from(machines);
+    let reported = 0;
+    for (const r of rows) {
+      if (r.revokedAt || !r.lastSeenAt || this.hub.isOnline(r.id)) continue;
+      const age = now - r.lastSeenAt.getTime();
+      if (age < thresholdMs || age > thresholdMs + STALE_GRACE_MS) continue;
+      if (this.staleReported.get(r.id) === r.lastSeenAt.getTime()) continue;
+      this.staleReported.set(r.id, r.lastSeenAt.getTime());
+      await this.notifications
+        ?.create('offline', `${r.name} ist seit über ${Math.round(thresholdMs / 60_000)} Minuten ohne Verbindung`, null, 'failed')
+        .catch(() => undefined);
+      reported++;
+    }
+    return reported;
   }
 
   /** HIVE-129: saves the report; a drop below 10 GB free (not already low) adds one inbox entry. */
@@ -310,6 +347,29 @@ export class MachinesService {
       else if (l) entries.push(l);
     }
     return { lines: entries.slice(-limit), updatedAt: row.updatedAt.toISOString() };
+  }
+
+  /**
+   * HIVE-249: sets log-to-server and/or autostart on exactly this machine (the call goes through its own tunnel only).
+   * Every actual change gets one history (inbox) entry: actor, machine, old → new.
+   */
+  async setSettings(id: string, input: SetMachineSettings, actor: string): Promise<MachineSettingsResult> {
+    const wanted = SetMachineSettingsSchema.parse(input);
+    const row = await this.get(id);
+    if (row.revokedAt) throw new NotFoundException('Rechner nicht gefunden');
+    const before = MachineInfoSchema.parse(await this.hub.call(id, 'machine.info')).settings;
+    const result = MachineSettingsResultSchema.parse(await this.hub.call(id, 'machine.settings', wanted));
+    const labels = { logToServer: 'Protokoll an den Server senden', autostart: 'Autostart' } as const;
+    for (const key of ['logToServer', 'autostart'] as const) {
+      if (wanted[key] === undefined) continue;
+      const old = before?.[key];
+      if (old === result[key]) continue;
+      const f = (v: boolean | undefined) => (v === undefined ? 'unbekannt' : v ? 'an' : 'aus');
+      await this.notifications
+        ?.create('ready', `${row.name}: ${labels[key]} von ${f(old)} auf ${f(result[key])} gestellt (${actor}, ${new Date().toISOString()})`, null)
+        .catch(() => undefined);
+    }
+    return result;
   }
 
   async info(id: string): Promise<MachineInfo> {

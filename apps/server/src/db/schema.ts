@@ -212,6 +212,14 @@ export const tickets = pgTable(
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     /** HIVE-31: one-time override of the dependency lock; reset when the next run starts */
     forceStart: boolean('force_start').notNull().default(false),
+    /** HIVE-159: loop brake: branch HEAD at the last hand-over/return, last agent error and how often in a row */
+    lastHeadSha: text('last_head_sha'),
+    lastError: text('last_error'),
+    errorCount: integer('error_count').notNull().default(0),
+    /** set while the brake holds the ticket; "Fortsetzen" clears it */
+    loopReason: text('loop_reason'),
+    loopSha: text('loop_sha'),
+    loopSince: timestamp('loop_since', { withTimezone: true }),
     /** HIVE-125: acceptance marks (criterion text → checked | skipped) */
     acceptance: jsonb('acceptance').$type<Record<string, 'checked' | 'skipped'>>().notNull().default({}),
     /** HIVE-158a: state "Wartet auf CI" – branch and commit being checked, start of the 45-min limit */
@@ -223,6 +231,26 @@ export const tickets = pgTable(
     uniqueIndex('tickets_project_number_idx').on(t.projectId, t.number),
     index('tickets_column_idx').on(t.columnId),
   ],
+);
+
+/** HIVE-231: ticket snapshot per release; `tag` null = recorded at release start, not yet bound to a published version. */
+export const releaseTickets = pgTable(
+  'release_tickets',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    tag: text('tag'),
+    key: text('key').notNull(),
+    title: text('title').notNull().default(''),
+    type: ticketType('type').notNull().default('story'),
+    storyPoints: integer('story_points'),
+    /** backfilled from git: assignment not certain */
+    incomplete: boolean('incomplete').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('release_tickets_tag_idx').on(t.projectId, t.tag)],
 );
 
 /** HIVE-31: `ticketId` is blocked by `blockedById` (n:m); rows vanish with either ticket. */
@@ -374,6 +402,8 @@ export const agentRuns = pgTable(
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     cacheTokens: integer('cache_tokens').notNull().default(0),
+    /** HIVE-182: model turns of the run (all attempts); old rows = 0 */
+    turns: integer('turns').notNull().default(0),
     /** HIVE-24: numbers of the running attempt (cleared when it ends; the totals above get the final usage) */
     live: jsonb('live').$type<RunLive | null>(),
     startedAt: timestamp('started_at', { withTimezone: true }),

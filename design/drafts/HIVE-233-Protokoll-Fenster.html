@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Protokoll-Fenster und Kopfleiste (HIVE-233)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+*:hover{scrollbar-color:var(--control-border) transparent}
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2);max-width:560px}
+.col{display:flex;flex-direction:column;min-width:0}
+.win{width:560px;max-width:100%;box-sizing:border-box;display:grid;grid-template-columns:148px minmax(0,1fr);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-xl);overflow:hidden;height:380px}
+.win.single{grid-template-columns:minmax(0,1fr);height:440px}
+.nav{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-4) var(--space-3);background:var(--surface-sunken);border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:var(--space-2);font-weight:600;padding:0 var(--space-2) var(--space-3)}
+.brand i{width:20px;height:20px;border-radius:var(--radius-md);background:var(--accent)}
+.nav a{display:flex;align-items:center;min-height:36px;padding:0 var(--space-2);border-radius:var(--radius-md);font-size:13px;color:var(--ink-muted);text-decoration:none}
+.nav a.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+/* Rahmen: Kopfleiste fest (min=max), nur Inhalt scrollt senkrecht */
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{flex:none;box-sizing:border-box;height:56px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:0 var(--space-4);border-bottom:1px solid var(--line);min-width:0}
+.body{flex:1 1 0;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);align-content:start}
+h1{font-size:16px;margin:0}
+h2{font-size:13px;margin:0}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);min-width:0;flex:none}
+.r{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;min-width:0}
+.muted{color:var(--ink-muted);font-size:12px;margin:0}
+.pill{display:inline-flex;align-items:center;gap:var(--space-1);padding:2px var(--space-2);border-radius:var(--radius-pill);font-size:12px;font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--done-soft);color:var(--done)}
+.pill.wait{background:var(--wait-soft);color:var(--wait)}
+.pill.bad{background:var(--error-soft);color:var(--error)}
+.pill.info{background:var(--run-soft);color:var(--run)}
+.pill.none{background:var(--surface-sunken);color:var(--ink-muted)}
+.btn{min-height:36px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface-raised);color:var(--ink);font:inherit;font-size:13px;white-space:nowrap}
+.btn.p{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text);font-weight:600}
+.link{min-height:36px;padding:0;border:0;background:none;font:inherit;font-size:12px;color:var(--accent-text);align-self:flex-start}
+/* Protokoll-Fenster */
+.tools{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);background:var(--surface)}
+.seg{display:inline-flex;border:1px solid var(--control-border);border-radius:var(--radius-md);overflow:hidden}
+.seg span{min-height:34px;display:inline-flex;align-items:center;padding:0 var(--space-3);font-size:13px;color:var(--ink-muted);border-left:1px solid var(--control-border)}
+.seg span:first-child{border-left:0}
+.seg span.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.search{flex:1 1 140px;min-width:0;min-height:36px;display:flex;align-items:center;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink-faint);font-size:13px}
+.sp{flex:1}
+.logv{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;font-family:var(--font-mono);font-size:12px;background:var(--surface-sunken)}
+.ln{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:var(--space-2);padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--line);align-items:start}
+.ln .tm{color:var(--ink-faint);white-space:nowrap}
+.ln .tx{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.ln.err{background:var(--error-soft)}
+.ln .more{grid-column:3;justify-self:start;min-height:28px;padding:0;border:0;background:none;font:inherit;color:var(--accent-text)}
+.stack{grid-column:3;margin:0;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--surface);border:1px solid var(--line);color:var(--ink-muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.foot{flex:none;display:flex;justify-content:space-between;gap:var(--space-2);padding:var(--space-2) var(--space-4);border-top:1px solid var(--line);font-size:12px;color:var(--ink-muted);flex-wrap:wrap}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);height:28px;margin:var(--space-2) var(--space-4);animation:pulse 1.4s ease-in-out infinite}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-2);padding:var(--space-6);text-align:center}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+@media (max-width:520px){.win{grid-template-columns:1fr;height:auto;min-height:380px}.nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.brand{display:none}}
+</style>
+</head>
+<body>
+<!-- HIVE-233: Kopfleiste fest 56px-Zeile (Token-Höhe) in jedem Bereich, nur .body scrollt senkrecht, min-width:0 statt overflow-x-Workaround an Grid-/Flex-Kindern. Protokoll-Bereich nur Knopf; Protokoll-Fenster eigenes Fenster. Scrollbalken wie Web (HIVE-146). -->
+<div class="row">
+
+<div class="col">
+  <p class="cap">1 · Kopfleiste in allen Bereichen gleich hoch (56 px). Status (leer) und Agenten sind hier gezeigt, hell. Inhalt kürzer als Fenster: Leerraum bleibt unten, die Leiste wächst nicht.</p>
+  <div class="win" data-theme="light">
+    <nav class="nav"><div class="brand"><i></i>Hivemind</div><a class="on" href="#">Status</a><a href="#">Agenten</a><a href="#">Werkzeuge</a><a href="#">Protokoll</a><a href="#">Einstellungen</a></nav>
+    <div class="pane"><div class="head"><h1>Status</h1></div>
+      <div class="body"><div class="card"><div class="r"><h2>Verbindung</h2><span class="pill ok">● Verbunden</span></div><p class="muted">hivemind.example.de · Rechner „Büro-PC“</p></div></div></div>
+  </div>
+</div>
+
+<div class="col">
+  <p class="cap">2 · Agenten, dunkel: dieselbe Leiste, Scrollbalken im App-Design (dünn, Farbe --line, beim Überfahren --control-border).</p>
+  <div class="win" data-theme="dark">
+    <nav class="nav"><div class="brand"><i></i>Hivemind</div><a href="#">Status</a><a class="on" href="#">Agenten</a><a href="#">Werkzeuge</a><a href="#">Protokoll</a><a href="#">Einstellungen</a></nav>
+    <div class="pane"><div class="head"><h1>Agenten</h1></div>
+      <div class="body">
+        <div class="card"><div class="r"><h2>HIVE-121 Developer</h2><span class="pill info">▶ Läuft</span></div></div>
+        <div class="card"><div class="r"><h2>HIVE-197 Designer</h2><span class="pill wait">⧗ Wartet</span></div></div>
+        <div class="card"><div class="r"><h2>HIVE-201 Reviewer</h2><span class="pill wait">⧗ Wartet</span></div></div>
+        <div class="card"><div class="r"><h2>HIVE-202 Developer</h2><span class="pill info">▶ Läuft</span></div></div>
+        <div class="card"><div class="r"><h2>HIVE-203 Developer</h2><span class="pill wait">⧗ Wartet</span></div></div>
+      </div></div>
+  </div>
+</div>
+
+<div class="col">
+  <p class="cap">3 · Bereich Protokoll in der App: keine Liste mehr, nur Knopf. Kopfleiste gleich hoch. Hell.</p>
+  <div class="win" data-theme="light">
+    <nav class="nav"><div class="brand"><i></i>Hivemind</div><a href="#">Status</a><a href="#">Agenten</a><a href="#">Werkzeuge</a><a class="on" href="#">Protokoll</a><a href="#">Einstellungen</a></nav>
+    <div class="pane"><div class="head"><h1>Protokoll</h1></div>
+      <div class="body"><div class="card"><h2>Protokoll des Rechners</h2><p class="muted">Der volle Text öffnet sich in einem eigenen Fenster. Agenten-Ausgaben fehlen, Geheimnisse sind maskiert.</p>
+        <div class="r"><button class="btn p">Protokoll öffnen</button><button class="link">Ordner öffnen</button></div></div></div></div>
+  </div>
+</div>
+
+<div class="col">
+  <p class="cap">4 · Protokoll-Fenster (eigenes Fenster, hell). Oben Leiste: Stufe, Suche, Zeilenumbruch, Kopieren, Aktualisieren. Stacktrace eingeklappt (Zeile mit „… 14 weitere Zeilen anzeigen“), Fehler mit Text „Fehler“ plus Form, nicht nur Farbe.</p>
+  <div class="win single" data-theme="light">
+    <div class="pane">
+      <div class="head"><h1>Protokoll</h1><span class="muted">Stand 08:33:10 · 128 Einträge</span></div>
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Stufe"><span class="on">Alle</span><span>Info</span><span>Warnung</span><span>✕ Nur Fehler</span></div>
+        <div class="search">Suchen …</div>
+        <button class="btn on" aria-pressed="true">Zeilenumbruch</button>
+        <button class="btn">Kopieren</button>
+        <button class="btn p">Aktualisieren</button>
+      </div>
+      <div class="logv">
+        <div class="ln"><span class="tm">08:12:01</span><span class="pill info">Info</span><span class="tx">Verbunden mit Server</span></div>
+        <div class="ln"><span class="tm">08:14:20</span><span class="pill info">Info</span><span class="tx">Lauf HIVE-121 gestartet</span></div>
+        <div class="ln"><span class="tm">08:20:05</span><span class="pill wait">Warnung</span><span class="tx">Verbindung langsam (Antwort nach 4 s)</span></div>
+        <div class="ln err"><span class="tm">08:31:44</span><span class="pill bad">✕ Fehler</span><span class="tx">git fetch fehlgeschlagen: fatal: unable to access 'https://github.com/example/repo.git/': Could not resolve host</span><button class="more">▸ 14 weitere Zeilen anzeigen</button></div>
+        <div class="ln"><span class="tm">08:32:02</span><span class="pill info">Info</span><span class="tx">Neuer Versuch erfolgreich</span></div>
+        <div class="ln"><span class="tm">08:33:09</span><span class="pill info">Info</span><span class="tx">Aufräumen: 2 Ordner entfernt</span></div>
+      </div>
+      <div class="foot"><span>6 von 128 Einträgen sichtbar</span><span>Zuletzt kopiert: 3 Einträge</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="col">
+  <p class="cap">5 · Protokoll-Fenster (dunkel): Stacktrace aufgeklappt, Suche „fetch“ aktiv, Zeilenumbruch an. Lange Zeilen brechen um, kein seitliches Scrollen.</p>
+  <div class="win single" data-theme="dark">
+    <div class="pane">
+      <div class="head"><h1>Protokoll</h1><span class="muted">Stand 08:33:10 · 128 Einträge</span></div>
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Stufe"><span>Alle</span><span>Info</span><span>Warnung</span><span class="on">✕ Nur Fehler</span></div>
+        <div class="search" style="color:var(--ink)">fetch</div>
+        <button class="btn on" aria-pressed="true">Zeilenumbruch</button>
+        <button class="btn">Kopieren</button>
+        <button class="btn p">Aktualisieren</button>
+      </div>
+      <div class="logv">
+        <div class="ln err"><span class="tm">08:31:44</span><span class="pill bad">✕ Fehler</span><span class="tx">git fetch fehlgeschlagen: fatal: unable to access 'https://github.com/example/repo.git/': Could not resolve host</span>
+          <button class="more">▾ Stacktrace ausblenden</button>
+          <pre class="stack">Error: git fetch exited with code 128
+    at runGit (apps/local-agent/src/git.ts:88:11)
+    at fetchBranch (apps/local-agent/src/worktree.ts:41:9)
+    at async startRun (apps/local-agent/src/runs.ts:120:5)
+    at async Queue.next (apps/local-agent/src/queue.ts:64:7)
+    … weitere Zeilen</pre></div>
+        <div class="ln err"><span class="tm">07:58:12</span><span class="pill bad">✕ Fehler</span><span class="tx">git fetch Zeitüberschreitung nach 60 s</span><button class="more">▸ 9 weitere Zeilen anzeigen</button></div>
+      </div>
+      <div class="foot"><span>2 von 128 Einträgen sichtbar</span><button class="link" style="min-height:24px">Filter zurücksetzen</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="col">
+  <p class="cap">6 · Protokoll-Fenster, Zustände (hell): Laden, Leer (Filter ohne Treffer), Fehler beim Lesen.</p>
+  <div class="win single" data-theme="light" style="height:auto;grid-template-rows:auto">
+    <div class="pane">
+      <div class="head"><h1>Protokoll</h1><span class="muted">Wird geladen …</span></div>
+      <div class="logv" aria-busy="true" style="flex:none;height:96px"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+      <div class="center" style="border-top:1px solid var(--line)"><h2>Keine Treffer</h2><p class="muted">Kein Eintrag passt zu „timeout“ und der Stufe Fehler.</p><button class="link">Filter zurücksetzen</button></div>
+      <div class="center" role="alert" style="border-top:1px solid var(--line)"><span class="pill bad">✕ Protokoll nicht lesbar</span><p class="muted">Die Datei fehlt oder ist gesperrt.</p><div class="r"><button class="btn p">Erneut versuchen</button><button class="link">Ordner öffnen</button></div></div>
+    </div>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

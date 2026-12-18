@@ -83,7 +83,15 @@ export type MachineEvent =
   | { name: 'machine.deleted'; data: { id: string } };
 
 /** RPC methods the server may call on a machine. Grows with M4 (agent runs). */
-export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update', 'claude.token', 'machine.cleanup']);
+export const MachineMethodSchema = z.enum(['ping', 'machine.info', 'app.update', 'claude.token', 'machine.cleanup', 'machine.settings']);
+
+/** HIVE-249: settings the connector may change on a machine (the app applies them to itself only) */
+export const SetMachineSettingsSchema = z
+  .object({ logToServer: z.boolean().optional(), autostart: z.boolean().optional() })
+  .refine((v) => v.logToServer !== undefined || v.autostart !== undefined, 'Keine Änderung angegeben');
+export type SetMachineSettings = z.infer<typeof SetMachineSettingsSchema>;
+export const MachineSettingsResultSchema = z.object({ logToServer: z.boolean(), autostart: z.boolean() });
+export type MachineSettingsResult = z.infer<typeof MachineSettingsResultSchema>;
 
 /**
  * HIVE-36: server → machine push of the Claude token (`token: null` = discard). Sent only over the tunnel.
@@ -94,7 +102,7 @@ export type ClaudeTokenPush = z.infer<typeof ClaudeTokenPushSchema>;
 
 /** HIVE-49: result of a forced app update (only with auto-update switched on in the app) */
 export const AppUpdateResultSchema = z.object({
-  result: z.enum(['installing', 'current', 'busy', 'disabled', 'dev']),
+  result: z.enum(['installing', 'current', 'busy', 'disabled', 'dev', 'building']),
   version: z.string().optional(),
   /** HIVE-64: with `busy`, the tickets the app considers active */
   activeTickets: z.array(z.string()).optional(),
