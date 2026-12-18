@@ -377,7 +377,7 @@ export class McpToolsService implements OnModuleInit {
         if (a.weeklyCap === undefined && a.autoUpdate === undefined) {
           throw new BadRequestException('Mindestens eine Einstellung angeben: weeklyCap oder autoUpdate');
         }
-        const actor = who.orchestrator ? 'Orchestrator' : 'Connector';
+        const actor = 'Connector'; // the orchestrator has no access to this tool
         const result: Record<string, unknown> = {};
         if (a.weeklyCap) result.weeklyCap = await this.queue.setWeeklyCap(a.weeklyCap, actor);
         if (a.autoUpdate !== undefined) {
