@@ -111,11 +111,19 @@ const abnahmeTicket = {
 };
 
 /** viel: one very long column plus filled neighbours (HIVE-145) */
+const perColumn = new Map<string, number>();
 const manyTickets = [
   ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, 'c1', `Lange Spalte ${i + 1}`)),
   ...Array.from({ length: 15 }, (_, i) => ticket(200 + i, 'c2', `Arbeit ${i + 1}`)),
   ...tickets,
-];
+]
+  // same order as before, but positions are the index in the column, as the server sends them (a drop uses them as index)
+  .sort((a, b) => a.position - b.position)
+  .map((t) => {
+    const position = perColumn.get(t.columnId) ?? 0;
+    perColumn.set(t.columnId, position + 1);
+    return { ...t, position };
+  });
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
@@ -132,6 +140,9 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
     if (opts.bibliothek && path === '/agents' && route.request().method() === 'GET' && opts.state !== 'fehler' && opts.state !== 'laden')
       return json(opts.state === 'leer' ? [] : libraryAgents);
+    // The server itself is reachable in every scenario: without this the sidebar shows "Server nicht erreichbar"
+    // with a second "Erneut versuchen" button, which collides with the error state of the page under test.
+    if (path === '/health') return json({ status: 'ok', version: '0.1.0', uptimeSeconds: 60 });
     if (opts.state === 'fehler') return json({ message: 'Interner Fehler' }, 500);
     if (opts.state === 'laden') return new Promise<void>(() => undefined);
     if (path === '/github/accounts' && route.request().method() === 'GET')
@@ -523,6 +534,10 @@ export async function mockApi(page: Page, opts: MockOptions) {
     }
     if (/^\/tickets\/HIVE-\d\/(comments\/c1\/answers|move)$/.test(path)) return json({});
     if (path === '/tickets/HIVE-1') return json({ ticket: tickets[0], comments: [], attachments: [], children: [], parentKey: null, usage: { tokensUsed: 42000, tokenBudget: 100000, agentRole: 'developer', agentStatus: 'running', branch: 'hive-1-login-pruefen' } });
+    // Every known ticket has a detail: the inbox loads the acceptance of HIVE-3 without the option "abnahme" (HIVE-125).
+    const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
+    const known = detail && tickets[Number(detail[1]) - 1];
+    if (known && route.request().method() === 'GET') return json({ ticket: known, comments: [], attachments: [], children: [], parentKey: null });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
