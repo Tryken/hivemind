@@ -111,11 +111,19 @@ const abnahmeTicket = {
 };
 
 /** viel: one very long column plus filled neighbours (HIVE-145) */
+const perColumn = new Map<string, number>();
 const manyTickets = [
   ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, 'c1', `Lange Spalte ${i + 1}`)),
   ...Array.from({ length: 15 }, (_, i) => ticket(200 + i, 'c2', `Arbeit ${i + 1}`)),
   ...tickets,
-];
+]
+  // same order as before, but positions are the index in the column, as the server sends them (a drop uses them as index)
+  .sort((a, b) => a.position - b.position)
+  .map((t) => {
+    const position = perColumn.get(t.columnId) ?? 0;
+    perColumn.set(t.columnId, position + 1);
+    return { ...t, position };
+  });
 
 /** Mocks the API; everything unknown answers with an empty list so pages render their empty state. */
 export async function mockApi(page: Page, opts: MockOptions) {
