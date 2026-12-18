@@ -4,6 +4,7 @@ import {
   LinkProjectAgentInputSchema,
   ResetAgentPromptInputSchema,
   SendSetupMessageInputSchema,
+  SetAgentColumnsInputSchema,
   UpdateLibraryAgentInputSchema,
 } from '@ab/shared';
 import { parseBody } from '../common/zod';
@@ -90,6 +91,11 @@ export class AgentsController {
   @Put('projects/:key/agents/:agentId')
   link(@Param('key') key: string, @Param('agentId', ParseUUIDPipe) agentId: string, @Body() body: unknown) {
     return this.agents.link(key, agentId, parseBody(LinkProjectAgentInputSchema, body ?? {}).enabled);
+  }
+
+  @Put('projects/:key/agents/:agentId/columns')
+  setColumns(@Param('key') key: string, @Param('agentId', ParseUUIDPipe) agentId: string, @Body() body: unknown) {
+    return this.agents.setColumns(key, agentId, parseBody(SetAgentColumnsInputSchema, body).columns);
   }
 
   @Delete('projects/:key/agents/:agentId')
