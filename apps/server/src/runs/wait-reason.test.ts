@@ -30,6 +30,12 @@ describe('computeWaitReason', () => {
     expect(computeWaitReason({ ...base, openBlockers: ['HIVE-12'], forced: true })).toBeNull();
   });
 
+  it('HIVE-226: same files wait for the other ticket, force start lifts it', () => {
+    const r = computeWaitReason({ ...base, fileLocks: ['HIVE-7'], activeRun: queued(null) });
+    expect(r).toMatchObject({ type: 'file_overlap', text: 'wartet auf HIVE-7 (gleiche Dateien)', ticketKey: 'HIVE-7' });
+    expect(computeWaitReason({ ...base, fileLocks: ['HIVE-7'], forced: true })).toBeNull();
+  });
+
   it('dependency beats the queue', () => {
     const r = computeWaitReason({ ...base, openBlockers: ['HIVE-12'], activeRun: queued(null) });
     expect(r?.type).toBe('dependency');

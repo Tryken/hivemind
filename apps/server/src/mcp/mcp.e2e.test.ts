@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import { resolveGrant, type Project, type Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, oauthGrants, projects, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
 import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -427,6 +427,31 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(list[0]).toMatchObject({ ticket: created.key, minutes: expect.any(Number), lastComment: { text: 'letzter Stand' } });
     expect(list[0]!.minutes).toBeGreaterThanOrEqual(15);
     await expect(call('list_stalled_tickets', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    await client.close();
+  });
+
+  it('names the file lock as wait reason in list_runs and counts the run in queue_state (HIVE-226)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const description = '## Dateien\n- apps/api/src/agents/*\n';
+    const a = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Erst', description });
+    const b = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Danach', description });
+    await call('move_ticket', { ticket: a.key, column: 'In Arbeit' });
+    await call('move_ticket', { ticket: b.key, column: 'In Arbeit' });
+    const db = app.get<Db>(DB);
+    const [rowA] = await db.select().from(tickets).where(eq(tickets.number, Number(a.key.split('-')[1])));
+    // A is really running, B waits in the queue
+    await db.update(agentRuns).set({ status: 'running' }).where(eq(agentRuns.ticketId, rowA!.id));
+    const m = (await inject('POST', '/api/machines', { name: 'PC', token: 'hm_mt_' + 'f'.repeat(43) })).json();
+    await inject('PATCH', '/api/projects/COZY', { machineId: m.id });
+    await db.update(projects).set({ repoPath: '/repo' });
+    vi.spyOn(app.get(MachinesService).hub, 'isOnline').mockReturnValue(true);
+    const runs = await call<{ ticket: string; status: string; waitReason: string }[]>('list_runs');
+    expect(runs.find((r) => r.ticket === b.key)).toMatchObject({
+      status: 'queued',
+      waitReason: `wartet auf ${a.key} (gleiche Dateien)`,
+    });
+    expect(await call('queue_state')).toMatchObject({ queued: 1 });
     await client.close();
   });
 

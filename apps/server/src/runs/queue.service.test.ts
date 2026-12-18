@@ -241,7 +241,7 @@ describe('QueueService edge cases', () => {
         () => Date.now(),
         runs as never,
         { hub: { isOnline: () => true, call: vi.fn() } } as never,
-        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []) } as never,
+        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []), fileLockKeys: vi.fn(async () => []) } as never,
         { emit: vi.fn(), subscribe: vi.fn() } as never,
         { create: vi.fn() } as never,
         {} as never,
@@ -321,7 +321,7 @@ describe('QueueService edge cases', () => {
         () => Date.now(),
         runs as never,
         { hub: { isOnline: () => true, call: vi.fn() } } as never,
-        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []) } as never,
+        { isForceStart: vi.fn(async () => false), openBlockerKeys: vi.fn(async () => []), fileLockKeys: vi.fn(async () => []) } as never,
         { emit: vi.fn(), subscribe: vi.fn() } as never,
         { create: vi.fn() } as never,
         {} as never,
@@ -632,6 +632,33 @@ describe('QueueService edge cases', () => {
       expect((await q.state()).windows?.seven_day).toEqual({ utilization: 40, resetsAt: 8 });
     });
 
+    it('drops an implausible weekly value before the reset and keeps the last credible one (HIVE-227)', async () => {
+      const { q, runs, notifications } = make(async () => ({}), { id: 'r' }, 80);
+      stub(runs);
+      await q.reportWindows(week(75));
+      await q.reportWindows(week(1));
+      let s = await q.state();
+      expect(s.windows?.seven_day?.utilization).toBe(75);
+      expect(s.usageNote).toContain('1 %');
+      expect(s.daily?.base).toBe(75);
+      expect(notifications.create).toHaveBeenCalledWith('limit', expect.stringContaining('unplausibel'), null);
+      await q.reportWindows({ five_hour: { utilization: 3, resetsAt: 1 } }); // seven_day missing
+      s = await q.state();
+      expect(s.windows?.seven_day?.utilization).toBe(75);
+      await q.reportWindows(week(75));
+      expect((await q.state()).windows?.seven_day?.utilization).toBe(75);
+      await q.reportWindows(week(82));
+      expect((await q.state()).pausedReason).toBe('budget');
+    });
+
+    it('accepts a lower weekly value after the week turned over (HIVE-227)', async () => {
+      const { q, runs } = make(async () => ({}), { id: 'r' }, 80);
+      stub(runs);
+      await q.reportWindows(week(75));
+      await q.reportWindows(week(2, 7_200_000 + 7 * 86_400_000));
+      expect((await q.state()).windows?.seven_day?.utilization).toBe(2);
+    });
+
     it('pauses agents once the weekly budget is reached, notifies once and lets nothing start', async () => {
       const { q, runs, notifications } = make(async () => ({}), { id: 'r' }, 70);
       stub(runs);
@@ -648,7 +675,7 @@ describe('QueueService edge cases', () => {
       await q.tick();
       expect((runs as unknown as { queued: ReturnType<typeof vi.fn> }).queued).toHaveBeenCalledTimes(before);
       // week drops below the budget again: pause ends, notification re-arms
-      await q.reportWindows(week(10));
+      await q.reportWindows(week(10, 7_200_000 + 7 * 86_400_000));
       expect((await q.state()).pausedReason).toBeNull();
       await q.reportWindows(week(80));
       expect(notifications.create).toHaveBeenCalledTimes(2);
@@ -730,7 +757,7 @@ describe('QueueService edge cases', () => {
       const { q } = setup(50);
       await q.reportWindows(week(60));
       expect((await q.state()).daily).toMatchObject({ allowance: 0, base: 60 });
-      await q.reportWindows(week(5));
+      await q.reportWindows(week(5, 7_200_000 + 7 * 86_400_000));
       expect((await q.state()).daily).toMatchObject({ base: 5 });
     });
 

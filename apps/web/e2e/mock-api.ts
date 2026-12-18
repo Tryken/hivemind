@@ -568,6 +568,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
     const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
     const known = detail && tickets[Number(detail[1]) - 1];
     if (known && route.request().method() === 'GET') return json({ ticket: known, comments: [], attachments: [], children: [], parentKey: null });
+    // Docs-Seite: ohne Objekt-Antworten stürzt sie ab (`.trim()` auf undefined)
+    if (path === '/projects/HIVE/docs') return json({ projectDoc: '# HIVE\n\nKurzbeschreibung.' });
+    if (path === '/projects/HIVE/docs/decisions') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/tickets') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/toc') return json({ topics: [] });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

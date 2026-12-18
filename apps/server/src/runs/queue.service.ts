@@ -389,16 +389,32 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
   async reportWindows(next: RateWindows, note: string | null = null): Promise<void> {
     await this.loadWindows();
+    const merged: RateWindows = { ...this.windows };
+    let discarded: string | null = null;
+    let known = false;
+    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
+      const old = merged[k];
+      // HIVE-227: the weekly value never drops before the reset; such a value is not credible and is dropped
+      if (k === 'seven_day' && old && old.utilization != null && w.utilization !== null && w.utilization < old.utilization) {
+        const live = old.resetsAt === null || old.resetsAt > this.now();
+        const turned = w.resetsAt !== null && old.resetsAt !== null && w.resetsAt > old.resetsAt + 86_400_000;
+        if (live && !turned) {
+          discarded = `Wochenwert ${w.utilization} % verworfen, es gilt weiter ${old.utilization} %`;
+          continue;
+        }
+      }
+      if (w.utilization != null) known = true;
+      // HIVE-79: an unknown value never overwrites a known one
+      merged[k] = w.utilization === null && old?.utilization != null ? { utilization: old.utilization, resetsAt: w.resetsAt ?? old.resetsAt } : w;
+    }
     // HIVE-87: only a known utilization clears the hint (rate_limit_events from runs carry null); a hint sets it
-    const known = Object.values(next).some((w) => w?.utilization != null);
     if (known) this.windowsAt = this.now();
-    const nextNote = known ? null : note ?? this.usageNote;
+    const nextNote = discarded ?? (known ? null : note ?? this.usageNote);
     const noteChanged = nextNote !== this.usageNote;
     this.usageNote = nextNote;
-    const merged: RateWindows = { ...this.windows };
-    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
-      // HIVE-79: an unknown value never overwrites a known one
-      merged[k] = w.utilization === null && merged[k]?.utilization != null ? { utilization: merged[k]!.utilization, resetsAt: w.resetsAt ?? merged[k]!.resetsAt } : w;
+    if (discarded && noteChanged) {
+      this.log.warn(discarded);
+      await this.notifications.create('limit', `Nutzungsabfrage unplausibel: ${discarded}`, null);
     }
     if (JSON.stringify(merged) === JSON.stringify(this.windows)) {
       // the values are the same, but "updated at" moved on
@@ -572,6 +588,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // HIVE-31: open predecessors hold the run back unless a human overrode the lock once
       const forced = !!run.ticketId && (await this.board.isForceStart(run.ticketId));
       if (run.ticketId && !forced && (await this.board.openBlockerKeys(run.ticketId)).length > 0) continue;
+      // HIVE-226: a ticket in "In Arbeit"/"Review" that touches the same files holds the run back (same override)
+      if (run.ticketId && !forced && (await this.board.fileLockKeys(run.ticketId)).length > 0) continue;
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
       let limit = limits.get(project.id);
@@ -780,7 +798,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
       if (col?.kind === 'backlog') return; // HIVE-131: drafts never start an agent
       const role = RunnableRoleSchema.safeParse(col?.triggerRole);
-      if (!role.success) return;
+      if (!role.success) {
+        await this.tick(); // HIVE-226: a ticket that left "In Arbeit"/"Review" may free a file lock
+        return;
+      }
       // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
       const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
       if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;

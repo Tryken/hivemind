@@ -33,6 +33,7 @@ Dazu kommt oben der Abschnitt **Hängt**: Tickets in einer Agenten-Spalte oder i
 Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (eine Zeile) und oben im Detail (mit passendem Knopf). Gründe:
 
 - **wartet auf HIVE-12** (Schloss): Vorgänger offen. „Trotzdem starten“ übersteuert die Sperre einmal.
+- **wartet auf HIVE-12 (gleiche Dateien)** (Schloss): Ein Ticket in „In Arbeit“ oder „Review“ fasst dieselben Dateien an. Grundlage ist der Abschnitt „## Dateien“ (Bullet-Liste mit Pfaden oder Mustern wie `apps/api/src/agents/*`) in der Beschreibung; fehlt er, wird nicht gesperrt. „Trotzdem starten“ übersteuert die Sperre einmal. Der Grund steht auch in `queue_state` und `list_runs`.
 - **Rechner offline:** „Rechner ansehen“ öffnet die Rechner-Seite.
 - **5h-Limit bis 17:30**, **Tagesbudget erreicht**: Der Agent startet danach von selbst.
 - **Warteschlange, Platz 3** und Projekt-Limit erreicht. Reihenfolge: Priorität 1 zuerst (dringende Tickets vor allen anderen, untereinander nach Spaltenrang, dann Alter). Danach wie bisher nach Spaltenrang, Priorität und Alter. Schloss, Pausen und Limits gelten weiterhin, auch für dringende Tickets.
@@ -320,6 +321,8 @@ Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budg
 ## Verbrauch
 
 Die Seite **Verbrauch** (Seitenleiste, auf dem Handy unter „Mehr“) zeigt, wohin die Tokens gehen. Im Projekt wählst du „Dieses Projekt“ oder „Alle Projekte“ und den Zeitraum (7, 30 oder 90 Tage). Alle Zahlen stammen aus den vorhandenen Läufen. Neue Token (Eingabe + Ausgabe) und Cache-Token stehen getrennt, auch in der Ticket-Tabelle; Cache-Token zählen nie ins Budget. Läufe von vor der Umstellung zeigen 0 Züge.
+
+Sinkt der gemeldete Wochenwert vor dem Wochenwechsel oder fehlt er, gilt er als unplausibel: Der Server behält den letzten glaubwürdigen Wert (auch nach einem Neustart), das Wochenbudget bleibt wirksam, die Meldung steht als Hinweis in der Warteschlange und im Posteingang (HIVE-227).
 
 Im **Ticket-Panel** zeigt die Zeile unter dem Token-Verbrauch die Cache-Token des Tickets, die Summe aus neuen und Cache-Token sowie die Züge aller Läufe.
 
