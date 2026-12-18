@@ -115,6 +115,12 @@ const CONFLICT_CMDS: RegExp[] = [
 ];
 
 /**
+ * HIVE-224: the screenshot workflow no longer commits its diagnose folder. Branches that still carry it (tracked
+ * or as untracked leftovers) may drop exactly this folder; nothing else is deleted by these two commands.
+ */
+const DIAG_CLEANUP: readonly string[] = ['git rm -r apps/web/e2e/_diag', 'git clean -f -- apps/web/e2e/_diag'];
+
+/**
  * HIVE-222: resolving a merge conflict in a generated file (checkout --ours/--theirs, restore, add) for developer,
  * reviewer and designer, only for one file under the screenshot folder or a diff-report.txt. Finishing the merge
  * is `git commit --no-edit`.
@@ -122,6 +128,7 @@ const CONFLICT_CMDS: RegExp[] = [
 export function isGeneratedConflictCommand(ctx: Pick<PermissionContext, 'role'>, c: string): boolean {
   if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return false;
   if (c === 'git commit --no-edit') return true;
+  if (DIAG_CLEANUP.includes(c)) return true;
   for (const re of CONFLICT_CMDS) {
     const m = re.exec(c);
     if (m) return isGeneratedPath(m[1]!);
