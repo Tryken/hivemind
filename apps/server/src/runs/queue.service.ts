@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import {
   AgentConfigOverrideSchema,
@@ -6,6 +6,9 @@ import {
   wantsImages,
   RunnableRoleSchema,
   RunStartSchema,
+  SetWeeklyCapInputSchema,
+  type SetWeeklyCapInput,
+  type WeeklyCapScope,
   roleRunsOnServer,
   roleSlotAvailable,
   ticketBranch,
@@ -42,6 +45,18 @@ interface DayState {
   allowance: number;
   override: 'off' | 'raise' | null;
   raisedBy: number | null;
+}
+
+/** HIVE-228: temporary weekly cap (`until_reset`): the value to fall back to and when (epoch ms of the weekly reset) */
+interface CapOverride {
+  previous: number | null;
+  until: number;
+}
+const CAP_OVERRIDE_KEY = 'weekly_cap_override';
+
+function parseCapOverride(raw: unknown): CapOverride | null {
+  const v = raw as Partial<CapOverride> | null | undefined;
+  return v && typeof v.until === 'number' && (v.previous === null || typeof v.previous === 'number') ? (v as CapOverride) : null;
 }
 
 function parseDay(raw: string | null | undefined): DayState | null {
@@ -85,6 +100,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private dailyEnabled = true;
   private day: DayState | null = null;
   private dailyNotified = false;
+  private capOverride: CapOverride | null = null;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -171,15 +187,93 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
   /** HIVE-65: the weekly cap agents may use (percent), null = no budget. Cached; loaded once from the settings. */
   async weeklyBudget(): Promise<number | null> {
-    if (this.budgetLoaded) return this.budgetValue;
-    const [row] = await this.db
-      .select({ v: serverSettings.weeklyBudget, e: serverSettings.dailyEnabled, d: serverSettings.dailyState })
-      .from(serverSettings);
-    this.budgetValue = row?.v ?? null;
-    this.dailyEnabled = row?.e ?? true;
-    this.day = parseDay(row?.d);
-    this.budgetLoaded = true;
+    if (!this.budgetLoaded) {
+      const [row] = await this.db
+        .select({ v: serverSettings.weeklyBudget, e: serverSettings.dailyEnabled, d: serverSettings.dailyState })
+        .from(serverSettings);
+      this.budgetValue = row?.v ?? null;
+      this.dailyEnabled = row?.e ?? true;
+      this.day = parseDay(row?.d);
+      try {
+        const [o] = await this.db.select().from(appSettings).where(eq(appSettings.key, CAP_OVERRIDE_KEY));
+        this.capOverride = parseCapOverride(o?.value);
+      } catch (e) {
+        this.log.warn(`Temporäre Wochenobergrenze nicht lesbar: ${String(e)}`);
+      }
+      this.budgetLoaded = true;
+    }
+    await this.expireCapOverride();
     return this.budgetValue;
+  }
+
+  /** HIVE-228: after the weekly reset an `until_reset` cap falls back to the value it replaced */
+  private async expireCapOverride(): Promise<void> {
+    const o = this.capOverride;
+    if (!o || o.until > this.now()) return;
+    this.capOverride = null;
+    await this.saveCapOverride();
+    await this.saveWeeklyBudget(o.previous);
+    this.budgetValue = o.previous;
+    this.day = null;
+    await this.notifications.create(
+      'limit',
+      `Wochenobergrenze nach dem Wochen-Reset wieder auf ${o.previous === null ? 'aus' : `${o.previous} %`} (System)`,
+      null,
+    );
+  }
+
+  private async saveCapOverride(): Promise<void> {
+    if (!this.capOverride) {
+      await this.db.delete(appSettings).where(eq(appSettings.key, CAP_OVERRIDE_KEY));
+      return;
+    }
+    const value = this.capOverride;
+    await this.db
+      .insert(appSettings)
+      .values({ key: CAP_OVERRIDE_KEY, value })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+  }
+
+  private async saveWeeklyBudget(percent: number | null): Promise<void> {
+    await this.db
+      .insert(serverSettings)
+      .values({ id: 1, weeklyBudget: percent })
+      .onConflictDoUpdate({ target: serverSettings.id, set: { weeklyBudget: percent } });
+  }
+
+  /**
+   * HIVE-228: sets the weekly cap (connector/orchestrator). `permanent` replaces the value; `until_reset` holds until the
+   * weekly window resets, then the previous value applies again. A running agent is never stopped: lowering the cap below
+   * the usage only pauses the queue. Last write wins; every change is noted in the history (actor, old → new, validity).
+   */
+  async setWeeklyCap(input: SetWeeklyCapInput, actor: string): Promise<{ previous: number | null; value: number; scope: WeeklyCapScope; until: string | null }> {
+    const { value, scope } = SetWeeklyCapInputSchema.parse(input);
+    const previous = await this.weeklyBudget();
+    let until: number | null = null;
+    if (scope === 'until_reset') {
+      until = this.windows.seven_day?.resetsAt ?? null;
+      if (until === null || until <= this.now()) throw new BadRequestException('Der nächste Wochen-Reset ist unbekannt; „until_reset“ ist nicht möglich');
+      // chained until_reset changes keep the original value to fall back to
+      this.capOverride = { previous: this.capOverride ? this.capOverride.previous : previous, until };
+      await this.saveCapOverride();
+    } else if (this.capOverride) {
+      this.capOverride = null;
+      await this.saveCapOverride();
+    }
+    await this.saveWeeklyBudget(value);
+    this.budgetValue = value;
+    this.day = null;
+    const validity = until === null ? 'dauerhaft' : `bis zum Wochen-Reset (${new Date(until).toISOString()})`;
+    await this.notifications.create(
+      'limit',
+      `Wochenobergrenze von ${previous === null ? 'aus' : `${previous} %`} auf ${value} % gesetzt, ${validity} (${actor}, ${new Date(this.now()).toISOString()})`,
+      null,
+    );
+    await this.rollDay();
+    await this.evaluateBudget();
+    await this.publishState();
+    await this.tick();
+    return { previous, value, scope, until: until === null ? null : new Date(until).toISOString() };
   }
 
   private async persistDaily(): Promise<void> {
@@ -277,10 +371,11 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   async setWeeklyBudget(percent: number | null): Promise<QueueState> {
-    await this.db
-      .insert(serverSettings)
-      .values({ id: 1, weeklyBudget: percent })
-      .onConflictDoUpdate({ target: serverSettings.id, set: { weeklyBudget: percent } });
+    await this.saveWeeklyBudget(percent);
+    if (this.capOverride) {
+      this.capOverride = null; // HIVE-228: a change in the settings replaces a temporary cap
+      await this.saveCapOverride();
+    }
     this.budgetValue = percent;
     this.budgetLoaded = true;
     this.day = null; // a new cap changes today's allowance: recompute from the current level

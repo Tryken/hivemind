@@ -480,6 +480,12 @@ export type DailyBudgetAction = z.infer<typeof DailyBudgetActionSchema>;
 /** HIVE-65: `percent: null` switches the weekly budget off */
 export const SetWeeklyBudgetInputSchema = z.object({ percent: z.number().int().min(1).max(100).nullable() });
 
+/** HIVE-228: weekly cap via connector/orchestrator; `until_reset` falls back to the previous value at the weekly reset */
+export const WeeklyCapScopeSchema = z.enum(['permanent', 'until_reset']);
+export type WeeklyCapScope = z.infer<typeof WeeklyCapScopeSchema>;
+export const SetWeeklyCapInputSchema = z.object({ value: z.number().int().min(1).max(100), scope: WeeklyCapScopeSchema });
+export type SetWeeklyCapInput = z.infer<typeof SetWeeklyCapInputSchema>;
+
 // ---------- question form (F-08) ----------
 export const QuestionSchema = z.object({
   id: z.string().min(1).max(40),
@@ -829,6 +835,7 @@ export const ORCHESTRATOR_OPS = {
   create_column: ['New column at the end of the board.', { name: z.string().trim().min(1).max(40) }],
   update_column: ['Rename/move a column, set queuePriority (0-1000) or agentLimit (1-8, null = project limit).', { column: opColumn, name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional(), queuePriority: z.number().int().min(0).max(1000).optional(), agentLimit: opAgents.nullable().optional() }],
   set_daily_budget: ['Daily budget: today_off, raise (percent), reset, disable, enable.', { action: z.enum(['today_off', 'raise', 'reset', 'disable', 'enable']), percent: z.number().min(0.5).max(100).optional() }],
+  set_weekly_budget: ['Weekly cap (percent, 1-100); scope permanent or until_reset. Re-checks a budget pause at once.', { value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) }],
   rebuild_docs: ['Rebuild the project docs graph.', {}],
 } as const satisfies Record<string, readonly [string, z.ZodRawShape]>;
 export type OrchestratorOp = keyof typeof ORCHESTRATOR_OPS;
