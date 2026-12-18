@@ -10,6 +10,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import type { z } from 'zod';
+import { EXPIRED_KEY, expiredQuestionText, isExpiredAnswer, type ExpiryReason } from './question-expiry';
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
@@ -1218,6 +1219,37 @@ export class BoardService implements OnModuleInit {
     return comment;
   }
 
+  /** HIVE-251: a ticket with an unanswered, unexpired question parks until the answer comes. */
+  async hasOpenQuestion(ticketId: string): Promise<boolean> {
+    return !!(await this.openQuestionRole(ticketId));
+  }
+
+  /** HIVE-251: author role of the open question of the ticket (null = none). */
+  async openQuestionRole(ticketId: string): Promise<string | null> {
+    const rows = await this.db.select().from(comments).where(eq(comments.ticketId, ticketId));
+    const open = rows.filter((c) => c.question && !c.answers && !c.deletedAt).at(-1);
+    return open ? open.authorRole : null;
+  }
+
+  /**
+   * HIVE-251: closes open questions as expired (never answered, no longer open). `role` + `since` limit it to the
+   * questions a given run asked; without them all open questions of the ticket expire.
+   */
+  async expireQuestions(ticketId: string, reason: ExpiryReason, only?: { role: string; since: Date }): Promise<number> {
+    const rows = await this.db.select().from(comments).where(eq(comments.ticketId, ticketId));
+    let n = 0;
+    for (const c of rows) {
+      if (!c.question || c.answers) continue;
+      if (only && (c.authorRole !== only.role || c.createdAt.getTime() < only.since.getTime())) continue;
+      await this.db
+        .update(comments)
+        .set({ answers: { [EXPIRED_KEY]: reason } as Answers })
+        .where(eq(comments.id, c.id));
+      n++;
+    }
+    return n;
+  }
+
   /** HIVE-90: marks the unused "Nur dieses Mal" grants of a ticket as used by this run. */
   async consumeOnceGrants(key: string, runId: string, lostRuns: ReadonlySet<string> = new Set()): Promise<void> {
     const { ticket } = await this.ticketByKey(key);
@@ -1243,6 +1275,7 @@ export class BoardService implements OnModuleInit {
       .from(comments)
       .where(and(eq(comments.id, commentId), eq(comments.ticketId, ticket.id)));
     if (!row?.question) throw new NotFoundException('Rückfrage nicht gefunden');
+    if (isExpiredAnswer(row.answers)) throw new ConflictException(expiredQuestionText(row.answers));
     if (row.answers) throw new ConflictException('Diese Rückfrage ist schon beantwortet');
     const question = row.question as StoredQuestion;
     const [updated] = await this.db.update(comments).set({ answers }).where(eq(comments.id, commentId)).returning();
