@@ -424,6 +424,20 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // scroll lock for the content area while the sheet is open
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const mains = Array.from(document.querySelectorAll<HTMLElement>('main'));
+    const prevMains = mains.map((m) => m.style.overflow);
+    mains.forEach((m) => (m.style.overflow = 'hidden'));
+    return () => {
+      document.body.style.overflow = prev;
+      mains.forEach((m, i) => (m.style.overflow = prevMains[i] ?? ''));
+    };
+  }, [open]);
+
   /** Without a project Board and Chat stay dimmed but lead to the project list instead of being dead ends (HIVE-134). */
   const tab = (label: string, icon: ReactNode, to: string, active: boolean, dim = false) => (
     <Link
@@ -443,12 +457,12 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
 
   return (
     <>
-      {open && <div aria-hidden className="fixed inset-0 z-30 bg-scrim" onClick={close} />}
+      {open && <div aria-hidden className="fixed inset-0 z-50 touch-none bg-scrim" onClick={close} />}
       {open && (
         <div
           role="dialog"
           aria-label="Mehr"
-          className="fixed inset-x-0 bottom-[calc(var(--nav-height)+var(--safe-bottom))] z-40 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-t-lg border-t border-line bg-surface p-3 shadow-panel"
+          className="fixed inset-x-0 bottom-[calc(var(--nav-height)+var(--safe-bottom))] z-[60] flex max-h-[70vh] flex-col gap-1 overflow-y-auto overscroll-contain rounded-t-lg border-t border-line bg-surface p-3 shadow-panel"
         >
           {projectKey && <span className="px-2 pt-1 text-[12px] font-medium uppercase text-ink-muted">Projekt {projectKey}</span>}
           {projectKey &&
