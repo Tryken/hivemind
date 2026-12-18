@@ -24,8 +24,15 @@ permissions:
 env:
   TARGET_BRANCH: ${{ inputs.branch || github.ref_name }}
 jobs:
-  update:
+  # HIVE-258: dunkel und hell laufen als zwei parallele Jobs. Jeder erzeugt und prüft nur seine Bilder und lädt sie
+  # als Artefakt hoch; der Job "commit" sammelt beide ein und committet in einem Schritt (kein Wettlauf).
+  render:
+    name: render (${{ matrix.theme }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [dunkel, hell]
     steps:
       - name: Check branch name
         run: |
@@ -55,12 +62,12 @@ jobs:
       - name: Use tools from dev
         if: ${{ inputs.branch != '' }}
         run: |
-          cp dev-tools/apps/web/playwright.config.ts apps/web/playwright.config.ts
-          cp dev-tools/apps/web/e2e/render-drafts.mjs apps/web/e2e/render-drafts.mjs
+          # HIVE-258: die Screenshot-Config (Projekte dunkel/hell) kommt von dev, nicht die Perf-Config
+          cp dev-tools/apps/web/playwright.visual.config.ts apps/web/playwright.visual.config.ts
           rm -rf dev-tools
           # nur lokal, nie committen
-          echo "apps/web/playwright.config.ts" >> .git/info/exclude
-          git update-index --assume-unchanged apps/web/playwright.config.ts
+          echo "apps/web/playwright.visual.config.ts" >> .git/info/exclude
+          git update-index --assume-unchanged apps/web/playwright.visual.config.ts
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -71,8 +78,59 @@ jobs:
       # HIVE-130: Referenzen immer vollständig neu erzeugen, damit keine veralteten Bilder bleiben
       - run: rm -rf apps/web/e2e/__screenshots__/linux
       - id: gen
-        run: pnpm --filter @ab/web e2e:update
+        run: pnpm --filter @ab/web e2e:update --project=${{ matrix.theme }}
         continue-on-error: true
+      - name: Bilder hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.theme }}
+          path: apps/web/e2e/__screenshots__/linux/*.png
+          if-no-files-found: warn
+          retention-days: 1
+      # HIVE-150: ein echter Testfehler macht den Lauf rot (die Bilder sind trotzdem hochgeladen und werden committet)
+      - id: verify
+        name: Verify tests
+        run: pnpm --filter @ab/web e2e --project=${{ matrix.theme }}
+      # HIVE-154/224: Diagnose nur ins Protokoll und als Artefakt, nie in den Branch
+      - name: Diff report
+        if: failure() && steps.verify.conclusion == 'failure'
+        working-directory: apps/web
+        run: node e2e/diff-report.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Diff-Bilder hochladen
+        if: failure() && steps.verify.conclusion == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-diffs-${{ matrix.theme }}
+          path: apps/web/test-results/**/*-diff.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  commit:
+    needs: render
+    # auch wenn ein Verify rot war: erzeugte Referenzen gehen nicht verloren (HIVE-150)
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+      - uses: actions/checkout@v4
+        if: ${{ inputs.branch != '' }}
+        with:
+          ref: dev
+          path: dev-tools
+      - name: Use tools from dev
+        if: ${{ inputs.branch != '' }}
+        run: |
+          cp dev-tools/apps/web/e2e/render-drafts.mjs apps/web/e2e/render-drafts.mjs
+          rm -rf dev-tools
+          git update-index --assume-unchanged apps/web/e2e/render-drafts.mjs
+      - run: rm -rf apps/web/e2e/__screenshots__/linux && mkdir -p apps/web/e2e/__screenshots__/linux
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shots-*
+          path: apps/web/e2e/__screenshots__/linux
+          merge-multiple: true
       # HIVE-151: Fehlgeschlagene Tests dürfen keine Referenzen löschen. Erwartet wird mindestens die Anzahl
       # aus apps/web/e2e/references-min.txt (steigt automatisch mit neuen Bildern). Fehlen Bilder, wird der
       # alte Stand wiederhergestellt, nichts committet und der Lauf rot. Entfernt ein Ticket absichtlich
@@ -89,7 +147,14 @@ jobs:
             exit 1
           fi
           echo "${now}" > "$min_file"
-      # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
+      # Vorschaubilder der Entwürfe (design/drafts/<Name>.png) für Design-Bereich und Tickets, nur einmal (nicht je Theme)
       - run: pnpm --filter @ab/web exec node e2e/render-drafts.mjs
       - name: Commit references
         env:
@@ -120,21 +185,3 @@ jobs:
           if [ "$pushed" = 1 ] && [ "${TARGET_BRANCH}" = dev ]; then
             gh workflow run ci.yml --ref dev
           fi
-      # HIVE-150: Referenzen sind committet (nichts geht verloren); ein echter Testfehler macht den Lauf rot
-      - name: Verify tests
-        run: pnpm --filter @ab/web e2e
-      # HIVE-154: Diagnose der Abweichung (Annotation mit Position der abweichenden Pixel).
-      # HIVE-224: nur ins Protokoll und als Artefakt, nicht mehr in den Branch: die committeten Diff-Bilder und der
-      # Bericht haben in jedem Ticket-Branch Merge-Konflikte und Rückfragen ausgelöst.
-      - name: Diff report
-        if: failure()
-        working-directory: apps/web
-        run: node e2e/diff-report.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Diff-Bilder hochladen
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshot-diffs
-          path: apps/web/test-results/**/*-diff.png
-          if-no-files-found: ignore
-          retention-days: 7
