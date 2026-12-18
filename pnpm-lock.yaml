@@ -205,6 +205,12 @@ importers:
       '@dnd-kit/utilities':
         specifier: 3.2.2
         version: 3.2.2(react@18.3.1)
+      '@fontsource/geist':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/geist-mono':
+        specifier: 5.3.1
+        version: 5.3.1
       '@tanstack/react-query':
         specifier: 5.62.8
         version: 5.62.8(react@18.3.1)
@@ -1213,6 +1219,12 @@ packages:
 
   '@fastify/static@7.0.4':
     resolution: {integrity: sha512-p2uKtaf8BMOZWLs6wu+Ihg7bWNBdjNgCwDza4MJtTqg+5ovKmcbgbR9Xs5/smZ1YISfzKOCNYmZV8LaCj+eJ1Q==}
+
+  '@fontsource/geist-mono@5.3.1':
+    resolution: {integrity: sha512-Zln23k+Zpo++dJfjTYZ0rJ9fBmWoNBP2b2F60kkeViwTzx1J0EmpEvSMpP4IBrpxJvNTnp3AVCCjgZA4hffS5g==}
+
+  '@fontsource/geist@5.3.1':
+    resolution: {integrity: sha512-6qMzazwZ7/0dEGlaMOdLrTa79YpWIEs/OLQ7OOD2K2dSnAguZj08gcVa6/6rviX7Gp+OLMaUYRpA8xnW37A0+w==}
 
   '@gar/promisify@1.1.3':
     resolution: {integrity: sha512-k2Ty1JcVojjJFwrg/ThKi2ujJ7XNLYaFGNB/bWT9wGR+oSMJHMa5w+CUq6p/pVrKeNNgA7pCqEcjSnHVoqJQFw==}
@@ -6558,6 +6570,10 @@ snapshots:
       fastify-plugin: 4.5.1
       fastq: 1.20.3
       glob: 10.5.0
+
+  '@fontsource/geist-mono@5.3.1': {}
+
+  '@fontsource/geist@5.3.1': {}
 
   '@gar/promisify@1.1.3': {}
 
