@@ -22,6 +22,8 @@ import {
   COLUMN_PAGE_MAX,
   type ConsumptionRow,
   DailyBudgetActionSchema,
+  UpdateAgentSettingsSchema,
+  UpdateProjectInputSchema,
   PrioritySchema,
   RunnableRoleSchema,
   mayMoveTo,
@@ -60,6 +62,16 @@ import { SituationService } from '../situation/situation.service';
 type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
+const PROJECT_SETTING_KEYS = [
+  'name', 'paused', 'machineId', 'repoPath', 'projectDoc', 'maxParallelAgents', 'minParallelAgents',
+  'runLocation', 'reserveReviewSlot', 'archiveAfterDays', 'dailyTokenBudget',
+];
+/** zod error → 400 with the rule's German message (same text as the UI) */
+function parseOrThrow<S extends z.ZodTypeAny>(schema: S, value: unknown): z.infer<S> {
+  const r = schema.safeParse(value);
+  if (!r.success) throw new BadRequestException(r.error.issues.map((i) => i.message).join('; '));
+  return r.data;
+}
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
 /** HIVE-242: rule for images; the connector shows the text to the model */
 export const VIEW_IMAGE_DESCRIPTION =
@@ -534,6 +546,33 @@ export class McpToolsService implements OnModuleInit {
         return { project: p.key, effectiveAgents: saved.effectiveAgents, overridden: saved.agentsOverridden };
       },
     );
+    tool(
+      'update_project_settings',
+      `Projekteinstellungen setzen (gleiche Prüfregeln wie die Oberfläche). settings darf enthalten: ${PROJECT_SETTING_KEYS.join(', ')}. Allgemein: name, paused, projectDoc, archiveAfterDays; Ordner/Rechner: machineId, repoPath, runLocation; Agenten: minParallelAgents, maxParallelAgents, reserveReviewSlot; Budget: dailyTokenBudget (null = aus). Wird im Verlauf vermerkt.`,
+      { project: projectArg, settings: z.record(z.unknown()) },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const unknown = Object.keys(a.settings).filter((k) => !PROJECT_SETTING_KEYS.includes(k));
+        if (unknown.length) throw new BadRequestException(`Unbekannte Einstellung: ${unknown.join(', ')}`);
+        const patch = parseOrThrow(UpdateProjectInputSchema, a.settings);
+        const saved = await this.board.updateProject(p.key, patch);
+        await this.queue.tick();
+        await this.noteSettings(p.key, Object.keys(patch));
+        return { project: p.key, changed: Object.keys(patch), settings: Object.fromEntries(Object.keys(patch).map((k) => [k, (saved as Record<string, unknown>)[k]])) };
+      },
+    );
+    tool(
+      'update_agent_settings',
+      'Einstellungen je Agentenrolle (orchestrator, consultant, developer, reviewer, designer) setzen, auch Design: enabled, runLocation, triggerColumn, maxTurns, maxTokensPerTicket (Token-Budget pro Ticket), reservedSlots, maxSlots. Gleiche Prüfregeln wie die Oberfläche. Wird im Verlauf vermerkt.',
+      { project: projectArg, roles: z.record(z.record(z.unknown())) },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const input = parseOrThrow(UpdateAgentSettingsSchema, { roles: a.roles });
+        const saved = await this.board.updateAgentSettings(p.key, input);
+        await this.noteSettings(p.key, Object.keys(input.roles).map((r) => `agent.${r}`));
+        return { project: p.key, ...saved };
+      },
+    );
     tool('create_column', 'Neue Spalte am Ende des Boards (ohne Agent).', { project: projectArg, name: z.string().trim().min(1).max(40) }, async (a) => {
       const p = await this.project(who, a.project);
       const c = await this.board.createColumn(p.key, { name: a.name });
@@ -800,6 +839,15 @@ export class McpToolsService implements OnModuleInit {
     const p = await this.board.projectByKey(key.toUpperCase());
     if (!this.allowed(who, p.id)) throw new ForbiddenException(`Kein Zugriff auf ${p.key}`);
     return p;
+  }
+
+  /** HIVE-246: settings changes through the connector show up in the history (notifications). */
+  private async noteSettings(key: string, fields: string[]) {
+    await this.notifications.create(
+      'limit',
+      `Projekteinstellungen ${key} geändert: ${fields.join(', ')} (Connector,${new Date().toISOString()})`,
+      null,
+    );
   }
 
   private async ciActor(who: McpPrincipal, key: string) {
