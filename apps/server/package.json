@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "build": "node scripts/build.mjs",
     "start": "node dist/main.js",
+    "db:renumber": "node -r @swc-node/register scripts/db-renumber.ts",
     "db:migrate": "drizzle-kit migrate",
     "perf:seed": "node -r @swc-node/register scripts/perf/seed.ts"
   },

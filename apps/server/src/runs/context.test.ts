@@ -127,6 +127,12 @@ describe('systemPrompt', () => {
     }
   });
 
+  it('HIVE-225: allows db:renumber for the developer without asking', () => {
+    const p = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HM-1-x' });
+    expect(p).toContain('pnpm --filter @ab/server db:renumber');
+    expect(p).toContain('no permission request needed');
+  });
+
   it('tells the developer to push only the ticket branch', () => {
     const p = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HM-1-x' });
     expect(p).toContain('git push origin HEAD:HM-1-x');
@@ -178,7 +184,7 @@ describe('systemPrompt', () => {
     const p = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HM-1-x' });
     expect(p).toContain('also red on dev is not yours');
     expect(p).toContain('never raise tolerances');
-    expect(p).toContain('You may Read and Edit _journal.json without asking');
+    expect(p).toContain('db:renumber');
     expect(p).not.toContain('{{');
   });
 
