@@ -10,6 +10,7 @@ export * from './docs';
 export * from './github';
 export * from './health';
 export * from './inbox';
+export * from './lagebild';
 export * from './machines';
 export * from './oauth';
 export * from './prerequisites';
