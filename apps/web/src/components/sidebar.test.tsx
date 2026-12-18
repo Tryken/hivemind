@@ -146,6 +146,31 @@ describe('Sidebar', () => {
     expect(document.activeElement).toBe(more);
   });
 
+  it('locks scrolling while the sheet is open and restores it on close (HIVE-172)', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    const main = document.createElement('main');
+    main.style.overflow = 'auto';
+    document.body.appendChild(main);
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    fireEvent.click(screen.getByRole('button', { name: 'Mehr' }));
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(main.style.overflow).toBe('hidden');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.body.style.overflow).toBe('');
+    expect(main.style.overflow).toBe('auto');
+    main.remove();
+  });
+
+  it('closes the sheet when the backdrop is tapped (HIVE-172)', async () => {
+    stubWidth(400);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    fireEvent.click(screen.getByRole('button', { name: 'Mehr' }));
+    fireEvent.click(screen.getByTestId('more-backdrop'));
+    expect(screen.queryByRole('dialog', { name: 'Mehr' })).toBeNull();
+  });
+
   it('shows 5h and weekly windows with percent and bars, warning from 80 percent (HIVE-65)', async () => {
     api(() => ({
       pausedUntil: null,
