@@ -14,7 +14,7 @@
       "Read(./**/dist/**)",
       "Read(./**/coverage/**)",
       "Read(./pnpm-lock.yaml)",
-      "Read(./**/drizzle/meta/**)",
+      "Read(./**/drizzle/meta/*_snapshot.json)",
       "Read(./.env)",
       "Read(./**/.env)"
     ]
