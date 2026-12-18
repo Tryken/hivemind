@@ -363,6 +363,24 @@ Claude kann damit in allen freigegebenen Projekten:
 Bewusst nicht: Tokens und Passwörter sehen oder ändern (Rechner, Claude, Connector, Neo4j). Claude sieht nur, ob einer gesetzt ist und die Konfiguration ändern (Agenten-Einstellungen, Repo-Pfad, Rechner-Zuordnung, Webhook, Nutzer).
 
 Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. Beim Verbinden legst du fest, ob Claude alle Projekte sieht oder nur ausgewählte. Unter Sicherheit › Verbundene Apps trennst du eine Verbindung, danach funktioniert ihr Zugang sofort nicht mehr.
+
+### Neue Werkzeuge (Umbrella HIVE-237)
+
+- `get_board`: zeigt die Spalte „Fertig“ nur als Zahl, damit die Antwort klein bleibt.
+- `get_column(project, column, offset, limit)`: liefert die Tickets einer Spalte seitenweise, auch für „Fertig“.
+- `list_stalled_tickets(project)`: Tickets im Stillstand.
+
+**Noch offen (nicht vorhanden):** Die Werkzeuge für das Lagebild (der Server liefert es bereits unter `GET /api/situation`, der Connector bietet es noch nicht an), für Bild-Anhänge als Bild (HIVE-236) und zum Anlegen eines Projekts. Sie sind hier erst beschrieben, wenn sie im Connector stehen.
+
+### Nachfrage-Regel
+
+Soll Claude über den Connector ein Projekt anlegen, rät es nicht, sondern fragt im Gespräch nach:
+
+- Welcher Ordner auf dem Rechner soll es sein?
+- Weitere fehlende Angaben wie Basis-Branch, Agenten und Budget.
+
+Es wird **kein** Git-Repository angelegt, nur weil ein Projekt entsteht. Gibt es noch keins, bleibt die Repository-Zuordnung in der Konfiguration offen. Die Regel steht in der Werkzeugbeschreibung, damit jeder Client sie befolgt.
+
 ## Rechner
 
 Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit Status (Online, Offline, Gesperrt), App-Version und wann er zuletzt da war. Der Status wechselt live.
