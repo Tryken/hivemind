@@ -1,7 +1,28 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi } from './mock-api';
 
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+/**
+ * HIVE-154: resolves when no element changed its scroll size for half a second (late blocks are in, fonts are applied).
+ * Every screenshot waits for it, so a block that arrives a moment later cannot shift the picture from run to run.
+ */
+const settled = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      let size = 0;
+      document.querySelectorAll('*').forEach((el) => (size += el.scrollHeight + el.scrollWidth));
+      const w = window as unknown as { __size?: number; __same?: number };
+      w.__same = w.__size === size ? (w.__same ?? 0) + 1 : 0;
+      w.__size = size;
+      return w.__same >= 5;
+    },
+    null,
+    { polling: 100 },
+  );
+
+const shot = async (page: Page, name: string) => {
+  await settled(page);
+  await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
+};
 
 test('Login', async ({ page }) => {
   await mockApi(page, { signedIn: false });
@@ -45,7 +66,8 @@ test.describe('Backlog (HIVE-131)', () => {
   test('Fehlerzustand', async ({ page }) => {
     await mockApi(page, { signedIn: true, backlog: true, state: 'fehler' });
     await page.goto('/p/HIVE/backlog');
-    await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible();
+    // the error state of the page appears after the query retries (several seconds), not the one of the sidebar
+    await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible({ timeout: 30_000 });
     await shot(page, 'backlog-fehler');
   });
   test.describe('Handy', () => {
@@ -225,6 +247,9 @@ test.describe('Rechner Zustand Handy', () => {
     await page.goto('/machines');
     await page.getByRole('button', { name: 'Zustand' }).click();
     await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
+    // HIVE-154: the click scrolls the wide table sideways to the button, by a few pixels more or less per run.
+    // Scroll everything back to the left so the picture is the same every time.
+    await page.evaluate(() => document.querySelectorAll('*').forEach((el) => void (el.scrollLeft = 0)));
     await shot(page, 'handy-machines-zustand');
   });
 });
@@ -282,7 +307,8 @@ test.describe('Handy', () => {
     await shot(page, 'handy-posteingang-antwort');
     await page.getByRole('button', { name: 'Antworten' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-1/comments/c1/answers');
-    await page.getByRole('button', { name: 'Fertig' }).click();
+    // HIVE-125: a ticket in "Bereit zum Testen" is finished with "Bestanden" (the acceptance replaced "Fertig")
+    await page.getByRole('button', { name: 'Bestanden' }).click();
     await expect.poll(() => posts).toContain('/api/tickets/HIVE-3/move');
   });
 
@@ -414,6 +440,12 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
         await mockApi(page, { signedIn: true, kommentare });
         await page.goto('/p/HIVE/t/HIVE-1');
         await expect(page.getByText('Bitte auch den Handy-Fall prüfen.')).toBeVisible();
+        // HIVE-154: blocks of the panel arrive one after another and move the comments. A click in between scrolls the
+        // panel by a different amount, so the same picture came out shifted. Wait until the layout stands still, then
+        // bring the menu button to a fixed place ourselves: the click no longer scrolls.
+        await expect(page.getByRole('button', { name: 'Trotzdem starten' })).toBeVisible();
+        await settled(page);
+        await page.getByRole('button', { name: 'Kommentar-Aktionen' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
       };
 
       test('Menü', async ({ page }) => {
