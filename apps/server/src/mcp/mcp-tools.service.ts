@@ -7,8 +7,9 @@ import {
   AnswersSchema,
   BUDGET_QUESTION_ID,
   CACHE_WEIGHT,
-  CONNECTOR_AUTHOR,
   CONSUMPTION_DEFAULT_DAYS,
+  TicketFieldsSchema,
+  parseTicketUpdate,
   CONSUMPTION_MAX_TOP,
   ORCHESTRATOR_OPS,
   cacheOrUnknown,
@@ -27,7 +28,6 @@ import {
   type TicketType,
   type StoredQuestion,
   type Ticket,
-  TagsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, boardColumns, comments, projects, tickets } from '../db/schema';
@@ -49,6 +49,7 @@ import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
+import { connectorAuthor, describeChanges, historyText, redactSecrets, secretInputKeys } from './connector-base';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
 type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
@@ -115,11 +116,15 @@ export class McpToolsService implements OnModuleInit {
       run: (a: z.objectOutputType<T, z.ZodTypeAny>) => Promise<unknown>,
       readOnly = false,
     ) => {
-      collect?.set(name, run as never);
+      // HIVE-244: no tool takes secrets; outputs show secrets only as set / not set
+      const bad = secretInputKeys(shape);
+      if (bad.length) throw new Error(`Werkzeug ${name} darf keine Geheimnisse annehmen (${bad.join(', ')})`);
+      const safe = async (a: z.objectOutputType<T, z.ZodTypeAny>) => redactSecrets(await run(a));
+      collect?.set(name, safe as never);
       return s.registerTool(
         name,
         { description, inputSchema: shape, annotations: { readOnlyHint: readOnly, destructiveHint: false } },
-        (async (a: z.objectOutputType<T, z.ZodTypeAny>) => text(await run(a))) as never,
+        (async (a: z.objectOutputType<T, z.ZodTypeAny>) => text(await safe(a))) as never,
       );
     };
 
@@ -189,18 +194,16 @@ export class McpToolsService implements OnModuleInit {
       'Ändert Titel, Beschreibung, Typ (story/bug), Priorität, Storypunkte oder Tags (ersetzt die eigenen Tags; Systemtags setzt nur das Board).',
       {
         ticket: ticketArg,
-        type: TicketTypeSchema.optional(),
-        tags: TagsSchema.optional(),
-        title: z.string().trim().min(1).max(200).optional(),
-        description: z.string().max(50_000).optional(),
-        priority: PrioritySchema.optional(),
-        storyPoints: StoryPointsSchema.nullable().optional(),
+        // HIVE-244: same fields and rules as the UI (TicketFieldsSchema)
+        ...TicketFieldsSchema.pick({ type: true, tags: true, title: true, description: true, priority: true, storyPoints: true }).partial().shape,
       },
       async ({ ticket, ...fields }) => {
-        await this.ticket(who, ticket);
-        const input = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-        if (Object.keys(input).length === 0) throw new Error('Nichts zu ändern');
-        return brief(await this.board.updateTicket(ticket, input));
+        const { ticket: before } = await this.ticket(who, ticket);
+        const input = parseTicketUpdate(fields);
+        const changes = describeChanges(before, input);
+        const updated = await this.board.updateTicket(ticket, input);
+        if (changes.length) await this.board.addComment(ticket, connectorAuthor(who), historyText(changes));
+        return brief(updated);
       },
     );
     tool(
@@ -208,12 +211,16 @@ export class McpToolsService implements OnModuleInit {
       'Verschiebt ein Ticket in eine Spalte (per Name). Spalten mit Agent starten ihn dabei.',
       { ticket: ticketArg, column: z.string().min(1).max(40), position: z.number().int().min(0).optional() },
       async (a) => {
-        const { project } = await this.ticket(who, a.ticket);
+        const { project, ticket } = await this.ticket(who, a.ticket);
         const col = await this.column(project.id, a.column);
         // HIVE-208: a grant limits the target columns (the human's connector has none)
         if (who.grant && !mayMoveTo(who.grant, col.name))
           throw new Error(`Verschieben nach „${col.name}“ ist nicht erlaubt`);
-        return brief(await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 }));
+        const [from] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, ticket.columnId));
+        const moved = await this.board.moveTicket(a.ticket, { columnId: col.id, position: a.position ?? 0 });
+        const changes = describeChanges({ Spalte: from?.name }, { Spalte: col.name });
+        if (changes.length) await this.board.addComment(a.ticket, connectorAuthor(who), historyText(changes));
+        return brief(moved);
       },
     );
     tool(
@@ -231,8 +238,7 @@ export class McpToolsService implements OnModuleInit {
     );
     tool('comment_ticket', 'Schreibt einen Kommentar ans Ticket.', { ticket: ticketArg, text: z.string().trim().min(1).max(20_000) }, async (a) => {
       await this.ticket(who, a.ticket);
-      const author = who.orchestrator ? { role: 'orchestrator' as const, name: 'Orchestrator' } : { role: 'human' as const, name: CONNECTOR_AUTHOR };
-      const c = await this.board.addComment(a.ticket, author, a.text);
+      const c = await this.board.addComment(a.ticket, connectorAuthor(who), a.text);
       return { id: c.id };
     });
     tool(

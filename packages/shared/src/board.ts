@@ -303,19 +303,24 @@ export const CreateTicketInputSchema = z.object({
 });
 export type CreateTicketInput = z.input<typeof CreateTicketInputSchema>;
 
-export const UpdateTicketInputSchema = z
-  .object({
-    title: z.string().trim().min(1).max(200),
-    description: z.string().max(50_000),
-    type: TicketTypeSchema,
-    priority: PrioritySchema,
-    storyPoints: StoryPointsSchema.nullable(),
-    assignedRole: AgentRoleSchema.nullable(),
-    tags: TagsSchema,
-  })
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Nichts zu ändern');
+/** HIVE-244: the editable ticket fields; the UI, the REST API and the connector all validate with these rules */
+export const TicketFieldsSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(50_000),
+  type: TicketTypeSchema,
+  priority: PrioritySchema,
+  storyPoints: StoryPointsSchema.nullable(),
+  assignedRole: AgentRoleSchema.nullable(),
+  tags: TagsSchema,
+});
+export const UpdateTicketInputSchema = TicketFieldsSchema.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  'Nichts zu ändern',
+);
 export type UpdateTicketInput = z.infer<typeof UpdateTicketInputSchema>;
+/** HIVE-244: the one validation function for ticket changes (throws ZodError); undefined values count as not set */
+export const parseTicketUpdate = (input: Record<string, unknown>): UpdateTicketInput =>
+  UpdateTicketInputSchema.parse(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)));
 
 export const MoveTicketInputSchema = z.object({
   columnId: z.string().uuid(),
