@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-173: Board-Kopfzeile Handy</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:var(--space-2) 0}
+.row{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.cap{font-size:12px;color:var(--ink-muted);margin:0 0 var(--space-2)}
+.m{width:390px;max-width:100%;height:760px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.status{height:32px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-5);font-size:12px;color:var(--ink-muted)}
+.mono{font-family:var(--font-mono)}
+/* Kopfzeile neu */
+.hd{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-4);flex:none;min-width:0}
+.hd .name{flex:1;min-width:0;display:flex;align-items:baseline;gap:var(--space-2);min-height:44px;align-items:center;color:var(--ink);font-size:18px;font-weight:600;text-decoration:none}
+.hd .name span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hd .name .k{font-size:12px;font-weight:400;color:var(--ink-muted);flex:none}
+.hd .name .chev{color:var(--ink-muted);font-size:12px;flex:none}
+.ib{width:44px;height:44px;flex:none;display:inline-grid;place-items:center;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:20px;position:relative;line-height:1}
+.ib .dot{position:absolute;top:var(--space-1);right:var(--space-1);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-size:11px;display:grid;place-items:center;font-weight:600}
+.strip{margin:0 var(--space-4) var(--space-2);padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm,4px);font-size:12px;display:flex;gap:var(--space-2);align-items:center;flex:none}
+.strip.wait{background:var(--wait-soft);color:var(--wait);font-weight:500}
+.strip.pause{background:var(--surface);border:1px solid var(--line);color:var(--ink-muted)}
+/* Tabs */
+.tabs{display:flex;gap:var(--space-1);overflow-x:auto;padding:0 var(--space-4);flex:none;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;min-height:44px;display:inline-flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);border-radius:var(--radius-md) var(--radius-md) 0 0;font-size:14px;color:var(--ink-muted);white-space:nowrap;border-bottom:2px solid transparent}
+.tab .n{font-size:12px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--surface-sunken);display:inline-grid;place-items:center;color:var(--ink-muted)}
+.tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);background:var(--surface-hover)}
+.tab.on .n{background:var(--accent-soft);color:var(--accent-text)}
+/* Spalte */
+.col{flex:1;min-height:0;display:flex;flex-direction:column;padding:var(--space-3) var(--space-4) 0;gap:var(--space-2);min-width:0}
+.colhd{display:flex;align-items:center;gap:var(--space-2);height:44px;flex:none}
+.colhd h3{margin:0;font-size:14px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.colhd .c{font-size:12px;color:var(--ink-muted)}
+.cards{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:var(--space-2);padding-bottom:var(--space-4)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.card .k{font-size:12px;color:var(--ink-muted)}
+.card .t{font-size:14px;line-height:1.4}
+.card .f{display:flex;gap:var(--space-2);align-items:center;font-size:12px;color:var(--ink-muted);flex-wrap:wrap}
+.chip{border:1px solid var(--line);border-radius:var(--radius-sm,4px);padding:0 var(--space-2);font-size:12px;color:var(--ink-muted);white-space:nowrap}
+.chip.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
+.chip.ok{color:var(--success,var(--ink-muted))}
+.sk{background:var(--surface-sunken);border:1px solid var(--line);border-radius:var(--radius-lg);height:92px;opacity:.7}
+.empty{text-align:center;padding:var(--space-8) var(--space-4);color:var(--ink-muted);font-size:14px;border:1px dashed var(--line);border-radius:var(--radius-lg);display:flex;flex-direction:column;gap:var(--space-2);align-items:center}
+.empty b{color:var(--ink);font-size:16px}
+.errbox{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:13px;display:flex;flex-direction:column;gap:var(--space-3);align-items:flex-start}
+.btn{height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);font-size:14px;background:var(--surface);white-space:nowrap;color:var(--ink)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.nav{flex:none;height:56px;border-top:1px solid var(--line);background:var(--surface);display:flex;justify-content:space-around;align-items:center;font-size:11px;color:var(--ink-muted)}
+.nav .on{color:var(--accent-text)}
+/* Blatt */
+.scrim{position:absolute;inset:0;background:var(--scrim,rgba(0,0,0,.5))}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;background:var(--surface);border-top:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0;display:flex;flex-direction:column;padding-bottom:34px}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:var(--space-2) auto var(--space-1);flex:none}
+.sheet .sh{display:flex;align-items:center;padding:0 var(--space-4);min-height:44px;font-size:16px;font-weight:600;flex:none}
+.sheet .sh span:first-child{flex:1}
+.sheet .body{overflow-y:auto;padding:0 var(--space-4) var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.grp{font-size:12px;color:var(--ink-muted);margin:var(--space-3) 0 var(--space-1);font-weight:600}
+.opt{min-height:48px;display:flex;align-items:center;gap:var(--space-3);font-size:15px;border-bottom:1px solid var(--line);justify-content:space-between}
+.opt:last-child{border-bottom:0}
+.opt .v{color:var(--ink-muted);font-size:13px;display:flex;align-items:center;gap:var(--space-2)}
+.seg{display:flex;gap:var(--space-1)}
+.seg span{flex:1;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--radius-md);font-size:14px;color:var(--ink-muted)}
+.seg span.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.chips .chip{min-height:36px;display:inline-flex;align-items:center;padding:0 var(--space-3);font-size:13px}
+/* Vorher */
+.old{display:flex;align-items:baseline;gap:var(--space-3);padding:var(--space-3) var(--space-4);font-size:13px;white-space:nowrap;width:760px;color:var(--ink-muted)}
+.old b{color:var(--ink);font-size:18px}
+.cut{position:absolute;right:0;top:0;bottom:0;width:36px;background:linear-gradient(90deg,transparent,var(--error-soft))}
+@media (prefers-reduced-motion:no-preference){.btn,.ib,.tab{transition:background var(--duration-fast,120ms)}}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-173: Board-Kopfzeile und Spalten-Tabs auf dem Handy (390 px)</h2>
+<p><b>Problem (Vorher):</b> Die Kopfzeile ist eine einzige Zeile mit Name, Schlüssel, 5h-Hinweis, Agentenzahl, Typ-Filter, Backlog, Pause und Orchestrator. Auf 390 px wird sie abgeschnitten oder macht die Seite breiter. Dazu schieben Tag- und Epic-Leiste den Spaltenkopf je nach Inhalt nach unten.</p>
+<p><b>Kopfzeile (Nachher):</b> Nur zwei Elemente: links der Projektname (Tippen öffnet die Projektauswahl, kleiner Pfeil als Hinweis, Schlüssel in Mono dahinter, Name kürzt mit „…“), rechts ein 44 × 44 px Knopf „Weitere Aktionen“ (⋯). Sind Filter aktiv, zeigt der Knopf eine Zahl als Badge.</p>
+<p><b>Hinweise:</b> Das 5h-Limit-Badge und „Pausiert“ stehen als schmale Statuszeile direkt unter der Kopfzeile (nur wenn zutreffend, eine Zeile, kürzt mit „…“). Der Projektschlüssel steht in der Kopfzeile hinter dem Namen und wird zuerst gekürzt, wenn es eng wird.</p>
+<p><b>Aktions-Blatt:</b> Öffnet von unten, Griff, Titel „Weitere Aktionen“, Schließen-Knopf, Tippen auf den Hintergrund schließt. Abschnitte: <b>Steuerung</b> (Alle Agenten pausieren / fortsetzen, Agentenzahl mit Stepper), <b>Filter</b> (Typ als Segment Alle/Story/Bug, <b>Tag- und Epic-Filter als Chips</b>, mit „Filter zurücksetzen“), <b>Gehe zu</b> (Backlog mit Anzahl, Orchestrator). Tag- und Epic-Filter wandern damit komplett ins Blatt, die Leiste unter der Kopfzeile entfällt auf dem Handy. Alle Zeilen sind mindestens 48 px hoch.</p>
+<p><b>Spalten-Tabs:</b> Eigene Leiste direkt unter der Kopfzeile, waagerecht scrollbar (Scrollbalken versteckt), je Tab Name und Anzahl als Badge. Der aktive Tab hat Akzentlinie unten und wird mit <span class="mono">scrollIntoView({block:'nearest', inline:'nearest'})</span> sichtbar gehalten; nur die Leiste scrollt, nie die Seite. Wischen im Inhalt wechselt weiter die Spalte.</p>
+<p><b>Spaltenkopf:</b> Direkt unter den Tabs, immer 44 px hoch und bei jeder Spalte an gleicher Stelle (Name, Anzahl). Da Filter nicht mehr oberhalb liegen, verschiebt sich nichts. Gezeigt: „Bereit zum Testen“ und „Fertig“.</p>
+<p><b>Maße und Zustände:</b> Alle Container <span class="mono">min-width:0</span>, <span class="mono">overflow-x:hidden</span> außer der Tab-Leiste; nichts breiter als der Viewport. Zustände: Skeleton, leere Spalte, Fehler mit „Erneut versuchen“. Bei reduzierter Bewegung blendet das Blatt ohne Animation ein. Nur Tokens aus <span class="mono">packages/ui</span>.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Vorher und Nachher: Kopfzeile</h2>
+<div class="row">
+  <div>
+    <p class="cap">Vorher: eine Zeile, rechts abgeschnitten</p>
+    <div class="m" style="height:420px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div style="position:relative;overflow:hidden;flex:none;background:var(--error-soft)">
+        <div class="old"><b>Hivemind</b><span class="mono">HIVE</span><span>Agenten: 2 von 3</span><span style="flex:1"></span><span>Alle ▾</span><span>Backlog 12</span><span>Pause</span><span>Orchestrator</span></div>
+        <div class="cut"></div>
+      </div>
+      <div style="padding:var(--space-4);font-size:12px;color:var(--ink-muted)">Pause und Orchestrator liegen außerhalb des Bildschirms. Die Seite scrollt seitlich.</div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Nachher: Name + ein Knopf</p>
+    <div class="m" style="height:420px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="name"><span class="t">Hivemind</span><span class="chev">▾</span><span class="k mono">HIVE</span></span><span class="ib" aria-label="Weitere Aktionen">⋯<span class="dot">2</span></span></div>
+      <div class="strip wait" role="status"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">5h-Limit erreicht · Agenten warten bis 14:30</span></div>
+      <div class="tabs" role="tablist"><span class="tab on" role="tab">Aktiv <span class="n">3</span></span><span class="tab" role="tab">Inaktiv <span class="n">5</span></span><span class="tab" role="tab">Fokus <span class="n">1</span></span><span class="tab" role="tab">Bereit zum Testen <span class="n">2</span></span></div>
+      <div class="col"><div class="colhd"><h3>Aktiv</h3><span class="c">3 Tickets</span></div><div class="cards"><div class="card"><span class="k mono">HIVE-173</span><span class="t">Board-Kopfzeile Handy</span></div></div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">2 · Spalten gleicher Kopf: „Bereit zum Testen“ und „Fertig“ (Tab-Leiste scrollt, Kopf bleibt)</h2>
+<div class="row">
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="hd"><span class="name"><span class="t">Hivemind</span><span class="chev">▾</span><span class="k mono">HIVE</span></span><span class="ib" aria-label="Weitere Aktionen">⋯</span></div>
+    <div class="tabs" role="tablist" style="padding-left:0"><span class="tab" role="tab">Fokus <span class="n">1</span></span><span class="tab on" role="tab">Bereit zum Testen <span class="n">2</span></span><span class="tab" role="tab">Fertig <span class="n">14</span></span></div>
+    <div class="col">
+      <div class="colhd"><h3>Bereit zum Testen</h3><span class="c">2 Tickets</span></div>
+      <div class="cards">
+        <div class="card"><span class="k mono">HIVE-164</span><span class="t">Handy-Ansicht: Elf Fehler aus dem Test</span><div class="f"><span class="chip">Bug</span><span class="chip on">Epic Handy 3/6</span></div></div>
+        <div class="card"><span class="k mono">HIVE-165</span><span class="t">Design-Seite auf dem Handy</span><div class="f"><span class="chip">Story</span><span class="chip">wartet auf dich</span></div></div>
+      </div>
+    </div>
+    <div class="nav"><span class="on">Board</span><span>Posteingang</span><span>Design</span><span>Mehr</span></div>
+  </div>
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="hd"><span class="name"><span class="t">Hivemind</span><span class="chev">▾</span><span class="k mono">HIVE</span></span><span class="ib" aria-label="Weitere Aktionen">⋯</span></div>
+    <div class="tabs" role="tablist" style="padding-left:0"><span class="tab" role="tab">Bereit zum Testen <span class="n">2</span></span><span class="tab on" role="tab">Fertig <span class="n">14</span></span></div>
+    <div class="col">
+      <div class="colhd"><h3>Fertig</h3><span class="c">14 Tickets</span></div>
+      <div class="cards">
+        <div class="card"><span class="k mono">HIVE-152</span><span class="t">Archiv für erledigte Tickets</span><div class="f"><span class="chip">Story</span><span class="chip ok">erledigt</span></div></div>
+        <div class="card"><span class="k mono">HIVE-141</span><span class="t">Token-Ablauf anzeigen</span><div class="f"><span class="chip">Story</span><span class="chip ok">erledigt</span></div></div>
+        <div class="card"><span class="k mono">HIVE-131</span><span class="t">Backlog als eigene Ansicht</span><div class="f"><span class="chip">Story</span><span class="chip ok">erledigt</span></div></div>
+      </div>
+    </div>
+    <div class="nav"><span class="on">Board</span><span>Posteingang</span><span>Design</span><span>Mehr</span></div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Aktions-Blatt „Weitere Aktionen“</h2>
+<div class="row">
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="hd"><span class="name"><span class="t">Hivemind</span><span class="chev">▾</span><span class="k mono">HIVE</span></span><span class="ib">⋯<span class="dot">2</span></span></div>
+    <div class="tabs"><span class="tab on">Aktiv <span class="n">3</span></span><span class="tab">Inaktiv <span class="n">5</span></span></div>
+    <div class="col"><div class="colhd"><h3>Aktiv</h3></div></div>
+    <div class="scrim"></div>
+    <div class="sheet" role="dialog" aria-label="Weitere Aktionen">
+      <div class="grab"></div>
+      <div class="sh"><span>Weitere Aktionen</span><span class="ib" style="width:44px;height:44px;border:0;background:transparent" aria-label="Schließen">✕</span></div>
+      <div class="body">
+        <div class="grp">Steuerung</div>
+        <div class="opt"><span>Alle Agenten pausieren</span><span class="v">Läuft</span></div>
+        <div class="opt"><span>Agentenzahl</span><span class="v"><span class="ib" style="width:44px;height:44px">−</span><b style="color:var(--ink)">2 von 3</b><span class="ib" style="width:44px;height:44px">+</span></span></div>
+        <div class="grp">Filter</div>
+        <div class="seg" role="group" aria-label="Nach Typ filtern"><span class="on">Alle</span><span>Story</span><span>Bug</span></div>
+        <div class="grp">Tags</div>
+        <div class="chips"><span class="chip on">ui</span><span class="chip">server</span><span class="chip">docs</span><span class="chip">infra</span></div>
+        <div class="grp">Epics</div>
+        <div class="chips"><span class="chip on">Handy 3/6</span><span class="chip">Archiv 4/4</span><span class="chip">CI 1/5</span></div>
+        <div class="opt" style="border:0"><span style="color:var(--accent-text)">Filter zurücksetzen</span><span class="v">2 aktiv</span></div>
+        <div class="grp">Gehe zu</div>
+        <div class="opt"><span>Backlog</span><span class="v">12 ›</span></div>
+        <div class="opt"><span>Orchestrator</span><span class="v">›</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="m">
+    <div class="status"><span>9:41</span><span>●●●</span></div>
+    <div class="hd"><span class="name"><span class="t">Hivemind</span><span class="chev">▾</span><span class="k mono">HIVE</span></span><span class="ib">⋯</span></div>
+    <div class="strip pause"><span>Alle Agenten pausiert</span></div>
+    <div class="tabs"><span class="tab on">Aktiv <span class="n">3</span></span><span class="tab">Inaktiv <span class="n">5</span></span></div>
+    <div class="col"><div class="colhd"><h3>Aktiv</h3><span class="c">3 Tickets</span></div></div>
+    <div class="scrim"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="sh"><span>Weitere Aktionen</span><span class="ib" style="border:0;background:transparent">✕</span></div>
+      <div class="body">
+        <div class="grp">Steuerung</div>
+        <div class="opt"><span style="color:var(--accent-text);font-weight:600">Agenten fortsetzen</span><span class="v">Pausiert seit 13:05</span></div>
+        <div class="opt"><span>Agentenzahl</span><span class="v">2 von 3</span></div>
+        <div class="grp">Filter</div>
+        <div class="seg"><span>Alle</span><span class="on">Story</span><span>Bug</span></div>
+        <div class="grp">Tags</div>
+        <div class="errbox">Tags konnten nicht geladen werden.<span class="btn">Erneut versuchen</span></div>
+        <div class="grp">Epics</div>
+        <div class="sk" style="height:36px"></div>
+        <div class="grp">Gehe zu</div>
+        <div class="opt"><span>Backlog</span><span class="v">0 ›</span></div>
+        <div class="opt"><span>Orchestrator</span><span class="v">›</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Zustände: Skeleton, leere Spalte, Fehler</h2>
+<div class="row">
+  <div class="m" style="height:480px"><div class="hd"><span class="name"><span class="t">Hivemind</span></span><span class="ib">⋯</span></div><div class="tabs"><span class="tab on"><span class="sk" style="width:64px;height:16px;display:block"></span></span><span class="tab"><span class="sk" style="width:64px;height:16px;display:block"></span></span></div><div class="col" role="status" aria-label="Board lädt"><div class="colhd"><span class="sk" style="width:96px;height:16px"></span></div><div class="cards"><div class="sk"></div><div class="sk"></div></div></div></div>
+  <div class="m" style="height:480px"><div class="hd"><span class="name"><span class="t">Hivemind</span></span><span class="ib">⋯</span></div><div class="tabs"><span class="tab">Inaktiv <span class="n">5</span></span><span class="tab on">Fertig <span class="n">0</span></span></div><div class="col"><div class="colhd"><h3>Fertig</h3><span class="c">0 Tickets</span></div><div class="empty"><b>Noch nichts fertig</b><span>Erledigte Tickets landen hier.</span></div></div></div>
+  <div class="m" style="height:480px"><div class="hd"><span class="name"><span class="t">Hivemind</span></span><span class="ib">⋯</span></div><div class="col"><div class="errbox">Das Board konnte nicht geladen werden. Server nicht erreichbar.<span class="btn">Erneut versuchen</span></div></div></div>
+</div>
+</div>
+
+</body>
+</html>

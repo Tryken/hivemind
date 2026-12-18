@@ -57,6 +57,7 @@ import { MoveItems, Popup } from '../components/MoveMenu';
 import { PauseAllButton } from '../components/PauseAllButton';
 import { applyMove, dropTarget, filterBoard, filterByEpic, filterByType, hiddenIn, ticketsIn, type TypeFilter } from '../board/logic';
 import { MobileBoard, useIsMobile } from '../board/MobileBoard';
+import { MobileHeader } from '../board/MobileHeader';
 import { shouldVirtualize, VIRTUAL_ESTIMATE, VIRTUAL_OVERSCAN } from '../board/virtual';
 import {
   AgentAvatar,
@@ -750,6 +751,34 @@ export function BoardPage() {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {mobile ? (
+          <MobileHeader
+            project={data.project}
+            limitText={
+              queue.data?.pausedUntil
+                ? `5h-Limit erreicht · Agenten warten bis ${new Date(queue.data.pausedUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`
+                : null
+            }
+            activeFilters={tagFilter.length + epicFilter.length}
+            typeFilter={typeFilter}
+            onTypeFilter={setTypeFilter}
+            backlogCount={backlogCount}
+            showBacklog={backlogIds.size > 0}
+            filters={
+              <>
+                <TagFilterBar
+                  projectKey={data.project.key}
+                  loading={filtered.isFetching}
+                  failed={filtered.isError}
+                  empty={data.tickets.length === 0}
+                  onRetry={() => void filtered.refetch()}
+                />
+                <EpicFilterBar projectKey={data.project.key} />
+              </>
+            }
+          />
+        ) : (
+          <>
         <div className="flex items-baseline gap-3 px-4 pt-4">
           <h1 className="title m-0">
             <Link to="/projekte" title="Projektauswahl öffnen" className="text-ink no-underline hover:underline">
@@ -801,6 +830,8 @@ export function BoardPage() {
           onRetry={() => void filtered.refetch()}
         />
         <EpicFilterBar projectKey={data.project.key} />
+          </>
+        )}
         {data.tickets.length === 0 && tagFilter.length === 0 && (
           <EmptyState
             icon={<Plus size={20} />}
