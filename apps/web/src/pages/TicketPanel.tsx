@@ -435,7 +435,7 @@ export function TicketPanel({
             size="sm"
             variant="primary"
             title="Alt+→"
-            className="max-md:!h-11 max-md:!px-4"
+            className="max-md:order-last max-md:!h-11 max-md:w-full max-md:!px-4"
             onClick={() => moveTo(next.id)}
           >
             Weiter nach {next.name}
@@ -444,7 +444,7 @@ export function TicketPanel({
         {t && <MoveMenuButton columns={board.columns} columnId={currentColumnId ?? t.columnId} onMove={moveTo} />}
         <span className="flex-1" />
         {t && !t.archivedAt && (
-          <Button size="sm" className="max-md:!h-11 max-md:!px-4" loading={archiveFlow.pending} onClick={() => archiveFlow.archive(t)}>
+          <Button size="sm" className="whitespace-nowrap max-md:!h-11 max-md:!px-4" loading={archiveFlow.pending} onClick={() => archiveFlow.archive(t)}>
             <Archive size={14} aria-hidden /> Archivieren
           </Button>
         )}

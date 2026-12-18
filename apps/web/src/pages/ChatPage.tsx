@@ -117,7 +117,7 @@ export function ChatPage() {
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[860px] flex-1 flex-col">
-      <div className="flex items-center gap-3 px-6 pt-4">
+      <div className="flex flex-none flex-wrap items-center gap-3 border-b border-line bg-surface px-6 pb-4 pt-4">
         <Link
           to={`/p/${projectKey}`}
           className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
