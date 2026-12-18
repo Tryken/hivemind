@@ -260,11 +260,13 @@ describe('GithubCiService.run', () => {
     expect((err as Error).message).not.toContain('Unexpected');
     await expect(svc.run(dev, 'CI', 'HIVE-12', false, { a: 'b' })).rejects.toThrow('nur der Orchestrator');
     await expect(svc.run(orch, 'Läufe wiederholen', 'x', false, { a: 'b' })).rejects.toThrow('keine Eingaben');
-    await expect(svc.run(orch, 'CI', 'x', false, { 'a b': 'c' })).rejects.toThrow('Eingaben:');
-    await expect(svc.run(orch, 'CI', 'x', false, { a: 'c'.repeat(201) })).rejects.toThrow('Eingaben:');
-    await expect(svc.run(orch, 'CI', 'x', false, { a: 1 as unknown as string })).rejects.toThrow('Eingaben:');
+    await expect(svc.run(orch, 'CI', 'x', false, { 'a b': 'c' })).rejects.toThrow('Eingaben (a b):');
+    await expect(svc.run(orch, 'CI', 'x', false, { notes: 'c'.repeat(10_001) })).rejects.toThrow('Eingaben (notes):');
+    client.post.mockResolvedValueOnce(res(204));
+    await svc.run(orch, 'Release', 'dev', true, { bump: 'dev', notes: 'c'.repeat(5000) });
+    await expect(svc.run(orch, 'CI', 'x', false, { a: 1 as unknown as string })).rejects.toThrow('Eingaben (a):');
     const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`k${i}`, 'v']));
-    await expect(svc.run(orch, 'CI', 'x', false, many)).rejects.toThrow('Eingaben:');
+    await expect(svc.run(orch, 'CI', 'x', false, many)).rejects.toThrow('Eingaben');
   });
 
   it('re-runs the failed jobs of the newest failed run (orchestrator)', async () => {
