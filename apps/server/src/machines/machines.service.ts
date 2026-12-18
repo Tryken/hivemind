@@ -31,6 +31,13 @@ export const TOUCH_INTERVAL_MS = 60_000;
 export const OFFLINE_ALERT_MS = 10 * 60_000;
 /** HIVE-190: how long after an update trigger / last sighting a disconnect counts as "after the update". */
 export const OFFLINE_WATCH_WINDOW_MS = 30 * 60_000;
+/** HIVE-232: heartbeat age after which a machine counts as unexpectedly offline */
+export const STALE_CHECK_MS = 60_000;
+const STALE_GRACE_MS = 2 * 60 * 60_000;
+export const staleThresholdMs = (env = process.env.MACHINE_STALE_MINUTES): number => {
+  const n = Number(env);
+  return (Number.isFinite(n) && n > 0 ? n : 15) * 60_000;
+};
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** Handles a request the machine sends to the server (board tools, run results). Registered by the runs module. */
@@ -81,6 +88,32 @@ export class MachinesService {
 
   onApplicationBootstrap(): void {
     void this.watchAfterRestart().catch(() => undefined);
+    const t = setInterval(() => void this.checkStale().catch(() => undefined), STALE_CHECK_MS);
+    t.unref();
+  }
+
+  private readonly staleReported = new Map<string, number>();
+
+  /**
+   * HIVE-232: a machine without heartbeat for longer than the threshold (env MACHINE_STALE_MINUTES, default 15)
+   * gets one inbox entry per outage. Only machines last seen within the grace window are reported, so old
+   * machines that were switched off long ago stay quiet (also after a server restart).
+   */
+  async checkStale(now = Date.now(), thresholdMs = staleThresholdMs()): Promise<number> {
+    const rows = await this.db.select().from(machines);
+    let reported = 0;
+    for (const r of rows) {
+      if (r.revokedAt || !r.lastSeenAt || this.hub.isOnline(r.id)) continue;
+      const age = now - r.lastSeenAt.getTime();
+      if (age < thresholdMs || age > thresholdMs + STALE_GRACE_MS) continue;
+      if (this.staleReported.get(r.id) === r.lastSeenAt.getTime()) continue;
+      this.staleReported.set(r.id, r.lastSeenAt.getTime());
+      await this.notifications
+        ?.create('offline', `${r.name} ist seit über ${Math.round(thresholdMs / 60_000)} Minuten ohne Verbindung`, null, 'failed')
+        .catch(() => undefined);
+      reported++;
+    }
+    return reported;
   }
 
   /** HIVE-129: saves the report; a drop below 10 GB free (not already low) adds one inbox entry. */
