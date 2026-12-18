@@ -1,13 +1,19 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { AgentToolsService } from '../runs/tools.service';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AnswersSchema,
   BUDGET_QUESTION_ID,
+  CACHE_WEIGHT,
   CONNECTOR_AUTHOR,
+  CONSUMPTION_DEFAULT_DAYS,
+  CONSUMPTION_MAX_TOP,
   ORCHESTRATOR_OPS,
+  cacheOrUnknown,
+  consumptionReport,
+  type ConsumptionRow,
   DailyBudgetActionSchema,
   PrioritySchema,
   RunnableRoleSchema,
@@ -21,7 +27,7 @@ import {
   TagsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { boardColumns, comments, projects, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, projects, tickets } from '../db/schema';
 import { BoardService, projectAgentTarget } from '../board/board.service';
 import { RunsService } from '../runs/runs.service';
 import { RunControlService } from '../runs/run-control.service';
@@ -242,6 +248,18 @@ export class McpToolsService implements OnModuleInit {
       for (const r of active) await this.control.stop(r.id);
       return { stopped: active.length };
     });
+    tool(
+      'get_consumption',
+      `Verbrauch eines Zeitraums (UTC-Tage): Summe neu/Cache/gewichtet (Cache × ${CACHE_WEIGHT}), teuerste Tickets (top, max. ${CONSUMPTION_MAX_TOP}), je Rolle, je Tag, Token je Storypunkt (gesamt und je Tag). Läufe ohne Cache-Wert zählen als unbekannt.`,
+      {
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe(`YYYY-MM-DD, Standard ${CONSUMPTION_DEFAULT_DAYS} Tage vor to`),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD, Standard heute'),
+        project: projectArg.optional(),
+        top: z.number().int().min(1).max(CONSUMPTION_MAX_TOP).optional().describe('Anzahl teuerster Tickets, Standard 5'),
+      },
+      (a) => this.consumption(who, a),
+      true,
+    );
     tool(
       'list_runs',
       'Woran die Agenten gerade arbeiten: laufende und wartende Läufe mit Ticket, Rolle, Laufzeit, Tokens, aktuellem Schritt und Wartegrund.',
@@ -721,17 +739,77 @@ export class McpToolsService implements OnModuleInit {
       comments: shown.map((c) => ({ by: c.authorName, role: c.authorRole, text: c.body, at: c.createdAt })),
       openQuestion: open ? { title: open.question.title, questions: open.question.questions } : null,
       attachments: d.attachments.map((a) => a.fileName),
-      runs: (await this.runs.forTicket(key))
-        .slice(0, 5)
-        .map((r) => ({
-          role: r.role,
-          status: r.status,
-          tokens: r.inputTokens + r.outputTokens,
-          neueTokens: r.inputTokens + r.outputTokens,
-          cacheTokens: r.cacheTokens,
-          turns: r.turns,
-        })),
+      ...this.runUsage(await this.runs.forTicket(key)),
     };
+  }
+
+  /** HIVE-234: per run new/cache tokens, turns and weighted figure; `cacheTokens` null = unknown (old run); sum over all runs */
+  private runUsage(list: { role: string; status: string; inputTokens: number; outputTokens: number; cacheTokens: number; turns: number }[]) {
+    const mapped = list.map((r) => {
+      const neu = r.inputTokens + r.outputTokens;
+      const cache = cacheOrUnknown(r.cacheTokens, r.turns, neu);
+      return {
+        role: r.role,
+        status: r.status,
+        tokens: neu,
+        neueTokens: neu,
+        cacheTokens: cache,
+        turns: r.turns,
+        gewichtet: Math.round((neu + (cache ?? 0) * CACHE_WEIGHT) * 10) / 10,
+      };
+    });
+    const sum = (f: (r: (typeof mapped)[number]) => number) => mapped.reduce((s, r) => s + f(r), 0);
+    return {
+      runs: mapped.slice(0, 5),
+      usage: {
+        runs: mapped.length,
+        neueTokens: sum((r) => r.neueTokens),
+        cacheTokens: sum((r) => r.cacheTokens ?? 0),
+        turns: sum((r) => r.turns),
+        gewichtet: Math.round(sum((r) => r.gewichtet) * 10) / 10,
+        unknownCacheRuns: mapped.filter((r) => r.cacheTokens === null).length,
+      },
+    };
+  }
+
+  /** HIVE-234: consumption of a period (UTC days), optionally one project; only projects the principal may see */
+  private async consumption(who: McpPrincipal, a: { from?: string; to?: string; project?: string; top?: number }) {
+    const project = a.project ? await this.project(who, a.project) : null;
+    const to = a.to ? new Date(`${a.to}T23:59:59.999Z`) : new Date();
+    const from = a.from ? new Date(`${a.from}T00:00:00.000Z`) : new Date(to.getTime() - CONSUMPTION_DEFAULT_DAYS * 86_400_000);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new BadRequestException('Zeitraum ungültig: from und to als YYYY-MM-DD, from vor to');
+    const list = await this.db
+      .select({
+        projectId: agentRuns.projectId,
+        projectKey: projects.key,
+        number: tickets.number,
+        title: tickets.title,
+        points: tickets.storyPoints,
+        role: agentRuns.role,
+        at: agentRuns.createdAt,
+        input: agentRuns.inputTokens,
+        output: agentRuns.outputTokens,
+        cache: agentRuns.cacheTokens,
+        turns: agentRuns.turns,
+      })
+      .from(agentRuns)
+      .innerJoin(projects, eq(projects.id, agentRuns.projectId))
+      .leftJoin(tickets, eq(tickets.id, agentRuns.ticketId))
+      .where(and(gte(agentRuns.createdAt, from), lte(agentRuns.createdAt, to), project ? eq(agentRuns.projectId, project.id) : undefined));
+    const rows: ConsumptionRow[] = list
+      .filter((r) => this.allowed(who, r.projectId))
+      .map((r) => ({
+        ticketKey: r.number === null ? null : `${r.projectKey}-${r.number}`,
+        title: r.title ?? '',
+        points: r.points ?? null,
+        role: r.role,
+        day: r.at.toISOString().slice(0, 10),
+        input: r.input,
+        output: r.output,
+        cache: cacheOrUnknown(r.cache, r.turns, r.input + r.output),
+        turns: r.turns,
+      }));
+    return { project: project?.key ?? null, ...consumptionReport(rows, { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), top: a.top }) };
   }
 
   private async createTicket(
