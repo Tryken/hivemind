@@ -216,6 +216,17 @@ async function moveToTrash(dir: string): Promise<string> {
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
  */
+/**
+ * Generated files (screenshot references, e2e reports) are marked `merge=ours` in .gitattributes. Git only
+ * knows that driver when the repository config defines it, so the app sets it before every run. Merging dev into
+ * a ticket branch then keeps the branch's files instead of stopping with conflicts the agent must ask about;
+ * the screenshot workflow renders them again anyway.
+ */
+export async function ensureMergeDrivers(repoPath: string, run: Git = git): Promise<void> {
+  await run(repoPath, ['config', 'merge.ours.name', 'keep the current branch (generated files)']).catch(() => undefined);
+  await run(repoPath, ['config', 'merge.ours.driver', 'true']).catch(() => undefined);
+}
+
 export async function ensureWorktree(
   repoPath: string,
   branch: string,
@@ -229,6 +240,7 @@ export async function ensureWorktree(
   const run = bound(runGit, repoPath, signal);
   const dir = worktreePath(repoPath, branch);
   for (const f of clearStaleLocks(repoPath)) await warn(`Verwaiste Git-Sperre entfernt: ${f}`);
+  await ensureMergeDrivers(repoPath, run);
   // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
   if (exists(dir)) {
     const head = await run(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '');
@@ -312,6 +324,7 @@ export async function ensureBaseWorktree(
   const run = bound(runGit, repoPath, signal);
   const dir = baseWorktreePath(repoPath);
   for (const f of clearStaleLocks(repoPath)) await note(`Verwaiste Git-Sperre entfernt: ${f}`);
+  await ensureMergeDrivers(repoPath, run);
   const fetched = await fetchBase(repoPath, base, run);
   if (fetched) await note(fetched);
   const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]).then(

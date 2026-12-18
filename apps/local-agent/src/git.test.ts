@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -257,6 +257,25 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     rmSync(dir, { recursive: true, force: true });
     expect(await ensureWorktree(repo, 'HM-7-gone', 'dev')).toBe(dir);
     expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-7-gone');
+  });
+
+  it('merges dev into a ticket branch without conflicts in generated screenshots (merge=ours driver)', async () => {
+    const { origin, repo } = await setup();
+    const id = ['-c', 'user.email=a@b', '-c', 'user.name=a'];
+    const put = async (cwd: string, content: string, msg: string) => {
+      mkdirSync(join(cwd, 'shots'), { recursive: true });
+      writeFileSync(join(cwd, 'shots', 'a.png'), content);
+      writeFileSync(join(cwd, '.gitattributes'), 'shots/** merge=ours\n');
+      await git(cwd, ['add', '-A']);
+      await git(cwd, [...id, 'commit', '-q', '-m', msg]);
+    };
+    await put(origin, 'base', 'shots');
+    const dir = await ensureWorktree(repo, 'HM-8-shots', 'dev');
+    await put(dir, 'ticket', 'ticket shots');
+    await put(origin, 'dev', 'dev shots');
+    await git(dir, ['fetch', '-q', 'origin', 'dev']);
+    await git(dir, [...id, 'merge', '--no-edit', 'origin/dev']);
+    expect(readFileSync(join(dir, 'shots', 'a.png'), 'utf8')).toBe('ticket');
   });
 
   it('warns on fetch failure and continues with the local base', async () => {
