@@ -27,6 +27,7 @@ Web-Oberfläche: `pnpm --filter @ab/web dev`, dann http://localhost:5173. Vite l
 | `pnpm test:cov`                        | Tests mit Abdeckung; unter 80 % (Login: 100 %) schlägt es fehl |
 | `pnpm lint`, `pnpm typecheck`          | Prüfungen                                                      |
 | `pnpm --filter @ab/server db:generate` | Neue Migration aus `src/db/schema.ts` erzeugen                 |
+| `pnpm --filter @ab/server db:renumber` | Migrationsnummer ist auf der Basis schon vergeben: setzt `drizzle/` auf `origin/<Basis>` zurück, legt deine Migrationen mit den nächsten freien Nummern neu an (SQL unverändert) und erzeugt den passenden Snapshot. Bricht ohne Änderung ab bei Konfliktmarkern in `schema.ts` oder einer drizzle-kit-Rückfrage |
 | `pnpm --filter @ab/ui gen:tokens`      | CSS-Variablen aus `design/tokens.json` neu erzeugen            |
 | `pnpm --filter @ab/server build`       | Server-Bundle `dist/main.js`                                   |
 | `pnpm --filter @ab/local-agent start`  | Lokale App starten                                             |
