@@ -8,7 +8,7 @@ import {
 } from '@ab/shared';
 import { boardToolNames, boardToolNamesFor, orchestratorToolNames } from '@ab/shared/runner';
 import { McpToolsService } from './mcp-tools.service';
-import { connectorAuthor, describeChanges, historyText, redactSecrets, secretInputKeys } from './connector-base';
+import { assertNoSecretInputs, connectorAuthor, describeChanges, historyText, redactSecrets, secretInputKeys } from './connector-base';
 
 /** server() only touches its dependencies inside the tool handlers, so the tools can be listed without them */
 const handlers = () => {
@@ -76,6 +76,20 @@ describe('connector base (HIVE-244)', () => {
       tokens: { neu: 5 },
       list: [{ secret: 'gesetzt' }],
     });
+  });
+
+  it('rejects tools with secret-like inputs', () => {
+    expect(() => assertNoSecretInputs('x', { ticket: 1, password: 2 } as never)).toThrow(/x darf keine Geheimnisse.*password/);
+    expect(() => assertNoSecretInputs('x', { ticket: 1 } as never)).not.toThrow();
+  });
+
+  it('redaction leaves null, dates and primitives alone', () => {
+    const d = new Date(0);
+    expect(redactSecrets(null)).toBeNull();
+    expect(redactSecrets(d)).toBe(d);
+    expect(redactSecrets('x')).toBe('x');
+    expect(redactSecrets({ a: null, when: d })).toEqual({ a: null, when: d });
+    expect(describeChanges({ a: null, o: { x: 1 } }, { a: 'n', o: { x: 2 } })).toEqual(['a: „–“ → „n“', 'o: „{"x":1}“ → „{"x":2}“']);
   });
 
   it('agents do not get connector-only tools', () => {

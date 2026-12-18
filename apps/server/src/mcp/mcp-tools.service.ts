@@ -49,7 +49,7 @@ import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
-import { connectorAuthor, describeChanges, historyText, redactSecrets, secretInputKeys } from './connector-base';
+import { assertNoSecretInputs, connectorAuthor, describeChanges, historyText, redactSecrets } from './connector-base';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
 type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
@@ -117,8 +117,7 @@ export class McpToolsService implements OnModuleInit {
       readOnly = false,
     ) => {
       // HIVE-244: no tool takes secrets; outputs show secrets only as set / not set
-      const bad = secretInputKeys(shape);
-      if (bad.length) throw new Error(`Werkzeug ${name} darf keine Geheimnisse annehmen (${bad.join(', ')})`);
+      assertNoSecretInputs(name, shape);
       const safe = async (a: z.objectOutputType<T, z.ZodTypeAny>) => redactSecrets(await run(a));
       collect?.set(name, safe as never);
       return s.registerTool(

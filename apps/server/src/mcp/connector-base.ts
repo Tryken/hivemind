@@ -20,6 +20,12 @@ export function redactSecrets(value: unknown): unknown {
   return value;
 }
 
+/** Throws when a tool declares a secret-like input */
+export function assertNoSecretInputs(name: string, shape: z.ZodRawShape): void {
+  const bad = secretInputKeys(shape);
+  if (bad.length) throw new Error(`Werkzeug ${name} darf keine Geheimnisse annehmen (${bad.join(', ')})`);
+}
+
 export interface ConnectorActor {
   orchestrator?: boolean;
 }
