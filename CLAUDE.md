@@ -25,7 +25,7 @@ Scope to one package: `pnpm --filter @ab/server test`.
 ## Rules
 
 - Before code: find symbols via CodeGraph MCP, not grep/read sweeps. Read only files you change.
-- Never read: `node_modules`, `dist`, `*.lock`, `drizzle/meta`, generated files.
+- Never read: `node_modules`, `dist`, `*.lock`, `drizzle/meta/*_snapshot.json`, generated files.
 - Small diffs. No new deps without noting why in `docs/decisions.md`.
 - Tests: 80% coverage overall, 100% for `critical` paths (auth, 2FA, machine tokens, tunnel, agent permissions, queue/limit pause). Build fails below.
 - Run tests via the `test-runner` subagent; it returns failures only.
