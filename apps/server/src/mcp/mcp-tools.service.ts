@@ -612,6 +612,17 @@ export class McpToolsService implements OnModuleInit {
       },
     );
     tool(
+      'set_machine_settings',
+      'Setzt Einstellungen der App auf genau einem Rechner (per Name): logToServer („Protokoll an den Server senden“) und/oder autostart. Der Rechner muss online sein. Jede Änderung wird im Verlauf vermerkt. Antwort: neue Werte.',
+      { machine: z.string().min(1).max(80), logToServer: z.boolean().optional(), autostart: z.boolean().optional() },
+      async (a) => {
+        const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+        if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+        const { machine: _name, ...settings } = a;
+        return { machine: m.name, ...(await this.machines.setSettings(m.id, settings, 'Connector')) };
+      },
+    );
+    tool(
       'update_server',
       'Aktualisiert den Server jetzt, wenn Auto-Update an ist: sucht das neueste Release, pausiert neue Starts und löst den Update-Webhook aus, sobald kein Agent mehr läuft. Ergebnis: off, current, waiting, triggered oder failed.',
       {},

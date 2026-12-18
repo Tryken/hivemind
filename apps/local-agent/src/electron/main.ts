@@ -422,6 +422,19 @@ function startTunnel() {
         return syncDesignNow(p.repoPath, p.force === true);
       },
       'machine.cleanup': () => cleanupNow(),
+      // HIVE-249: connector sets "Protokoll an den Server senden" / autostart on this machine
+      'machine.settings': (params) => {
+        const p = params as { logToServer?: unknown; autostart?: unknown } | undefined;
+        const next = { ...settings };
+        if (typeof p?.logToServer === 'boolean') next.logToServer = p.logToServer;
+        if (typeof p?.autostart === 'boolean') next.autostart = p.autostart;
+        const result = validateSettings(next);
+        if (!result.ok) throw new Error('Einstellungen ungültig');
+        settings = result.settings;
+        writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+        applyAutostart();
+        return { logToServer: settings.logToServer, autostart: settings.autostart };
+      },
       'run.start': (params) => {
         rememberRepo(params);
         return runner.start(params);

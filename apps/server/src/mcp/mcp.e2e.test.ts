@@ -571,6 +571,9 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('update_app', { machine: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
     vi.spyOn(app.get(MachinesService), 'updateApp').mockResolvedValueOnce({ result: 'disabled' });
     expect(await call('update_app', { machine: 'pc' })).toEqual({ machine: 'PC', result: 'disabled' });
+    await expect(call('set_machine_settings', { machine: 'Nirgends', autostart: true })).rejects.toThrow(/gibt es nicht/);
+    vi.spyOn(app.get(MachinesService), 'setSettings').mockResolvedValueOnce({ logToServer: true, autostart: false });
+    expect(await call('set_machine_settings', { machine: 'pc', logToServer: true })).toEqual({ machine: 'PC', logToServer: true, autostart: false });
     expect(await call('update_server')).toEqual({ outcome: 'off' });
     // HIVE-138: CI tools run as orchestrator; without a linked GitHub account they are locked with one sentence
     await expect(call('ci_status', { project: 'COZY', branch: 'main' })).rejects.toThrow(/GitHub nicht angebunden/);
