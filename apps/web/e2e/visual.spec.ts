@@ -341,6 +341,28 @@ test.describe('Handy', () => {
     await expect(page.getByRole('dialog', { name: 'Mehr' })).toBeVisible();
     await shot(page, 'handy-mehr');
   });
+
+  // HIVE-177: Handy-Fixes aus HIVE-164
+  test('Ticket-Detail', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await expect(page.getByRole('tab', { name: 'Lauf', exact: true })).toBeVisible();
+    await shot(page, 'handy-ticket-detail');
+  });
+
+  test('Orchestrator-Chat', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/chat');
+    await page.waitForLoadState('networkidle');
+    await shot(page, 'handy-orchestrator-chat');
+  });
+
+  test('Agenten-Seite', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/agents');
+    await page.waitForLoadState('networkidle');
+    await shot(page, 'handy-agenten');
+  });
 });
 
 test.describe('Wartegrund (HIVE-124)', () => {
