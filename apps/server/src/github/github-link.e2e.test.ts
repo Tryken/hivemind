@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { DB, type Db } from '../db/db';
 import { projects } from '../db/schema';
-import { repoFromUrl } from './github.service';
+import { GithubService, repoFromUrl } from './github.service';
 
 const TOKEN = 'ghp_SECRETSECRETSECRET1234';
 const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -73,6 +73,16 @@ describe('GitHub repository list and project link', () => {
     expect((await call('GET', `/github/accounts/${id}/repos`)).statusCode).toBe(502);
     expect((await call('GET', `/github/accounts/00000000-0000-4000-8000-000000000000/repos`)).statusCode).toBe(404);
     expect((await call('GET', `/github/accounts/${id}/repos?q=${'x'.repeat(101)}`)).statusCode).toBe(400);
+    await app.close();
+  });
+
+  it('looks up a repository case-insensitively (HIVE-245)', async () => {
+    const { app, account } = await setup();
+    const id = await account('A');
+    stub(() => reply(200, [{ full_name: 'o/Alpha', default_branch: 'dev' }]));
+    const svc = app.get(GithubService);
+    expect(await svc.repoLookup(id, 'O/alpha')).toEqual({ exists: true, defaultBranch: 'dev' });
+    expect(await svc.repoLookup(id, 'o/none')).toEqual({ exists: false, defaultBranch: null });
     await app.close();
   });
 

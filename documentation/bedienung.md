@@ -369,6 +369,7 @@ Claude kann damit in allen freigegebenen Projekten:
 - das Board betreiben: Projekt pausieren und fortsetzen, Zahl paralleler Agenten ändern, Spalten anlegen, umbenennen, verschieben und leere löschen, Tickets löschen, suchen und aus dem Archiv holen
 - Rechner-Status sehen und anpingen, Benachrichtigungen lesen und abhaken, Doku und Entscheidungen durchsuchen
 - Versionen prüfen (Server, neuestes Release, App-Version jedes Rechners), Updates von Server und App anstoßen (nur mit eingeschaltetem Auto-Update) und Einstellungen lesen: die des Servers samt Agenten-Konfiguration je Projekt und die der App auf einem Rechner
+- Projekte anlegen (`create_project`, nur ohne Projekt-Einschränkung) und ändern (`update_project`): Name, Kürzel (nur beim Anlegen), Beschreibung (= Projektdokument), Basis-Branch, GitHub-Konto und Repository, Rechner (per Name), Ordner, Laufort, Pause und Agentenzahl. Es gelten dieselben Regeln wie in der Oberfläche. Vorher fragt Claude nach fehlenden Angaben (Ordner, Basis-Branch, Agenten, Budget); Hilfsdaten dafür liefert `project_setup_info` (Repository im Konto vorhanden, Online-Rechner, belegte Ordner je Rechner). Ein Git-Repository legt Hivemind nie an: Gibt es keins, bleibt die Repository-Zuordnung offen und du setzt sie später.
 
 Bewusst nicht: Tokens und Passwörter sehen oder ändern (Rechner, Claude, Connector, Neo4j). Claude sieht nur, ob einer gesetzt ist und die Konfiguration ändern (Agenten-Einstellungen, Repo-Pfad, Rechner-Zuordnung, Webhook, Nutzer).
 

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -559,6 +559,46 @@ describe('MCP connector (OAuth + tools)', () => {
     await client.close();
   });
 
+  it('creates and changes projects (HIVE-245): helper data, UI rules, access', async () => {
+    const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url instanceof Request ? url.url : url);
+        if (!u.startsWith('https://api.github.com')) return realFetch(url, init); // the MCP client itself
+        return u.includes('/user/repos') ? reply([{ full_name: 'o/neu', default_branch: 'trunk' }]) : reply({ login: 'octo' });
+      }),
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const account = (await inject('POST', '/api/github/accounts', { label: 'A', token: 'ghp_SECRETSECRET1234' })).json();
+    const all = await mcp((await connect(null)).access_token);
+    expect(await all.call('project_setup_info', { githubAccountId: account.id, githubRepo: 'o/neu' })).toMatchObject({
+      repo: { exists: true, defaultBranch: 'trunk' },
+      machines: [],
+    });
+    await expect(all.call('create_project', { name: 'Neu', key: '1x' })).rejects.toThrow(/Kürzel/);
+    const created = await all.call<{ key: string; paused: boolean; githubRepo: string; githubBaseBranch: string }>('create_project', {
+      name: 'Neu',
+      key: 'neu',
+      description: 'Doku',
+      paused: true,
+      githubAccountId: account.id,
+      githubRepo: 'o/neu',
+    });
+    expect(created).toMatchObject({ key: 'NEU', paused: true, githubRepo: 'o/neu', githubBaseBranch: 'trunk' });
+    expect(await all.call('update_project', { project: 'NEU', name: 'Neuer', baseBranch: 'dev' })).toMatchObject({ name: 'Neuer', githubBaseBranch: 'dev' });
+    await expect(all.call('update_project', { project: 'NEU' })).rejects.toThrow(/Nichts zu ändern/);
+    await all.client.close();
+  });
+
+  it('limits project creation and change to the allowed projects (HIVE-245)', async () => {
+    const limited = await mcp((await connect([cozy.id])).access_token);
+    await expect(limited.call('create_project', { name: 'X', key: 'xx' })).rejects.toThrow(/nur der Nutzer/);
+    await expect(limited.call('update_project', { project: 'GEH', name: 'Y' })).rejects.toThrow(/Kein Zugriff/);
+    await limited.client.close();
+  });
+
   it('runs the board: pause, agent count, columns, delete, archive, machines, notifications, docs', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
@@ -661,6 +701,20 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('set_agent_override', { project: 'COZY', count: 8 })).rejects.toThrow(/zwischen 2 und 4/);
     expect(await call('set_agent_override', { project: 'COZY' })).toEqual({ project: 'COZY', effectiveAgents: 4, overridden: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3, min: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
+    // HIVE-246: settings of all sections, same rules as the UI
+    expect(await call('update_project_settings', { project: 'COZY', settings: { name: 'Cozy 2', projectDoc: 'Doku' } })).toMatchObject({ changed: ['name', 'projectDoc'] });
+    expect(await call('update_project_settings', { project: 'COZY', settings: { repoPath: null, archiveAfterDays: null } })).toMatchObject({ changed: ['repoPath', 'archiveAfterDays'] });
+    expect(await call('update_project_settings', { project: 'COZY', settings: { maxParallelAgents: 5, minParallelAgents: 2 } })).toMatchObject({ settings: { maxParallelAgents: 5, minParallelAgents: 2 } });
+    await expect(call('update_project_settings', { project: 'COZY', settings: { minParallelAgents: 6, maxParallelAgents: 5 } })).rejects.toThrow(/Min darf nicht größer/);
+    expect(await call('update_project_settings', { project: 'COZY', settings: { dailyTokenBudget: 50_000 } })).toMatchObject({ settings: { dailyTokenBudget: 50_000 } });
+    await expect(call('update_project_settings', { project: 'COZY', settings: { dailyTokenBudget: 5 } })).rejects.toThrow(/Mindestens 10.000/);
+    await expect(call('update_project_settings', { project: 'COZY', settings: { foo: 1 } })).rejects.toThrow(/Unbekannte Einstellung/);
+    await expect(call('update_project_settings', { project: 'GEH', settings: { name: 'x' } })).rejects.toThrow(/Kein Zugriff/);
+    expect(await call<{ roles: { developer: { maxTokensPerTicket: number } } }>('update_agent_settings', { project: 'COZY', roles: { developer: { maxTokensPerTicket: 123_456 } } })).toMatchObject({
+      roles: { developer: { maxTokensPerTicket: 123_456 } },
+    });
+    await expect(call('update_agent_settings', { project: 'COZY', roles: { developer: { maxTurns: 0 } } })).rejects.toThrow();
+    expect(await call('update_project_settings', { project: 'COZY', settings: { maxParallelAgents: 3, minParallelAgents: 3, name: 'COZY' } })).toMatchObject({ project: 'COZY' });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
     expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
     expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });
