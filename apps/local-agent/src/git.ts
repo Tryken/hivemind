@@ -227,6 +227,42 @@ export async function ensureMergeDrivers(repoPath: string, run: Git = git): Prom
   await run(repoPath, ['config', 'merge.ours.driver', 'true']).catch(() => undefined);
 }
 
+export type MergeBaseResult =
+  | { status: 'up-to-date' }
+  | { status: 'merged'; pushed: true }
+  | { status: 'conflict'; files: string[] };
+
+/**
+ * HIVE-254: before a reviewer run the app (not the agent) brings the ticket branch to origin/<base>.
+ * Generated files resolve through `merge=ours`; real conflicts abort the merge (clean worktree) and are
+ * reported with their file list. Fetch, merge and push errors throw: the run must not start silently.
+ */
+export async function mergeBaseIntoBranch(
+  dir: string,
+  branch: string,
+  base: string,
+  run: Git = git,
+  signal?: AbortSignal,
+): Promise<MergeBaseResult> {
+  await run(dir, ['fetch', 'origin', base], signal);
+  const before = (await run(dir, ['rev-parse', 'HEAD'], signal)).trim();
+  try {
+    await run(dir, ['merge', '--no-edit', `origin/${base}`], signal);
+  } catch (e) {
+    const files = (await run(dir, ['diff', '--name-only', '--diff-filter=U'], signal).catch(() => ''))
+      .split('\n')
+      .map((f) => f.trim())
+      .filter(Boolean);
+    await run(dir, ['merge', '--abort'], signal).catch(() => undefined);
+    if (!files.length) throw new Error(`Merge von origin/${base} fehlgeschlagen: ${(e as Error).message}`);
+    return { status: 'conflict', files };
+  }
+  const after = (await run(dir, ['rev-parse', 'HEAD'], signal)).trim();
+  if (after === before) return { status: 'up-to-date' };
+  await run(dir, ['push', 'origin', `HEAD:${branch}`], signal);
+  return { status: 'merged', pushed: true };
+}
+
 export async function ensureWorktree(
   repoPath: string,
   branch: string,
