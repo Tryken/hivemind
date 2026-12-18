@@ -362,6 +362,8 @@ Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Spra
 Claude kann damit in allen freigegebenen Projekten:
 
 - Projekte und Boards lesen, also welche Tickets in welcher Spalte liegen und welcher Agent gerade daran arbeitet
+- einen Überblick holen: `get_situation` zeigt das Lagebild in einem Aufruf, `get_column` blättert durch eine Spalte (20 Tickets pro Seite, höchstens 50)
+- Bilder von Tickets ansehen (`view_image`, verkleinert auf höchstens 1 MB), aber nur, wenn du es im Gespräch ausdrücklich erlaubt hast. Claude fragt dich dafür im Gespräch, nicht über eine Rückfrage in Hivemind.
 - Tickets lesen, anlegen, ändern, kommentieren und verschieben
 - offene Rückfragen aller Projekte auflisten und beantworten
 - Agenten starten und stoppen, die Warteschlange ansehen
@@ -369,10 +371,32 @@ Claude kann damit in allen freigegebenen Projekten:
 - das Board betreiben: Projekt pausieren und fortsetzen, Zahl paralleler Agenten ändern, Spalten anlegen, umbenennen, verschieben und leere löschen, Tickets löschen, suchen und aus dem Archiv holen
 - Rechner-Status sehen und anpingen, Benachrichtigungen lesen und abhaken, Doku und Entscheidungen durchsuchen
 - Versionen prüfen (Server, neuestes Release, App-Version jedes Rechners), Updates von Server und App anstoßen (nur mit eingeschaltetem Auto-Update) und Einstellungen lesen: die des Servers samt Agenten-Konfiguration je Projekt und die der App auf einem Rechner
+- Projekte anlegen (`create_project`, nur ohne Projekt-Einschränkung) und ändern (`update_project`): Name, Kürzel (nur beim Anlegen), Beschreibung (= Projektdokument), Basis-Branch, GitHub-Konto und Repository, Rechner (per Name), Ordner, Laufort, Pause und Agentenzahl. Es gelten dieselben Regeln wie in der Oberfläche. Vorher fragt Claude nach fehlenden Angaben (Ordner, Basis-Branch, Agenten, Budget); Hilfsdaten dafür liefert `project_setup_info` (Repository im Konto vorhanden, Online-Rechner, belegte Ordner je Rechner). Ein Git-Repository legt Hivemind nie an: Gibt es keins, bleibt die Repository-Zuordnung offen und du setzt sie später.
 
 Bewusst nicht: Tokens und Passwörter sehen oder ändern (Rechner, Claude, Connector, Neo4j). Claude sieht nur, ob einer gesetzt ist und die Konfiguration ändern (Agenten-Einstellungen, Repo-Pfad, Rechner-Zuordnung, Webhook, Nutzer).
 
 Kommentare über den Connector stehen im Verlauf als „Claude (Connector)“. Beim Verbinden legst du fest, ob Claude alle Projekte sieht oder nur ausgewählte. Unter Sicherheit › Verbundene Apps trennst du eine Verbindung, danach funktioniert ihr Zugang sofort nicht mehr.
+
+### Neue Werkzeuge (Umbrella HIVE-237)
+
+- `get_board`: zeigt die Spalte „Fertig“ nur als Zahl, damit die Antwort klein bleibt.
+- `get_column(project, column, offset, limit)`: liefert die Tickets einer Spalte seitenweise, auch für „Fertig“.
+- `list_stalled_tickets(project)`: Tickets im Stillstand.
+- `get_situation`: Lagebild in einem Aufruf (Rahmen, Tickets mit Abweichungen als Kurzzeilen, Fertig und Backlog nur als Zahl).
+- `view_image(ticket, attachment)`: zeigt einen Bild-Anhang als Bild.
+- `create_project`: legt ein Projekt an, mit der Nachfrage-Regel in der Beschreibung.
+- `project_setup_info`: Hilfswerkzeug für die Nachfrage vor dem Anlegen. Es zeigt, ob das Repository im GitHub-Konto existiert, welche Rechner online sind und welche Ordner dort belegt sind.
+
+### Nachfrage-Regel
+
+Soll Claude über den Connector ein Projekt anlegen, legt es nicht sofort an und rät nicht, sondern fragt im Gespräch nach:
+
+- Welcher Ordner auf dem Rechner soll es sein?
+- Welcher Basis-Branch?
+- Wie viele Agenten und welches Budget?
+
+Hilfsdaten dafür liefert `project_setup_info`. `create_project` legt **kein** Git-Repository an. Gibt es kein passendes, bleibt die Repository-Zuordnung offen und lässt sich später setzen. Die Regel steht in der Werkzeugbeschreibung (`CREATE_PROJECT_ASK_RULE`), damit jeder Client sie befolgt.
+
 ## Rechner
 
 Oben rechts das Bildschirm-Symbol. Die Liste zeigt jeden verbundenen Rechner mit Status (Online, Offline, Gesperrt), App-Version und wann er zuletzt da war. Der Status wechselt live.

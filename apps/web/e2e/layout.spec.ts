@@ -112,7 +112,21 @@ for (const size of [
       expect(w.tabsOwn).toBeGreaterThanOrEqual(0);
     });
 
-    for (const path of ['/posteingang', '/settings/security', '/agents', '/p/HIVE/docs']) {
+    // HIVE-177: nichts darf seitlich überlaufen (scrollWidth <= clientWidth)
+    for (const path of ['/p/HIVE', '/p/HIVE/chat', '/posteingang', '/p/HIVE/t/HIVE-1']) {
+      test(`Kein Überlauf auf ${path}`, async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto(path);
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(400);
+        const over = await page.evaluate(() =>
+          [document.documentElement, document.body, document.querySelector('main')!].map((e) => e.scrollWidth - e.clientWidth),
+        );
+        for (const o of over) expect(o).toBeLessThanOrEqual(0);
+      });
+    }
+
+    for (const path of ['/posteingang', '/settings/security', '/agents', '/p/HIVE/docs', '/p/HIVE/chat', '/p/HIVE']) {
       test(`Seite ${path} ohne Seitenscroll`, async ({ page }) => {
         await mockApi(page, { signedIn: true });
         await page.goto(path);

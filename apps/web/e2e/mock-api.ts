@@ -436,6 +436,14 @@ export async function mockApi(page: Page, opts: MockOptions) {
         tickets: opts.state === 'leer' ? [] : [...drafts, ...tickets],
       });
     }
+    if (path === '/projects/HIVE/chat')
+      return json({
+        busy: false,
+        messages: [
+          { id: 'c1', role: 'user', body: 'Was liegt gerade in „Bereit“?', createdAt: '2026-01-01T10:00:00.000Z' },
+          { id: 'c2', role: 'orchestrator', body: 'In „Bereit“ liegen zwei Tickets: HIVE-1 und HIVE-2.', createdAt: '2026-01-01T10:00:05.000Z' },
+        ],
+      });
     if (path === '/projects/HIVE/board') return json({ project, columns, tickets: opts.state === 'leer' ? [] : opts.state === 'viel' ? manyTickets : tickets });
     if (path === '/projects/HIVE/settings')
       return json({
