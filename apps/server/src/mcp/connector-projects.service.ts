@@ -16,7 +16,7 @@ import { MachinesService } from '../machines/machines.service';
 
 /** HIVE-245: the asking rule the connector tool description carries (a test checks the text). */
 export const CREATE_PROJECT_ASK_RULE =
-  'Bei „leg ein Projekt an“ NICHT sofort anlegen, sondern zuerst den Nutzer fragen: Gibt es das Repository schon oder soll es angelegt werden? Öffentlich oder privat? Welcher Ordner auf dem Rechner? Welcher Basis-Branch? Wie viele Agenten und welches Budget? Hilfsdaten liefert project_setup_info. Ein Repository bei GitHub wird nur nach ausdrücklicher Bestätigung des Nutzers angelegt (dieses Werkzeug legt keines an).';
+  'Bei „leg ein Projekt an“ NICHT sofort anlegen, sondern zuerst den Nutzer nach fehlenden Angaben fragen: Welcher Ordner auf dem Rechner? Welcher Basis-Branch? Wie viele Agenten und welches Budget? Hilfsdaten liefert project_setup_info. Dieses Werkzeug legt kein Git-Repository an; gibt es kein passendes, bleibt die Repository-Zuordnung offen und kann später gesetzt werden.';
 
 export interface ProjectFields {
   name?: string;
@@ -105,10 +105,8 @@ export class ConnectorProjectsService {
     const path = input.repoPath === undefined ? p.repoPath : input.repoPath;
     const mid = input.machineId === undefined ? p.machineId : input.machineId;
     if ((input.repoPath !== undefined || input.machineId !== undefined) && path && mid) await this.freeFolder(mid, path, p.id);
-    let result: Project | undefined;
-    if (Object.keys(input).length > 0) result = await this.board.updateProject(p.key, input);
+    if (Object.keys(input).length > 0) await this.board.updateProject(p.key, input);
     if (link) await this.github.setProjectLink(p.key, link);
-    else if (!result) throw new BadRequestException('Nichts zu ändern');
     return (await this.board.listProjects()).find((x) => x.id === p.id)!;
   }
 
@@ -133,7 +131,7 @@ export class ConnectorProjectsService {
     if (merged.githubAccountId && !merged.githubRepo) throw new BadRequestException('Gib Konto und Repository zusammen an');
     if (merged.githubAccountId && merged.githubRepo) {
       const found = await this.github.repoLookup(merged.githubAccountId, merged.githubRepo);
-      if (!found.exists) throw new BadRequestException('Dieses Repository gibt es im GitHub-Konto nicht. Lege es zuerst an, nach Rückfrage beim Nutzer');
+      if (!found.exists) throw new BadRequestException('Dieses Repository gibt es im GitHub-Konto nicht. Die Repository-Zuordnung kann auch offen bleiben und später gesetzt werden');
       merged.githubBaseBranch ??= found.defaultBranch;
     }
     return merged;

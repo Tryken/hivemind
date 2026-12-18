@@ -47,7 +47,8 @@ describe('ConnectorProjectsService', () => {
     await expect(svc.create({ name: 'A', key: 'AB', machine: 'Gibtsnicht' })).rejects.toThrow('gibt es nicht');
     await expect(svc.create({ name: 'A', key: 'AB', machine: 'Weg' })).rejects.toThrow('gibt es nicht');
     await expect(svc.create({ name: 'A', key: 'AB', githubRepo: 'nope', githubAccountId: ACC, baseBranch: 'main' })).rejects.toThrow('owner/repo');
-    await expect(svc.create({ name: 'A', key: 'AB', githubRepo: 'me/there' })).rejects.toThrow();
+    await expect(svc.create({ name: 'A', key: 'AB', githubRepo: 'me/there' })).rejects.toThrow('zusammen');
+    await expect(svc.create({ name: 'A', key: 'AB', githubAccountId: ACC })).rejects.toThrow('zusammen');
     await expect(svc.create({ name: 'A', key: 'AB', githubRepo: 'me/gone', githubAccountId: ACC, baseBranch: 'main' })).rejects.toThrow('gibt es im GitHub-Konto nicht');
     expect(board.createProject).not.toHaveBeenCalled();
   });
@@ -76,6 +77,12 @@ describe('ConnectorProjectsService', () => {
     expect(github.setProjectLink).toHaveBeenCalledWith('NEW', { githubAccountId: ACC, githubRepo: 'me/there', githubBaseBranch: 'main' });
   });
 
+  it('ignores projects without folder and the project itself when checking folders', async () => {
+    const { svc, board } = setup([{ id: 'n', key: 'NOP', repoPath: null, machineId: M1 }, { id: 'p1', key: 'NEW', repoPath: '/own', machineId: M1 }]);
+    await svc.update('new', { machine: 'Büro', repoPath: '/own' });
+    expect(board.updateProject).toHaveBeenCalled();
+  });
+
   it('update: folder clash with another project', async () => {
     const { svc } = setup([{ id: 'other', key: 'OLD', repoPath: '/a/b', machineId: M1 }]);
     await expect(svc.update('new', { machine: 'Büro', repoPath: '/a/b/' })).rejects.toThrow('belegt');
@@ -88,11 +95,46 @@ describe('ConnectorProjectsService', () => {
     expect(info.machines).toEqual([{ name: 'Büro', usedFolders: [{ path: '/a', project: 'OLD' }] }]);
     expect((await svc.setupInfo({ githubAccountId: ACC, githubRepo: 'me/gone' })).repo?.exists).toBe(false);
     expect((await svc.setupInfo({})).repo).toBeNull();
+    expect((await svc.setupInfo({ githubAccountId: ACC })).repo).toBeNull();
+    expect((await svc.setupInfo({ githubRepo: 'me/there' })).repo).toBeNull();
   });
 
   it('tool description carries the asking rule', () => {
-    for (const w of ['zuerst den Nutzer fragen', 'Repository', 'Öffentlich oder privat', 'Ordner', 'Basis-Branch', 'Agenten', 'Budget', 'Bestätigung']) {
+    for (const w of ['zuerst den Nutzer', 'Ordner', 'Basis-Branch', 'Agenten', 'Budget', 'legt kein Git-Repository an']) {
       expect(CREATE_PROJECT_ASK_RULE).toContain(w);
     }
+    expect(CREATE_PROJECT_ASK_RULE).not.toContain('öffentlich');
+    expect(CREATE_PROJECT_ASK_RULE).not.toContain('Öffentlich');
+  });
+
+  it('update keeps existing link values; create falls back when the list lacks the project', async () => {
+    const { svc, board, github } = setup();
+    const linked = { id: 'p1', key: 'NEW', machineId: M1, repoPath: '/q', githubAccountId: ACC, githubRepo: 'me/there', githubBaseBranch: 'old' };
+    board.projectByKey.mockResolvedValueOnce(linked as never);
+    await svc.update('new', { baseBranch: 'dev' });
+    expect(github.setProjectLink).toHaveBeenLastCalledWith('NEW', { githubAccountId: ACC, githubRepo: 'me/there', githubBaseBranch: 'dev' });
+    board.projectByKey.mockResolvedValueOnce(linked as never);
+    await svc.update('new', { githubRepo: 'me/there' });
+    expect(github.setProjectLink).toHaveBeenLastCalledWith('NEW', { githubAccountId: ACC, githubRepo: 'me/there', githubBaseBranch: 'old' });
+    board.projectByKey.mockResolvedValueOnce({ ...linked, githubBaseBranch: null } as never);
+    await svc.update('new', { githubRepo: 'me/there' });
+    expect(github.setProjectLink).toHaveBeenLastCalledWith('NEW', { githubAccountId: ACC, githubRepo: 'me/there', githubBaseBranch: 'trunk' });
+    board.projectByKey.mockResolvedValueOnce(linked as never);
+    await svc.update('new', { name: 'N' });
+    await svc.create({ name: 'A', key: 'AB', repoPath: '/no-machine' });
+    await svc.update('new', { repoPath: '/no-machine' });
+    await svc.update('new', { machine: null, repoPath: null });
+    board.listProjects.mockResolvedValueOnce([]);
+    expect((await svc.create({ name: 'A', key: 'AB' })).key).toBe('NEW');
+  });
+
+  it('update: machine by name or cleared, existing link values are kept', async () => {
+    const { svc, board, github } = setup();
+    await svc.update('new', { machine: 'Büro', repoPath: '/z' });
+    expect(board.updateProject).toHaveBeenCalledWith('NEW', { machineId: M1, repoPath: '/z' });
+    await svc.update('new', { machine: null });
+    expect(board.updateProject).toHaveBeenCalledWith('NEW', { machineId: null });
+    await svc.update('new', { baseBranch: 'x' });
+    expect(github.setProjectLink).toHaveBeenLastCalledWith('NEW', { githubAccountId: null, githubRepo: null, githubBaseBranch: 'x' });
   });
 });
