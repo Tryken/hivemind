@@ -44,7 +44,7 @@ for (const v of [
       expect(box!.x + box!.width).toBeLessThanOrEqual(v.viewport.width);
       const doc = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(doc).toBeLessThanOrEqual(0);
-      await expect(page).toHaveScreenshot(`agenten-seite-${v.name.toLowerCase()}.png`, { fullPage: true });
+      await expect(page).toHaveScreenshot(`agenten-zeile-umbruch-${v.name.toLowerCase()}.png`, { fullPage: true });
     });
   });
 }
