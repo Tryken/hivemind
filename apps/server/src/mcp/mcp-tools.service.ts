@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { AgentToolsService } from '../runs/tools.service';
+import { AgentsService } from '../agents/agents.service';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
@@ -10,6 +11,9 @@ import {
   CONNECTOR_AUTHOR,
   CONSUMPTION_DEFAULT_DAYS,
   CONSUMPTION_MAX_TOP,
+  CreateLibraryAgentInputSchema,
+  SetAgentColumnsInputSchema,
+  UpdateLibraryAgentInputSchema,
   ORCHESTRATOR_OPS,
   cacheOrUnknown,
   consumptionReport,
@@ -51,6 +55,8 @@ import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
+import { AttachmentsService } from '../board/attachments.service';
+import { SituationService } from '../situation/situation.service';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
 type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
@@ -67,6 +73,9 @@ function parseOrThrow<S extends z.ZodTypeAny>(schema: S, value: unknown): z.infe
   return r.data;
 }
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
+/** HIVE-242: rule for images; the connector shows the text to the model */
+export const VIEW_IMAGE_DESCRIPTION =
+  'Zeigt ein Bild-Anhang (PNG/JPG) eines Tickets, verkleinert. Regel: Bilder nur ansehen, wenn Sven es im Gespräch ausdrücklich erlaubt hat. Frage dafür im Gespräch nach; keine Rückfrage in Hivemind stellen. Bilder kosten viele Tokens.';
 const projectArg = z.string().min(1).max(20).describe('Projekt-Key, z. B. HIVE');
 const ticketArg = z.string().min(3).max(30).describe('Ticket-Key, z. B. HIVE-12');
 
@@ -92,7 +101,21 @@ export class McpToolsService implements OnModuleInit {
     private readonly code: TicketCodeService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly agentTools: AgentToolsService,
+    private readonly attachments: AttachmentsService,
+    private readonly situation: SituationService,
+    private readonly agents: AgentsService,
   ) {}
+
+  /** HIVE-242: the situation picture (236b) for the principal's projects, as lines of text. */
+  private async situationText(who: McpPrincipal) {
+    const s = await this.situation.situation();
+    let rows = s.tickets;
+    if (who.projectIds !== null) {
+      const keys = (await this.board.listProjects()).filter((p) => this.allowed(who, p.id)).map((p) => p.key);
+      rows = rows.filter((r) => keys.some((k) => r.key.startsWith(`${k}-`)));
+    }
+    return { ...s, tickets: rows.map((r) => r.line) };
+  }
 
   onModuleInit(): void {
     this.agentTools.registerOrchestratorOps((projectId, name, args, grant) => this.orchestratorOp(projectId, name, args, grant));
@@ -174,6 +197,23 @@ export class McpToolsService implements OnModuleInit {
       },
       (a) => this.getColumn(who, a.project, a.column, a.offset ?? 0, a.limit ?? COLUMN_PAGE_DEFAULT),
       true,
+    );
+    tool(
+      'get_situation',
+      'Lagebild in einem Aufruf: Rahmen (Pause, Maschinen, Versionen, CI, Budgets), alle Tickets mit Abweichungen als Kurzzeilen, Fertig/Backlog nur als Zahl.',
+      {},
+      () => this.situationText(who),
+      true,
+    );
+    // HIVE-242: image content, not JSON; never available to the orchestrator (not in ORCHESTRATOR_OPS, not collected)
+    s.registerTool(
+      'view_image',
+      { description: VIEW_IMAGE_DESCRIPTION, inputSchema: { ticket: ticketArg, attachment: z.string().min(1).max(80).describe('Anhang-ID') }, annotations: { readOnlyHint: true, destructiveHint: false } },
+      (async (a: { ticket: string; attachment: string }) => {
+        await this.ticket(who, a.ticket);
+        const img = await this.attachments.image(a.ticket, a.attachment);
+        return { content: [{ type: 'image' as const, data: img.data.toString('base64'), mimeType: img.mimeType }] };
+      }) as never,
     );
     tool(
       'get_ticket',
@@ -379,6 +419,33 @@ export class McpToolsService implements OnModuleInit {
       (a) => this.queue.setWeeklyCap(a, who.orchestrator ? 'Orchestrator' : 'Connector'),
     );
     tool(
+      'set_server_settings',
+      'Server-Einstellungen setzen (ohne Geheimnisse): weeklyCap (value 1–100, scope permanent oder until_reset, wie set_weekly_budget) und autoUpdate (true/false). Tokens, Passwörter und Adressen sind nicht setzbar. Jede Änderung wird im Verlauf vermerkt. Antwort: alter und neuer Wert.',
+      {
+        weeklyCap: z.object({ value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) }).optional(),
+        autoUpdate: z.boolean().optional(),
+      },
+      async (a) => {
+        if (a.weeklyCap === undefined && a.autoUpdate === undefined) {
+          throw new BadRequestException('Mindestens eine Einstellung angeben: weeklyCap oder autoUpdate');
+        }
+        const actor = 'Connector'; // the orchestrator has no access to this tool
+        const result: Record<string, unknown> = {};
+        if (a.weeklyCap) result.weeklyCap = await this.queue.setWeeklyCap(a.weeklyCap, actor);
+        if (a.autoUpdate !== undefined) {
+          const previous = await this.updates.autoUpdateEnabled();
+          await this.updates.setAutoUpdate(a.autoUpdate);
+          await this.notifications.create(
+            'limit',
+            `Auto-Update von ${previous ? 'an' : 'aus'} auf ${a.autoUpdate ? 'an' : 'aus'} gesetzt (${actor}, ${new Date().toISOString()})`,
+            null,
+          );
+          result.autoUpdate = { previous, value: a.autoUpdate };
+        }
+        return result;
+      },
+    );
+    tool(
       'ask_orchestrator',
       'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',
       { project: projectArg, message: z.string().trim().min(1).max(20_000) },
@@ -536,6 +603,49 @@ export class McpToolsService implements OnModuleInit {
         return cols.map((c) => c.name);
       },
     );
+    // HIVE-247: agent library. Not in ORCHESTRATOR_OPS, so agents and the orchestrator can never change agent configuration.
+    const agentId = z.string().uuid().describe('Agent-ID');
+    const libraryAdmin = () => {
+      if (who.projectIds !== null) throw new ForbiddenException('Agenten gelten für alle Projekte; dafür braucht der Connector Zugriff auf alle Projekte');
+    };
+    tool(
+      'create_agent',
+      'Legt einen Agenten in der Bibliothek an (Grundprompt, Modell-Regel, Berechtigungen, Laufort, Plätze reserviert/höchstens).',
+      CreateLibraryAgentInputSchema.shape,
+      async (a) => {
+        libraryAdmin();
+        return this.agents.create(CreateLibraryAgentInputSchema.parse(a));
+      },
+    );
+    tool(
+      'update_agent',
+      'Ändert einen Agenten der Bibliothek (nur die übergebenen Felder). Ein geänderter Grundprompt wird eine neue Version.',
+      { id: agentId, ...UpdateLibraryAgentInputSchema.shape },
+      async ({ id, ...patch }) => {
+        libraryAdmin();
+        return this.agents.update(id, UpdateLibraryAgentInputSchema.parse(patch));
+      },
+    );
+    tool('duplicate_agent', 'Dupliziert einen Agenten (neuer Name, eigene Prompt-Historie, keine Projektverknüpfungen).', { id: agentId }, async (a) => {
+      libraryAdmin();
+      return this.agents.duplicate(a.id);
+    });
+    tool(
+      'set_agent_columns',
+      'Ersetzt die Spaltenzuordnung eines Agenten in einem Projekt (Spaltenname/-id plus Spaltenprompt). Der Agent muss mit dem Projekt verknüpft sein.',
+      {
+        project: projectArg,
+        agent: agentId,
+        columns: z.array(z.object({ column: z.string().min(1).max(40), prompt: z.string().optional() })),
+      },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const columns = [];
+        for (const c of a.columns) columns.push({ columnId: (await this.column(p.id, c.column)).id, prompt: c.prompt ?? '' });
+        const parsed = SetAgentColumnsInputSchema.parse({ columns });
+        return this.agents.setColumns(p.key, a.agent, parsed.columns);
+      },
+    );
     tool('delete_column', 'Löscht eine leere Spalte.', { project: projectArg, column: z.string().min(1).max(40) }, async (a) => {
       const p = await this.project(who, a.project);
       await this.board.deleteColumn((await this.column(p.id, a.column)).id);
@@ -648,6 +758,17 @@ export class McpToolsService implements OnModuleInit {
         const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
         if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
         return { machine: m.name, ...(await this.machines.updateApp(m.id)) };
+      },
+    );
+    tool(
+      'set_machine_settings',
+      'Setzt Einstellungen der App auf genau einem Rechner (per Name): logToServer („Protokoll an den Server senden“) und/oder autostart. Der Rechner muss online sein. Jede Änderung wird im Verlauf vermerkt. Antwort: neue Werte.',
+      { machine: z.string().min(1).max(80), logToServer: z.boolean().optional(), autostart: z.boolean().optional() },
+      async (a) => {
+        const m = (await this.machines.list()).find((x) => x.name.toLowerCase() === a.machine.trim().toLowerCase() && !x.revokedAt);
+        if (!m) throw new NotFoundException(`Rechner „${a.machine}“ gibt es nicht`);
+        const { machine: _name, ...settings } = a;
+        return { machine: m.name, ...(await this.machines.setSettings(m.id, settings, 'Connector')) };
       },
     );
     tool(

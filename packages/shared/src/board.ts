@@ -128,7 +128,10 @@ export type UpdateColumnInput = z.infer<typeof UpdateColumnInputSchema>;
 export const WAIT_COLUMN_NAME = 'Rückfrage / Freigabe';
 export const LEGACY_WAIT_COLUMN_NAME = 'Rückfrage';
 /** HIVE-22: system tags are set by the server while an agent waits; users and the connector cannot set them. */
-export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe', 'Wartet auf CI'] as const;
+export const LOOP_TAG = 'Angehalten: Schleife';
+/** HIVE-159: errors in a row / returns without a new commit before the ticket is stopped */
+export const DEFAULT_LOOP_THRESHOLD = 3;
+export const SYSTEM_TAGS = ['Rückfrage', 'Freigabe', 'Wartet auf CI', LOOP_TAG] as const;
 /** HIVE-158a: system tag while a ticket waits for its CI run (time limit: CI_WAIT_LIMIT_MINUTES). */
 export const CI_WAIT_TAG = 'Wartet auf CI' as const;
 export const CI_WAIT_LIMIT_MINUTES = 45;
@@ -264,6 +267,11 @@ export const TicketSchema = z.object({
   tags: z.array(z.string()).default([]),
   /** HIVE-22: server-managed tags while an agent waits */
   systemTags: z.array(z.string()).default([]),
+  /** HIVE-159: why the loop brake stopped the ticket (null = not stopped) */
+  loopReason: z.string().nullable().optional(),
+  /** HIVE-159: branch HEAD the brake compared (short SHA) */
+  loopSha: z.string().nullable().optional(),
+  loopSince: iso.nullable().optional(),
   createdAt: iso,
   updatedAt: iso,
   /** HIVE-3: when the ticket entered "Fertig" (null elsewhere) */

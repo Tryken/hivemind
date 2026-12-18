@@ -203,7 +203,9 @@ export function TagChip({
   active?: boolean;
 }) {
   const tone = system
-    ? 'bg-wait-soft text-wait'
+    ? tag === 'Angehalten: Schleife'
+      ? 'bg-error-soft text-error'
+      : 'bg-wait-soft text-wait'
     : active
       ? 'bg-accent-soft text-ink border border-control-border'
       : 'border border-line text-ink-muted';

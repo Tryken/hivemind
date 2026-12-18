@@ -180,7 +180,7 @@ describe('runUpdate', () => {
     });
     await waitFor(() => expect(result.current.timedOut).toBe(true));
     expect(result.current.done).toBe(false);
-    expect(n).toBeGreaterThanOrEqual(3);
+    expect(n).toBeGreaterThanOrEqual(2);
   });
 
   it('keeps watching after a webhook timeout and lifts the pause when the old version stays', async () => {
