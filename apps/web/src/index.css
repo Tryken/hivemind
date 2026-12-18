@@ -53,6 +53,10 @@ body {
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --nav-height: 4rem;
   --input-font-size: 1rem;
+  /* z-index layers (HIVE-172): nav bar < backdrop < sheet */
+  --z-nav: 40;
+  --z-backdrop: 50;
+  --z-sheet: 60;
 }
 /* iOS zooms into inputs below 16px */
 @media (max-width: 767px) {
