@@ -131,8 +131,34 @@ export const encode = (width: number, height: number, rgba: Buffer): Buffer => {
 export const makeThumbnail = (png: Buffer, maxWidth = THUMB_MAX_WIDTH): Buffer | null => {
   const img = decode(png);
   if (!img || img.width <= maxWidth) return null;
-  const w = maxWidth;
-  const h = Math.max(1, Math.round((img.height * w) / img.width));
+  const thumb = scale(img, maxWidth, Math.max(1, Math.round((img.height * maxWidth) / img.width)));
+  return thumb.length < png.length ? thumb : null;
+};
+
+/** HIVE-241: longest edge limit for served images, and the smallest edge we shrink to */
+export const IMAGE_DEFAULT_EDGE = 1024;
+const MIN_EDGE = 32;
+
+/**
+ * Fits a PNG into `maxEdge` px (longest edge) and `maxBytes`: shrinks by 25 % until it fits.
+ * null = not a supported PNG. The original is returned as is when it already fits.
+ */
+export const fitPng = (png: Buffer, maxEdge: number, maxBytes: number): Buffer | null => {
+  const img = decode(png);
+  if (!img) return null;
+  const longest = Math.max(img.width, img.height);
+  let edge = Math.min(maxEdge, longest);
+  for (;;) {
+    const out =
+      edge >= longest
+        ? png
+        : scale(img, Math.max(1, Math.round((img.width * edge) / longest)), Math.max(1, Math.round((img.height * edge) / longest)));
+    if (out.length <= maxBytes || edge <= MIN_EDGE) return out;
+    edge = Math.max(MIN_EDGE, Math.floor(edge * 0.75));
+  }
+};
+
+const scale = (img: { width: number; height: number; rgba: Buffer }, w: number, h: number): Buffer => {
   const out = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
     const y0 = Math.floor((y * img.height) / h);
@@ -151,6 +177,5 @@ export const makeThumbnail = (png: Buffer, maxWidth = THUMB_MAX_WIDTH): Buffer |
       for (let c = 0; c < 4; c++) out[(y * w + x) * 4 + c] = Math.round(sum[c]! / n);
     }
   }
-  const thumb = encode(w, h, out);
-  return thumb.length < png.length ? thumb : null;
+  return encode(w, h, out);
 };
