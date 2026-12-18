@@ -49,7 +49,7 @@ export function PermissionCard({
           {answer === 'always' ? 'Immer erlaubt.' : answer === 'once' || answer === 'allow' ? 'Nur dieses Mal erlaubt.' : 'Abgelehnt.'}
         </div>
       ) : (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="primary" loading={busy} icon={<Check size={14} />} onClick={() => onSubmit({ decision: 'once' })}>
             Nur dieses Mal
           </Button>
