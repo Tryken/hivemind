@@ -165,6 +165,23 @@ describe('systemPrompt', () => {
     expect(p).not.toContain('{{');
   });
 
+  it('HIVE-224: reviewer checks the CI of the ticket branch against the base before merging', () => {
+    const p = systemPrompt('reviewer', '', { baseBranch: 'main' });
+    expect(p).toContain('CI gate');
+    expect(p).toContain('not red on main is a defect');
+    expect(p.indexOf('CI gate')).toBeLessThan(p.indexOf('git push origin HEAD:main'));
+    // the reviewer cannot edit files, so a taken migration number goes back to the developer
+    expect(p).not.toContain('fix idx/tag');
+  });
+
+  it('HIVE-224: developer leaves CI failures of the base alone and may edit the migration journal', () => {
+    const p = systemPrompt('developer', '', { baseBranch: 'dev', ticketBranch: 'HM-1-x' });
+    expect(p).toContain('also red on dev is not yours');
+    expect(p).toContain('never raise tolerances');
+    expect(p).toContain('You may Read and Edit _journal.json without asking');
+    expect(p).not.toContain('{{');
+  });
+
   it('HIVE-161: consultant marks unprovable criteria, reviewer does not block on them', () => {
     expect(systemPrompt('consultant', '')).toContain('Abnahme durch Sven');
     const r = systemPrompt('reviewer', '', { baseBranch: 'main' });

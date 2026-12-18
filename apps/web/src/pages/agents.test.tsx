@@ -39,6 +39,7 @@ const base: AgentRun = {
   inputTokens: 0,
   outputTokens: 0,
   cacheTokens: 0,
+  turns: 0,
   error: null,
   startedAt: new Date(Date.now() - 65_000).toISOString(),
   finishedAt: null,

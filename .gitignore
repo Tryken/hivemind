@@ -10,3 +10,5 @@ test-results/
 apps/local-agent/release/
 .shots/
 .hivemind/
+apps/web/e2e/_diag/
+apps/web/e2e/diff-report.txt

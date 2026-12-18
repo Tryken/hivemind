@@ -159,7 +159,7 @@ export interface ForceUpdateDeps {
 }
 
 export type ForceUpdateResult = {
-  result: 'installing' | 'current' | 'busy' | 'disabled' | 'dev';
+  result: 'installing' | 'current' | 'busy' | 'disabled' | 'dev' | 'building';
   version?: string;
   activeTickets?: string[];
 };
@@ -169,9 +169,15 @@ export async function forceUpdate(d: ForceUpdateDeps): Promise<ForceUpdateResult
   if (!d.packaged) return { result: 'dev' };
   if (d.requireAutoUpdate && !d.autoUpdate) return { result: 'disabled' };
   if (d.runningAgents > 0) return { result: 'busy', activeTickets: d.activeTickets ?? [] };
-  const found = await d.check();
-  if (!found || !isNewer(found.version, d.current)) return { result: 'current', version: d.current };
-  await found.download;
-  d.install();
-  return { result: 'installing', version: found.version };
+  try {
+    const found = await d.check();
+    if (!found || !isNewer(found.version, d.current)) return { result: 'current', version: d.current };
+    await found.download;
+    d.install();
+    return { result: 'installing', version: found.version };
+  } catch (err) {
+    // HIVE-218: release exists but files are still uploading (404): not an error
+    if (isReleasePending(err instanceof Error ? err.message : String(err))) return { result: 'building' };
+    throw err;
+  }
 }

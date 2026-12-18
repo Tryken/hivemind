@@ -374,6 +374,8 @@ export const agentRuns = pgTable(
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
     cacheTokens: integer('cache_tokens').notNull().default(0),
+    /** HIVE-182: model turns of the run (all attempts); old rows = 0 */
+    turns: integer('turns').notNull().default(0),
     /** HIVE-24: numbers of the running attempt (cleared when it ends; the totals above get the final usage) */
     live: jsonb('live').$type<RunLive | null>(),
     startedAt: timestamp('started_at', { withTimezone: true }),
