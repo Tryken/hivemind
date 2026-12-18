@@ -131,6 +131,8 @@ export class RunsService {
   async enqueue(ticketId: string, role: RunnableRole): Promise<AgentRun | null> {
     const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
     if (!ticket) throw new NotFoundException('Ticket nicht gefunden');
+    // HIVE-159: the loop brake holds the ticket until "Fortsetzen"
+    if (ticket.loopReason) return null;
     // HIVE-39: an umbrella ticket is never worked on itself; a sub-ticket waits for its dependencies
     if (role === 'developer') {
       if (await this.board.hasChildren(ticketId))
@@ -147,6 +149,9 @@ export class RunsService {
       .from(agentRuns)
       .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
     if (open) return null;
+    // HIVE-251: an open question belongs to its role; no other role starts on the ticket until it is answered
+    const asker = await this.board.openQuestionRole(ticketId);
+    if (asker && asker !== role) return null;
     // a run that waited for an answer is over once the ticket comes back
     const answered = await this.db
       .update(agentRuns)

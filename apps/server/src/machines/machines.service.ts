@@ -7,6 +7,10 @@ import {
   MachineHealthSchema,
   MachineInfoSchema,
   MachineLogPushSchema,
+  MachineSettingsResultSchema,
+  SetMachineSettingsSchema,
+  type MachineSettingsResult,
+  type SetMachineSettings,
   MACHINE_LOG_MAX_BYTES,
   type StoredMachineLog,
   type AppUpdateResult,
@@ -343,6 +347,29 @@ export class MachinesService {
       else if (l) entries.push(l);
     }
     return { lines: entries.slice(-limit), updatedAt: row.updatedAt.toISOString() };
+  }
+
+  /**
+   * HIVE-249: sets log-to-server and/or autostart on exactly this machine (the call goes through its own tunnel only).
+   * Every actual change gets one history (inbox) entry: actor, machine, old → new.
+   */
+  async setSettings(id: string, input: SetMachineSettings, actor: string): Promise<MachineSettingsResult> {
+    const wanted = SetMachineSettingsSchema.parse(input);
+    const row = await this.get(id);
+    if (row.revokedAt) throw new NotFoundException('Rechner nicht gefunden');
+    const before = MachineInfoSchema.parse(await this.hub.call(id, 'machine.info')).settings;
+    const result = MachineSettingsResultSchema.parse(await this.hub.call(id, 'machine.settings', wanted));
+    const labels = { logToServer: 'Protokoll an den Server senden', autostart: 'Autostart' } as const;
+    for (const key of ['logToServer', 'autostart'] as const) {
+      if (wanted[key] === undefined) continue;
+      const old = before?.[key];
+      if (old === result[key]) continue;
+      const f = (v: boolean | undefined) => (v === undefined ? 'unbekannt' : v ? 'an' : 'aus');
+      await this.notifications
+        ?.create('ready', `${row.name}: ${labels[key]} von ${f(old)} auf ${f(result[key])} gestellt (${actor}, ${new Date().toISOString()})`, null)
+        .catch(() => undefined);
+    }
+    return result;
   }
 
   async info(id: string): Promise<MachineInfo> {
