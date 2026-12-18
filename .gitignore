@@ -12,3 +12,4 @@ apps/local-agent/release/
 .hivemind/
 apps/web/e2e/_diag/
 apps/web/e2e/diff-report.txt
+apps/web/e2e/__screenshots__/win32/
