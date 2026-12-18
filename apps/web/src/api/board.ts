@@ -26,6 +26,7 @@ import type {
   UpdateTicketInput,
 } from '@ab/shared';
 import { api, ApiError } from './client';
+import { inboxKey } from './inbox';
 import { appendPage, applyMove, prependComments, upsertTicket } from '../board/logic';
 import { markLocalMove } from '../board/localMoves';
 import { toast } from '../ui/toast';
@@ -265,6 +266,19 @@ export function useUnsplitTicket(ticketKey: string) {
     mutationFn: () => boardApi.unsplitTicket(ticketKey),
     onSuccess: (d) => qc.setQueryData<TicketDetail>(keys.ticket(ticketKey), d),
     onError: (err) => toast.error('Aufteilung konnte nicht gelöst werden', (err as Error).message),
+  });
+}
+
+/** HIVE-159: "Fortsetzen" lifts the loop brake of a ticket. */
+export function useResumeTicket(ticketKey: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<Ticket>(`/tickets/${ticketKey}/resume`, { method: 'POST' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.ticket(ticketKey) });
+      void qc.invalidateQueries({ queryKey: inboxKey });
+    },
+    onError: (err) => toast.error('Fortsetzen nicht möglich', (err as Error).message),
   });
 }
 

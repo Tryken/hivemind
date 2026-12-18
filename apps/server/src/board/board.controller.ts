@@ -176,6 +176,13 @@ export class BoardController {
     return this.board.moveTicket(key, parseBody(MoveTicketInputSchema, body));
   }
 
+  /** HIVE-159: lifts the loop brake ("Fortsetzen") */
+  @Post('tickets/:key/resume')
+  @HttpCode(200)
+  resumeTicket(@Param('key') key: string) {
+    return this.board.resumeLoop(key);
+  }
+
   /** HIVE-125: tick or skip one acceptance criterion */
   @Put('tickets/:key/acceptance')
   setAcceptance(@Param('key') key: string, @Body() body: unknown) {

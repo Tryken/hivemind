@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -41,6 +42,7 @@ import {
   LEGACY_WAIT_COLUMN_NAME,
   WAIT_COLUMN_NAME,
   RunsSyncSchema,
+  DEFAULT_LOOP_THRESHOLD,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
@@ -179,6 +181,9 @@ export class AgentToolsService implements OnModuleInit {
 
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
+    // HIVE-251: a run that failed or was stopped can no longer receive the answer: its questions expire
+    if (run.ticketId && (result.status === 'failed' || result.status === 'stopped'))
+      await this.board.expireQuestions(run.ticketId, 'run_ended', { role: run.role, since: run.createdAt }).catch(() => 0);
     // HIVE-23: hand-over comment; server runs have no worktree and send no checkpoint. Never blocks delivery.
     if (result.checkpoint && run.ticketId && result.status !== 'done') {
       try {
@@ -192,6 +197,27 @@ export class AgentToolsService implements OnModuleInit {
         );
       } catch {
         // the comment is a courtesy; the run result matters more
+      }
+    }
+    // HIVE-159: loop brake; never blocks delivery
+    if (run.ticketId && run.role !== 'orchestrator') {
+      try {
+        const config = await this.runs.configFor(run.projectId);
+        const reason = await this.board.recordRunEnd(
+          run.ticketId,
+          { role: run.role, status: result.status, error: result.error, headSha: result.headSha },
+          config.loopThreshold ?? DEFAULT_LOOP_THRESHOLD,
+        );
+        if (reason) {
+          const role = run.role as RunnableRole;
+          await this.board.addComment(
+            await this.runs.ticketKeyOf(run),
+            { role, name: ROLE_NAME[role] },
+            `Angehalten: Schleife. ${reason} Klicke im Ticket auf „Fortsetzen“, wenn es weitergehen soll.`,
+          );
+        }
+      } catch (e) {
+        this.log.warn(`loop brake for run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     // HIVE-25: budget stop → question "continue with more budget or abort"; without an answer the run stays waiting
@@ -377,6 +403,8 @@ export class AgentToolsService implements OnModuleInit {
     // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
     // not "In Arbeit", which starts nobody); boards without such a column keep the old place
     const back = (await this.board.columnForRole(ticket.projectId, role))?.id ?? ticket.columnId;
+    // HIVE-251: at most one open question per ticket; the new one visibly replaces the old
+    await this.board.expireQuestions(ticket.id, 'superseded');
     await this.board.addComment(key, author, question.title, {
       ...question,
       returnColumnId: back,
@@ -468,6 +496,11 @@ export class AgentToolsService implements OnModuleInit {
         if (!col) throw new NotFoundException(`Spalte „${column}“ gibt es nicht`);
         if (!mayMoveTo(resolveGrant(run.role), col.name))
           throw new ForbiddenException(`Verschieben nach „${col.name}“ ist für diese Rolle nicht erlaubt`);
+        // HIVE-251: a ticket with an open question stays where it is until the human answers
+        if (col.id !== ticket.columnId && (await this.board.hasOpenQuestion(ticket.id)))
+          throw new ConflictException(
+            'Das Ticket hat eine offene Rückfrage und bleibt in seiner Spalte, bis sie beantwortet ist. Beende den Lauf.',
+          );
         await this.board.moveTicket(key, { columnId: col.id, position: 0 });
         if (/test/i.test(col.name)) await this.notifications.create('ready', `${key} ist bereit zum Testen`, ticket.id);
         return { ok: true };

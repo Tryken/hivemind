@@ -44,6 +44,8 @@ describe('GithubSection', () => {
     renderAt(<Harness s={settings()} />, '/');
     await userEvent.click(await screen.findByLabelText(/Privat/));
     await userEvent.type(screen.getByPlaceholderText('owner/name suchen'), 'hive');
+    // Entprellte Suche abwarten, sonst wird der Treffer während des Klicks neu gerendert.
+    await new Promise((r) => setTimeout(r, 600));
     await userEvent.click(await screen.findByRole('button', { name: /sven\/hive/ }));
     await waitFor(() =>
       expect((screen.getByLabelText('Basis-Branch') as HTMLInputElement).value).toBe('main'),
