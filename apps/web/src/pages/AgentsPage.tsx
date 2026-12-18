@@ -25,7 +25,7 @@ function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () 
   const what = r.queueRank ? `${base} · Platz ${r.queueRank}: ${r.queueReason}` : base;
   return (
     <li className="flex flex-col border-b border-line last:border-b-0">
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <button
           type="button"
           onClick={onToggle}
@@ -36,7 +36,7 @@ function Row({ r, open, onToggle }: { r: ActiveRun; open: boolean; onToggle: () 
           {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
         </button>
         <AgentAvatar role={r.role} small />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 basis-40 flex-col">
           <div className="flex min-w-0 items-center gap-2">
             {r.ticketKey ? (
               <Link to={`/p/${r.projectKey}/t/${r.ticketKey}`} className="mono shrink-0">
