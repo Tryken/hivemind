@@ -117,7 +117,7 @@ const CONFLICT_CMDS: RegExp[] = [
 /** HIVE-229: read-only git/gh commands (see STANDARD_GRANT_GROUPS). Arguments are checked token by token. */
 const GIT_READ = /^git (?:show|log|diff|ls-tree|status)(?: (\S+(?: \S+)*))?$/;
 const GIT_READ_BAD_FLAG = /^(?:--output|--ext-diff|--textconv|--no-index|--open-files-in-pager|-O|--exec)/;
-const GIT_READ_TOKEN = /^[A-Za-z0-9_.\/:@^~=,+-]+$/;
+const GIT_READ_TOKEN = /^[A-Za-z0-9_./:@^~=,+-]+$/;
 const GH_RUN_LIST = /^gh run list(?: --limit [0-9]{1,2})?$/;
 const GH_RUN_VIEW = /^gh run view [0-9]{1,20}(?: --log-failed| --log| --exit-status)?$/;
 
