@@ -1,13 +1,22 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { AgentToolsService } from '../runs/tools.service';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AnswersSchema,
   BUDGET_QUESTION_ID,
+  CACHE_WEIGHT,
   CONNECTOR_AUTHOR,
+  CONSUMPTION_DEFAULT_DAYS,
+  CONSUMPTION_MAX_TOP,
   ORCHESTRATOR_OPS,
+  cacheOrUnknown,
+  consumptionReport,
+  isDoneColumn,
+  COLUMN_PAGE_DEFAULT,
+  COLUMN_PAGE_MAX,
+  type ConsumptionRow,
   DailyBudgetActionSchema,
   PrioritySchema,
   RunnableRoleSchema,
@@ -21,7 +30,7 @@ import {
   TagsSchema,
 } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { boardColumns, comments, projects, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, projects, tickets } from '../db/schema';
 import { BoardService, projectAgentTarget } from '../board/board.service';
 import { RunsService } from '../runs/runs.service';
 import { RunControlService } from '../runs/run-control.service';
@@ -143,6 +152,18 @@ export class McpToolsService implements OnModuleInit {
       true,
     );
     tool(
+      'get_column',
+      'Tickets einer Spalte seitenweise als Kurzzeilen mit Gesamtzahl (Standard 20, Maximum 50 pro Seite).',
+      {
+        project: projectArg,
+        column: z.string().min(1).max(40),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(COLUMN_PAGE_MAX).optional(),
+      },
+      (a) => this.getColumn(who, a.project, a.column, a.offset ?? 0, a.limit ?? COLUMN_PAGE_DEFAULT),
+      true,
+    );
+    tool(
       'get_ticket',
       'Ein Ticket. Standard: Kurzfassung mit letztem Kommentar und offener Rückfrage. full=true: alle letzten Kommentare.',
       { ticket: ticketArg, full: z.boolean().optional() },
@@ -243,6 +264,18 @@ export class McpToolsService implements OnModuleInit {
       return { stopped: active.length };
     });
     tool(
+      'get_consumption',
+      `Verbrauch eines Zeitraums (UTC-Tage): Summe neu/Cache/gewichtet (Cache × ${CACHE_WEIGHT}), teuerste Tickets (top, max. ${CONSUMPTION_MAX_TOP}), je Rolle, je Tag, Token je Storypunkt (gesamt und je Tag). Läufe ohne Cache-Wert zählen als unbekannt.`,
+      {
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe(`YYYY-MM-DD, Standard ${CONSUMPTION_DEFAULT_DAYS} Tage vor to`),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD, Standard heute'),
+        project: projectArg.optional(),
+        top: z.number().int().min(1).max(CONSUMPTION_MAX_TOP).optional().describe('Anzahl teuerster Tickets, Standard 5'),
+      },
+      (a) => this.consumption(who, a),
+      true,
+    );
+    tool(
       'list_runs',
       'Woran die Agenten gerade arbeiten: laufende und wartende Läufe mit Ticket, Rolle, Laufzeit, Tokens, aktuellem Schritt und Wartegrund.',
       { project: projectArg.optional() },
@@ -326,6 +359,12 @@ export class McpToolsService implements OnModuleInit {
       'Tagesbudget der Agenten übersteuern: today_off (heute aus), raise (heute um percent Prozentpunkte anheben), reset (Übersteuerung zurücknehmen), disable/enable (Funktion ganz aus/an). Übersteuerungen gelten nur heute und werden im Verlauf vermerkt.',
       { action: z.enum(['today_off', 'raise', 'reset', 'disable', 'enable']), percent: z.number().min(0.5).max(100).optional() },
       (a) => this.queue.dailyOverride(DailyBudgetActionSchema.parse(a)),
+    );
+    tool(
+      'set_weekly_budget',
+      'Wochenobergrenze der Agenten setzen (value 1–100 Prozent). scope: permanent (dauerhaft) oder until_reset (bis zum nächsten Wochen-Reset, danach gilt wieder der vorherige Wert). Eine Pause wegen Wochenbudget wird sofort neu bewertet; laufende Agenten werden nie abgebrochen. Antwort: alter und neuer Wert, Gültigkeit. Wird im Verlauf vermerkt.',
+      { value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) },
+      (a) => this.queue.setWeeklyCap(a, who.orchestrator ? 'Orchestrator' : 'Connector'),
     );
     tool(
       'ask_orchestrator',
@@ -682,14 +721,46 @@ export class McpToolsService implements OnModuleInit {
     const state = new Map((await this.runs.activeForProject(p.id)).map((r) => [r.ticketId, `${r.role}: ${r.status}`]));
     return {
       project: p.key,
-      columns: b.columns.map((c) => ({
-        name: c.name,
-        agent: c.triggerRole,
-        more: b.hidden?.[c.id] ?? 0,
-        tickets: b.tickets
-          .filter((t) => t.columnId === c.id)
-          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null, blockedBy: blockerList(t.blockedBy) })),
-      })),
+      columns: b.columns.map((c) => {
+        const inCol = b.tickets.filter((t) => t.columnId === c.id);
+        const more = b.hidden?.[c.id] ?? 0;
+        // HIVE-240: "Fertig" only as a number; the tickets come page by page via get_column
+        if (isDoneColumn(c.name)) {
+          return {
+            name: c.name,
+            agent: c.triggerRole,
+            count: inCol.length + more,
+            hint: `Tickets mit get_column (column "${c.name}", offset, limit) seitenweise abrufen.`,
+            tickets: [],
+          };
+        }
+        return {
+          name: c.name,
+          agent: c.triggerRole,
+          more,
+          tickets: inCol.map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null, blockedBy: blockerList(t.blockedBy) })),
+        };
+      }),
+    };
+  }
+
+  /** HIVE-240: one column page by page; one short line per ticket (max 160 characters). */
+  private async getColumn(who: McpPrincipal, key: string, column: string, offset: number, limit: number) {
+    const p = await this.project(who, key);
+    const col = await this.board.columnByName(p.id, column);
+    if (!col) throw new NotFoundException(`Spalte ${column} gibt es nicht`);
+    const all = await this.db
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(and(eq(tickets.columnId, col.id), isNull(tickets.archivedAt)));
+    const page = await this.board.columnTickets(col.id, offset, limit);
+    return {
+      project: p.key,
+      column: col.name,
+      total: all.length,
+      offset,
+      limit,
+      tickets: page.map((t) => columnLine(t)),
     };
   }
 
@@ -715,17 +786,77 @@ export class McpToolsService implements OnModuleInit {
       comments: shown.map((c) => ({ by: c.authorName, role: c.authorRole, text: c.body, at: c.createdAt })),
       openQuestion: open ? { title: open.question.title, questions: open.question.questions } : null,
       attachments: d.attachments.map((a) => a.fileName),
-      runs: (await this.runs.forTicket(key))
-        .slice(0, 5)
-        .map((r) => ({
-          role: r.role,
-          status: r.status,
-          tokens: r.inputTokens + r.outputTokens,
-          neueTokens: r.inputTokens + r.outputTokens,
-          cacheTokens: r.cacheTokens,
-          turns: r.turns,
-        })),
+      ...this.runUsage(await this.runs.forTicket(key)),
     };
+  }
+
+  /** HIVE-234: per run new/cache tokens, turns and weighted figure; `cacheTokens` null = unknown (old run); sum over all runs */
+  private runUsage(list: { role: string; status: string; inputTokens: number; outputTokens: number; cacheTokens: number; turns: number }[]) {
+    const mapped = list.map((r) => {
+      const neu = r.inputTokens + r.outputTokens;
+      const cache = cacheOrUnknown(r.cacheTokens, r.turns, neu);
+      return {
+        role: r.role,
+        status: r.status,
+        tokens: neu,
+        neueTokens: neu,
+        cacheTokens: cache,
+        turns: r.turns,
+        gewichtet: Math.round((neu + (cache ?? 0) * CACHE_WEIGHT) * 10) / 10,
+      };
+    });
+    const sum = (f: (r: (typeof mapped)[number]) => number) => mapped.reduce((s, r) => s + f(r), 0);
+    return {
+      runs: mapped.slice(0, 5),
+      usage: {
+        runs: mapped.length,
+        neueTokens: sum((r) => r.neueTokens),
+        cacheTokens: sum((r) => r.cacheTokens ?? 0),
+        turns: sum((r) => r.turns),
+        gewichtet: Math.round(sum((r) => r.gewichtet) * 10) / 10,
+        unknownCacheRuns: mapped.filter((r) => r.cacheTokens === null).length,
+      },
+    };
+  }
+
+  /** HIVE-234: consumption of a period (UTC days), optionally one project; only projects the principal may see */
+  private async consumption(who: McpPrincipal, a: { from?: string; to?: string; project?: string; top?: number }) {
+    const project = a.project ? await this.project(who, a.project) : null;
+    const to = a.to ? new Date(`${a.to}T23:59:59.999Z`) : new Date();
+    const from = a.from ? new Date(`${a.from}T00:00:00.000Z`) : new Date(to.getTime() - CONSUMPTION_DEFAULT_DAYS * 86_400_000);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new BadRequestException('Zeitraum ungültig: from und to als YYYY-MM-DD, from vor to');
+    const list = await this.db
+      .select({
+        projectId: agentRuns.projectId,
+        projectKey: projects.key,
+        number: tickets.number,
+        title: tickets.title,
+        points: tickets.storyPoints,
+        role: agentRuns.role,
+        at: agentRuns.createdAt,
+        input: agentRuns.inputTokens,
+        output: agentRuns.outputTokens,
+        cache: agentRuns.cacheTokens,
+        turns: agentRuns.turns,
+      })
+      .from(agentRuns)
+      .innerJoin(projects, eq(projects.id, agentRuns.projectId))
+      .leftJoin(tickets, eq(tickets.id, agentRuns.ticketId))
+      .where(and(gte(agentRuns.createdAt, from), lte(agentRuns.createdAt, to), project ? eq(agentRuns.projectId, project.id) : undefined));
+    const rows: ConsumptionRow[] = list
+      .filter((r) => this.allowed(who, r.projectId))
+      .map((r) => ({
+        ticketKey: r.number === null ? null : `${r.projectKey}-${r.number}`,
+        title: r.title ?? '',
+        points: r.points ?? null,
+        role: r.role,
+        day: r.at.toISOString().slice(0, 10),
+        input: r.input,
+        output: r.output,
+        cache: cacheOrUnknown(r.cache, r.turns, r.input + r.output),
+        turns: r.turns,
+      }));
+    return { project: project?.key ?? null, ...consumptionReport(rows, { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), top: a.top }) };
   }
 
   private async createTicket(
@@ -810,6 +941,15 @@ export class McpToolsService implements OnModuleInit {
 function blockerList(list: Ticket['blockedBy']) {
   // board.withBlockers always fills both lists for tickets from board/ticketDetail
   return list!.map((b) => ({ key: b.key, title: b.title, column: b.column, done: b.done }));
+}
+
+export const COLUMN_LINE_MAX = 160;
+export function columnLine(t: Pick<Ticket, 'key' | 'title' | 'storyPoints'>): string {
+  const pts = t.storyPoints ? ` (${t.storyPoints} SP)` : '';
+  const head = `${t.key}${pts}: `;
+  const room = COLUMN_LINE_MAX - head.length;
+  const title = t.title.replace(/\s+/g, ' ');
+  return head + (title.length > room ? `${title.slice(0, room - 1)}…` : title);
 }
 
 function brief(t: Ticket) {

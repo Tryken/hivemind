@@ -233,6 +233,26 @@ export const tickets = pgTable(
   ],
 );
 
+/** HIVE-231: ticket snapshot per release; `tag` null = recorded at release start, not yet bound to a published version. */
+export const releaseTickets = pgTable(
+  'release_tickets',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    tag: text('tag'),
+    key: text('key').notNull(),
+    title: text('title').notNull().default(''),
+    type: ticketType('type').notNull().default('story'),
+    storyPoints: integer('story_points'),
+    /** backfilled from git: assignment not certain */
+    incomplete: boolean('incomplete').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('release_tickets_tag_idx').on(t.projectId, t.tag)],
+);
+
 /** HIVE-31: `ticketId` is blocked by `blockedById` (n:m); rows vanish with either ticket. */
 export const ticketDependencies = pgTable(
   'ticket_dependencies',

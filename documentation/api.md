@@ -62,7 +62,7 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 
 | Endpunkt                                  | Zweck                                                    |
 | ----------------------------------------- | -------------------------------------------------------- |
-| `GET /queue`                              | `{ pausedUntil, running, queued }`                       |
+| `GET /queue`                              | `{ pausedUntil, running, queued, usageNote, … }`; `usageNote` nennt einen verworfenen, unplausiblen Wochenwert (HIVE-227) |
 | `GET /projects/:key/runs`                 | aktive Läufe (wartend, laufend, Rückfrage) je Ticket     |
 | `GET /tickets/:key/runs`                  | alle Läufe eines Tickets mit Tokens                      |
 | `POST /tickets/:key/runs`                 | `{ role: "consultant" \| "developer" }` von Hand starten |
@@ -130,7 +130,19 @@ Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Eintr�
 | `POST /oauth/token` | form-urlencoded: `authorization_code` (PKCE S256 Pflicht, Code 10 min, einmalig) oder `refresh_token` (rotiert). Access-Token 1 h, Refresh 30 Tage |
 | `GET /oauth/grants`, `DELETE /oauth/grants/:id` | Verbundene Apps, trennen |
 
-MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_consumption` (Verbrauch eines Zeitraums, HIVE-234; auch für den Orchestrator), `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
+
+## Releases (HIVE-128, HIVE-231)
+
+Nur für Admins.
+
+| Aufruf | Zweck |
+|---|---|
+| `GET /releases[?project=HIVE]` | Übersicht; jede Version in `versions` trägt `tickets` |
+| `GET /releases/tickets?tag=<Tag>[&project=HIVE]` | Tickets einer Version: `{ tag, tickets: { features, fixes, count, incomplete } }`; `features`/`fixes` sind `[{ key, title, storyPoints }]` (Neu, Fehlerbehebungen); `incomplete: true` = aus Git nachgetragen, Zuordnung unsicher; 404 bei unbekannter Version |
+| `POST /releases/dev` | Dev-Release starten (`{ confirm: true }`); speichert dabei die Tickets des Protokolls |
+
+Die Zuordnung Version → Tickets wird beim Start des Releases gespeichert (Key, Titel, Typ, Punkte) und bekommt den Tag, sobald die Version veröffentlicht ist. Umbrella-Tickets zählen nicht.
 
 ## Design-Entwürfe (HIVE-33)
 

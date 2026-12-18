@@ -1,5 +1,5 @@
 {
-  "id": "aba8ba39-5ec1-4711-9fc3-695a91ee9c46",
+  "id": "18093abc-27f5-40c0-86dd-8e445be3f51a",
   "prevId": "0cd0a5ff-63d9-407c-906c-790be46a0546",
   "version": "7",
   "dialect": "postgresql",
@@ -1779,6 +1779,115 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.release_tickets": {
+      "name": "release_tickets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tag": {
+          "name": "tag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "type": {
+          "name": "type",
+          "type": "ticket_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'story'"
+        },
+        "story_points": {
+          "name": "story_points",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "incomplete": {
+          "name": "incomplete",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "release_tickets_tag_idx": {
+          "name": "release_tickets_tag_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tag",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "release_tickets_project_id_projects_id_fk": {
+          "name": "release_tickets_project_id_projects_id_fk",
+          "tableFrom": "release_tickets",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.run_activity": {
       "name": "run_activity",
       "schema": "",
@@ -2265,43 +2374,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "last_head_sha": {
-          "name": "last_head_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_count": {
-          "name": "error_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "loop_reason": {
-          "name": "loop_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_sha": {
-          "name": "loop_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_since": {
-          "name": "loop_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "acceptance": {
           "name": "acceptance",

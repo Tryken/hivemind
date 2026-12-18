@@ -33,6 +33,10 @@ Auf der Seite **Rechner** aktualisierst du die App eines Rechners mit „App akt
 
 Verbindet sich ein Rechner nach einem Update (App-Update oder Server-Neustart) nicht binnen 10 Minuten wieder, erscheint in der Glocke die Meldung „<Rechner> ist nach dem Update seit 10 Minuten offline“. Ein Klick öffnet die Seite „Rechner“. Pro Ausfall gibt es eine Meldung. Die App bricht außerdem das Aufräumen vor dem Update nach 20 Sekunden ab, damit der Installer immer startet.
 
+## Rechner meldet sich nicht mehr (kein Heartbeat)
+
+Hat ein Rechner länger als 15 Minuten keine Verbindung und keinen Heartbeat mehr, erscheint in der Glocke (und als Push) „<Rechner> ist seit über 15 Minuten ohne Verbindung“. Pro Ausfall gibt es eine Meldung; Rechner, die schon länger als etwa 2 Stunden weg sind, melden sich nicht mehr. Der Wert ist über die Umgebungsvariable `MACHINE_STALE_MINUTES` einstellbar (Standard 15). Ursache suchst du im Protokoll der App (siehe `installation.md`, „Neustart-Wächter“).
+
 ## Portainer-Webhook anlegen
 
 1. In Portainer den Stack (oder Container) von Hivemind öffnen.
@@ -54,6 +58,7 @@ Der Webhook zieht das neue Image (Stack: „Pull and redeploy“) und startet de
 | --------------- | ------------------ | ----------------------------------------------------------- |
 | `UPDATE_REPO`   | `Tryken/hivemind`  | GitHub-Repository, dessen neuestes Release gilt             |
 | `UPDATE_TRIGGER`| `webhook`          | Art des Update-Auslösers (bisher nur der Webhook)           |
+| `MACHINE_STALE_MINUTES` | `15`       | Minuten ohne Heartbeat, bis ein Rechner gemeldet wird       |
 
 ## API
 

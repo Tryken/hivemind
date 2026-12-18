@@ -123,6 +123,28 @@ test.describe('Handy-Board (HIVE-100)', () => {
     await shot(page, 'board-handy-spalte-2');
   });
 
+  test('Board Kopfzeile Aktions-Blatt', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
+    await expect(page.getByRole('dialog', { name: 'Weitere Aktionen' })).toBeVisible();
+    await shot(page, 'board-handy-aktionen');
+  });
+
+  test('Board Spalte Bereit zum Testen', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('tab', { name: /Bereit/ }).click();
+    await shot(page, 'board-handy-bereit');
+  });
+
+  test('Board Spalte Fertig', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('tab', { name: /Fertig/ }).click();
+    await shot(page, 'board-handy-fertig');
+  });
+
   test('Skeleton', async ({ page }) => {
     await mockApi(page, { signedIn: true, state: 'laden' });
     await page.goto('/p/HIVE');
@@ -589,6 +611,47 @@ test.describe('Agenten-Bibliothek (HIVE-212)', () => {
   }
 });
 
+test.describe('Agenten-Seite (HIVE-213)', () => {
+  for (const v of [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ]) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+
+      test('Seite', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true });
+        await page.goto('/agents/a1');
+        await expect(page.getByRole('heading', { name: 'Entwickler' }).first()).toBeVisible();
+        await shot(page, `agenten-seite-${v.name}`);
+      });
+
+      test('Zurücksetzen', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true });
+        await page.goto('/agents/a1');
+        await page.getByRole('button', { name: /^v1/ }).click();
+        await page.getByRole('button', { name: /Zurücksetzen auf v1/ }).click();
+        await expect(page.getByRole('alertdialog', { name: 'Zurücksetzen bestätigen' })).toBeVisible();
+        await shot(page, `agenten-seite-zuruecksetzen-${v.name}`);
+      });
+
+      test('Fehler', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true, state: 'fehler' });
+        await page.goto('/agents/a1');
+        await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible({ timeout: 30_000 });
+        await shot(page, `agenten-seite-fehler-${v.name}`);
+      });
+
+      test('Skeleton', async ({ page }) => {
+        await mockApi(page, { signedIn: true, bibliothek: true, state: 'laden' });
+        await page.goto('/agents/a1');
+        await page.waitForTimeout(300);
+        await shot(page, `agenten-seite-skeleton-${v.name}`);
+      });
+    });
+  }
+});
+
 test.describe('CI-Anzeige (HIVE-132)', () => {
   const open = async (page: Page, ci: 'normal' | 'leer' | 'nicht-verbunden') => {
     await mockApi(page, { signedIn: true, ci });
@@ -728,7 +791,11 @@ test.describe('Neues Ticket (HIVE-126)', () => {
     await mockApi(page, { signedIn: true });
     page.once('dialog', (d) => void d.accept());
     await page.goto('/p/HIVE');
-    await page.getByRole('button', { name: 'Alle anhalten' }).click();
+    await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
+    await page
+      .getByRole('dialog', { name: 'Weitere Aktionen' })
+      .getByRole('button', { name: 'Alle anhalten' })
+      .click();
     await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
     await shot(page, 'rueckgaengig-toast-handy');
   });

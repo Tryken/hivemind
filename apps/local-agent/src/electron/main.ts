@@ -7,6 +7,15 @@ import { AppLog } from '../app-log';
 import { copyEntries, openFolderCommand, VIEW_LINES } from '../log-view';
 import { applyAutostart as applyAutostartTo, withActualAutostart } from '../autostart';
 import { acquireInstanceLock, writeUpdateMarker } from '../instance-lock';
+import {
+  decideWatchdog,
+  emptyState,
+  loadWatchdogState,
+  MAX_RESTARTS,
+  RESTART_WINDOW_MS,
+  saveWatchdogState,
+  taskArgs,
+} from '../watchdog';
 import { autoUpdater } from 'electron-updater';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncDesign } from '../design-sync';
@@ -56,13 +65,33 @@ let pendingUpdate: UpdateInfo | null = null;
 /** HIVE-155: app log in <userData>/logs, max 10 MB; the run flag shows whether the last exit was clean */
 const applog = new AppLog(join(app.getPath('userData'), 'logs'));
 const runFlag = join(app.getPath('userData'), 'running.flag');
-try {
-  if (existsSync(runFlag)) applog.warn('Letzter Lauf der App wurde nicht sauber beendet (Absturz, Abschuss oder Stromausfall)');
-  writeFileSync(runFlag, new Date().toISOString());
-} catch {
-  /* flag is best effort */
+const watchdogFile = join(app.getPath('userData'), 'watchdog.json');
+const watchdogStart = process.argv.includes('--watchdog');
+/** HIVE-232: run flag and start line are handled once the single instance lock is ours (a second start must not touch them) */
+function markStarted(): boolean {
+  let crashed = false;
+  try {
+    crashed = existsSync(runFlag);
+    if (watchdogStart) {
+      const r = decideWatchdog(crashed, loadWatchdogState(watchdogFile));
+      saveWatchdogState(watchdogFile, r.state);
+      if (r.action === 'stop') {
+        applog.error(`Neustart-Wächter gestoppt: ${MAX_RESTARTS} Neustarts in ${RESTART_WINDOW_MS / 60_000} Minuten, die App stürzt dauerhaft ab`);
+        new Notification({ title: 'Hivemind', body: 'Hivemind stürzt immer wieder ab und startet nicht mehr von selbst. Bitte starte die App von Hand und prüfe das Protokoll.' }).show();
+      }
+      if (r.action !== 'restart') return false;
+      applog.warn(`Neustart-Wächter: App war abgestürzt, Neustart ${r.state.restarts.length} von ${MAX_RESTARTS} in ${RESTART_WINDOW_MS / 60_000} Minuten`);
+    } else {
+      saveWatchdogState(watchdogFile, emptyState()); // started by hand or autostart: loop protection is lifted
+    }
+    if (crashed) applog.warn('Letzter Lauf der App wurde nicht sauber beendet (Absturz, Abschuss oder Stromausfall)');
+    writeFileSync(runFlag, new Date().toISOString());
+  } catch {
+    /* flag is best effort */
+  }
+  applog.info(`App gestartet · Version ${app.getVersion()} · ${platform()} · ${app.isPackaged ? 'installiert' : 'Entwicklung'}${watchdogStart ? ' · durch Wächter' : ''}`);
+  return true;
 }
-applog.info(`App gestartet · Version ${app.getVersion()} · ${platform()} · ${app.isPackaged ? 'installiert' : 'Entwicklung'}`);
 process.on('uncaughtException', (e) => applog.error('Unbehandelte Ausnahme', e));
 process.on('unhandledRejection', (e) => applog.error('Unbehandelte Ablehnung', e));
 app.on('render-process-gone', (_e, _wc, d) => applog.error(`Renderer-Absturz: ${d.reason} (Code ${d.exitCode})`));
@@ -412,6 +441,12 @@ function startTunnel() {
 
 function applyAutostart() {
   applyAutostartTo(app, settings.autostart, app.isPackaged);
+  // HIVE-232: the watchdog task follows the autostart setting (Windows only, no admin rights needed)
+  if (app.isPackaged && platform() === 'win32') {
+    execFile('schtasks', taskArgs(settings.autostart, app.getPath('exe')), { windowsHide: true }, (err) => {
+      if (err && settings.autostart) applog.warn(`Neustart-Wächter konnte nicht eingerichtet werden: ${err.message.split('\n')[0]}`);
+    });
+  }
 }
 
 /** Repo paths seen in run.start (the app has no project list of its own); only paths, no secrets. */
@@ -567,6 +602,25 @@ function openSettings() {
   win.on('closed', () => (win = null));
 }
 
+/** HIVE-233: the full log in its own window (no terminal) */
+let logWin: BrowserWindow | null = null;
+function openLogWindow() {
+  if (logWin) return logWin.focus();
+  logWin = new BrowserWindow({
+    width: 900,
+    height: 640,
+    minWidth: 480,
+    minHeight: 320,
+    title: 'Hivemind Protokoll',
+    icon: join(__dirname, '../assets/icon.png'),
+    backgroundColor: '#0d0e11',
+    webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  logWin.removeMenu();
+  void logWin.loadFile(join(__dirname, '../static/log.html'));
+  logWin.on('closed', () => (logWin = null));
+}
+
 /** silent NSIS install (no installer window), app restarts afterwards */
 function installSilently() {
   // stop agents and the tunnel first, so the old app is gone quickly when the installer starts the new one
@@ -718,7 +772,10 @@ ipcMain.handle('log:open', async (_e, folder: unknown) => {
     execFile(command, args, () => undefined); // explorer.exe exits 1 even on success
     return;
   }
-  await shell.openPath(existsSync(applog.file) ? applog.file : dirname(applog.file));
+  openLogWindow();
+});
+ipcMain.handle('log:copy-text', (_e, text: unknown) => {
+  if (typeof text === 'string' && text.length <= 5_000_000) clipboard.writeText(text);
 });
 ipcMain.handle('log:view', (_e, errorsOnly: unknown) => applog.view(VIEW_LINES, errorsOnly === true));
 ipcMain.handle('log:copy', (_e, errorsOnly: unknown) => copyEntries(applog.view(VIEW_LINES, errorsOnly === true), clipboard));
@@ -795,6 +852,12 @@ async function warnOldInstall() {
 
 void Promise.all([app.whenReady(), instanceLock]).then(([, locked]) => {
   if (!locked) {
+    secondInstance = true;
+    app.quit();
+    return;
+  }
+  if (!markStarted()) {
+    // watchdog check with nothing to do (clean exit, loop protection): leave without a trace in the log
     secondInstance = true;
     app.quit();
     return;

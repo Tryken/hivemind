@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, NotFoundException, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { AdminGuard } from '../auth/admin.guard';
 import { parseBody } from '../common/zod';
@@ -15,6 +15,15 @@ export class ReleasesController {
   @Get()
   overview(@Query('project') project?: string) {
     return this.releases.overview(project || 'HIVE');
+  }
+
+  /** HIVE-231: tickets of one version, grouped in Neu / Fehlerbehebungen. */
+  @Get('tickets')
+  async tickets(@Query('tag') tag?: string, @Query('project') project?: string) {
+    if (!tag) throw new BadRequestException('Parameter tag fehlt');
+    const r = await this.releases.ticketsOf(project || 'HIVE', tag);
+    if (!r) throw new NotFoundException(`Version ${tag} gibt es nicht`);
+    return r;
   }
 
   @Post('dev')

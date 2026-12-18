@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { eq } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import { resolveGrant, type Project, type Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, oauthGrants, projects, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
 import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -295,6 +295,17 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(bereit.tickets.map((x) => x.key)).toEqual(['COZY-1']);
     expect(bereit.tickets[0]!.agent).toBe('developer: queued');
     await expect(call('get_board', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    // HIVE-240: "Fertig" only as count + hint; get_column pages with total
+    const fertig = board.columns.find((c) => c.name === 'Fertig') as unknown as { count: number; hint: string; tickets: unknown[] };
+    expect(fertig).toMatchObject({ count: 0, tickets: [] });
+    expect(fertig.hint).toContain('get_column');
+    const pageOne = await call<{ total: number; tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', limit: 1 });
+    expect(pageOne.total).toBe(1);
+    expect(pageOne.tickets).toHaveLength(1);
+    expect(pageOne.tickets[0]!.length).toBeLessThanOrEqual(160);
+    expect(await call<{ tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', offset: 1 })).toMatchObject({ tickets: [] });
+    await expect(call('get_column', { project: 'COZY', column: 'Bereit', limit: 51 })).rejects.toThrow();
+    await expect(call('get_column', { project: 'COZY', column: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
 
     await call('update_ticket', { ticket: 'COZY-1', title: 'Login-Seite bauen', storyPoints: null });
     await expect(call('update_ticket', { ticket: 'COZY-1' })).rejects.toThrow(/Nichts zu ändern/);
@@ -430,6 +441,31 @@ describe('MCP connector (OAuth + tools)', () => {
     await client.close();
   });
 
+  it('names the file lock as wait reason in list_runs and counts the run in queue_state (HIVE-226)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const description = '## Dateien\n- apps/api/src/agents/*\n';
+    const a = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Erst', description });
+    const b = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Danach', description });
+    await call('move_ticket', { ticket: a.key, column: 'In Arbeit' });
+    await call('move_ticket', { ticket: b.key, column: 'In Arbeit' });
+    const db = app.get<Db>(DB);
+    const [rowA] = await db.select().from(tickets).where(eq(tickets.number, Number(a.key.split('-')[1])));
+    // A is really running, B waits in the queue
+    await db.update(agentRuns).set({ status: 'running' }).where(eq(agentRuns.ticketId, rowA!.id));
+    const m = (await inject('POST', '/api/machines', { name: 'PC', token: 'hm_mt_' + 'f'.repeat(43) })).json();
+    await inject('PATCH', '/api/projects/COZY', { machineId: m.id });
+    await db.update(projects).set({ repoPath: '/repo' });
+    vi.spyOn(app.get(MachinesService).hub, 'isOnline').mockReturnValue(true);
+    const runs = await call<{ ticket: string; status: string; waitReason: string }[]>('list_runs');
+    expect(runs.find((r) => r.ticket === b.key)).toMatchObject({
+      status: 'queued',
+      waitReason: `wartet auf ${a.key} (gleiche Dateien)`,
+    });
+    expect(await call('queue_state')).toMatchObject({ queued: 1 });
+    await client.close();
+  });
+
   it('tells what the agents are doing right now', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
@@ -474,6 +510,32 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(withRuns.runs[0]).toMatchObject({ neueTokens: 493, cacheTokens: 1_030_228, turns: 23 });
     await db.update(agentRuns).set({ inputTokens: 0, outputTokens: 0, cacheTokens: 0, turns: 0 });
     expect((await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key })).runs[0]).toMatchObject({ neueTokens: 0, cacheTokens: 0, turns: 0 });
+    // HIVE-234: weighted figure + sum per ticket; old run (tokens, no cache, no turns) = unknown
+    await db.update(agentRuns).set({ inputTokens: 100, outputTokens: 0, cacheTokens: 1000, turns: 3 });
+    const summed = await call<{ runs: Record<string, unknown>[]; usage: Record<string, unknown> }>('get_ticket', { ticket: created.key });
+    expect(summed.runs[0]).toMatchObject({ gewichtet: 200 });
+    expect(summed.usage).toMatchObject({ neueTokens: 100, cacheTokens: 1000, turns: 3, gewichtet: 200, unknownCacheRuns: 0 });
+    await db.update(agentRuns).set({ inputTokens: 100, outputTokens: 0, cacheTokens: 0, turns: 0 });
+    const old = await call<{ runs: Record<string, unknown>[]; usage: Record<string, unknown> }>('get_ticket', { ticket: created.key });
+    expect(old.runs[0]).toMatchObject({ cacheTokens: null, gewichtet: 100 });
+    expect(old.usage).toMatchObject({ unknownCacheRuns: 1, cacheTokens: 0 });
+    const period = await call<{ totals: { neu: number; unknownRuns: number }; topTickets: unknown[]; perDay: unknown[] }>('get_consumption', {});
+    expect(period.totals.neu).toBeGreaterThan(0);
+    expect(period.totals.unknownRuns).toBeGreaterThan(0);
+    expect(period.topTickets.length).toBeLessThanOrEqual(5);
+    await expect(call('get_consumption', { from: '2026-02-01', to: '2026-01-01' })).rejects.toThrow(/Zeitraum/);
+    const today = new Date().toISOString().slice(0, 10);
+    await call('update_ticket', { ticket: created.key, storyPoints: 5 });
+    const scoped = await call<{ project: string; tokensPerPoint: { overall: number; perDay: unknown[] }; topTickets: { points: number }[] }>('get_consumption', { from: '2020-01-01', to: today, project: 'COZY', top: 1 });
+    expect(scoped).toMatchObject({ project: 'COZY', tokensPerPoint: { overall: 20 }, topTickets: [{ points: 5 }] });
+    expect(scoped.tokensPerPoint.perDay).toHaveLength(1);
+    // a run without ticket counts in the sums, not in the ticket list
+    const [firstRun] = await db.select().from(agentRuns);
+    await db.insert(agentRuns).values({ projectId: firstRun!.projectId, role: 'developer', model: 'm', ticketId: null, inputTokens: 7 });
+    const withLoose = await call<{ totals: { neu: number }; topTickets: unknown[] }>('get_consumption', {});
+    expect(withLoose.totals.neu).toBe(107);
+    expect(withLoose.topTickets).toHaveLength(1);
+    await db.delete(agentRuns).where(isNull(agentRuns.ticketId));
     await db.update(agentRuns).set({ live: null });
     expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
     // a ticket without runs

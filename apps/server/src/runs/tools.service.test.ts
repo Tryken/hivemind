@@ -121,7 +121,7 @@ describe('orchestrator ops access table (HIVE-148)', () => {
 
 /** minimal valid value for a required op parameter */
 function sample(s: z.ZodType): unknown {
-  for (const v of ['HM-1', 'Bereit', 1, true, {}, [], 'today_off']) if (s.safeParse(v).success) return v;
+  for (const v of ['HM-1', 'Bereit', 1, true, {}, [], 'today_off', 'permanent']) if (s.safeParse(v).success) return v;
   return 'x';
 }
 

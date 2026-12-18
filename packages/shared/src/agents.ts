@@ -488,6 +488,12 @@ export type DailyBudgetAction = z.infer<typeof DailyBudgetActionSchema>;
 /** HIVE-65: `percent: null` switches the weekly budget off */
 export const SetWeeklyBudgetInputSchema = z.object({ percent: z.number().int().min(1).max(100).nullable() });
 
+/** HIVE-228: weekly cap via connector/orchestrator; `until_reset` falls back to the previous value at the weekly reset */
+export const WeeklyCapScopeSchema = z.enum(['permanent', 'until_reset']);
+export type WeeklyCapScope = z.infer<typeof WeeklyCapScopeSchema>;
+export const SetWeeklyCapInputSchema = z.object({ value: z.number().int().min(1).max(100), scope: WeeklyCapScopeSchema });
+export type SetWeeklyCapInput = z.infer<typeof SetWeeklyCapInputSchema>;
+
 // ---------- question form (F-08) ----------
 export const QuestionSchema = z.object({
   id: z.string().min(1).max(40),
@@ -806,6 +812,9 @@ export const SplitTicketInputSchema = z.object({
 export type SplitTicketInput = z.infer<typeof SplitTicketInputSchema>;
 
 // ---------- HIVE-148: orchestrator tools shared with the MCP connector (same names, same server logic) ----------
+/** HIVE-240: page size of get_column */
+export const COLUMN_PAGE_DEFAULT = 20;
+export const COLUMN_PAGE_MAX = 50;
 const opTicket = z.string().max(40);
 const opColumn = z.string().min(1).max(40);
 const opAgents = z.number().int().min(1).max(8);
@@ -821,8 +830,10 @@ export const ORCHESTRATOR_OPS = {
   answer_question: ['Answer the open question of a ticket: answers = question id → value (list for multi). Permission and budget questions only the user answers.', { ticket: opTicket, answers: AnswersSchema }],
   list_runs: ['Running and waiting agent runs: ticket, role, step, tokens, wait reason.', {}],
   get_run_activity: ['Log of the last run of a ticket; detail=true adds diffs and outputs.', { ticket: opTicket, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() }],
+  get_consumption: ['Token usage of a period (UTC days, default 30): new/cache/weighted, top tickets, per role, per day, tokens per story point.', { from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), top: z.number().int().min(1).max(10).optional() }],
   queue_state: ['Queue: running and waiting agents, pauses, 5h/week usage, daily budget.', {}],
-  get_board: ['Columns with their tickets and agent state; optional tag filter.', { tags: z.array(z.string().max(24)).max(10).optional() }],
+  get_board: ['Columns with their tickets and agent state; optional tag filter. "Fertig" only as a count.', { tags: z.array(z.string().max(24)).max(10).optional() }],
+  get_column: ['Tickets of one column page by page as short lines plus total (limit default 20, max 50).', { column: opColumn, offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(COLUMN_PAGE_MAX).optional() }],
   get_project: ['Project state: paused, agent limits, run location, machine, project doc.', {}],
   search_tickets: ['Search tickets by text, also archived.', { query: z.string().trim().min(1).max(200), scope: z.enum(['all', 'active', 'archived']).optional() }],
   list_machines: ['Connected machines: name, online, app version.', {}],
@@ -837,6 +848,7 @@ export const ORCHESTRATOR_OPS = {
   create_column: ['New column at the end of the board.', { name: z.string().trim().min(1).max(40) }],
   update_column: ['Rename/move a column, set queuePriority (0-1000) or agentLimit (1-8, null = project limit).', { column: opColumn, name: z.string().trim().min(1).max(40).optional(), position: z.number().int().min(0).optional(), queuePriority: z.number().int().min(0).max(1000).optional(), agentLimit: opAgents.nullable().optional() }],
   set_daily_budget: ['Daily budget: today_off, raise (percent), reset, disable, enable.', { action: z.enum(['today_off', 'raise', 'reset', 'disable', 'enable']), percent: z.number().min(0.5).max(100).optional() }],
+  set_weekly_budget: ['Weekly cap (percent, 1-100); scope permanent or until_reset. Re-checks a budget pause at once.', { value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) }],
   rebuild_docs: ['Rebuild the project docs graph.', {}],
 } as const satisfies Record<string, readonly [string, z.ZodRawShape]>;
 export type OrchestratorOp = keyof typeof ORCHESTRATOR_OPS;

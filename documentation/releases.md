@@ -13,6 +13,8 @@ Auf GitHub unter **Actions › Release › Run workflow** den Branch wählen (me
 
 Der Workflow legt den Tag selbst an und baut Server-Image und Windows-App. Claude kann ihn genauso starten (`gh workflow run release.yml --ref dev -f bump=dev`). Von Hand taggen geht weiterhin:
 
+Startest du den Release über Hivemind („Dev-Release erstellen“), speichert der Server die Tickets des Protokolls für die neue Version. Bei Releases per Hand oder automatisch fehlt diese Zuordnung; sie lässt sich mit `pnpm --filter @ab/server db:backfill-releases` aus Git nachtragen (markiert als „Unvollständig“).
+
 ## Neue Version
 
 ```

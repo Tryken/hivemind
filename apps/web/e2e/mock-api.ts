@@ -142,6 +142,27 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/auth/login') return json({ mfaRequired: opts.mfa ?? false });
     if (opts.bibliothek && path === '/agents' && route.request().method() === 'GET' && opts.state !== 'fehler' && opts.state !== 'laden')
       return json(opts.state === 'leer' ? [] : libraryAgents);
+    // HIVE-213: agent detail page (agent + prompt versions)
+    if (opts.bibliothek && opts.state !== 'fehler' && opts.state !== 'laden' && route.request().method() === 'GET') {
+      if (path === '/agents/a1')
+        return json({
+          ...libraryAgents[0],
+          basePrompt: 'Du bist der Entwickler. Arbeite genau ein Ticket ab und halte dich an die Regeln.',
+          permissions: { tools: ['Read', 'Edit', 'Bash'], commands: ['pnpm test'], maxTurns: 40, maxTokensPerTicket: 0 },
+          slotReserve: 1,
+          slotMax: 3,
+        });
+      if (path === '/agents/a1/column-prompts')
+        return json([
+          { columnId: 'c1', columnName: 'Offen', projectKey: 'HIVE', prompt: 'Lies zuerst die Akzeptanzkriterien.' },
+          { columnId: 'c2', columnName: 'Review', projectKey: 'HIVE', prompt: '' },
+        ]);
+      if (path === '/agents/a1/versions')
+        return json([
+          { id: 'v2', agentId: 'a1', version: 2, basePrompt: 'Du bist der Entwickler. Arbeite genau ein Ticket ab und halte dich an die Regeln.', createdAt: '2026-12-02T10:00:00.000Z' },
+          { id: 'v1', agentId: 'a1', version: 1, basePrompt: 'Du bist der Entwickler.', createdAt: '2026-12-01T10:00:00.000Z' },
+        ]);
+    }
     // The server itself is reachable in every scenario: without this the sidebar shows "Server nicht erreichbar"
     // with a second "Erneut versuchen" button, which collides with the error state of the page under test.
     if (path === '/health') return json({ status: 'ok', version: '0.1.0', uptimeSeconds: 60 });
@@ -326,8 +347,25 @@ export async function mockApi(page: Page, opts: MockOptions) {
         versions: empty
           ? []
           : [
-              { tag: 'v0.1.0-dev.7', date: '2026-11-28T10:00:00.000Z', prerelease: true, notes: '## Neu\n- HIVE-110: Update-Fenster (3 Punkte)' },
-              { tag: 'v0.1.0-dev.6', date: '2026-11-20T10:00:00.000Z', prerelease: true, notes: '## Fehlerbehebungen\n- HIVE-101: Login-Fehler (1 Punkt)' },
+              {
+                tag: 'v0.1.0-dev.7',
+                date: '2026-11-28T10:00:00.000Z',
+                prerelease: true,
+                notes: '## Neu\n- HIVE-110: Update-Fenster (3 Punkte)',
+                tickets: {
+                  features: [{ key: 'HIVE-110', title: 'Update-Fenster', storyPoints: 3 }],
+                  fixes: [{ key: 'HIVE-118', title: 'Board lädt Spalten doppelt', storyPoints: 1 }],
+                  count: 2,
+                  incomplete: false,
+                },
+              },
+              {
+                tag: 'v0.1.0-dev.6',
+                date: '2026-11-20T10:00:00.000Z',
+                prerelease: true,
+                notes: '## Fehlerbehebungen\n- HIVE-101: Login-Fehler (1 Punkt)',
+                tickets: { features: [], fixes: [], count: 0, incomplete: false },
+              },
             ],
         ci: { state: opts.releases === 'blockiert' ? 'red' : 'green', reason: null },
         blocked: opts.releases === 'blockiert' ? { code: 'ci_red', reason: 'CI auf dev ist rot: Typecheck' } : null,
@@ -568,6 +606,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
     const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
     const known = detail && tickets[Number(detail[1]) - 1];
     if (known && route.request().method() === 'GET') return json({ ticket: known, comments: [], attachments: [], children: [], parentKey: null });
+    // Docs-Seite: ohne Objekt-Antworten stürzt sie ab (`.trim()` auf undefined)
+    if (path === '/projects/HIVE/docs') return json({ projectDoc: '# HIVE\n\nKurzbeschreibung.' });
+    if (path === '/projects/HIVE/docs/decisions') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/tickets') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/toc') return json({ topics: [] });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
