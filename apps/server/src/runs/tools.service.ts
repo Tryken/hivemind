@@ -42,6 +42,7 @@ import {
   LEGACY_WAIT_COLUMN_NAME,
   WAIT_COLUMN_NAME,
   RunsSyncSchema,
+  DEFAULT_LOOP_THRESHOLD,
 } from '@ab/shared';
 import { BoardService } from '../board/board.service';
 import { AttachmentsService } from '../board/attachments.service';
@@ -196,6 +197,27 @@ export class AgentToolsService implements OnModuleInit {
         );
       } catch {
         // the comment is a courtesy; the run result matters more
+      }
+    }
+    // HIVE-159: loop brake; never blocks delivery
+    if (run.ticketId && run.role !== 'orchestrator') {
+      try {
+        const config = await this.runs.configFor(run.projectId);
+        const reason = await this.board.recordRunEnd(
+          run.ticketId,
+          { role: run.role, status: result.status, error: result.error, headSha: result.headSha },
+          config.loopThreshold ?? DEFAULT_LOOP_THRESHOLD,
+        );
+        if (reason) {
+          const role = run.role as RunnableRole;
+          await this.board.addComment(
+            await this.runs.ticketKeyOf(run),
+            { role, name: ROLE_NAME[role] },
+            `Angehalten: Schleife. ${reason} Klicke im Ticket auf „Fortsetzen“, wenn es weitergehen soll.`,
+          );
+        }
+      } catch (e) {
+        this.log.warn(`loop brake for run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     // HIVE-25: budget stop → question "continue with more budget or abort"; without an answer the run stays waiting

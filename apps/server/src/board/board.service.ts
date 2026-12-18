@@ -17,6 +17,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { buildInbox, type OpenQuestionRow } from './inbox.logic';
 import {
   INBOX_REVIEW_COLUMN_NAME,
+  LOOP_TAG,
   type Inbox,
   SPLIT_MAX,
   SPLIT_MIN,
@@ -210,6 +211,9 @@ export const toTicket = (t: TicketRow, projectKey: string, commentCount: number)
   commentCount,
   tags: t.tags,
   systemTags: t.systemTags,
+  loopReason: t.loopReason ?? null,
+  loopSha: t.loopSha ?? null,
+  loopSince: t.loopSince?.toISOString() ?? null,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
   doneAt: t.doneAt?.toISOString() ?? null,
@@ -301,7 +305,7 @@ export class BoardService implements OnModuleInit {
 
   /** HIVE-116: all open inbox entries of all projects (3 queries, no per-project loop). */
   async inbox(): Promise<Inbox> {
-    const [questions, reviews, columns] = await Promise.all([
+    const [questions, reviews, columns, held] = await Promise.all([
       this.db
         .select({
           commentId: comments.id,
@@ -334,6 +338,19 @@ export class BoardService implements OnModuleInit {
         .innerJoin(projects, eq(projects.id, tickets.projectId))
         .where(and(sql`lower(${boardColumns.name}) = lower(${INBOX_REVIEW_COLUMN_NAME})`, isNull(tickets.archivedAt))),
       this.db.select({ id: boardColumns.id, projectId: boardColumns.projectId, name: boardColumns.name }).from(boardColumns),
+      // HIVE-159: tickets held by the loop brake
+      this.db
+        .select({
+          createdAt: tickets.loopSince,
+          reason: tickets.loopReason,
+          projectId: projects.id,
+          projectKey: projects.key,
+          number: tickets.number,
+          ticketTitle: tickets.title,
+        })
+        .from(tickets)
+        .innerJoin(projects, eq(projects.id, tickets.projectId))
+        .where(and(sql`${tickets.loopReason} is not null`, isNull(tickets.archivedAt))),
     ]);
     const withKey = <T extends { projectKey: string; number: number }>(r: T) => ({
       ...r,
@@ -344,6 +361,7 @@ export class BoardService implements OnModuleInit {
         questions.map((r) => withKey(r) as OpenQuestionRow),
         reviews.map((r) => withKey(r)),
         columns,
+        held.map((r) => withKey({ ...r, createdAt: r.createdAt ?? new Date(0), reason: r.reason ?? '' })),
       ),
     };
   }
@@ -1050,7 +1068,8 @@ export class BoardService implements OnModuleInit {
           position,
           doneAt,
           updatedAt: new Date(),
-          ...(isWaitColumnName(target.name) ? {} : { systemTags: [] }),
+          // HIVE-159: the loop brake tag stays until "Fortsetzen"
+          ...(isWaitColumnName(target.name) ? {} : { systemTags: ticket.systemTags.filter((t) => t === LOOP_TAG) }),
         })
         .where(eq(tickets.id, ticket.id))
         .returning();
@@ -1344,9 +1363,85 @@ export class BoardService implements OnModuleInit {
   /** HIVE-22: the answer ends the wait, so every system tag goes (idempotent). */
   async clearSystemTags(key: string): Promise<void> {
     const { ticket, project } = await this.ticketByKey(key);
-    if (!ticket.systemTags.length) return;
-    const [row] = await this.db.update(tickets).set({ systemTags: [] }).where(eq(tickets.id, ticket.id)).returning();
+    const keep = ticket.systemTags.filter((t) => t === LOOP_TAG);
+    if (ticket.systemTags.length === keep.length) return;
+    const [row] = await this.db.update(tickets).set({ systemTags: keep }).where(eq(tickets.id, ticket.id)).returning();
     this.emitTicket(toTicket(row!, project.key, await this.countComments(ticket.id)));
+  }
+
+  /**
+   * HIVE-159: loop brake. Called when a run of a ticket ends. Developer/designer `done` with the same branch HEAD as
+   * the last return, or `threshold` identical agent errors in a row, hold the ticket (tag + reason). Returns the reason if held.
+   */
+  async recordRunEnd(
+    ticketId: string,
+    run: { role: string; status: string; error?: string; headSha?: string },
+    threshold: number,
+  ): Promise<string | null> {
+    const [t] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!t || t.loopReason) return null;
+    const set: Partial<TicketRow> = {};
+    let reason: string | null = null;
+    let sha: string | null = null;
+    if (run.status === 'failed') {
+      const err = (run.error ?? '').trim();
+      if (err) {
+        const count = t.lastError === err ? t.errorCount + 1 : 1;
+        set.lastError = err;
+        set.errorCount = count;
+        if (count >= threshold) {
+          reason = `Derselbe Fehler ${count}-mal in Folge: ${err.split('\n')[0]!.slice(0, 300)}`;
+        }
+      }
+    } else if (run.status === 'done') {
+      set.lastError = null;
+      set.errorCount = 0;
+      if (run.headSha && (run.role === 'developer' || run.role === 'designer')) {
+        if (t.lastHeadSha === run.headSha) {
+          sha = run.headSha;
+          reason = 'Gleiche Rückgabe ohne neuen Commit: Der Branch steht unverändert auf dem Stand der letzten Rückgabe.';
+        } else set.lastHeadSha = run.headSha;
+      }
+    }
+    if (reason) {
+      set.loopReason = reason;
+      set.loopSha = sha ?? run.headSha ?? null;
+      set.loopSince = new Date();
+      set.systemTags = t.systemTags.includes(LOOP_TAG) ? t.systemTags : [...t.systemTags, LOOP_TAG];
+    }
+    if (!Object.keys(set).length) return null;
+    const [row] = await this.db.update(tickets).set(set).where(eq(tickets.id, t.id)).returning();
+    if (reason) {
+      const project = await this.projectById(t.projectId);
+      this.emitTicket(toTicket(row!, project.key, await this.countComments(t.id)));
+    }
+    return reason;
+  }
+
+  /** HIVE-159: "Fortsetzen": lifts the hold, resets the counters and lets the column's agent start again. */
+  async resumeLoop(key: string): Promise<Ticket> {
+    const { ticket, project } = await this.ticketByKey(key);
+    if (!ticket.loopReason) throw new ConflictException('Das Ticket ist nicht angehalten');
+    const [row] = await this.db
+      .update(tickets)
+      .set({
+        loopReason: null,
+        loopSha: null,
+        loopSince: null,
+        lastHeadSha: null,
+        lastError: null,
+        errorCount: 0,
+        systemTags: ticket.systemTags.filter((t) => t !== LOOP_TAG),
+      })
+      .where(eq(tickets.id, ticket.id))
+      .returning();
+    const out = toTicket(row!, project.key, await this.countComments(ticket.id));
+    this.emitTicket(out);
+    this.events.emit({
+      name: 'ticket.entered',
+      data: { ticketId: ticket.id, projectId: ticket.projectId, columnId: ticket.columnId },
+    });
+    return out;
   }
 
   /** HIVE-22: distinct custom tags used in the project (suggestions for the tag input). */

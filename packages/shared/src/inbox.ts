@@ -38,7 +38,14 @@ export const InboxTestingItemSchema = InboxBaseSchema.extend({
   doneColumnId: z.string().min(1).nullable().optional(),
 });
 
+/** HIVE-159: the loop brake stopped the ticket; `reason` is the last reason, "Fortsetzen" lifts it. */
+export const InboxLoopItemSchema = InboxBaseSchema.extend({
+  kind: z.literal('loop'),
+  reason: z.string().min(1),
+});
+
 export const InboxItemSchema = z.discriminatedUnion('kind', [
+  InboxLoopItemSchema,
   InboxQuestionItemSchema,
   InboxPermissionItemSchema,
   InboxApprovalItemSchema,

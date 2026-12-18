@@ -40,6 +40,15 @@ Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (ein
 - **Spalte hat keinen Agenten** („In Arbeit“ ohne Agent): „Agent starten“.
 - **Entwickler hat abgegeben:** Das Ticket wartet in „Bereit zum Testen“ auf die Rückgabe.
 - **Hängt seit n Min:** kein Lauf seit mehr als 15 Minuten, rot markiert, „Neu starten“.
+- **Angehalten: Schleife:** Die Schleifenbremse hat das Ticket gestoppt (siehe unten). Kein Agent startet, bis du „Fortsetzen“ klickst.
+
+### Schleifenbremse
+
+Damit Rückgabe-Schleifen kein Kontingent verbrauchen, hält das Board ein Ticket an, wenn
+- ein Entwickler-/Designer-Lauf zum zweiten Mal fertig wird, ohne dass der Branch einen neuen Commit hat (gleicher HEAD wie bei der letzten Rückgabe), oder
+- derselbe Agenten-Fehler (identischer Text) mehrmals in Folge auftritt (Standard 3, einstellbar mit `loopThreshold`, siehe Agenten-Konfiguration).
+
+Das Ticket bekommt den roten Systemtag „Angehalten: Schleife“, im Ticket-Detail steht oben der Grund mit dem Knopf **Fortsetzen**, und im Posteingang erscheint ein Eintrag „Angehalten“ mit dem letzten Grund und dem Link zum Ticket. „Fortsetzen“ entfernt den Tag, setzt die Zähler zurück und startet den Agenten der Spalte neu. Ein neuer Commit oder ein erfolgreicher Lauf setzt die Zähler von selbst zurück. Läufe auf dem Server ohne Repo melden keinen HEAD, dort greift nur der Fehler-Zähler.
 
 **Stillstands-Alarm:** Hängt ein Ticket in einer Agenten-Spalte 15 Minuten ohne Lauf und ohne Wartegrund, meldet es sich einmal im Posteingang (Ticket, Spalte, Zeitpunkt, letzter Lauf, letzter Kommentar). Als geparkt gelten und melden sich nicht: offene Sperre, offene Rückfrage oder Freigabe, Rechner offline, Limit oder Tagesbudget, Warteschlange, „Bereit zum Testen“, „Wartet auf CI“ und pausierte Projekte. Über den Connector listet `list_stalled_tickets(project)` die Tickets im Stillstand.
 
@@ -109,7 +118,7 @@ Der Backlog (Seitenleiste, auf dem Handy unter „Mehr“) sammelt Ideen, die no
 
 ## Board
 
-- **Tags:** Karten zeigen ihre Tags als Chips. Systemtags („Rückfrage“, „Freigabe“) sind farbig hinterlegt, setzt nur das Board und fallen nach deiner Antwort weg. Eigene Tags fügst du im Ticket-Panel hinzu (siehe unten).
+- **Tags:** Karten zeigen ihre Tags als Chips. Systemtags („Rückfrage“, „Freigabe“, rot „Angehalten: Schleife“) sind farbig hinterlegt und setzt nur das Board. Die ersten beiden fallen nach deiner Antwort weg, „Angehalten: Schleife“ erst mit „Fortsetzen“. Eigene Tags fügst du im Ticket-Panel hinzu (siehe unten).
 - **Nach Tags filtern:** Über der Spalten-Ansicht wählst du Tags aus. Mehrere Tags gelten zusammen (UND): Es erscheinen nur Tickets, die alle gewählten Tags tragen. Der Server sucht dabei in allen Tickets des Projekts, nicht nur in den geladenen Karten. „Filter zurücksetzen“ zeigt wieder alles.
 - **Epic auf der Karte und Epic-Filter:** Gehört ein Ticket zu einem Epic, zeigt die Karte einen Chip mit dem Epic-Namen und dem Fortschritt (fertige von allen Tickets, z. B. 2/5). Unter der Tag-Leiste wählst du Epics zum Filtern aus. Mehrere Epics gelten alternativ (ODER), weil ein Ticket nur ein Epic hat. Auf dem Handy scrollt die Leiste seitwärts.
 - **Ticket anlegen:** Plus an einer Spalte, Titel tippen, Enter. Esc schließt das Feld.
