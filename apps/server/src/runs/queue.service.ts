@@ -294,16 +294,32 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   /** HIVE-65: remembers the latest rate windows reported by a machine and re-checks the weekly budget. */
   async reportWindows(next: RateWindows, note: string | null = null): Promise<void> {
     await this.loadWindows();
+    const merged: RateWindows = { ...this.windows };
+    let discarded: string | null = null;
+    let known = false;
+    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
+      const old = merged[k];
+      // HIVE-227: the weekly value never drops before the reset; such a value is not credible and is dropped
+      if (k === 'seven_day' && old && old.utilization != null && w.utilization !== null && w.utilization < old.utilization) {
+        const live = old.resetsAt === null || old.resetsAt > this.now();
+        const turned = w.resetsAt !== null && old.resetsAt !== null && w.resetsAt > old.resetsAt + 86_400_000;
+        if (live && !turned) {
+          discarded = `Wochenwert ${w.utilization} % verworfen, es gilt weiter ${old.utilization} %`;
+          continue;
+        }
+      }
+      if (w.utilization != null) known = true;
+      // HIVE-79: an unknown value never overwrites a known one
+      merged[k] = w.utilization === null && old?.utilization != null ? { utilization: old.utilization, resetsAt: w.resetsAt ?? old.resetsAt } : w;
+    }
     // HIVE-87: only a known utilization clears the hint (rate_limit_events from runs carry null); a hint sets it
-    const known = Object.values(next).some((w) => w?.utilization != null);
     if (known) this.windowsAt = this.now();
-    const nextNote = known ? null : note ?? this.usageNote;
+    const nextNote = discarded ?? (known ? null : note ?? this.usageNote);
     const noteChanged = nextNote !== this.usageNote;
     this.usageNote = nextNote;
-    const merged: RateWindows = { ...this.windows };
-    for (const [k, w] of Object.entries(next) as [keyof RateWindows, NonNullable<RateWindows[keyof RateWindows]>][]) {
-      // HIVE-79: an unknown value never overwrites a known one
-      merged[k] = w.utilization === null && merged[k]?.utilization != null ? { utilization: merged[k]!.utilization, resetsAt: w.resetsAt ?? merged[k]!.resetsAt } : w;
+    if (discarded && noteChanged) {
+      this.log.warn(discarded);
+      await this.notifications.create('limit', `Nutzungsabfrage unplausibel: ${discarded}`, null);
     }
     if (JSON.stringify(merged) === JSON.stringify(this.windows)) {
       // the values are the same, but "updated at" moved on

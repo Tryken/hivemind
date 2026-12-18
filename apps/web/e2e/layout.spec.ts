@@ -118,7 +118,38 @@ for (const size of [
         await page.goto(path);
         await page.waitForLoadState('networkidle');
         await noPageScroll(page);
+        const main = await page.evaluate(() => {
+          const m = document.querySelector('main')!;
+          return m.scrollWidth - m.clientWidth;
+        });
+        expect(main).toBeLessThanOrEqual(0);
+      });
+
+      test(`Seite ${path}: Kopfzeile und Leiste bleiben nach dem Scrollen`, async ({ page }) => {
+        await mockApi(page, { signedIn: true });
+        await page.goto(path);
+        await page.waitForLoadState('networkidle');
+        const header = page.locator('header').first();
+        const bar = page.getByRole('navigation', { name: 'Hauptnavigation' });
+        const before = { h: await header.boundingBox(), b: await bar.boundingBox() };
+        await page.evaluate(() => {
+          const m = document.querySelector('main')!;
+          m.scrollTop = m.scrollHeight;
+        });
+        await page.waitForTimeout(200);
+        expect(await header.boundingBox()).toEqual(before.h);
+        expect(await bar.boundingBox()).toEqual(before.b);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
       });
     }
+
+    test('Reduced Motion: Layout bleibt fest und ohne Überlauf', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await mockApi(page, { signedIn: true });
+      await page.goto('/posteingang');
+      await page.waitForLoadState('networkidle');
+      expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+      await noPageScroll(page);
+    });
   });
 }
