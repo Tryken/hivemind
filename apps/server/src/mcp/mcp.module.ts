@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AgentsModule } from '../agents/agents.module';
 import { BoardModule } from '../board/board.module';
 import { RunsModule } from '../runs/runs.module';
 import { MachinesModule } from '../machines/machines.module';
@@ -16,7 +17,7 @@ import { McpToolsService } from './mcp-tools.service';
 
 /** M9-A: OAuth authorization server + MCP endpoint for the Claude connector. */
 @Module({
-  imports: [BoardModule, RunsModule, MachinesModule, NotificationsModule, DocsModule, UpdateModule, RunnerModule, DesignModule, GithubModule, SituationModule],
+  imports: [AgentsModule, BoardModule, RunsModule, MachinesModule, NotificationsModule, DocsModule, UpdateModule, RunnerModule, DesignModule, GithubModule, SituationModule],
   controllers: [OAuthController, McpController],
   providers: [OAuthService, McpToolsService, { provide: OAUTH_CLOCK, useValue: () => Date.now() }],
 })
