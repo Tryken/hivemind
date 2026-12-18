@@ -10,7 +10,7 @@ import {
 import { CONFIG, type AppConfig } from '../config';
 import { DB, type Db } from '../db/db';
 import { machines, projects, tickets } from '../db/schema';
-import { GithubCiService, RELEASE_NAME, type CiActor, type CiRun } from './github-ci.service';
+import { GithubCiService, INPUT_VALUE_MAX, RELEASE_NAME, type CiActor, type CiRun } from './github-ci.service';
 
 export const RELEASE_BRANCH = 'dev';
 export const CI_WORKFLOW = 'CI';
@@ -134,7 +134,7 @@ export class ReleasesService {
     const o = await this.overview(projectKey);
     if (o.blocked) throw new ConflictException(o.blocked.reason);
     const p = await this.project(projectKey);
-    await this.ci.run(this.actor(p.id), RELEASE_NAME, RELEASE_BRANCH, true, { bump: 'dev', notes: o.markdown });
+    await this.ci.run(this.actor(p.id), RELEASE_NAME, RELEASE_BRANCH, true, { bump: 'dev', notes: o.markdown.slice(0, INPUT_VALUE_MAX) });
     this.log.log(`Dev-Release gestartet für ${projectKey} (${o.changelog.count} Tickets)`);
     return { started: true };
   }

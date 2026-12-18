@@ -328,6 +328,12 @@ export class McpToolsService implements OnModuleInit {
       (a) => this.queue.dailyOverride(DailyBudgetActionSchema.parse(a)),
     );
     tool(
+      'set_weekly_budget',
+      'Wochenobergrenze der Agenten setzen (value 1–100 Prozent). scope: permanent (dauerhaft) oder until_reset (bis zum nächsten Wochen-Reset, danach gilt wieder der vorherige Wert). Eine Pause wegen Wochenbudget wird sofort neu bewertet; laufende Agenten werden nie abgebrochen. Antwort: alter und neuer Wert, Gültigkeit. Wird im Verlauf vermerkt.',
+      { value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) },
+      (a) => this.queue.setWeeklyCap(a, who.orchestrator ? 'Orchestrator' : 'Connector'),
+    );
+    tool(
       'ask_orchestrator',
       'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',
       { project: projectArg, message: z.string().trim().min(1).max(20_000) },
@@ -717,7 +723,14 @@ export class McpToolsService implements OnModuleInit {
       attachments: d.attachments.map((a) => a.fileName),
       runs: (await this.runs.forTicket(key))
         .slice(0, 5)
-        .map((r) => ({ role: r.role, status: r.status, tokens: r.inputTokens + r.outputTokens })),
+        .map((r) => ({
+          role: r.role,
+          status: r.status,
+          tokens: r.inputTokens + r.outputTokens,
+          neueTokens: r.inputTokens + r.outputTokens,
+          cacheTokens: r.cacheTokens,
+          turns: r.turns,
+        })),
     };
   }
 

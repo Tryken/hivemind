@@ -122,4 +122,20 @@ describe('forced update (HIVE-49)', () => {
     expect(r).toEqual({ result: 'installing', version: '0.1.0-dev.17' });
     expect(install).toHaveBeenCalledOnce();
   });
+  it('HIVE-218: 404 on latest.yml is "building", other errors still throw', async () => {
+    const install = vi.fn();
+    const r = await forceUpdate({
+      ...base,
+      check: async () => {
+        throw new Error('Cannot find latest.yml (https://x/latest.yml): HttpError: 404');
+      },
+      install,
+    });
+    expect(r).toEqual({ result: 'building' });
+    expect(install).not.toHaveBeenCalled();
+    await expect(
+      forceUpdate({ ...base, check: () => Promise.reject(new Error('net::ERR_INTERNET_DISCONNECTED')), install }),
+    ).rejects.toThrow('ERR_INTERNET');
+    await expect(forceUpdate({ ...base, check: () => Promise.reject('boom'), install })).rejects.toBe('boom');
+  });
 });

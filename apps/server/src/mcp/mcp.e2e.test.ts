@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import { resolveGrant, type Project, type Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
-import { agentRuns, boardColumns, comments, machines, oauthGrants, runActivity, tickets } from '../db/schema';
+import { agentRuns, boardColumns, comments, machines, oauthGrants, projects, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
 import { MachinesService } from '../machines/machines.service';
 import { CONFIG, type AppConfig } from '../config';
@@ -313,7 +313,7 @@ describe('MCP connector (OAuth + tools)', () => {
       systemTags: [],
     });
     await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
-    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'] });
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'], runs: expect.any(Array) });
     // HIVE-195: branch, links and commit summary are part of get_ticket (null without branch / GitHub link)
     expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ branch: null, links: null, commits: null });
     const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
@@ -430,6 +430,31 @@ describe('MCP connector (OAuth + tools)', () => {
     await client.close();
   });
 
+  it('names the file lock as wait reason in list_runs and counts the run in queue_state (HIVE-226)', async () => {
+    const t = await connect([cozy.id]);
+    const { client, call } = await mcp(t.access_token);
+    const description = '## Dateien\n- apps/api/src/agents/*\n';
+    const a = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Erst', description });
+    const b = await call<{ key: string }>('create_ticket', { project: 'COZY', title: 'Danach', description });
+    await call('move_ticket', { ticket: a.key, column: 'In Arbeit' });
+    await call('move_ticket', { ticket: b.key, column: 'In Arbeit' });
+    const db = app.get<Db>(DB);
+    const [rowA] = await db.select().from(tickets).where(eq(tickets.number, Number(a.key.split('-')[1])));
+    // A is really running, B waits in the queue
+    await db.update(agentRuns).set({ status: 'running' }).where(eq(agentRuns.ticketId, rowA!.id));
+    const m = (await inject('POST', '/api/machines', { name: 'PC', token: 'hm_mt_' + 'f'.repeat(43) })).json();
+    await inject('PATCH', '/api/projects/COZY', { machineId: m.id });
+    await db.update(projects).set({ repoPath: '/repo' });
+    vi.spyOn(app.get(MachinesService).hub, 'isOnline').mockReturnValue(true);
+    const runs = await call<{ ticket: string; status: string; waitReason: string }[]>('list_runs');
+    expect(runs.find((r) => r.ticket === b.key)).toMatchObject({
+      status: 'queued',
+      waitReason: `wartet auf ${a.key} (gleiche Dateien)`,
+    });
+    expect(await call('queue_state')).toMatchObject({ queued: 1 });
+    await client.close();
+  });
+
   it('tells what the agents are doing right now', async () => {
     const t = await connect([cozy.id]);
     const { client, call } = await mcp(t.access_token);
@@ -468,6 +493,12 @@ describe('MCP connector (OAuth + tools)', () => {
     const byId = await call<{ entries: unknown[] }>('get_run_activity', { ticket: created.key, runId: run!.id });
     expect(byId.entries).toHaveLength(3);
     await expect(call('get_run_activity', { ticket: created.key, runId: 'gibtsnicht' })).rejects.toThrow(/Lauf nicht gefunden/);
+    // HIVE-182: get_ticket hands out new and cache tokens separately per run, old rows (0) stay readable
+    await db.update(agentRuns).set({ inputTokens: 493, outputTokens: 0, cacheTokens: 1_030_228, turns: 23 });
+    const withRuns = await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key });
+    expect(withRuns.runs[0]).toMatchObject({ neueTokens: 493, cacheTokens: 1_030_228, turns: 23 });
+    await db.update(agentRuns).set({ inputTokens: 0, outputTokens: 0, cacheTokens: 0, turns: 0 });
+    expect((await call<{ runs: Record<string, unknown>[] }>('get_ticket', { ticket: created.key })).runs[0]).toMatchObject({ neueTokens: 0, cacheTokens: 0, turns: 0 });
     await db.update(agentRuns).set({ live: null });
     expect((await call<{ run: { step: null } }>('get_run_activity', { ticket: created.key })).run.step).toBeNull();
     // a ticket without runs

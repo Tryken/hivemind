@@ -2,12 +2,14 @@
 <html lang="de" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
     <title>Hivemind</title>
     <link rel="icon" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#0d0e11" />
+    <meta name="theme-color" content="#0d0e11" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Hivemind" />
@@ -17,6 +19,9 @@
         if (t === 'light' || (t === 'system' && matchMedia('(prefers-color-scheme: light)').matches))
           document.documentElement.dataset.theme = 'light';
       } catch (e) {}
+      document.addEventListener('gesturestart', function (e) {
+        e.preventDefault();
+      });
     </script>
   </head>
   <body>

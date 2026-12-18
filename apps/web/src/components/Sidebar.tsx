@@ -448,7 +448,7 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
         <div
           role="dialog"
           aria-label="Mehr"
-          className="fixed inset-x-0 bottom-16 z-40 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-t-lg border-t border-line bg-surface p-3 shadow-panel"
+          className="fixed inset-x-0 bottom-[calc(var(--nav-height)+var(--safe-bottom))] z-40 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-t-lg border-t border-line bg-surface p-3 shadow-panel"
         >
           {projectKey && <span className="px-2 pt-1 text-[12px] font-medium uppercase text-ink-muted">Projekt {projectKey}</span>}
           {projectKey &&
@@ -480,7 +480,7 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
       <nav
         id={SIDEBAR_ID}
         aria-label="Hauptnavigation"
-        className="relative z-40 flex h-16 shrink-0 items-stretch border-t border-line bg-surface"
+        className="relative z-40 flex h-[calc(var(--nav-height)+var(--safe-bottom))] shrink-0 items-stretch pb-[var(--safe-bottom)] border-t border-line bg-surface"
       >
         {tab('Posteingang', <Inbox size={20} aria-hidden />, '/posteingang', at('/posteingang'))}
         {tab(

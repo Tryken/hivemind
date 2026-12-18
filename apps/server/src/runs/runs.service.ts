@@ -46,6 +46,7 @@ export const toRun = (r: RunRow): AgentRun => ({
   inputTokens: r.inputTokens,
   outputTokens: r.outputTokens,
   cacheTokens: r.cacheTokens,
+  turns: r.turns,
   error: r.error,
   startedAt: iso(r.startedAt),
   finishedAt: iso(r.finishedAt),
@@ -408,6 +409,7 @@ export class RunsService {
               inputTokens: cur!.inputTokens + live.inputTokens,
               outputTokens: cur!.outputTokens + live.outputTokens,
               cacheTokens: cur!.cacheTokens + live.cacheTokens,
+              turns: cur!.turns + live.turns,
             }
           : {}),
         ...(status === 'running' ? {} : { live: status === 'queued' || status === 'waiting' ? keepProgress : null }),
@@ -516,6 +518,7 @@ export class RunsService {
         inputTokens: run.inputTokens + Math.max(result.usage.inputTokens, run.live?.inputTokens ?? 0),
         outputTokens: run.outputTokens + Math.max(result.usage.outputTokens, run.live?.outputTokens ?? 0),
         cacheTokens: run.cacheTokens + Math.max(result.usage.cacheTokens, run.live?.cacheTokens ?? 0),
+        turns: run.turns + (run.live?.turns ?? 0),
         finishedAt: status === 'queued' ? null : new Date(),
         live: status === 'queued' ? keepProgress : keepCalls,
         ...(status === 'queued' ? { startedAt: null, machineId: null, location: 'local' } : {}),

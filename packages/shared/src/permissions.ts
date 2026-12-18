@@ -88,7 +88,7 @@ export function checkCommand(ctx: PermissionContext, command: string): Decision 
     if (mayPush && ctx.pushTarget && c === `git push origin HEAD:${ctx.pushTarget}`) return allow;
     return deny(ctx.pushTarget ? `Nur git push origin HEAD:${ctx.pushTarget} ist erlaubt` : 'git push macht der Mensch');
   }
-  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c) || isDiagnosticCommand(ctx, c) || isGeneratedConflictCommand(ctx, c))
+  if (builtinCommands(ctx).includes(c) || isScreenshotCommand(ctx, c) || isDiagnosticCommand(ctx, c) || isGeneratedConflictCommand(ctx, c) || isStandardGrantCommand(ctx, c))
     return allow;
   const ok = ctx.commands.some((prefix) => c === prefix || c.startsWith(`${prefix} `));
   return ok
@@ -106,13 +106,43 @@ export function isGeneratedPath(p: string): boolean {
 }
 
 const CONFLICT_CMDS: RegExp[] = [
-  /^git checkout --(?:ours|theirs) (?:-- )?(\S+)$/,
-  /^git checkout HEAD -- (\S+)$/,
-  /^git restore --source=(?:HEAD|MERGE_HEAD) (?:--staged |--worktree )*(?:-- )?(\S+)$/,
-  /^git restore --(?:ours|theirs) (?:-- )?(\S+)$/,
-  /^git add (?:-- )?(\S+)$/,
-  /^git rm (?:--cached )?(?:-- )?(\S+)$/,
+  /^git checkout --(?:ours|theirs) (?:-- )?(\S+(?: \S+)*)$/,
+  /^git checkout HEAD -- (\S+(?: \S+)*)$/,
+  /^git restore --source=(?:HEAD|MERGE_HEAD) (?:--staged |--worktree )*(?:-- )?(\S+(?: \S+)*)$/,
+  /^git restore --(?:ours|theirs) (?:-- )?(\S+(?: \S+)*)$/,
+  /^git add (?:-- )?(\S+(?: \S+)*)$/,
+  /^git rm (?:--cached )?(?:-- )?(\S+(?: \S+)*)$/,
 ];
+
+/** HIVE-229: read-only git/gh commands (see STANDARD_GRANT_GROUPS). Arguments are checked token by token. */
+const GIT_READ = /^git (?:show|log|diff|ls-tree|status)(?: (\S+(?: \S+)*))?$/;
+const GIT_READ_BAD_FLAG = /^(?:--output|--ext-diff|--textconv|--no-index|--open-files-in-pager|-O|--exec)/;
+const GIT_READ_TOKEN = /^[A-Za-z0-9_./:@^~=,+-]+$/;
+const GH_RUN_LIST = /^gh run list(?: --limit [0-9]{1,2})?$/;
+const GH_RUN_VIEW = /^gh run view [0-9]{1,20}(?: --log-failed| --log| --exit-status)?$/;
+
+function isGitReadCommand(c: string): boolean {
+  const m = GIT_READ.exec(c);
+  if (!m) return false;
+  if (!m[1]) return true;
+  return m[1].split(' ').every((t) => {
+    if (GIT_READ_BAD_FLAG.test(t)) return false;
+    if (!GIT_READ_TOKEN.test(t) || t.startsWith('/')) return false;
+    return !t.split('/').includes('..');
+  });
+}
+
+/** HIVE-229: harmless reads that developer, reviewer and designer run without a permission request. */
+export function isStandardGrantCommand(ctx: Pick<PermissionContext, 'role'>, c: string): boolean {
+  if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return false;
+  return isGitReadCommand(c) || GH_RUN_LIST.test(c) || GH_RUN_VIEW.test(c);
+}
+
+/**
+ * HIVE-224: the screenshot workflow no longer commits its diagnose folder. Branches that still carry it (tracked
+ * or as untracked leftovers) may drop exactly this folder; nothing else is deleted by these two commands.
+ */
+const DIAG_CLEANUP: readonly string[] = ['git rm -r apps/web/e2e/_diag', 'git clean -f -- apps/web/e2e/_diag'];
 
 /**
  * HIVE-222: resolving a merge conflict in a generated file (checkout --ours/--theirs, restore, add) for developer,
@@ -122,9 +152,10 @@ const CONFLICT_CMDS: RegExp[] = [
 export function isGeneratedConflictCommand(ctx: Pick<PermissionContext, 'role'>, c: string): boolean {
   if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return false;
   if (c === 'git commit --no-edit') return true;
+  if (DIAG_CLEANUP.includes(c)) return true;
   for (const re of CONFLICT_CMDS) {
     const m = re.exec(c);
-    if (m) return isGeneratedPath(m[1]!);
+    if (m) return m[1]!.split(' ').every(isGeneratedPath);
   }
   return false;
 }

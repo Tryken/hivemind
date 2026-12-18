@@ -73,6 +73,8 @@ export interface MockOptions {
   releases?: 'normal' | 'blockiert' | 'laeuft';
   /** HIVE-129: one online machine with reported health */
   machines?: boolean;
+  /** HIVE-215: setup chat of one agent with an open proposal and two versions */
+  einrichtung?: boolean;
   /** HIVE-152: archive view lists archived tickets */
   archiv?: boolean;
   /** HIVE-165: design page drafts */
@@ -360,6 +362,44 @@ export async function mockApi(page: Page, opts: MockOptions) {
             : null,
       });
     }
+    const setup = /^\/agents\/([^/]+)(\/.*)?$/.exec(path);
+    if (opts.einrichtung && setup) {
+      const sub = setup[2] ?? '';
+      if (sub === '/setup-chat')
+        return json({
+          busy: false,
+          messages: [
+            { id: 'm1', author: 'user', body: 'Der Prüfer soll knapper antworten.', createdAt: '2026-01-01T10:00:00.000Z', proposal: null },
+            {
+              id: 'm2',
+              author: 'orchestrator',
+              body: 'Ich kürze die Vorgabe und setze das Modell auf Sonnet.',
+              createdAt: '2026-01-01T10:00:05.000Z',
+              proposal: { id: 'pr1', version: 3, status: 'open', patch: { basePrompt: 'Prüfe Änderungen knapp und nenne nur Mängel.', modelRule: { model: 'sonnet' } } },
+            },
+          ],
+        });
+      if (sub === '/versions')
+        return json([
+          { id: 'v2', version: 2, prompt: 'Prüfe Änderungen ausführlich.', createdAt: '2026-01-01T09:00:00.000Z' },
+          { id: 'v1', version: 1, prompt: 'Prüfe Änderungen.', createdAt: '2025-12-30T09:00:00.000Z' },
+        ]);
+      if (sub === '')
+        return json({
+          id: setup[1],
+          name: 'Prüfer',
+          builtinRole: null,
+          basePrompt: 'Prüfe Änderungen ausführlich.',
+          modelRule: { model: 'opus' },
+          permissions: { tools: ['Read', 'Grep'], commands: ['git diff'], maxTurns: 30 },
+          runLocation: 'local',
+          slotReserve: 0,
+          slotMax: null,
+          projectCount: 1,
+          createdAt: '2025-12-30T09:00:00.000Z',
+          updatedAt: '2026-01-01T09:00:00.000Z',
+        });
+    }
     if (path === '/projects') return json([project]);
     if (opts.abnahme && path === '/projects/HIVE/board')
       return json({ project, columns: [...columns, testColumn], tickets: [tickets[0], tickets[1], abnahmeTicket] });
@@ -549,6 +589,11 @@ export async function mockApi(page: Page, opts: MockOptions) {
     const detail = /^\/tickets\/HIVE-(\d+)$/.exec(path);
     const known = detail && tickets[Number(detail[1]) - 1];
     if (known && route.request().method() === 'GET') return json({ ticket: known, comments: [], attachments: [], children: [], parentKey: null });
+    // Docs-Seite: ohne Objekt-Antworten stürzt sie ab (`.trim()` auf undefined)
+    if (path === '/projects/HIVE/docs') return json({ projectDoc: '# HIVE\n\nKurzbeschreibung.' });
+    if (path === '/projects/HIVE/docs/decisions') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/tickets') return json({ state: 'ok', items: [] });
+    if (path === '/projects/HIVE/docs/toc') return json({ topics: [] });
     return json([]);
   });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

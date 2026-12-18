@@ -7,6 +7,8 @@ export interface WaitReasonInput {
   triggerRole: string | null;
   isDoneColumn: boolean;
   openBlockers: string[];
+  /** HIVE-226: tickets in work/review touching the same files. */
+  fileLocks?: string[];
   forced: boolean;
   /** The ticket's queued, running or waiting run (if any). */
   activeRun: {
@@ -36,6 +38,14 @@ export function computeWaitReason(i: WaitReasonInput): WaitReason | null {
       text: `wartet auf ${open.join(', ')}`,
       detail: 'Der Vorgänger ist noch nicht in „Fertig“.',
       ticketKey: open[0],
+    };
+  const files = i.forced ? [] : (i.fileLocks ?? []);
+  if (files.length)
+    return {
+      type: 'file_overlap',
+      text: `wartet auf ${files.join(', ')} (gleiche Dateien)`,
+      detail: 'Das Ticket fasst dieselben Dateien an wie ein Ticket in „In Arbeit“ oder „Review“.',
+      ticketKey: files[0],
     };
   if (run) {
     const s = run.state;

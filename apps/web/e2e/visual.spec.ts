@@ -476,6 +476,24 @@ test.describe('Kommentar löschen (HIVE-153)', () => {
   }
 });
 
+test.describe('Einrichtungs-Chat (HIVE-215)', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  for (const v of [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ]) {
+    test.describe(v.name, () => {
+      test.use({ viewport: v.viewport });
+      test('Vorschlag mit Diff', async ({ page }) => {
+        await mockApi(page, { signedIn: true, einrichtung: true });
+        await page.goto(`/agents/${id}/einrichtung`);
+        await expect(page.getByText('Vorschlag, noch nicht übernommen')).toBeVisible();
+        await shot(page, `einrichtungs-chat-${v.name}`);
+      });
+    });
+  }
+});
+
 test.describe('Abnahme (HIVE-125)', () => {
   const views = [
     { name: 'Desktop', viewport: { width: 1280, height: 800 } },

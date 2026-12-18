@@ -126,6 +126,19 @@ Die App schreibt ein eigenes Protokoll, damit du nach einem Absturz siehst, was 
 - Updates: geprüft, heruntergeladen, installiert, abgelehnt.
 - Alle Fehler und unbehandelten Ausnahmen mit Stacktrace, auch aus dem Hauptprozess und bei Renderer-Abstürzen.
 
+Auch unbehandelte Fehler (`Unbehandelte Ausnahme`, `Unbehandelte Ablehnung`) und beendete Hilfsprozesse (`Renderer-Absturz`, `Prozess … beendet`) stehen mit Grund und Stack im Protokoll. Ein 404 bei der Update-Prüfung (Release noch nicht fertig) ist kein Fehler: die App schreibt „Update wird noch gebaut“ und prüft nach 2 Minuten erneut.
+
+### Neustart-Wächter (Windows)
+
+Ist „Mit Windows starten“ an, legt die App die Aufgabe `Hivemind-Waechter` in der Windows-Aufgabenplanung an (kein Administrator nötig). Sie startet alle 5 Minuten `Hivemind.exe --watchdog --hidden`:
+
+- Läuft die App, beendet sich dieser Start sofort (Single-Instance-Sperre, auch zusammen mit dem Autostart-Eintrag).
+- Wurde die App sauber beendet („Hivemind beenden“), passiert nichts.
+- Ist sie abgestürzt oder per Taskkill beendet worden (die Datei `running.flag` im Datenordner ist noch da), startet der Wächter sie neu. Im Protokoll steht „Neustart-Wächter: App war abgestürzt, Neustart n von 3 …“.
+- Schleifenschutz: höchstens 3 Neustarts in 10 Minuten. Danach stoppt der Wächter, das Protokoll enthält einen Fehler und Windows zeigt eine Meldung. Startest du die App von Hand, gilt der Schutz wieder von vorn.
+
+Prüfen: `schtasks /Query /TN Hivemind-Waechter`. Entfernen: „Mit Windows starten“ ausschalten (oder `schtasks /Delete /TN Hivemind-Waechter /F`). Blockiert ein Virenscanner oder fehlende Rechte die Aufgabe, steht „Neustart-Wächter konnte nicht eingerichtet werden“ im Protokoll.
+
 Nie im Protokoll: Ausgaben der Agenten. Tokens und Passwörter werden maskiert (`***`).
 
 Die Größe ist begrenzt: höchstens 5 Dateien à 2 MB (10 MB gesamt), die älteste wird gelöscht.

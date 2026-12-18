@@ -56,12 +56,17 @@ export class RunControlService {
     const { ticket } = await this.board.ticketByKey(ticketKey);
     if (force) {
       const open = await this.board.openBlockerKeys(ticket.id);
-      if (open.length) {
+      const sameFiles = await this.board.fileLockKeys(ticket.id);
+      if (open.length || sameFiles.length) {
         await this.board.setForceStart(ticket.id, true);
         const at = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
-        await this.board.addHumanComment(ticketKey, force.userId, {
-          body: `Sperre übersteuert (${at}): Start trotz offener Vorgänger ${open.join(', ')}`,
-        });
+        const why = [
+          open.length ? `Start trotz offener Vorgänger ${open.join(', ')}` : '',
+          sameFiles.length ? `Start trotz gleicher Dateien wie ${sameFiles.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join('; ');
+        await this.board.addHumanComment(ticketKey, force.userId, { body: `Sperre übersteuert (${at}): ${why}` });
       }
     }
     const run = await this.runs.enqueue(ticket.id, role);
@@ -216,6 +221,7 @@ export class RunControlService {
         triggerRole: col.triggerRole,
         isDoneColumn: false,
         openBlockers: [...(blockers.get(t.id) ?? []), ...siblings],
+        fileLocks: run?.status === 'queued' && !t.forceStart ? await this.board.fileLockKeys(t.id) : [],
         forced: t.forceStart,
         activeRun: run
           ? {
@@ -287,6 +293,7 @@ export class RunControlService {
     );
     // HIVE-90: a queued run held back by open predecessors says so instead of "startet gleich"
     const blocked = new Map<string, string[]>();
+    const fileLocked = new Map<string, string[]>();
     for (const r of rows) {
       if (r.status !== 'queued' || !r.ticketId || r.role === 'orchestrator') continue;
       const reason = this.queue.waitReason(r, project.get(r.projectId)!, running.get(r.projectId) ?? 0);
@@ -294,6 +301,11 @@ export class RunControlService {
       if (await this.board.isForceStart(r.ticketId)) continue;
       const open = await this.board.openBlockerKeys(r.ticketId);
       if (open.length) blocked.set(r.id, open);
+      else {
+        // HIVE-226: held back by a ticket with the same files
+        const files = await this.board.fileLockKeys(r.ticketId);
+        if (files.length) fileLocked.set(r.id, files);
+      }
     }
     return rows.map((r) => {
       const p = project.get(r.projectId)!;
@@ -305,7 +317,11 @@ export class RunControlService {
         ticketTitle: t?.title ?? null,
         projectKey: p.key,
         machineName: r.machineId ? (machineName.get(r.machineId) ?? null) : r.status === 'running' ? 'Server' : null,
-        waitReason: open ? `blockiert durch ${open.join(', ')}` : this.queue.waitReason(r, p, running.get(r.projectId) ?? 0),
+        waitReason: open
+          ? `blockiert durch ${open.join(', ')}`
+          : fileLocked.has(r.id)
+            ? `wartet auf ${fileLocked.get(r.id)!.join(', ')} (gleiche Dateien)`
+            : this.queue.waitReason(r, p, running.get(r.projectId) ?? 0),
         queueRank: ranked.get(r.id)?.rank ?? null,
         queueReason: ranked.get(r.id)?.reason ?? null,
       };

@@ -25,6 +25,7 @@ import { DesignPage } from './pages/DesignPage';
 import { ConsentPage } from './auth/ConsentPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { AgentDetailPage } from './pages/AgentDetailPage';
+import { AgentSetupPage } from './pages/AgentSetupPage';
 import { AgentLibraryPage } from './pages/AgentLibraryPage';
 import { UsagePage } from './pages/UsagePage';
 import { NotificationBell } from './components/NotificationBell';
@@ -53,7 +54,7 @@ function Shell() {
     <div className="flex h-screen h-dvh flex-col-reverse overflow-hidden md:flex-row">
       <Sidebar onLogout={() => void logout()} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-2">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-2 pt-[calc(0.5rem+var(--safe-top))] md:pt-2">
         {projectKey && (
           <>
             <span className="text-[12px] text-ink-faint">Projekt</span>
@@ -84,7 +85,7 @@ function Shell() {
         <ThemeToggle />
         <NotificationBell />
       </header>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <Outlet />
       </main>
       </div>
@@ -157,6 +158,7 @@ export function App() {
           <Route path="/releases" element={<ReleasesPage />} />
           <Route path="/machines"element={<MachinesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/agents/:id/einrichtung" element={<AgentSetupPage />} />
           <Route path="/agents/bibliothek" element={<AgentLibraryPage />} />
           <Route path="/agents/:agentId" element={<AgentDetailPage />} />
           <Route path="/p/:projectKey" element={<BoardPage />} />

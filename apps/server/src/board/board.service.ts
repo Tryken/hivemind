@@ -58,6 +58,8 @@ import {
   type SystemTag,
   isDoneColumn,
   openBlockers,
+  parseTicketFiles,
+  fileListsOverlap,
   parseTicketKey,
   type TicketBlocker,
   type TicketUsage,
@@ -765,7 +767,7 @@ export class BoardService implements OnModuleInit {
   /** HIVE-89: token use of all runs of the ticket, its budget (HIVE-25), latest agent and work branch. */
   private async usageOf(ticket: TicketRow, project: ProjectRow): Promise<TicketUsage> {
     const runs = await this.db
-      .select({ role: agentRuns.role, status: agentRuns.status, inT: agentRuns.inputTokens, outT: agentRuns.outputTokens })
+      .select({ role: agentRuns.role, status: agentRuns.status, inT: agentRuns.inputTokens, outT: agentRuns.outputTokens, cache: agentRuns.cacheTokens, turns: agentRuns.turns })
       .from(agentRuns)
       .where(eq(agentRuns.ticketId, ticket.id))
       .orderBy(desc(agentRuns.createdAt));
@@ -779,6 +781,8 @@ export class BoardService implements OnModuleInit {
     const worked = runs.some((r) => r.role === 'developer' || r.role === 'designer');
     return {
       tokensUsed: runs.reduce((s, r) => s + r.inT + r.outT, 0),
+      cacheTokens: runs.reduce((s, r) => s + r.cache, 0),
+      turns: runs.reduce((s, r) => s + r.turns, 0),
       tokenBudget: ticketTokenBudget(maxTokens, ticket.storyPoints),
       agentRole: latest?.role ?? null,
       agentStatus: latest?.status ?? null,
@@ -1552,6 +1556,46 @@ export class BoardService implements OnModuleInit {
     const [p] = await this.db.select().from(projects).where(eq(projects.id, t.projectId));
     const [full] = await this.withBlockers([toTicket(t, p!.key, 0)]);
     return openBlockers(full!.blockedBy).map((b) => b.key);
+  }
+
+  /**
+   * HIVE-226: keys of tickets in "In Arbeit" / "Review" of the same project whose "## Dateien" list overlaps this
+   * ticket's. Tickets with a queued run do not count (they wait themselves), so two waiting tickets never lock each other.
+   */
+  async fileLockKeys(ticketId: string): Promise<string[]> {
+    const [t] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
+    if (!t) return [];
+    const mine = parseTicketFiles(t.description);
+    if (!mine.length) return [];
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, t.projectId));
+    const cols = (await this.db.select().from(boardColumns).where(eq(boardColumns.projectId, t.projectId))).filter((c) =>
+      ['in arbeit', 'review'].includes(c.name.trim().toLowerCase()),
+    );
+    if (!cols.length) return [];
+    const others = await this.db
+      .select()
+      .from(tickets)
+      .where(
+        and(
+          eq(tickets.projectId, t.projectId),
+          ne(tickets.id, t.id),
+          isNull(tickets.archivedAt),
+          inArray(tickets.columnId, cols.map((c) => c.id)),
+        ),
+      );
+    if (!others.length) return [];
+    const queued = new Set(
+      (
+        await this.db
+          .select({ id: agentRuns.ticketId })
+          .from(agentRuns)
+          .where(and(inArray(agentRuns.ticketId, others.map((o) => o.id)), eq(agentRuns.status, 'queued')))
+      ).map((r) => r.id),
+    );
+    return others
+      .filter((o) => !queued.has(o.id) && fileListsOverlap(mine, parseTicketFiles(o.description)))
+      .sort((a, b) => a.number - b.number)
+      .map((o) => ticketKey(p!.key, o.number));
   }
 
   async blockers(key: string): Promise<TicketBlocker[]> {

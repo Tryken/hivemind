@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wartegrund gleiche Dateien (HIVE-226)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.board,.panel{width:360px;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.card{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+/* gleiche Zeile wie HIVE-124, nur anderes Symbol (Dateien) und der Zusatz in Klammern */
+.why{display:flex;align-items:flex-start;gap:var(--space-2);font-size:12px;color:var(--wait);min-width:0}
+.why svg{flex:none;width:14px;height:14px;margin-top:1px}
+.why span{min-width:0;overflow-wrap:anywhere}
+.why a{color:var(--accent-text);font-family:var(--font-mono);text-decoration:none}
+.why em{font-style:normal;color:var(--ink-muted)}
+.reason{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--wait);background:var(--wait-soft)}
+.rh{display:flex;gap:var(--space-2);align-items:flex-start;min-width:0}
+.rh svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--wait)}
+.rh b{font-size:14px;display:block}
+.rh small{display:block;font-size:12px;color:var(--ink-muted);margin-top:2px;overflow-wrap:anywhere}
+.files{margin:var(--space-2) 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-1)}
+.files li{font-family:var(--font-mono);font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+.files li.hit{color:var(--wait);font-weight:600}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.h{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:var(--space-2) 0 0}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+</style>
+</head>
+<body>
+<!-- HIVE-226: neuer Wartegrund-Typ file_overlap. Gleiche Zeile und gleicher Abschnitt wie HIVE-124 (Farbe --wait, Tippflächen 44 px, Text bricht um). Neu: Symbol "Dateien" und Zusatz "(gleiche Dateien)". Skeleton, leer und Fehler sind die von HIVE-124. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-files" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Karte: Zeile unter dem Titel</p>
+    <div class="board">
+      <div class="card"><span class="key">HIVE-227</span><span class="title">Agent-Liste filtern</span>
+        <div class="why"><svg><use href="#i-files"/></svg><span>wartet auf <a href="#">HIVE-221</a> <em>(gleiche Dateien)</em></span></div></div>
+      <div class="card"><span class="key">HIVE-228</span><span class="title">Agent-Seite: Leerzustand</span>
+        <div class="why"><svg><use href="#i-files"/></svg><span>wartet auf <a href="#">HIVE-221</a>, <a href="#">HIVE-224</a> <em>(gleiche Dateien)</em></span></div></div>
+      <p class="cap" style="margin:0">Zum Vergleich: Abhängigkeit (HIVE-31) behält das Schloss</p>
+      <div class="card"><span class="key">HIVE-121</span><span class="title">Rechnungs-Export als CSV</span>
+        <div class="why"><svg><use href="#i-lock"/></svg><span>wartet auf <a href="#">HIVE-12</a></span></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Detail: Abschnitt oben, Dateien benannt</p>
+    <div class="panel">
+      <div class="reason">
+        <div class="rh"><svg><use href="#i-files"/></svg><div><b>Wartet auf HIVE-221 (gleiche Dateien)</b><small>HIVE-221 ist in „In Arbeit“ und ändert dieselben Dateien. Das Ticket startet danach, damit kein Merge-Konflikt entsteht.</small>
+          <ul class="files"><li class="hit">apps/web/src/pages/AgentsPage.tsx</li><li class="hit">apps/web/src/api/agents.ts</li></ul></div></div>
+        <div class="acts"><button class="btn">Trotzdem starten</button><button class="btn">HIVE-221 öffnen</button></div>
+      </div>
+      <p class="cap" style="margin:0">Mehrere Blocker: Liste gekürzt nach drei Dateien, Rest als „+ 4 weitere“</p>
+      <div class="reason">
+        <div class="rh"><svg><use href="#i-files"/></svg><div><b>Wartet auf HIVE-221, HIVE-224 (gleiche Dateien)</b><small>HIVE-224 ist in „Review“.</small>
+          <ul class="files"><li class="hit">packages/shared/src/*</li><li class="hit">apps/server/src/agents/queue.ts</li><li class="hit">docs/bedienung.md</li><li>+ 4 weitere</li></ul></div></div>
+        <div class="acts"><button class="btn">Trotzdem starten</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · Ticket-Text: Abschnitt „## Dateien“ (Markdown, wie bisher gerendert)</p>
+    <div class="panel">
+      <p class="h">Dateien</p>
+      <ul class="files" style="gap:var(--space-2)"><li>apps/web/src/pages/AgentsPage.tsx</li><li>apps/web/src/api/agents.ts</li><li>apps/server/src/agents/*</li></ul>
+      <p class="cap" style="margin:0">Fehlt der Abschnitt, wird das Ticket nicht gesperrt: keine Zeile, kein Hinweis.</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Zustände</p>
+    <div class="board" aria-busy="true">
+      <p class="cap" style="margin:0">Laden: Zeile hält ihren Platz (wie HIVE-124)</p>
+      <div class="card"><span class="key">HIVE-229</span><span class="title">Beispiel</span><div class="sk" style="width:60%;height:14px"></div></div>
+      <p class="cap" style="margin:0">Leer: Sperre vorbei, Zeile entfällt</p>
+      <div class="card"><span class="key">HIVE-227</span><span class="title">Agent-Liste filtern</span></div>
+      <p class="cap" style="margin:0">Fehler: „Wartegrund nicht verfügbar“ mit „Erneut laden“ (HIVE-124)</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
