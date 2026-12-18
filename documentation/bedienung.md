@@ -334,6 +334,8 @@ Die Seite **Verbrauch** (Seitenleiste, auf dem Handy unter „Mehr“) zeigt, wo
 
 Sinkt der gemeldete Wochenwert vor dem Wochenwechsel oder fehlt er, gilt er als unplausibel: Der Server behält den letzten glaubwürdigen Wert (auch nach einem Neustart), das Wochenbudget bleibt wirksam, die Meldung steht als Hinweis in der Warteschlange und im Posteingang (HIVE-227).
 
+**Verbrauch im Chat (Connector und Orchestrator):** `get_ticket` liefert je Lauf `neueTokens`, `cacheTokens`, `turns` und `gewichtet` (neu + Cache × 0,1) sowie `usage` mit der Summe über alle Läufe des Tickets. Läufe von vor der Umstellung haben `cacheTokens: null` (unbekannt) und zählen nicht in die Cache-Summe; `unknownCacheRuns` nennt ihre Zahl. Der Befehl `get_consumption` (Parameter `from`, `to` als YYYY-MM-DD in UTC, Standard 30 Tage; `project`; `top`, Standard 5, höchstens 10) liefert Summe neu/Cache/gewichtet, die teuersten Tickets, den Verbrauch je Rolle und je Tag sowie **Token je Storypunkt** (neue Token eines Tickets geteilt durch seine Storypunkte), gesamt und je Tag. Tickets ohne Storypunkte stehen separat in `ticketsWithoutPoints`. Frag zum Beispiel: „Wie viele Token je Storypunkt hatten wir in den letzten 14 Tagen je Tag?“ Die Quote zeigt immer die aktuellen Storypunkte.
+
 Im **Ticket-Panel** zeigt die Zeile unter dem Token-Verbrauch die Cache-Token des Tickets, die Summe aus neuen und Cache-Token sowie die Züge aller Läufe.
 
 - **Verlauf pro Tag:** Eingabe, Ausgabe und Cache; das Tagesbudget ist eine gestrichelte Linie. Die Budgets sind in Tokens umgerechnet, sobald heute schon Verbrauch gemessen wurde.

@@ -72,6 +72,16 @@ export const AgentPromptVersionSchema = z.object({
 });
 export type AgentPromptVersion = z.infer<typeof AgentPromptVersionSchema>;
 
+/** HIVE-213: extra prompt of an agent for one board column of a project it is linked to. */
+export const AgentColumnPromptSchema = z.object({
+  columnId: z.string(),
+  columnName: z.string(),
+  projectKey: z.string(),
+  prompt: z.string(),
+});
+export type AgentColumnPrompt = z.infer<typeof AgentColumnPromptSchema>;
+export const UpdateAgentColumnPromptInputSchema = z.object({ prompt: z.string().max(50000) });
+
 /** HIVE-215: setup chat with the orchestrator; a change is only a proposal until the user confirms it. */
 export const SetupProposalSchema = z.object({
   id: z.string(),
