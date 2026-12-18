@@ -557,8 +557,8 @@ export class McpToolsService implements OnModuleInit {
         const patch = parseOrThrow(UpdateProjectInputSchema, a.settings);
         const saved = await this.board.updateProject(p.key, patch);
         await this.queue.tick();
-        await this.noteSettings(who, p.key, Object.keys(patch));
-        return { project: p.key, changed: Object.keys(patch), settings: Object.fromEntries(Object.keys(patch).map((k) => [k, (saved as Record<string, unknown>)[k] ?? null])) };
+        await this.noteSettings(p.key, Object.keys(patch));
+        return { project: p.key, changed: Object.keys(patch), settings: Object.fromEntries(Object.keys(patch).map((k) => [k, (saved as Record<string, unknown>)[k]])) };
       },
     );
     tool(
@@ -569,7 +569,7 @@ export class McpToolsService implements OnModuleInit {
         const p = await this.project(who, a.project);
         const input = parseOrThrow(UpdateAgentSettingsSchema, { roles: a.roles });
         const saved = await this.board.updateAgentSettings(p.key, input);
-        await this.noteSettings(who, p.key, Object.keys(input.roles).map((r) => `agent.${r}`));
+        await this.noteSettings(p.key, Object.keys(input.roles).map((r) => `agent.${r}`));
         return { project: p.key, ...saved };
       },
     );
@@ -842,10 +842,10 @@ export class McpToolsService implements OnModuleInit {
   }
 
   /** HIVE-246: settings changes through the connector show up in the history (notifications). */
-  private async noteSettings(who: Who, key: string, fields: string[]) {
+  private async noteSettings(key: string, fields: string[]) {
     await this.notifications.create(
       'limit',
-      `Projekteinstellungen ${key} geändert: ${fields.join(', ')} (${who.orchestrator ? 'Orchestrator' : 'Connector'}, ${new Date().toISOString()})`,
+      `Projekteinstellungen ${key} geändert: ${fields.join(', ')} (Connector,${new Date().toISOString()})`,
       null,
     );
   }
