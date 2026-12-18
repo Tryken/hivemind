@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { AgentToolsService } from '../runs/tools.service';
+import { AgentsService } from '../agents/agents.service';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
@@ -10,6 +11,9 @@ import {
   CONNECTOR_AUTHOR,
   CONSUMPTION_DEFAULT_DAYS,
   CONSUMPTION_MAX_TOP,
+  CreateLibraryAgentInputSchema,
+  SetAgentColumnsInputSchema,
+  UpdateLibraryAgentInputSchema,
   ORCHESTRATOR_OPS,
   cacheOrUnknown,
   consumptionReport,
@@ -80,6 +84,7 @@ export class McpToolsService implements OnModuleInit {
     private readonly code: TicketCodeService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly agentTools: AgentToolsService,
+    private readonly agents: AgentsService,
   ) {}
 
   onModuleInit(): void {
@@ -367,6 +372,33 @@ export class McpToolsService implements OnModuleInit {
       (a) => this.queue.setWeeklyCap(a, who.orchestrator ? 'Orchestrator' : 'Connector'),
     );
     tool(
+      'set_server_settings',
+      'Server-Einstellungen setzen (ohne Geheimnisse): weeklyCap (value 1–100, scope permanent oder until_reset, wie set_weekly_budget) und autoUpdate (true/false). Tokens, Passwörter und Adressen sind nicht setzbar. Jede Änderung wird im Verlauf vermerkt. Antwort: alter und neuer Wert.',
+      {
+        weeklyCap: z.object({ value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) }).optional(),
+        autoUpdate: z.boolean().optional(),
+      },
+      async (a) => {
+        if (a.weeklyCap === undefined && a.autoUpdate === undefined) {
+          throw new BadRequestException('Mindestens eine Einstellung angeben: weeklyCap oder autoUpdate');
+        }
+        const actor = 'Connector'; // the orchestrator has no access to this tool
+        const result: Record<string, unknown> = {};
+        if (a.weeklyCap) result.weeklyCap = await this.queue.setWeeklyCap(a.weeklyCap, actor);
+        if (a.autoUpdate !== undefined) {
+          const previous = await this.updates.autoUpdateEnabled();
+          await this.updates.setAutoUpdate(a.autoUpdate);
+          await this.notifications.create(
+            'limit',
+            `Auto-Update von ${previous ? 'an' : 'aus'} auf ${a.autoUpdate ? 'an' : 'aus'} gesetzt (${actor}, ${new Date().toISOString()})`,
+            null,
+          );
+          result.autoUpdate = { previous, value: a.autoUpdate };
+        }
+        return result;
+      },
+    );
+    tool(
       'ask_orchestrator',
       'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',
       { project: projectArg, message: z.string().trim().min(1).max(20_000) },
@@ -495,6 +527,49 @@ export class McpToolsService implements OnModuleInit {
         });
         await this.queue.tick();
         return cols.map((c) => c.name);
+      },
+    );
+    // HIVE-247: agent library. Not in ORCHESTRATOR_OPS, so agents and the orchestrator can never change agent configuration.
+    const agentId = z.string().uuid().describe('Agent-ID');
+    const libraryAdmin = () => {
+      if (who.projectIds !== null) throw new ForbiddenException('Agenten gelten für alle Projekte; dafür braucht der Connector Zugriff auf alle Projekte');
+    };
+    tool(
+      'create_agent',
+      'Legt einen Agenten in der Bibliothek an (Grundprompt, Modell-Regel, Berechtigungen, Laufort, Plätze reserviert/höchstens).',
+      CreateLibraryAgentInputSchema.shape,
+      async (a) => {
+        libraryAdmin();
+        return this.agents.create(CreateLibraryAgentInputSchema.parse(a));
+      },
+    );
+    tool(
+      'update_agent',
+      'Ändert einen Agenten der Bibliothek (nur die übergebenen Felder). Ein geänderter Grundprompt wird eine neue Version.',
+      { id: agentId, ...UpdateLibraryAgentInputSchema.shape },
+      async ({ id, ...patch }) => {
+        libraryAdmin();
+        return this.agents.update(id, UpdateLibraryAgentInputSchema.parse(patch));
+      },
+    );
+    tool('duplicate_agent', 'Dupliziert einen Agenten (neuer Name, eigene Prompt-Historie, keine Projektverknüpfungen).', { id: agentId }, async (a) => {
+      libraryAdmin();
+      return this.agents.duplicate(a.id);
+    });
+    tool(
+      'set_agent_columns',
+      'Ersetzt die Spaltenzuordnung eines Agenten in einem Projekt (Spaltenname/-id plus Spaltenprompt). Der Agent muss mit dem Projekt verknüpft sein.',
+      {
+        project: projectArg,
+        agent: agentId,
+        columns: z.array(z.object({ column: z.string().min(1).max(40), prompt: z.string().optional() })),
+      },
+      async (a) => {
+        const p = await this.project(who, a.project);
+        const columns = [];
+        for (const c of a.columns) columns.push({ columnId: (await this.column(p.id, c.column)).id, prompt: c.prompt ?? '' });
+        const parsed = SetAgentColumnsInputSchema.parse({ columns });
+        return this.agents.setColumns(p.key, a.agent, parsed.columns);
       },
     );
     tool('delete_column', 'Löscht eine leere Spalte.', { project: projectArg, column: z.string().min(1).max(40) }, async (a) => {
