@@ -819,6 +819,7 @@ export const ORCHESTRATOR_OPS = {
   answer_question: ['Answer the open question of a ticket: answers = question id → value (list for multi). Permission and budget questions only the user answers.', { ticket: opTicket, answers: AnswersSchema }],
   list_runs: ['Running and waiting agent runs: ticket, role, step, tokens, wait reason.', {}],
   get_run_activity: ['Log of the last run of a ticket; detail=true adds diffs and outputs.', { ticket: opTicket, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() }],
+  get_consumption: ['Token usage of a period (UTC days, default 30): new/cache/weighted, top tickets, per role, per day, tokens per story point.', { from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), top: z.number().int().min(1).max(10).optional() }],
   queue_state: ['Queue: running and waiting agents, pauses, 5h/week usage, daily budget.', {}],
   get_board: ['Columns with their tickets and agent state; optional tag filter.', { tags: z.array(z.string().max(24)).max(10).optional() }],
   get_project: ['Project state: paused, agent limits, run location, machine, project doc.', {}],
