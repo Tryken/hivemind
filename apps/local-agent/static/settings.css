@@ -61,10 +61,57 @@ body {
     'Segoe UI',
     sans-serif;
 }
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
 .shell {
   display: grid;
-  grid-template-columns: 160px 1fr;
-  min-height: 100vh;
+  grid-template-columns: 160px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+}
+/* Scrollbars use the design tokens (HIVE-233, like the web app HIVE-146). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-border) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--control-border);
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-faint);
+}
+/* Fixed header: same height in every area, independent of the content below. */
+.area-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+.area-head h1 {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nav {
   display: flex;
@@ -101,13 +148,27 @@ body {
   font-weight: 600;
 }
 main {
-  padding: var(--space-6);
+  padding: 0 var(--space-6) var(--space-6);
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 .area {
   display: flex;
   flex-direction: column;
+  align-content: flex-start;
   gap: var(--space-4);
+  min-width: 0;
+}
+.area > * {
+  min-width: 0;
+}
+.nav {
+  overflow-y: auto;
+}
+code,
+pre {
+  max-width: 100%;
 }
 .area[hidden] {
   display: none;

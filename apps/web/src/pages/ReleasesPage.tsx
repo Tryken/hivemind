@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import type { ReleasesOverview, ReleaseStep } from '@ab/shared';
+import { Link } from 'react-router-dom';
+import type { ChangelogEntry, ReleasesOverview, ReleaseStep, ReleaseVersion } from '@ab/shared';
 import { ApiError } from '../api/client';
 import { useCreateDevRelease, useReleases } from '../api/releases';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
@@ -27,6 +28,74 @@ function Notes({ text }: { text: string }) {
     <div className="text-[13px] [&_h2]:mb-1 [&_h2]:mt-3 [&_h2]:text-[13px] [&_h2]:font-semibold [&_ul]:m-0 [&_ul]:pl-5">
       <ReactMarkdown>{text}</ReactMarkdown>
     </div>
+  );
+}
+
+function TicketGroup({ title, entries }: { title: string; entries: ChangelogEntry[] }) {
+  if (entries.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="m-0 mt-1 text-[12px] font-semibold text-ink-muted">
+        {title} ({entries.length})
+      </h3>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {entries.map((e) => (
+          <li key={e.key}>
+            <Link
+              to={`/p/${e.key.split('-')[0]}/t/${e.key}`}
+              className="flex min-h-9 items-center gap-2 rounded-md px-2 text-[14px] hover:bg-surface-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <span className="mono shrink-0 text-[12px] text-accent">{e.key}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.title || 'Ticket nicht mehr vorhanden'}</span>
+              {e.storyPoints != null && <span className="shrink-0 text-[12px] text-ink-muted">{e.storyPoints} P</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** HIVE-231: collapsible version with the tickets stored at release time. */
+function VersionCard({ version: v, initiallyOpen }: { version: ReleaseVersion; initiallyOpen: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const t = v.tickets;
+  return (
+    <article className="rounded-md border border-line p-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 bg-transparent text-left text-ink"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span aria-hidden className="w-4 text-[12px] text-ink-muted">
+            {open ? '▾' : '▸'}
+          </span>
+          <span className="mono text-[13px] font-medium">{v.tag}</span>
+          {t.incomplete && <span className="rounded-sm bg-accent-soft px-2 text-[11px] font-semibold text-accent-text">Unvollständig</span>}
+        </span>
+        <span className="text-[12px] text-ink-muted">
+          {date(v.date)} · {t.count === 1 ? '1 Ticket' : `${t.count} Tickets`}
+        </span>
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 sm:pl-6">
+          {t.incomplete && (
+            <p className="m-0 rounded-md bg-accent-soft px-3 py-2 text-[12px] text-accent-text">
+              Nachgetragen aus Git. Es fehlen vermutlich Tickets, weil nicht jeder Merge einen Ticket-Key trug.
+            </p>
+          )}
+          {t.count === 0 ? <p className="m-0 text-[12px] text-ink-muted">Keine Tickets erfasst</p> : (
+            <>
+              <TicketGroup title="Neu" entries={t.features} />
+              <TicketGroup title="Fehlerbehebungen" entries={t.fixes} />
+            </>
+          )}
+          {v.notes && t.count === 0 && <Notes text={v.notes} />}
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -122,15 +191,7 @@ export function ReleasesPage() {
             {q.data.versions.length === 0 ? (
               <EmptyState icon={<span aria-hidden>🚀</span>} title="Noch kein Release" description="Sobald ein Release veröffentlicht ist, erscheint es hier." />
             ) : (
-              q.data.versions.map((v) => (
-                <article key={v.tag} className="rounded-md border border-line p-3">
-                  <header className="flex items-center justify-between gap-2">
-                    <span className="mono text-[13px] font-medium">{v.tag}</span>
-                    <span className="text-[12px] text-ink-muted">{date(v.date)}</span>
-                  </header>
-                  {v.notes && <Notes text={v.notes} />}
-                </article>
-              ))
+              q.data.versions.map((v, i) => <VersionCard key={v.tag} version={v} initiallyOpen={i === 0} />)
             )}
           </section>
           {confirm && <ConfirmDialog data={q.data} onClose={() => setConfirm(false)} />}

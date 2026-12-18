@@ -347,8 +347,25 @@ export async function mockApi(page: Page, opts: MockOptions) {
         versions: empty
           ? []
           : [
-              { tag: 'v0.1.0-dev.7', date: '2026-11-28T10:00:00.000Z', prerelease: true, notes: '## Neu\n- HIVE-110: Update-Fenster (3 Punkte)' },
-              { tag: 'v0.1.0-dev.6', date: '2026-11-20T10:00:00.000Z', prerelease: true, notes: '## Fehlerbehebungen\n- HIVE-101: Login-Fehler (1 Punkt)' },
+              {
+                tag: 'v0.1.0-dev.7',
+                date: '2026-11-28T10:00:00.000Z',
+                prerelease: true,
+                notes: '## Neu\n- HIVE-110: Update-Fenster (3 Punkte)',
+                tickets: {
+                  features: [{ key: 'HIVE-110', title: 'Update-Fenster', storyPoints: 3 }],
+                  fixes: [{ key: 'HIVE-118', title: 'Board lädt Spalten doppelt', storyPoints: 1 }],
+                  count: 2,
+                  incomplete: false,
+                },
+              },
+              {
+                tag: 'v0.1.0-dev.6',
+                date: '2026-11-20T10:00:00.000Z',
+                prerelease: true,
+                notes: '## Fehlerbehebungen\n- HIVE-101: Login-Fehler (1 Punkt)',
+                tickets: { features: [], fixes: [], count: 0, incomplete: false },
+              },
             ],
         ci: { state: opts.releases === 'blockiert' ? 'red' : 'green', reason: null },
         blocked: opts.releases === 'blockiert' ? { code: 'ci_red', reason: 'CI auf dev ist rot: Typecheck' } : null,

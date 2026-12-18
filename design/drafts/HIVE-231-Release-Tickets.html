@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-231: Release-Tickets</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:1200px;max-width:100%;display:grid;grid-template-columns:240px 1fr}
+.m{width:390px;max-width:100%;display:flex;flex-direction:column}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.side .h{color:var(--ink-muted);font-size:12px;margin:var(--space-3) var(--space-2) var(--space-1)}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;display:inline-block}
+.dot.ok{background:var(--success,var(--accent))}
+.page{display:flex;flex-direction:column;min-width:0}
+.head{padding:var(--space-6) var(--space-8) var(--space-4)}
+.head .s{color:var(--ink-muted);font-size:12px}
+.head h1{margin:0;font-size:24px}
+.m .head{padding:var(--space-4)}
+.m .head h1{font-size:20px}
+.body{display:flex;flex-direction:column;gap:var(--space-4);max-width:760px;min-width:0;padding:0 var(--space-8) var(--space-6)}
+.m .body{padding:0 var(--space-4) var(--space-4)}
+.card{padding:var(--space-5);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+.m .card{padding:var(--space-4)}
+.card h3{margin:0;font-size:16px}
+.hint{font-size:12px;color:var(--ink-muted)}
+.mono{font-family:var(--font-mono)}
+.warn{background:var(--accent-soft);color:var(--accent-text);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:12px}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;background:transparent;color:var(--ink);white-space:nowrap}
+.sk{background:var(--surface-sunken);border-radius:var(--radius-md);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.empty{align-items:center;text-align:center;padding:var(--space-5);color:var(--ink-muted);font-size:13px}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+.chip{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:0 var(--space-2);border-radius:var(--radius-sm);height:20px;background:var(--surface-sunken);color:var(--ink-muted)}
+.chip.inc{background:var(--accent-soft);color:var(--accent-text)}
+.grp{font-size:12px;font-weight:600;color:var(--ink-muted);margin-top:var(--space-1)}
+.log{display:flex;flex-direction:column;gap:var(--space-1)}
+.li{display:flex;gap:var(--space-2);align-items:baseline;font-size:14px;min-width:0;padding:var(--space-2);margin:0 calc(var(--space-2)*-1);border-radius:var(--radius-md);min-height:36px;align-items:center}
+.li.hov{background:var(--surface-sunken)}
+.li.focus{outline:2px solid var(--accent);outline-offset:-2px}
+.li .k{font-family:var(--font-mono);font-size:12px;color:var(--accent-text);flex:none}
+.li .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.li .pt{font-size:12px;color:var(--ink-muted);flex:none}
+.rel{border-top:1px solid var(--line);padding-top:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2)}
+.rel.first{border-top:0;padding-top:0}
+.rh{display:flex;justify-content:space-between;gap:var(--space-3);align-items:center;flex-wrap:wrap;min-height:44px}
+.rh .l{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.chev{width:20px;color:var(--ink-muted);font-size:12px;flex:none}
+.rbody{padding-left:var(--space-6);display:flex;flex-direction:column;gap:var(--space-2)}
+.m .rbody{padding-left:0}
+.grid3{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.grid3>.board{width:360px;max-width:100%;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-231: Releases, Tickets je Version</h2>
+<p><b>Änderung:</b> Auf der Seite „Releases“ (HIVE-128) lässt sich jede frühere Version aufklappen. Die Kopfzeile ist ein Knopf (Pfeil, Version, Datum, Anzahl Tickets, mind. 44 px hoch, Enter und Leertaste klappen auf, <span class="kbd">aria-expanded</span>). Die neueste Version ist beim Laden offen, ältere zu. Die Karte „Nächster Release“ bleibt unverändert.</p>
+<p><b>Inhalt:</b> Gruppiert in <i>Neu</i> und <i>Fehlerbehebungen</i>, je Zeile Key, Titel, Punkte, genau wie im Protokoll. Die Zeile ist ein Link auf das Ticket (<span class="kbd">/t/HIVE-120</span>); Fokus und Hover sind sichtbar. Umbrella-Tickets erscheinen nicht.</p>
+<p><b>Unvollständig:</b> Nachgetragene Versionen, deren Zuordnung nicht sicher ist (Squash-Merge, fehlender Key), tragen das Kennzeichen „Unvollständig“ (Text, nicht nur Farbe) und einen Hinweis im aufgeklappten Bereich. Gespeicherte Releases ab jetzt sind immer vollständig.</p>
+<p><b>Zustände:</b> Version ohne Tickets: „Keine Tickets erfasst“. Tickets laden: Skeleton in der aufgeklappten Version. Fehler: Meldung mit „Erneut versuchen“. Skeleton pulsiert nicht bei reduzierter Bewegung. Texte: du, keine Ausrufezeichen.</p>
+</section>
+
+<!-- Board 1 -->
+<div>
+<h2 class="ab">1 · Desktop · Versionen, neueste offen, eine unvollständig, eine leer</h2>
+<div class="board d">
+  <nav class="side" aria-label="Hauptnavigation"><div class="h">Hivemind</div><div class="item">Projekte</div><div class="item">Rechner</div><div class="item on">Releases</div><div class="item">Servereinstellungen</div></nav>
+  <div class="page">
+    <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+    <div class="body">
+      <div class="card">
+        <h3>Versionen</h3>
+        <div class="rel first">
+          <button class="rh" style="all:unset;display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:44px;cursor:pointer" aria-expanded="true">
+            <span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.7</b><span class="chip">Dev</span></span>
+            <span class="hint">12.12.2026 · 4 Tickets · <span class="dot ok"></span> App aktualisiert</span>
+          </button>
+          <div class="rbody log">
+            <div class="grp">Neu (3)</div>
+            <div class="li hov"><span class="k">HIVE-104</span><span class="t">Push-Einstellungen</span><span class="pt">3 P</span></div>
+            <div class="li focus"><span class="k">HIVE-112</span><span class="t">Ticket-Detail am Desktop</span><span class="pt">5 P</span></div>
+            <div class="li"><span class="k">HIVE-110</span><span class="t">Seitenleiste in Gruppen</span><span class="pt">2 P</span></div>
+            <div class="grp">Fehlerbehebungen (1)</div>
+            <div class="li"><span class="k">HIVE-118</span><span class="t">Board lädt Spalten doppelt</span><span class="pt">1 P</span></div>
+          </div>
+        </div>
+        <div class="rel">
+          <div class="rh"><span class="l"><span class="chev">▸</span><b class="mono">0.1.0-dev.6</b><span class="chip">Dev</span></span><span class="hint">08.12.2026 · 6 Tickets</span></div>
+        </div>
+        <div class="rel">
+          <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.5</b><span class="chip">Dev</span><span class="chip inc">Unvollständig</span></span><span class="hint">03.12.2026 · 2 Tickets</span></div>
+          <div class="rbody log">
+            <div class="warn">Nachgetragen aus Git. Es fehlen vermutlich Tickets, weil nicht jeder Merge einen Ticket-Key trug.</div>
+            <div class="grp">Neu (2)</div>
+            <div class="li"><span class="k">HIVE-91</span><span class="t">Projektliste mit Suche</span><span class="pt">3 P</span></div>
+            <div class="li"><span class="k">HIVE-95</span><span class="t">Rechner umbenennen</span><span class="pt">1 P</span></div>
+          </div>
+        </div>
+        <div class="rel">
+          <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.4</b><span class="chip">Dev</span></span><span class="hint">28.11.2026 · 0 Tickets</span></div>
+          <div class="rbody"><div class="hint">Keine Tickets erfasst</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Board 2 -->
+<div>
+<h2 class="ab">2 · Handy · aufgeklappt, Zeilen umbrechen, Tippfläche mindestens 44 px</h2>
+<div class="grid3">
+<div class="board m" style="padding:0">
+  <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+  <div class="body">
+    <div class="card"><h3>Versionen</h3>
+      <div class="rel first">
+        <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.7</b></span><span class="hint">12.12.2026 · 4 Tickets</span></div>
+        <div class="rbody log">
+          <div class="grp">Neu (3)</div>
+          <div class="li"><span class="k">HIVE-104</span><span class="t">Push-Einstellungen für Benachrichtigungen am Handy</span><span class="pt">3 P</span></div>
+          <div class="li"><span class="k">HIVE-112</span><span class="t">Ticket-Detail am Desktop</span><span class="pt">5 P</span></div>
+          <div class="grp">Fehlerbehebungen (1)</div>
+          <div class="li"><span class="k">HIVE-118</span><span class="t">Board lädt Spalten doppelt</span><span class="pt">1 P</span></div>
+        </div>
+      </div>
+      <div class="rel"><div class="rh"><span class="l"><span class="chev">▸</span><b class="mono">0.1.0-dev.6</b></span><span class="hint">08.12.2026 · 6 Tickets</span></div></div>
+      <div class="rel"><div class="rh"><span class="l"><span class="chev">▸</span><b class="mono">0.1.0-dev.5</b><span class="chip inc">Unvollständig</span></span><span class="hint">03.12.2026 · 2 Tickets</span></div></div>
+    </div>
+  </div>
+</div>
+<div class="board m" style="padding:0">
+  <div class="head"><div class="s">Hivemind</div><h1>Releases</h1></div>
+  <div class="body">
+    <div class="card"><h3>Versionen</h3>
+      <div class="rel first">
+        <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.5</b><span class="chip inc">Unvollständig</span></span><span class="hint">03.12.2026</span></div>
+        <div class="rbody log">
+          <div class="warn">Nachgetragen aus Git. Es fehlen vermutlich Tickets.</div>
+          <div class="li"><span class="k">HIVE-91</span><span class="t">Projektliste mit Suche</span><span class="pt">3 P</span></div>
+        </div>
+      </div>
+      <div class="rel">
+        <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.4</b></span><span class="hint">28.11.2026</span></div>
+        <div class="rbody"><div class="hint">Keine Tickets erfasst</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+
+<!-- Board 3 -->
+<div>
+<h2 class="ab">3 · Zustände je Version: Tickets laden · Fehler · Leer</h2>
+<div class="grid3">
+  <div class="board"><b>Lädt</b>
+    <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.6</b></span><span class="hint">08.12.2026</span></div>
+    <div class="sk" style="height:16px;width:30%"></div><div class="sk" style="height:32px"></div><div class="sk" style="height:32px"></div></div>
+  <div class="board"><b>Fehler</b>
+    <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.6</b></span><span class="hint">08.12.2026</span></div>
+    <div class="err">Tickets konnten nicht geladen werden: Server nicht erreichbar.</div>
+    <span class="btn" style="align-self:flex-start">Erneut versuchen</span></div>
+  <div class="board"><b>Leer</b>
+    <div class="rh"><span class="l"><span class="chev">▾</span><b class="mono">0.1.0-dev.4</b></span><span class="hint">28.11.2026 · 0 Tickets</span></div>
+    <div class="card empty"><span>Keine Tickets erfasst</span><span class="hint">Für diese Version gibt es keine gespeicherte Zuordnung.</span></div></div>
+</div>
+</div>
+
+</body>
+</html>

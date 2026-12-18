@@ -1,0 +1,74 @@
+/* Log window (HIVE-233). Tokens come from settings.css. */
+.log-body {
+  display: flex;
+  flex-direction: column;
+}
+.log-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--line);
+}
+.log-bar input[type='search'] {
+  flex: 1;
+  min-width: 120px;
+  font: inherit;
+  height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--ink);
+}
+.log-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4);
+  font:
+    12px/18px 'Geist Mono',
+    ui-monospace,
+    monospace;
+}
+.log-entry {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--line);
+}
+.log-entry[data-level='ERROR'] > summary,
+.log-entry[data-level='ERROR'] > .log-line {
+  color: var(--error);
+}
+.log-entry[data-level='WARN'] > summary,
+.log-entry[data-level='WARN'] > .log-line {
+  color: var(--wait);
+}
+.log-entry summary {
+  cursor: pointer;
+}
+.log-line,
+.log-entry summary,
+.log-entry pre {
+  margin: 0;
+  white-space: pre;
+}
+.log-list.wrap .log-line,
+.log-list.wrap summary,
+.log-list.wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-entry pre {
+  color: var(--ink-muted);
+  padding-left: var(--space-4);
+}
+.log-empty {
+  padding: var(--space-4);
+}
+mark {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
