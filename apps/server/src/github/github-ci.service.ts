@@ -15,7 +15,8 @@ export const SCREENSHOT_NAME = 'Update screenshots';
 export const AGENT_WORKFLOWS = ['Update screenshots', 'CI'];
 const INPUT_KEY = /^[A-Za-z0-9_-]{1,40}$/;
 const INPUTS_MAX = 10;
-const INPUT_VALUE_MAX = 200;
+/** HIVE-230: the release button sends the changelog as `notes`; 200 chars rejected it (GitHub allows far more). */
+export const INPUT_VALUE_MAX = 10_000;
 const AGENT_ROLES =['developer', 'reviewer', 'designer'];
 
 /** Who asks: an agent run (role + own ticket) or the orchestrator / Hivemind connector (any branch of the project). */
@@ -126,8 +127,9 @@ export class GithubCiService {
         keys.length <= INPUTS_MAX &&
         keys.every((k) => INPUT_KEY.test(k) && typeof inputs[k] === 'string' && inputs[k]!.length <= INPUT_VALUE_MAX);
       if (!ok) {
+        const bad = keys.filter((k) => !INPUT_KEY.test(k) || typeof inputs[k] !== 'string' || inputs[k]!.length > INPUT_VALUE_MAX);
         throw new BadRequestException(
-          `Eingaben: höchstens ${INPUTS_MAX} Einträge, Namen aus Buchstaben, Ziffern, _ und -, Werte als Text bis ${INPUT_VALUE_MAX} Zeichen`,
+          `Eingaben${bad.length ? ` (${bad.join(', ')})` : ''}: höchstens ${INPUTS_MAX} Einträge, Namen aus Buchstaben, Ziffern, _ und -, Werte als Text bis ${INPUT_VALUE_MAX} Zeichen`,
         );
       }
     }
