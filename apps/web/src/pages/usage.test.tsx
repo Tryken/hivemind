@@ -11,7 +11,7 @@ const report: UsageReport = {
   scope: 'project',
   totals: { input: 100, output: 50, cache: 10, runs: 2 },
   perDay: [{ day: '2026-12-01', input: 100, output: 50, cache: 10 }],
-  tickets: [{ key: 'HIVE-1', title: 'Eins', points: 5, tokens: 150, runs: 2, returns: 1, done: true }],
+  tickets: [{ key: 'HIVE-1', title: 'Eins', points: 5, tokens: 150, cache: 3000, runs: 2, returns: 1, done: true }],
   scatter: [{ key: 'HIVE-1', points: 5, tokens: 150 }],
   pointStats: [{ points: 5, count: 1, median: null }],
   roles: [{ role: 'developer', name: 'developer', tokens: 150, runs: 2 }],

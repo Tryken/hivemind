@@ -423,6 +423,10 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const TicketUsageSchema = z.object({
   /** input + output tokens of all runs of the ticket */
   tokensUsed: z.number().int().nonnegative(),
+  /** HIVE-182: cache tokens of all runs, kept apart from tokensUsed (never part of the budget) */
+  cacheTokens: z.number().int().nonnegative().default(0),
+  /** HIVE-182: model turns of all runs */
+  turns: z.number().int().nonnegative().default(0),
   /** budget per ticket (HIVE-25); null = none set */
   tokenBudget: z.number().int().nullable(),
   /** role of the latest run; null = no run yet */

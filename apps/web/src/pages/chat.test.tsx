@@ -45,6 +45,7 @@ describe('chat helpers', () => {
       inputTokens: 0,
       outputTokens: 0,
       cacheTokens: 0,
+      turns: 0,
       error: null,
       startedAt: null,
       finishedAt: null,

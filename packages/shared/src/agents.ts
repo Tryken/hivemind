@@ -348,6 +348,8 @@ export const AgentRunSchema = z.object({
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
   cacheTokens: z.number().int(),
+  /** HIVE-182: model turns of the run (0 for old runs) */
+  turns: z.number().int().nonnegative().default(0),
   error: z.string().nullable(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),

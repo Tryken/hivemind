@@ -1,5 +1,5 @@
 {
-  "id": "f9b8520b-c42f-48da-85ba-c523f4f4ede5",
+  "id": "0cd0a5ff-63d9-407c-906c-790be46a0546",
   "prevId": "a616afa2-e9b1-4b4e-929f-ab99a6e40c1e",
   "version": "7",
   "dialect": "postgresql",
@@ -164,6 +164,13 @@
         },
         "cache_tokens": {
           "name": "cache_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turns": {
+          "name": "turns",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -2258,43 +2265,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "last_head_sha": {
-          "name": "last_head_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_count": {
-          "name": "error_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "loop_reason": {
-          "name": "loop_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_sha": {
-          "name": "loop_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "loop_since": {
-          "name": "loop_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "acceptance": {
           "name": "acceptance",
