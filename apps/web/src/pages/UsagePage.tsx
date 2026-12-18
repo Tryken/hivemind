@@ -242,7 +242,8 @@ function Report({ r, base }: { r: UsageReport; base: string }) {
             <thead>
               <tr>
                 <Th>Ticket</Th>
-                <Th>Tokens</Th>
+                <Th>Neue Tokens</Th>
+                <Th>Cache-Tokens</Th>
                 <Th>Punkte</Th>
                 <Th>Läufe</Th>
                 <Th>Rückgaben</Th>
@@ -258,6 +259,7 @@ function Report({ r, base }: { r: UsageReport; base: string }) {
                     <span className="inline-block max-w-[18ch] truncate align-bottom">{t.title}</span>
                   </Td>
                   <Td>{fmt(t.tokens)}</Td>
+                  <Td>{fmt(t.cache)}</Td>
                   <Td>{t.points ?? '–'}</Td>
                   <Td>{t.runs}</Td>
                   <Td>{t.returns}</Td>

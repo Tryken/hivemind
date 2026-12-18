@@ -45,6 +45,17 @@ describe('UsageService', () => {
     expect(r.budget.weeklyTokens).toBe(750);
   });
 
+  it('reports new and cache tokens apart in totals, per day and per ticket', async () => {
+    const { svc } = make([run({ cache: 1000 }), run({ number: 2, cache: 500, input: 10, output: 5 })]);
+    const r = await svc.report(7);
+    expect(r.totals).toMatchObject({ input: 110, output: 55, cache: 1500 });
+    expect(r.perDay[0]).toMatchObject({ input: 110, output: 55, cache: 1500 });
+    expect(r.tickets.map((t) => [t.key, t.tokens, t.cache])).toEqual([
+      ['HIVE-1', 150, 1000],
+      ['HIVE-2', 15, 500],
+    ]);
+  });
+
   it('filters by project and has no budget without usage today', async () => {
     const { svc, board } = make([run({ at: dayAgo }), run({ projectKey: 'OTHER', number: 2, at: dayAgo })], null);
     const r = await svc.report(7, 'hive');
