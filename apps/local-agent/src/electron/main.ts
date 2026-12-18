@@ -27,7 +27,7 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
-import { checkpoint, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git, queuedGit } from '../git';
+import { checkpoint, headSha, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git, queuedGit } from '../git';
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
 import { runHousekeeping } from '../housekeeping';
 import { prewarm,runAgentInstall, setupDeps, type SetupOptions } from '../deps-cache';
@@ -296,6 +296,7 @@ const runner = new RunManager({
   request: (method, params, timeoutMs) =>
     tunnel ? tunnel.request(method, params, timeoutMs) : Promise.reject(new Error('Keine Verbindung')),
   checkpoint: (dir, key, branch, base, step) => checkpoint(dir, key, branch, base, step),
+  headSha: (dir) => headSha(dir),
   cleanupWorktree: (repo, branch, base) => cleanupMergedWorktree(repo, branch, base),
   syncDocs: async (p) => {
     rememberBase(p.repoPath, p.baseBranch);
@@ -422,6 +423,19 @@ function startTunnel() {
         return syncDesignNow(p.repoPath, p.force === true);
       },
       'machine.cleanup': () => cleanupNow(),
+      // HIVE-249: connector sets "Protokoll an den Server senden" / autostart on this machine
+      'machine.settings': (params) => {
+        const p = params as { logToServer?: unknown; autostart?: unknown } | undefined;
+        const next = { ...settings };
+        if (typeof p?.logToServer === 'boolean') next.logToServer = p.logToServer;
+        if (typeof p?.autostart === 'boolean') next.autostart = p.autostart;
+        const result = validateSettings(next);
+        if (!result.ok) throw new Error('Einstellungen ungültig');
+        settings = result.settings;
+        writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+        applyAutostart();
+        return { logToServer: settings.logToServer, autostart: settings.autostart };
+      },
       'run.start': (params) => {
         rememberRepo(params);
         return runner.start(params);

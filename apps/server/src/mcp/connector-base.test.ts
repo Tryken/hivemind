@@ -12,7 +12,7 @@ import { assertNoSecretInputs, connectorAuthor, describeChanges, historyText, re
 
 /** server() only touches its dependencies inside the tool handlers, so the tools can be listed without them */
 const handlers = () => {
-  const svc = new McpToolsService(...(Array(18).fill({}) as ConstructorParameters<typeof McpToolsService>));
+  const svc = new McpToolsService(...(Array(20).fill({}) as ConstructorParameters<typeof McpToolsService>));
   const map = new Map<string, (a: never) => Promise<unknown>>();
   svc.server({ grantId: 'g', userId: 'u', projectIds: [] }, map);
   return { svc, map };
@@ -27,7 +27,7 @@ describe('connector base (HIVE-244)', () => {
       updateTicket: vi.fn().mockResolvedValue({ key: 'HIVE-1', title: 'Neu', tags: [], systemTags: [] }),
       addComment,
     };
-    const svc = new McpToolsService(...(Array(18).fill({}) as ConstructorParameters<typeof McpToolsService>));
+    const svc = new McpToolsService(...(Array(20).fill({}) as ConstructorParameters<typeof McpToolsService>));
     (svc as unknown as { board: unknown }).board = board;
     const map = new Map<string, (a: never) => Promise<unknown>>();
     svc.server({ grantId: 'g', userId: 'u', projectIds: ['p'] }, map);

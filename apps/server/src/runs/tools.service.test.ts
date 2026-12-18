@@ -354,6 +354,7 @@ describe('permission grants (HIVE-208)', () => {
       ticketByKey: vi.fn().mockResolvedValue({ ticket: { projectId: 'p1' } }),
       columnByName: vi.fn(async (_p: string, n: string) => ({ id: `c-${n}`, name: cols[n.toLowerCase()] ?? n })),
       moveTicket: vi.fn().mockResolvedValue({}),
+      hasOpenQuestion: vi.fn().mockResolvedValue(false),
     });
     return s as typeof s & { board: { moveTicket: ReturnType<typeof vi.fn> } };
   }
