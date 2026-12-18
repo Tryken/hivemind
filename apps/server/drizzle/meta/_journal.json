@@ -267,6 +267,13 @@
       "when": 1797601533080,
       "tag": "0037_woozy_namor",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0038_loop_brake",
+      "breakpoints": true
     }
   ]
 }

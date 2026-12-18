@@ -23,7 +23,16 @@ export interface ColumnRef {
 }
 
 /** HIVE-116: open questions, permissions and testing tickets as one list, newest first. */
-export function buildInbox(questions: OpenQuestionRow[], reviews: ReviewRow[], columns: ColumnRef[]): InboxItem[] {
+export interface LoopRow extends ProjectRef {
+  reason: string;
+}
+
+export function buildInbox(
+  questions: OpenQuestionRow[],
+  reviews: ReviewRow[],
+  columns: ColumnRef[],
+  held: LoopRow[] = [],
+): InboxItem[] {
   const doneByProject = new Map<string, string>();
   for (const c of columns) if (isDoneColumn(c.name) && !doneByProject.has(c.projectId)) doneByProject.set(c.projectId, c.id);
   const base = (r: ProjectRef) => ({
@@ -33,6 +42,7 @@ export function buildInbox(questions: OpenQuestionRow[], reviews: ReviewRow[], c
     createdAt: r.createdAt.toISOString(),
   });
   const items: InboxItem[] = [
+    ...held.map((h): InboxItem => ({ ...base(h), kind: 'loop', reason: h.reason })),
     ...questions
       .filter((q) => q.question && !q.answers)
       .map((q): InboxItem => ({
