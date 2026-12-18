@@ -13,6 +13,9 @@ import {
   ORCHESTRATOR_OPS,
   cacheOrUnknown,
   consumptionReport,
+  isDoneColumn,
+  COLUMN_PAGE_DEFAULT,
+  COLUMN_PAGE_MAX,
   type ConsumptionRow,
   DailyBudgetActionSchema,
   PrioritySchema,
@@ -146,6 +149,18 @@ export class McpToolsService implements OnModuleInit {
       'Spalten eines Projekts mit ihren Tickets (Key, Titel, Punkte, Tags, Agentenstatus). Optional nur Tickets mit allen genannten Tags.',
       { project: projectArg, tags: z.array(z.string().max(24)).max(10).optional() },
       (a) => this.getBoard(who, a.project, a.tags ?? []),
+      true,
+    );
+    tool(
+      'get_column',
+      'Tickets einer Spalte seitenweise als Kurzzeilen mit Gesamtzahl (Standard 20, Maximum 50 pro Seite).',
+      {
+        project: projectArg,
+        column: z.string().min(1).max(40),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(COLUMN_PAGE_MAX).optional(),
+      },
+      (a) => this.getColumn(who, a.project, a.column, a.offset ?? 0, a.limit ?? COLUMN_PAGE_DEFAULT),
       true,
     );
     tool(
@@ -706,14 +721,46 @@ export class McpToolsService implements OnModuleInit {
     const state = new Map((await this.runs.activeForProject(p.id)).map((r) => [r.ticketId, `${r.role}: ${r.status}`]));
     return {
       project: p.key,
-      columns: b.columns.map((c) => ({
-        name: c.name,
-        agent: c.triggerRole,
-        more: b.hidden?.[c.id] ?? 0,
-        tickets: b.tickets
-          .filter((t) => t.columnId === c.id)
-          .map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null, blockedBy: blockerList(t.blockedBy) })),
-      })),
+      columns: b.columns.map((c) => {
+        const inCol = b.tickets.filter((t) => t.columnId === c.id);
+        const more = b.hidden?.[c.id] ?? 0;
+        // HIVE-240: "Fertig" only as a number; the tickets come page by page via get_column
+        if (isDoneColumn(c.name)) {
+          return {
+            name: c.name,
+            agent: c.triggerRole,
+            count: inCol.length + more,
+            hint: `Tickets mit get_column (column "${c.name}", offset, limit) seitenweise abrufen.`,
+            tickets: [],
+          };
+        }
+        return {
+          name: c.name,
+          agent: c.triggerRole,
+          more,
+          tickets: inCol.map((t) => ({ ...brief(t), agent: state.get(t.id) ?? null, blockedBy: blockerList(t.blockedBy) })),
+        };
+      }),
+    };
+  }
+
+  /** HIVE-240: one column page by page; one short line per ticket (max 160 characters). */
+  private async getColumn(who: McpPrincipal, key: string, column: string, offset: number, limit: number) {
+    const p = await this.project(who, key);
+    const col = await this.board.columnByName(p.id, column);
+    if (!col) throw new NotFoundException(`Spalte ${column} gibt es nicht`);
+    const all = await this.db
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(and(eq(tickets.columnId, col.id), isNull(tickets.archivedAt)));
+    const page = await this.board.columnTickets(col.id, offset, limit);
+    return {
+      project: p.key,
+      column: col.name,
+      total: all.length,
+      offset,
+      limit,
+      tickets: page.map((t) => columnLine(t)),
     };
   }
 
@@ -894,6 +941,15 @@ export class McpToolsService implements OnModuleInit {
 function blockerList(list: Ticket['blockedBy']) {
   // board.withBlockers always fills both lists for tickets from board/ticketDetail
   return list!.map((b) => ({ key: b.key, title: b.title, column: b.column, done: b.done }));
+}
+
+export const COLUMN_LINE_MAX = 160;
+export function columnLine(t: Pick<Ticket, 'key' | 'title' | 'storyPoints'>): string {
+  const pts = t.storyPoints ? ` (${t.storyPoints} SP)` : '';
+  const head = `${t.key}${pts}: `;
+  const room = COLUMN_LINE_MAX - head.length;
+  const title = t.title.replace(/\s+/g, ' ');
+  return head + (title.length > room ? `${title.slice(0, room - 1)}…` : title);
 }
 
 function brief(t: Ticket) {

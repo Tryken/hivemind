@@ -295,6 +295,17 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(bereit.tickets.map((x) => x.key)).toEqual(['COZY-1']);
     expect(bereit.tickets[0]!.agent).toBe('developer: queued');
     await expect(call('get_board', { project: 'GEH' })).rejects.toThrow(/Kein Zugriff/);
+    // HIVE-240: "Fertig" only as count + hint; get_column pages with total
+    const fertig = board.columns.find((c) => c.name === 'Fertig') as unknown as { count: number; hint: string; tickets: unknown[] };
+    expect(fertig).toMatchObject({ count: 0, tickets: [] });
+    expect(fertig.hint).toContain('get_column');
+    const pageOne = await call<{ total: number; tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', limit: 1 });
+    expect(pageOne.total).toBe(1);
+    expect(pageOne.tickets).toHaveLength(1);
+    expect(pageOne.tickets[0]!.length).toBeLessThanOrEqual(160);
+    expect(await call<{ tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', offset: 1 })).toMatchObject({ tickets: [] });
+    await expect(call('get_column', { project: 'COZY', column: 'Bereit', limit: 51 })).rejects.toThrow();
+    await expect(call('get_column', { project: 'COZY', column: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
 
     await call('update_ticket', { ticket: 'COZY-1', title: 'Login-Seite bauen', storyPoints: null });
     await expect(call('update_ticket', { ticket: 'COZY-1' })).rejects.toThrow(/Nichts zu ändern/);

@@ -804,6 +804,9 @@ export const SplitTicketInputSchema = z.object({
 export type SplitTicketInput = z.infer<typeof SplitTicketInputSchema>;
 
 // ---------- HIVE-148: orchestrator tools shared with the MCP connector (same names, same server logic) ----------
+/** HIVE-240: page size of get_column */
+export const COLUMN_PAGE_DEFAULT = 20;
+export const COLUMN_PAGE_MAX = 50;
 const opTicket = z.string().max(40);
 const opColumn = z.string().min(1).max(40);
 const opAgents = z.number().int().min(1).max(8);
@@ -821,7 +824,8 @@ export const ORCHESTRATOR_OPS = {
   get_run_activity: ['Log of the last run of a ticket; detail=true adds diffs and outputs.', { ticket: opTicket, last: z.number().int().min(1).max(200).optional(), detail: z.boolean().optional() }],
   get_consumption: ['Token usage of a period (UTC days, default 30): new/cache/weighted, top tickets, per role, per day, tokens per story point.', { from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), top: z.number().int().min(1).max(10).optional() }],
   queue_state: ['Queue: running and waiting agents, pauses, 5h/week usage, daily budget.', {}],
-  get_board: ['Columns with their tickets and agent state; optional tag filter.', { tags: z.array(z.string().max(24)).max(10).optional() }],
+  get_board: ['Columns with their tickets and agent state; optional tag filter. "Fertig" only as a count.', { tags: z.array(z.string().max(24)).max(10).optional() }],
+  get_column: ['Tickets of one column page by page as short lines plus total (limit default 20, max 50).', { column: opColumn, offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(COLUMN_PAGE_MAX).optional() }],
   get_project: ['Project state: paused, agent limits, run location, machine, project doc.', {}],
   search_tickets: ['Search tickets by text, also archived.', { query: z.string().trim().min(1).max(200), scope: z.enum(['all', 'active', 'archived']).optional() }],
   list_machines: ['Connected machines: name, online, app version.', {}],
