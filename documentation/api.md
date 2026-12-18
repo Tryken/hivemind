@@ -62,7 +62,7 @@ Tunnel: WebSocket `/api/machines/ws` mit `Authorization: Bearer <token>`. Der Se
 
 | Endpunkt                                  | Zweck                                                    |
 | ----------------------------------------- | -------------------------------------------------------- |
-| `GET /queue`                              | `{ pausedUntil, running, queued }`                       |
+| `GET /queue`                              | `{ pausedUntil, running, queued, usageNote, … }`; `usageNote` nennt einen verworfenen, unplausiblen Wochenwert (HIVE-227) |
 | `GET /projects/:key/runs`                 | aktive Läufe (wartend, laufend, Rückfrage) je Ticket     |
 | `GET /tickets/:key/runs`                  | alle Läufe eines Tickets mit Tokens                      |
 | `POST /tickets/:key/runs`                 | `{ role: "consultant" \| "developer" }` von Hand starten |
