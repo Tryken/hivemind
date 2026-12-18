@@ -701,6 +701,20 @@ describe('MCP connector (OAuth + tools)', () => {
     await expect(call('set_agent_override', { project: 'COZY', count: 8 })).rejects.toThrow(/zwischen 2 und 4/);
     expect(await call('set_agent_override', { project: 'COZY' })).toEqual({ project: 'COZY', effectiveAgents: 4, overridden: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3, min: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });
+    // HIVE-246: settings of all sections, same rules as the UI
+    expect(await call('update_project_settings', { project: 'COZY', settings: { name: 'Cozy 2', projectDoc: 'Doku' } })).toMatchObject({ changed: ['name', 'projectDoc'] });
+    expect(await call('update_project_settings', { project: 'COZY', settings: { repoPath: null, archiveAfterDays: null } })).toMatchObject({ changed: ['repoPath', 'archiveAfterDays'] });
+    expect(await call('update_project_settings', { project: 'COZY', settings: { maxParallelAgents: 5, minParallelAgents: 2 } })).toMatchObject({ settings: { maxParallelAgents: 5, minParallelAgents: 2 } });
+    await expect(call('update_project_settings', { project: 'COZY', settings: { minParallelAgents: 6, maxParallelAgents: 5 } })).rejects.toThrow(/Min darf nicht größer/);
+    expect(await call('update_project_settings', { project: 'COZY', settings: { dailyTokenBudget: 50_000 } })).toMatchObject({ settings: { dailyTokenBudget: 50_000 } });
+    await expect(call('update_project_settings', { project: 'COZY', settings: { dailyTokenBudget: 5 } })).rejects.toThrow(/Mindestens 10.000/);
+    await expect(call('update_project_settings', { project: 'COZY', settings: { foo: 1 } })).rejects.toThrow(/Unbekannte Einstellung/);
+    await expect(call('update_project_settings', { project: 'GEH', settings: { name: 'x' } })).rejects.toThrow(/Kein Zugriff/);
+    expect(await call<{ roles: { developer: { maxTokensPerTicket: number } } }>('update_agent_settings', { project: 'COZY', roles: { developer: { maxTokensPerTicket: 123_456 } } })).toMatchObject({
+      roles: { developer: { maxTokensPerTicket: 123_456 } },
+    });
+    await expect(call('update_agent_settings', { project: 'COZY', roles: { developer: { maxTurns: 0 } } })).rejects.toThrow();
+    expect(await call('update_project_settings', { project: 'COZY', settings: { maxParallelAgents: 3, minParallelAgents: 3, name: 'COZY' } })).toMatchObject({ project: 'COZY' });
     await expect(call('pause_project', { project: 'GEH', paused: true })).rejects.toThrow(/Kein Zugriff/);
     expect(await call('pause_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: true, stopped: 0 });
     expect(await call('resume_all', { project: 'COZY' })).toEqual({ project: 'COZY', paused: false, resumed: 0 });
