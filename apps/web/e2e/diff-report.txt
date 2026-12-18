@@ -1,1 +1,1 @@
-::error::test-results/visual-Kommentar-löschen-H-0495c--Toast-und-Protokolleintrag/kommentar-entfernt-desktop-actual.png 1280x800: 68852 Pixel, x 785-1255, y-Bereiche 155-185, 200-328, 348-372, 383-384, 393-440, 455-481, 488-512, 529-552, 558-594, 626-728, 733-784
+::error::test-results/visual-GitHub-Einstellungen-HIVE-139-Handy-server-Handy/github-server-handy-actual.png 390x844: 2876 Pixel, x 25-332, y-Bereiche 162-188, 223-234, 256-268, 386-386, 455-464, 571-596, 681-688, 726-751

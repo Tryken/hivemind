@@ -257,6 +257,38 @@ export async function mockApi(page: Page, opts: MockOptions) {
             ? { 'HIVE-1': { state: 'failure', checkedAt: at }, 'HIVE-2': { state: 'running', checkedAt: at }, 'HIVE-3': { state: 'failure', checkedAt: at } }
             : {},
         });
+      // HIVE-195: block "Code" (branch, GitHub links, changed files)
+      if (/^\/tickets\/HIVE-\d+\/code$/.test(path)) {
+        const repo = 'https://github.com/sven/hivemind';
+        const file = (filename: string, status: string, additions: number, deletions: number, n: number) => ({
+          filename,
+          status,
+          additions,
+          deletions,
+          url: `${repo}/compare/dev...HIVE-1-login#diff-${n.toString(16).padStart(8, '0')}`,
+        });
+        return json({
+          linked,
+          branch: 'HIVE-1-login',
+          base: 'dev',
+          links: linked ? { branch: `${repo}/tree/HIVE-1-login`, compare: `${repo}/compare/dev...HIVE-1-login`, commits: `${repo}/commits/HIVE-1-login` } : null,
+          state: 'ok',
+          error: null,
+          ahead: linked ? 5 : null,
+          lastCommitAt: linked ? new Date(Date.now() - 10 * 60_000).toISOString() : null,
+          lastCommitMessage: linked ? 'HIVE-1: Login prüfen' : null,
+          additions: linked ? 142 : 0,
+          deletions: linked ? 18 : 0,
+          files: linked
+            ? [
+                file('apps/web/src/components/Login.tsx', 'changed', 96, 12, 1),
+                file('apps/web/src/components/Login.test.tsx', 'new', 40, 0, 2),
+                file('apps/server/src/old-login.ts', 'deleted', 0, 6, 3),
+              ]
+            : [],
+          truncated: false,
+        });
+      }
       if (/^\/tickets\/HIVE-\d+\/ci$/.test(path))
         return json({
           linked,
@@ -469,6 +501,16 @@ export async function mockApi(page: Page, opts: MockOptions) {
         children: [],
         parentKey: null,
       });
+    // HIVE-187: epic list with progress (state leer = none)
+    if (path === '/projects/HIVE/epics' && route.request().method() === 'GET')
+      return json(
+        opts.state === 'leer'
+          ? []
+          : [
+              { id: 'e1', projectId: 'p1', name: 'Board-Überarbeitung', createdAt: now, progress: { doneTickets: 1, totalTickets: 3, donePoints: 3, totalPoints: 8 } },
+              { id: 'e2', projectId: 'p1', name: 'Login und Sicherheit', createdAt: now, progress: { doneTickets: 0, totalTickets: 0, donePoints: 0, totalPoints: 0 } },
+            ],
+      );
     // HIVE-152: archive list, archive (HIVE-1 has a running agent) and restore
     if (path === '/projects/HIVE/tickets/search')
       return json(opts.archiv ? [{ ...ticket(7, 'c3', 'Alte Doku aufräumen'), archivedAt: now }, { ...ticket(8, 'c3', 'Login-Fehler beheben'), archivedAt: now }] : []);

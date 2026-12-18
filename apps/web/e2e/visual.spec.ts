@@ -545,6 +545,9 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/p/HIVE/t/HIVE-1');
     await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Builds' })).toBeVisible();
+    // HIVE-195: Code-Block ist im Lauf-Tab; erst Bild, wenn er geladen ist
+    await expect(page.getByRole('region', { name: 'Code' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Code lädt' })).toHaveCount(0);
   };
 
   test('Board mit CI-Symbolen', async ({ page }) => {
@@ -588,6 +591,31 @@ test.describe('CI-Anzeige (HIVE-132)', () => {
     await page.goto('/posteingang');
     await expect(page.getByText('Tokens ergänzen').first()).toBeVisible();
     await shot(page, 'ci-posteingang');
+  });
+});
+
+test.describe('Code-Block (HIVE-195)', () => {
+  const open = async (page: Page) => {
+    await mockApi(page, { signedIn: true, ci: 'normal' });
+    await page.goto('/p/HIVE/t/HIVE-1');
+    await page.getByRole('tab', { name: 'Lauf', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code' });
+    await code.getByRole('button', { name: /Dateien geändert/ }).click();
+    await expect(code.getByRole('link', { name: /Login\.tsx/ }).first()).toBeVisible();
+  };
+
+  test('Desktop', async ({ page }) => {
+    await open(page);
+    await shot(page, 'code-block-desktop');
+  });
+
+  test.describe('Handy', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('Handy', async ({ page }) => {
+      await open(page);
+      await shot(page, 'code-block-handy');
+    });
   });
 });
 
@@ -712,6 +740,34 @@ test.describe('Archiv (HIVE-152)', () => {
           if (zustand === 'liste') await expect(page.getByRole('button', { name: 'Wiederherstellen' }).first()).toBeVisible();
           if (zustand === 'leer') await expect(page.getByText('Noch nichts archiviert')).toBeVisible();
           await shot(page, `archiv-ansicht-${zustand}-${s.name}`);
+        });
+      }
+    });
+  }
+});
+
+// HIVE-187: Epic-Verwaltung, Desktop und Handy
+test.describe('Epics (HIVE-187)', () => {
+  const sizes = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const s of sizes) {
+    test.describe(s.name, () => {
+      test.use({ viewport: s.viewport });
+      for (const [zustand, opts] of [
+        ['liste', {}],
+        ['leer', { state: 'leer' as const }],
+        ['fehler', { state: 'fehler' as const }],
+        ['laden', { state: 'laden' as const }],
+      ] as const) {
+        test(`Epic-Ansicht ${zustand}`, async ({ page }) => {
+          await mockApi(page, { signedIn: true, ...opts });
+          await page.goto('/p/HIVE/epics');
+          await expect(page.getByRole('heading', { name: 'Epics' })).toBeVisible();
+          if (zustand === 'liste') await expect(page.getByRole('heading', { name: 'Board-Überarbeitung' })).toBeVisible();
+          if (zustand === 'leer') await expect(page.getByText('Noch keine Epics')).toBeVisible();
+          await shot(page, `epics-${zustand}-${s.name}`);
         });
       }
     });
