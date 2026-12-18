@@ -50,11 +50,10 @@ describe('MachinesService.setSettings (HIVE-249)', () => {
 
   it('notes "unbekannt" when the app did not report its old settings, and works without inbox', async () => {
     const { svc, call, create } = setup();
-    call.mockImplementation(async (_id: string, method: string) =>
+    call.mockImplementation((async (_id: string, method: string) =>
       method === 'machine.info'
         ? { appVersion: '1', platform: 'win32', hostname: 'PC' }
-        : { logToServer: false, autostart: true },
-    );
+        : { logToServer: false, autostart: true }) as never);
     await svc.setSettings('m1', { autostart: true }, 'Connector');
     expect(create.mock.calls[0]![1]).toMatch(/von unbekannt auf an/);
     const bare = new MachinesService(
