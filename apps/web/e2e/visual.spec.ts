@@ -791,7 +791,11 @@ test.describe('Neues Ticket (HIVE-126)', () => {
     await mockApi(page, { signedIn: true });
     page.once('dialog', (d) => void d.accept());
     await page.goto('/p/HIVE');
-    await page.getByRole('button', { name: 'Alle anhalten' }).click();
+    await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
+    await page
+      .getByRole('dialog', { name: 'Weitere Aktionen' })
+      .getByRole('button', { name: 'Alle anhalten' })
+      .click();
     await expect(page.getByRole('button', { name: 'Rückgängig' })).toBeVisible();
     await shot(page, 'rueckgaengig-toast-handy');
   });
