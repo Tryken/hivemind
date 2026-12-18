@@ -725,4 +725,73 @@ describe('agent runs, queue and board tools', () => {
     const log = await app.get<Db>(DB).select().from(runActivity).where(eq(runActivity.runId, latest.id));
     expect(log.some((l) => l.tool === 'watchdog')).toBe(true);
   });
+
+  describe('HIVE-251: orphaned questions', () => {
+    const ask = (runId: string, title: string) =>
+      machine.call('board.ask_user', {
+        runId,
+        title,
+        questions: [{ id: 'a', type: 'single', label: 'Q', options: [{ value: 'x', label: 'X' }] }],
+      });
+    const start = async (title: string) => {
+      for (const r of await app.get<Db>(DB).select().from(agentRuns).where(eq(agentRuns.status, 'running'))) await finish(r.id, 'done');
+      await req('PATCH', '/projects/HM', { maxParallelAgents: 8, paused: false });
+      const t = (await req('POST', '/projects/HM/tickets', { title, columnId: col('Bereit').id })).json();
+      await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'developer running');
+      return { t, run: (await runs(t.key))[0]! };
+    };
+
+    it('a ticket with an open question keeps its column and starts no other role', async () => {
+      const { t, run } = await start('Offene Frage');
+      await ask(run.id, 'Frage?');
+      const moved = await machine.call('board.move_status', { runId: run.id, column: 'Design' });
+      expect(moved.ok).toBe(false);
+      expect(moved.error?.message).toContain('offene Rückfrage');
+      expect((await detail(t.key)).ticket.columnId).toBe(col('Rückfrage / Freigabe').id);
+      const before = machine.starts.length;
+      await finish(run.id, 'done');
+      // a human moving the ticket to "Design" must not start the designer either
+      await req('PATCH', `/tickets/${t.key}`, { columnId: col('Design').id });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(machine.starts.length).toBe(before);
+      expect((await runs(t.key)).some((r) => r.role === 'designer')).toBe(false);
+    });
+
+    it('a new question replaces the old one; answering the old one names reason and next step', async () => {
+      const { t, run } = await start('Zwei Fragen');
+      await ask(run.id, 'Erste?');
+      await ask(run.id, 'Zweite?');
+      await finish(run.id, 'waiting');
+      const qs = (await detail(t.key)).comments.filter((c) => c.question);
+      expect(qs).toHaveLength(2);
+      expect(qs.filter((c) => !c.answers)).toHaveLength(1);
+      expect(qs[0]!.answers).toEqual({ expired: 'superseded' });
+      const res = await req('POST', `/tickets/${t.key}/comments/${qs[0]!.id}/answers`, { answers: { a: 'x' } });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().message).toBe(
+        'Diese Rückfrage ist verfallen. Der Agent hat inzwischen eine neuere Rückfrage gestellt. Schreibe deine Antwort als Kommentar ans Ticket und starte den Agenten neu oder verschiebe das Ticket in seine Spalte.',
+      );
+    });
+
+    it('a question expires when its run fails', async () => {
+      const { t, run } = await start('Lauf scheitert');
+      await ask(run.id, 'Frage?');
+      await finish(run.id, 'failed', { error: 'x' });
+      const q = (await detail(t.key)).comments.find((c) => c.question)!;
+      expect(q.answers).toEqual({ expired: 'run_ended' });
+      const res = await req('POST', `/tickets/${t.key}/comments/${q.id}/answers`, { answers: { a: 'x' } });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().message).toBe(
+        'Diese Rückfrage ist verfallen. Der Lauf, der die Frage gestellt hat, ist beendet. Schreibe deine Antwort als Kommentar ans Ticket und starte den Agenten neu oder verschiebe das Ticket in seine Spalte.',
+      );
+    });
+
+    it('reviewer and designer prompts resolve PNG conflicts without asking', () => {
+      for (const role of ['reviewer', 'designer'] as const) {
+        const p = systemPromptTemplate(role, 'HIVE-1-x');
+        expect(p).toContain('apps/web/e2e/__screenshots__/**');
+        expect(p).toMatch(/never ask the human|never a question to the human/);
+      }
+    });
+  });
 });

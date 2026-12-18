@@ -372,6 +372,33 @@ export class McpToolsService implements OnModuleInit {
       (a) => this.queue.setWeeklyCap(a, who.orchestrator ? 'Orchestrator' : 'Connector'),
     );
     tool(
+      'set_server_settings',
+      'Server-Einstellungen setzen (ohne Geheimnisse): weeklyCap (value 1–100, scope permanent oder until_reset, wie set_weekly_budget) und autoUpdate (true/false). Tokens, Passwörter und Adressen sind nicht setzbar. Jede Änderung wird im Verlauf vermerkt. Antwort: alter und neuer Wert.',
+      {
+        weeklyCap: z.object({ value: z.number().int().min(1).max(100), scope: z.enum(['permanent', 'until_reset']) }).optional(),
+        autoUpdate: z.boolean().optional(),
+      },
+      async (a) => {
+        if (a.weeklyCap === undefined && a.autoUpdate === undefined) {
+          throw new BadRequestException('Mindestens eine Einstellung angeben: weeklyCap oder autoUpdate');
+        }
+        const actor = 'Connector'; // the orchestrator has no access to this tool
+        const result: Record<string, unknown> = {};
+        if (a.weeklyCap) result.weeklyCap = await this.queue.setWeeklyCap(a.weeklyCap, actor);
+        if (a.autoUpdate !== undefined) {
+          const previous = await this.updates.autoUpdateEnabled();
+          await this.updates.setAutoUpdate(a.autoUpdate);
+          await this.notifications.create(
+            'limit',
+            `Auto-Update von ${previous ? 'an' : 'aus'} auf ${a.autoUpdate ? 'an' : 'aus'} gesetzt (${actor}, ${new Date().toISOString()})`,
+            null,
+          );
+          result.autoUpdate = { previous, value: a.autoUpdate };
+        }
+        return result;
+      },
+    );
+    tool(
       'ask_orchestrator',
       'Schreibt in den Orchestrator-Chat eines Projekts. Die Antwort kommt später, lesen mit read_orchestrator_chat.',
       { project: projectArg, message: z.string().trim().min(1).max(20_000) },

@@ -617,6 +617,25 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(withGraph).toMatchObject({ publicUrl: 'https://hm.example', neo4j: { url: 'http://graph:7474', passwordSet: true } });
     expect(JSON.stringify(withGraph)).not.toContain('geheim-123');
 
+    // HIVE-248: write settings (no secrets), validated like the UI, history entry per change
+    await expect(call('set_server_settings', {})).rejects.toThrow(/Mindestens eine Einstellung/);
+    await expect(call('set_server_settings', { weeklyCap: { value: 0, scope: 'permanent' } })).rejects.toThrow();
+    await expect(call('set_server_settings', { weeklyCap: { value: 101, scope: 'permanent' } })).rejects.toThrow();
+    const set = await call<{ weeklyCap: { value: number }; autoUpdate: { previous: boolean; value: boolean } }>('set_server_settings', {
+      weeklyCap: { value: 70, scope: 'permanent' },
+      autoUpdate: true,
+      claudeToken: 'sk-geheim',
+      appSecret: 'neu',
+    });
+    expect(set).toMatchObject({ weeklyCap: { value: 70 }, autoUpdate: { previous: false, value: true } });
+    expect(JSON.stringify(set)).not.toContain('sk-geheim');
+    expect(await app.get(UpdateService).autoUpdateEnabled()).toBe(true);
+    expect((await call<{ claudeTokenSet: boolean }>('server_settings')).claudeTokenSet).toBe(false);
+    const titles = (await app.get(NotificationsService).list()).map((n) => n.title);
+    expect(titles.some((t) => t.includes('Wochenobergrenze') && t.includes('70 %'))).toBe(true);
+    expect(titles.some((t) => t.includes('Auto-Update von aus auf an'))).toBe(true);
+    await call('set_server_settings', { autoUpdate: false });
+
     expect(await call('pause_project', { project: 'COZY', paused: true })).toEqual({ project: 'COZY', paused: true });
     expect(await call('pause_project', { project: 'COZY', paused: false })).toEqual({ project: 'COZY', paused: false });
     expect(await call('set_parallel_agents', { project: 'COZY', count: 3 })).toEqual({ project: 'COZY', maxParallelAgents: 3, minParallelAgents: 3 });

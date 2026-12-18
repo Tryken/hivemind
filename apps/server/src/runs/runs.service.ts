@@ -147,6 +147,9 @@ export class RunsService {
       .from(agentRuns)
       .where(and(eq(agentRuns.ticketId, ticketId), inArray(agentRuns.status, ['queued', 'running'])));
     if (open) return null;
+    // HIVE-251: an open question belongs to its role; no other role starts on the ticket until it is answered
+    const asker = await this.board.openQuestionRole(ticketId);
+    if (asker && asker !== role) return null;
     // a run that waited for an answer is over once the ticket comes back
     const answered = await this.db
       .update(agentRuns)
