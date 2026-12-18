@@ -5,6 +5,7 @@ export const STUCK_AFTER_MINUTES = 15;
 
 export const WAIT_REASON_TYPES = [
   'dependency',
+  'file_overlap',
   'machine_offline',
   'limit_5h',
   'budget_daily',

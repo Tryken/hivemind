@@ -477,6 +477,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // HIVE-31: open predecessors hold the run back unless a human overrode the lock once
       const forced = !!run.ticketId && (await this.board.isForceStart(run.ticketId));
       if (run.ticketId && !forced && (await this.board.openBlockerKeys(run.ticketId)).length > 0) continue;
+      // HIVE-226: a ticket in "In Arbeit"/"Review" that touches the same files holds the run back (same override)
+      if (run.ticketId && !forced && (await this.board.fileLockKeys(run.ticketId)).length > 0) continue;
       const busy = running.get(project.id) ?? (await this.runs.countRunning(project.id));
       // HIVE-77: the current count may sit below max; running agents are never stopped, only fewer new ones start
       let limit = limits.get(project.id);
@@ -685,7 +687,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, e.data.columnId));
       if (col?.kind === 'backlog') return; // HIVE-131: drafts never start an agent
       const role = RunnableRoleSchema.safeParse(col?.triggerRole);
-      if (!role.success) return;
+      if (!role.success) {
+        await this.tick(); // HIVE-226: a ticket that left "In Arbeit"/"Review" may free a file lock
+        return;
+      }
       // the event is handled asynchronously: a ticket that was moved on in the meantime must not start a stale run
       const [current] = await this.db.select().from(tickets).where(eq(tickets.id, e.data.ticketId));
       if (!current || current.columnId !== e.data.columnId || current.archivedAt) return;

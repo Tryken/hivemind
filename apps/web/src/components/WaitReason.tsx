@@ -7,6 +7,7 @@ import { Button, ErrorState, Skeleton } from '../ui/components';
 
 const ICONS: Record<WaitReasonType, LucideIcon> = {
   dependency: Lock,
+  file_overlap: Lock,
   machine_offline: Monitor,
   limit_5h: Clock,
   budget_daily: Clock,
@@ -40,14 +41,14 @@ export function WaitReasonAction({ ticketKey, reason, role = 'developer' }: { ti
         Rechner ansehen
       </Link>
     );
-  const label =
-    reason.type === 'dependency' ? 'Trotzdem starten' : reason.type === 'stuck' ? 'Neu starten' : reason.type === 'no_agent' ? 'Agent starten' : null;
+  const locked = reason.type === 'dependency' || reason.type === 'file_overlap';
+  const label = locked ? 'Trotzdem starten' : reason.type === 'stuck' ? 'Neu starten' : reason.type === 'no_agent' ? 'Agent starten' : null;
   if (!label) return null;
   return (
     <Button
       className="min-h-[44px]"
       disabled={start.isPending}
-      onClick={() => start.mutate(reason.type === 'dependency' ? { role, force: true } : role)}
+      onClick={() => start.mutate(locked ? { role, force: true } : role)}
     >
       {label}
     </Button>

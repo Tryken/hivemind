@@ -33,6 +33,7 @@ Dazu kommt oben der Abschnitt **Hängt**: Tickets in einer Agenten-Spalte oder i
 Ein Ticket ohne laufenden Agenten zeigt den Grund unter dem Titel der Karte (eine Zeile) und oben im Detail (mit passendem Knopf). Gründe:
 
 - **wartet auf HIVE-12** (Schloss): Vorgänger offen. „Trotzdem starten“ übersteuert die Sperre einmal.
+- **wartet auf HIVE-12 (gleiche Dateien)** (Schloss): Ein Ticket in „In Arbeit“ oder „Review“ fasst dieselben Dateien an. Grundlage ist der Abschnitt „## Dateien“ (Bullet-Liste mit Pfaden oder Mustern wie `apps/api/src/agents/*`) in der Beschreibung; fehlt er, wird nicht gesperrt. „Trotzdem starten“ übersteuert die Sperre einmal. Der Grund steht auch in `queue_state` und `list_runs`.
 - **Rechner offline:** „Rechner ansehen“ öffnet die Rechner-Seite.
 - **5h-Limit bis 17:30**, **Tagesbudget erreicht**: Der Agent startet danach von selbst.
 - **Warteschlange, Platz 3** und Projekt-Limit erreicht. Reihenfolge: Priorität 1 zuerst (dringende Tickets vor allen anderen, untereinander nach Spaltenrang, dann Alter). Danach wie bisher nach Spaltenrang, Priorität und Alter. Schloss, Pausen und Limits gelten weiterhin, auch für dringende Tickets.

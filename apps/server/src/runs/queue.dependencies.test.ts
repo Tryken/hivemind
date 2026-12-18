@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { QueueService } from './queue.service';
 
 /** HIVE-31: the scheduling pass holds back tickets with open predecessors (critical path: queue). */
-function make(opts: { open: string[]; force?: boolean; role?: string; ticketId?: string | null }) {
+function make(opts: { open: string[]; files?: string[]; force?: boolean; role?: string; ticketId?: string | null }) {
   const project = { id: 'p', machineId: 'm', repoPath: '/r', runLocation: 'local', paused: false, maxParallelAgents: 2 };
   const run = { id: 'r', projectId: 'p', role: opts.role ?? 'developer', ticketId: opts.ticketId === undefined ? 't' : opts.ticketId };
   const db = {
@@ -15,6 +15,7 @@ function make(opts: { open: string[]; force?: boolean; role?: string; ticketId?:
   const board = {
     isForceStart: vi.fn(async () => !!opts.force),
     openBlockerKeys: vi.fn(async () => opts.open),
+    fileLockKeys: vi.fn(async () => opts.files ?? []),
     setForceStart: vi.fn(async () => undefined),
   };
   const events = { emit: vi.fn(), subscribe: vi.fn() };
@@ -64,6 +65,26 @@ describe('queue dependency gating (HIVE-31)', () => {
     dispatch.mockResolvedValueOnce(false);
     await pass();
     expect(board.setForceStart).not.toHaveBeenCalled();
+  });
+
+  it('HIVE-226: holds the run back while a ticket with the same files is in work/review', async () => {
+    const { pass, dispatch } = make({ open: [], files: ['HM-2'] });
+    await pass();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('HIVE-226: disjoint file lists start in parallel', async () => {
+    const { pass, dispatch } = make({ open: [], files: [] });
+    await pass();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('HIVE-226: the one-time override beats the file lock', async () => {
+    const { pass, dispatch, board } = make({ open: [], files: ['HM-2'], force: true });
+    await pass();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(board.fileLockKeys).not.toHaveBeenCalled();
+    expect(board.setForceStart).toHaveBeenCalledWith('t', false);
   });
 
   it('runs without a ticket (chat) are never gated', async () => {
