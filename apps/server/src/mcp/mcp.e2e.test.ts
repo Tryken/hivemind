@@ -4,7 +4,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { eq, isNull } from 'drizzle-orm';
-import { resolveGrant, type Project, type Ticket } from '@ab/shared';
+import { ORCHESTRATOR_OPS, resolveGrant, type Project, type Ticket } from '@ab/shared';
 import { DB, type Db } from '../db/db';
 import { agentRuns, boardColumns, comments, machines, oauthGrants, projects, runActivity, tickets } from '../db/schema';
 import { UpdateService } from '../update/update.service';
@@ -15,6 +15,7 @@ import { DocsService } from '../docs/docs.service';
 import { DocsRebuildService } from '../docs/docs-rebuild.service';
 import { createTestApp, signIn } from '../test-utils';
 import { BoardService } from '../board/board.service';
+import { AttachmentsService } from '../board/attachments.service';
 import { McpToolsService } from './mcp-tools.service';
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -306,6 +307,19 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call<{ tickets: string[] }>('get_column', { project: 'COZY', column: 'Bereit', offset: 1 })).toMatchObject({ tickets: [] });
     await expect(call('get_column', { project: 'COZY', column: 'Bereit', limit: 51 })).rejects.toThrow();
     await expect(call('get_column', { project: 'COZY', column: 'Nirgends' })).rejects.toThrow(/gibt es nicht/);
+    // HIVE-242: situation picture, image tool with rule, image tool not for the orchestrator
+    const lage = await call<{ tickets: string[]; counts: { done: number } }>('get_situation');
+    expect(Array.isArray(lage.tickets)).toBe(true);
+    expect(lage.counts.done).toBe(0);
+    const view = (await client.listTools()).tools.find((x) => x.name === 'view_image')!;
+    expect(view.description).toContain('ausdrücklich erlaubt');
+    expect(view.description).toContain('im Gespräch');
+    expect(view.description).toContain('keine Rückfrage in Hivemind');
+    expect(Object.keys(ORCHESTRATOR_OPS)).not.toContain('view_image');
+    await expect(call('view_image', { ticket: 'GEH-1', attachment: 'x' })).rejects.toThrow();
+    vi.spyOn(app.get(AttachmentsService), 'image').mockResolvedValueOnce({ data: Buffer.from('png'), mimeType: 'image/png' });
+    const shown = await client.callTool({ name: 'view_image', arguments: { ticket: 'COZY-1', attachment: 'a1' } });
+    expect(shown.content).toEqual([{ type: 'image', data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }]);
 
     await call('update_ticket', { ticket: 'COZY-1', title: 'Login-Seite bauen', storyPoints: null });
     await expect(call('update_ticket', { ticket: 'COZY-1' })).rejects.toThrow(/Nichts zu ändern/);

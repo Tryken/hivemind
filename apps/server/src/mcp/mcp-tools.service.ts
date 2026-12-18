@@ -49,12 +49,17 @@ import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
+import { AttachmentsService } from '../board/attachments.service';
+import { SituationService } from '../situation/situation.service';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
 type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
+/** HIVE-242: rule for images; the connector shows the text to the model */
+export const VIEW_IMAGE_DESCRIPTION =
+  'Zeigt ein Bild-Anhang (PNG/JPG) eines Tickets, verkleinert. Regel: Bilder nur ansehen, wenn Sven es im Gespräch ausdrücklich erlaubt hat. Frage dafür im Gespräch nach; keine Rückfrage in Hivemind stellen. Bilder kosten viele Tokens.';
 const projectArg = z.string().min(1).max(20).describe('Projekt-Key, z. B. HIVE');
 const ticketArg = z.string().min(3).max(30).describe('Ticket-Key, z. B. HIVE-12');
 
@@ -80,7 +85,20 @@ export class McpToolsService implements OnModuleInit {
     private readonly code: TicketCodeService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly agentTools: AgentToolsService,
+    private readonly attachments: AttachmentsService,
+    private readonly situation: SituationService,
   ) {}
+
+  /** HIVE-242: the situation picture (236b) for the principal's projects, as lines of text. */
+  private async situationText(who: McpPrincipal) {
+    const s = await this.situation.situation();
+    let rows = s.tickets;
+    if (who.projectIds !== null) {
+      const keys = (await this.board.listProjects()).filter((p) => this.allowed(who, p.id)).map((p) => p.key);
+      rows = rows.filter((r) => keys.some((k) => r.key.startsWith(`${k}-`)));
+    }
+    return { ...s, tickets: rows.map((r) => r.line) };
+  }
 
   onModuleInit(): void {
     this.agentTools.registerOrchestratorOps((projectId, name, args, grant) => this.orchestratorOp(projectId, name, args, grant));
@@ -162,6 +180,23 @@ export class McpToolsService implements OnModuleInit {
       },
       (a) => this.getColumn(who, a.project, a.column, a.offset ?? 0, a.limit ?? COLUMN_PAGE_DEFAULT),
       true,
+    );
+    tool(
+      'get_situation',
+      'Lagebild in einem Aufruf: Rahmen (Pause, Maschinen, Versionen, CI, Budgets), alle Tickets mit Abweichungen als Kurzzeilen, Fertig/Backlog nur als Zahl.',
+      {},
+      () => this.situationText(who),
+      true,
+    );
+    // HIVE-242: image content, not JSON; never available to the orchestrator (not in ORCHESTRATOR_OPS, not collected)
+    s.registerTool(
+      'view_image',
+      { description: VIEW_IMAGE_DESCRIPTION, inputSchema: { ticket: ticketArg, attachment: z.string().min(1).max(80).describe('Anhang-ID') }, annotations: { readOnlyHint: true, destructiveHint: false } },
+      (async (a: { ticket: string; attachment: string }) => {
+        await this.ticket(who, a.ticket);
+        const img = await this.attachments.image(a.ticket, a.attachment);
+        return { content: [{ type: 'image' as const, data: img.data.toString('base64'), mimeType: img.mimeType }] };
+      }) as never,
     );
     tool(
       'get_ticket',
