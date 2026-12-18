@@ -174,6 +174,16 @@ Hivemind kann dir Nachrichten schicken, auch wenn die App geschlossen ist: bei n
 - **iPhone:** Push geht ab iOS 16.4, aber nur, wenn du Hivemind zum Home-Bildschirm hinzugefügt hast (Teilen › Zum Home-Bildschirm) und von dort öffnest. In Safari selbst gibt es keine Push-Nachrichten.
 - **Erlaubnis abgelehnt?** Erlaube Benachrichtigungen für Hivemind in den Einstellungen des Browsers oder Handys und lade die Seite neu.
 
+## Standard-Freigaben
+
+Diese harmlosen Befehle laufen für Entwickler, Reviewer und Designer ohne Rückfrage. Die Liste ist fest mitgeliefert und steht in den Server-Einstellungen unter „Standard-Freigaben“ (nur Ansicht).
+
+- **Git lesen:** `git status`, `git log`, `git show`, `git diff`, `git ls-tree` (mit Argumenten; Pfade mit `..`, absolute Pfade, Sonderzeichen und Schreib-Optionen wie `--output` werden abgelehnt).
+- **CI lesen:** `gh run list`, `gh run view <Lauf-ID>` (auch mit `--log-failed`).
+- **Konflikte in Bildern lösen:** `git checkout --ours|--theirs <Pfad> …` und `git add <Pfad> …` mit mehreren Pfaden in einem Befehl, wenn jeder Pfad unter `apps/web/e2e/__screenshots__/` liegt. `git checkout` an anderer Stelle fragt weiter nach.
+
+Verkettung (`&&`, `;`, `|`), Umleitung (`>`, `>>`) und Unterbefehle (`$(...)`, Backticks) bleiben gesperrt.
+
 ## Projekteinstellungen
 
 Die Einstellungen sind in Abschnitte gegliedert, jeder mit eigener Adresse (`/p/KEY/settings/allgemein`, `/ordner`, `/agenten`, `/budget`, `/design`). `/p/KEY/settings` führt auf „Allgemein“. Links steht die Unternavigation (auf dem Handy eine Tab-Leiste), dieselben Punkte erscheinen unter „Einstellungen“ in der Seitenleiste. Jeder Abschnitt lädt für sich; ein Fehler in einem Abschnitt blockiert die anderen nicht.

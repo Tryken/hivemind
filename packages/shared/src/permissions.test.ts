@@ -182,11 +182,11 @@ describe('agent permissions', () => {
       expect(run('gh run rerun 123')).toBe('deny');
     }
     const noTarget: PermissionContext = { ...dev, baseBranch: 'dev' };
-    expect(decide(noTarget, 'Bash', { command: 'gh run view 1' }).behavior).toBe('deny');
+    expect(decide(noTarget, 'Bash', { command: 'gh run watch 1' }).behavior).toBe('deny');
     const onBase: PermissionContext = { ...dev, baseBranch: 'dev', pushTarget: 'dev' };
     expect(decide(onBase, 'Bash', { command: 'gh workflow run update-screenshots.yml --ref dev -f branch=dev' }).behavior).toBe('deny');
     const rev: PermissionContext = { ...dev, role: 'reviewer', baseBranch: 'dev', pushTarget: 'HIVE-1-x' };
-    expect(decide(rev, 'Bash', { command: 'gh run view 1' }).behavior).toBe('deny');
+    expect(decide(rev, 'Bash', { command: 'gh run watch 1' }).behavior).toBe('deny');
   });
 
   it('HIVE-161: diagnostics run without a request, only for the own branch and own files', () => {
