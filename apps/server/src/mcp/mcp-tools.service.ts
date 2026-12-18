@@ -38,6 +38,7 @@ import { UpdateService } from '../update/update.service';
 import { TokenService } from '../runner/token.service';
 import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
+import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
@@ -67,6 +68,7 @@ export class McpToolsService implements OnModuleInit {
     private readonly claudeToken: TokenService,
     private readonly design: DesignService,
     private readonly ci: GithubCiService,
+    private readonly code: TicketCodeService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly agentTools: AgentToolsService,
   ) {}
@@ -697,8 +699,13 @@ export class McpToolsService implements OnModuleInit {
     const [col] = await this.db.select().from(boardColumns).where(eq(boardColumns.id, d.ticket.columnId));
     const open = await this.openQuestionOf(d.ticket.id);
     const shown = full ? d.comments : d.comments.slice(-1);
+    // HIVE-195: branch, GitHub links and commit summary; GitHub trouble never breaks get_ticket
+    const code = await this.code.forTicket(key);
     return {
       ...brief(d.ticket),
+      branch: code.branch,
+      links: code.links,
+      commits: codeSummary(code),
       column: col?.name,
       blockedBy: blockerList(d.ticket.blockedBy),
       blocks: blockerList(d.ticket.blocks),

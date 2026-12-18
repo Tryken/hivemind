@@ -47,6 +47,7 @@ import { useAnswer } from '../api/runs';
 import type { StoredQuestion } from '@ab/shared';
 import { WaitReasonSection } from '../components/WaitReason';
 import { BuildsSection } from '../components/Ci';
+import { CodeSection } from '../components/Code';
 import { AgentAvatar, Button, ErrorState, IconButton, Input, Skeleton, Textarea } from '../ui/components';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -790,6 +791,7 @@ export function TicketPanel({
             </>
           )}
 
+          {tab === 'run' && <CodeSection ticketKey={t.key} />}
           {tab === 'run' && <BuildsSection ticketKey={t.key} projectKey={board.project.key} />}
 
           {tab === 'files' && (

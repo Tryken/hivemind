@@ -4,6 +4,7 @@ import { AdminGuard } from '../auth/admin.guard';
 import { parseBody } from '../common/zod';
 import { GithubService } from './github.service';
 import { TicketCiService } from './ticket-ci.service';
+import { TicketCodeService } from './ticket-code.service';
 
 /** HIVE-136: server-wide GitHub accounts; settings rights (admin) required. Responses never contain the token. */
 @Controller('github/accounts')
@@ -44,7 +45,16 @@ export class GithubController {
 /** HIVE-132: CI of ticket branches for the board (read: every user; cached on the server). */
 @Controller()
 export class TicketCiController {
-  constructor(private readonly ci: TicketCiService) {}
+  constructor(
+    private readonly ci: TicketCiService,
+    private readonly code: TicketCodeService,
+  ) {}
+
+  /** HIVE-195: block "Code" of the ticket detail */
+  @Get('tickets/:key/code')
+  codeOf(@Param('key') key: string) {
+    return this.code.forTicket(key);
+  }
 
   @Get('projects/:key/ci')
   project(@Param('key') key: string) {

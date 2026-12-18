@@ -314,6 +314,8 @@ describe('MCP connector (OAuth + tools)', () => {
     });
     await expect(call('update_ticket', { ticket: 'COZY-1', tags: ['Rückfrage'] })).rejects.toThrow();
     expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ tags: ['ui', 'bug'], runs: expect.any(Array) });
+    // HIVE-195: branch, links and commit summary are part of get_ticket (null without branch / GitHub link)
+    expect(await call('get_ticket', { ticket: 'COZY-1' })).toMatchObject({ branch: null, links: null, commits: null });
     const tagged = await call<{ columns: { tickets: { key: string; tags: string[] }[] }[] }>('get_board', {
       project: 'COZY',
       tags: ['bug'],
