@@ -379,7 +379,9 @@ Geht ein Rechner offline, bleibt das Board bedienbar. Seine Tickets warten, bis 
 
 ## Releases
 
-Nur für Admins, Punkt **Releases** in der Navigation. Die Seite zeigt „Seit dev.N sind M Tickets fertig“ mit dem Änderungsprotokoll aus den Tickets, die seit dem letzten Release nach „Fertig“ gelaufen sind (gruppiert in Neu und Fehlerbehebungen mit Key, Titel und Punkten; Umbrella-Tickets zählen nur über ihre Teil-Tickets). Darunter stehen die Versionen mit Datum und Protokoll.
+Nur für Admins, Punkt **Releases** in der Navigation. Die Seite zeigt „Seit dev.N sind M Tickets fertig“ mit dem Änderungsprotokoll aus den Tickets, die seit dem letzten Release nach „Fertig“ gelaufen sind (gruppiert in Neu und Fehlerbehebungen mit Key, Titel und Punkten; Umbrella-Tickets zählen nur über ihre Teil-Tickets). Darunter stehen die Versionen mit Datum. Jede Version lässt sich aufklappen (die neueste ist offen) und zeigt ihre Tickets, gruppiert in Neu und Fehlerbehebungen mit Key, Titel und Punkten. Ein Klick auf ein Ticket öffnet es. Die Zuordnung wird beim Release gespeichert, nicht aus dem aktuellen Board abgeleitet. Eine Version ohne erfasste Tickets zeigt „Keine Tickets erfasst“. Versionen, die aus Git nachgetragen wurden, tragen das Kennzeichen „Unvollständig“, weil nicht jeder Merge einen Ticket-Key hatte.
+
+Ältere Versionen nachtragen (Admin, im Repository mit gesetzter `DATABASE_URL`): `pnpm --filter @ab/server db:backfill-releases [PROJEKT]`. Das Skript liest die Git-Tags `v*` und die Commit-Meldungen zwischen den Tags, sucht Ticket-Keys und füllt nur Versionen, die noch keine Tickets haben.
 
 - **Dev-Release erstellen** zeigt eine Vorschau des Protokolls und startet nach Bestätigung den Release-Workflow `bump=dev`. Das Protokoll wird in den Release-Text geschrieben; die App zeigt es im Update-Fenster.
 - Der Knopf ist deaktiviert, solange CI auf `dev` nicht grün ist (rot, läuft noch oder unbekannt). Der Grund steht darunter. Er ist auch gesperrt, solange ein Release läuft.
