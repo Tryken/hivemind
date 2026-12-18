@@ -100,7 +100,8 @@ export function Acceptance({
         <Skeleton className="h-11 w-full" />
       </div>
     );
-  if (detail.isError || !detail.data)
+  // An answer without a ticket (e.g. an empty body) must not crash the whole page (inbox).
+  if (detail.isError || !detail.data?.ticket)
     return <ErrorState message="Abnahme konnte nicht geladen werden" onRetry={() => void detail.refetch()} />;
 
   const t = detail.data.ticket;
