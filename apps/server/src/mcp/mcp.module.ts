@@ -12,11 +12,12 @@ import { OAuthController } from '../oauth/oauth.controller';
 import { OAUTH_CLOCK, OAuthService } from '../oauth/oauth.service';
 import { McpController } from './mcp.controller';
 import { McpToolsService } from './mcp-tools.service';
+import { ConnectorProjectsService } from './connector-projects.service';
 
 /** M9-A: OAuth authorization server + MCP endpoint for the Claude connector. */
 @Module({
   imports: [BoardModule, RunsModule, MachinesModule, NotificationsModule, DocsModule, UpdateModule, RunnerModule, DesignModule, GithubModule],
   controllers: [OAuthController, McpController],
-  providers: [OAuthService, McpToolsService, { provide: OAUTH_CLOCK, useValue: () => Date.now() }],
+  providers: [OAuthService, McpToolsService, ConnectorProjectsService, { provide: OAUTH_CLOCK, useValue: () => Date.now() }],
 })
 export class McpModule {}

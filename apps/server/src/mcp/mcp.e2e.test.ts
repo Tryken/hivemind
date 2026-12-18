@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -542,6 +542,46 @@ describe('MCP connector (OAuth + tools)', () => {
     await db.delete(agentRuns);
     expect(await call('get_run_activity', { ticket: created.key })).toEqual({ run: null, entries: [] });
     await client.close();
+  });
+
+  it('creates and changes projects (HIVE-245): helper data, UI rules, access', async () => {
+    const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url instanceof Request ? url.url : url);
+        if (!u.startsWith('https://api.github.com')) return realFetch(url, init); // the MCP client itself
+        return u.includes('/user/repos') ? reply([{ full_name: 'o/neu', default_branch: 'trunk' }]) : reply({ login: 'octo' });
+      }),
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const account = (await inject('POST', '/api/github/accounts', { label: 'A', token: 'ghp_SECRETSECRET1234' })).json();
+    const all = await mcp((await connect(null)).access_token);
+    expect(await all.call('project_setup_info', { githubAccountId: account.id, githubRepo: 'o/neu' })).toMatchObject({
+      repo: { exists: true, defaultBranch: 'trunk' },
+      machines: [],
+    });
+    await expect(all.call('create_project', { name: 'Neu', key: '1x' })).rejects.toThrow(/Kürzel/);
+    const created = await all.call<{ key: string; paused: boolean; githubRepo: string; githubBaseBranch: string }>('create_project', {
+      name: 'Neu',
+      key: 'neu',
+      description: 'Doku',
+      paused: true,
+      githubAccountId: account.id,
+      githubRepo: 'o/neu',
+    });
+    expect(created).toMatchObject({ key: 'NEU', paused: true, githubRepo: 'o/neu', githubBaseBranch: 'trunk' });
+    expect(await all.call('update_project', { project: 'NEU', name: 'Neuer', baseBranch: 'dev' })).toMatchObject({ name: 'Neuer', githubBaseBranch: 'dev' });
+    await expect(all.call('update_project', { project: 'NEU' })).rejects.toThrow(/Nichts zu ändern/);
+    await all.client.close();
+  });
+
+  it('limits project creation and change to the allowed projects (HIVE-245)', async () => {
+    const limited = await mcp((await connect([cozy.id])).access_token);
+    await expect(limited.call('create_project', { name: 'X', key: 'xx' })).rejects.toThrow(/nur der Nutzer/);
+    await expect(limited.call('update_project', { project: 'GEH', name: 'Y' })).rejects.toThrow(/Kein Zugriff/);
+    await limited.client.close();
   });
 
   it('runs the board: pause, agent count, columns, delete, archive, machines, notifications, docs', async () => {

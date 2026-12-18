@@ -49,6 +49,7 @@ import { DesignService } from '../design/design.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { TicketCodeService, codeSummary } from '../github/ticket-code.service';
 import { CONFIG, type AppConfig } from '../config';
+import { CREATE_PROJECT_ASK_RULE, ConnectorProjectsService } from './connector-projects.service';
 
 /** HIVE-148: the orchestrator calls the same tools with a principal limited to its project. */
 type Who = McpPrincipal & { orchestrator?: boolean; grant?: PermissionGrant };
@@ -80,6 +81,7 @@ export class McpToolsService implements OnModuleInit {
     private readonly code: TicketCodeService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly agentTools: AgentToolsService,
+    private readonly connectorProjects: ConnectorProjectsService,
   ) {}
 
   onModuleInit(): void {
@@ -417,6 +419,38 @@ export class McpToolsService implements OnModuleInit {
         };
       },
       true,
+    );
+    // HIVE-245: create and change projects (same rules as the UI; the repo on GitHub is never created here)
+    const fields = {
+      description: z.string().max(40_000).optional().describe('Projektdokument (Beschreibung)'),
+      baseBranch: z.string().max(200).optional().describe('Basis-Branch, z. B. main'),
+      githubAccountId: z.string().nullable().optional().describe('GitHub-Konto (id)'),
+      githubRepo: z.string().nullable().optional().describe('Repository als owner/name'),
+      machine: z.string().max(80).nullable().optional().describe('Rechnername'),
+      repoPath: z.string().max(500).nullable().optional().describe('Ordner auf dem Rechner'),
+      runLocation: z.enum(['machine', 'server']).optional().describe('Laufort'),
+      paused: z.boolean().optional(),
+      maxParallelAgents: z.number().optional().describe('1 bis 8'),
+    };
+    tool(
+      'project_setup_info',
+      'Hilfsdaten für die Nachfrage vor dem Anlegen: existiert das Repository (githubRepo) im GitHub-Konto (githubAccountId), welche Rechner sind online und welche Ordner sind dort belegt.',
+      { githubAccountId: z.string().optional(), githubRepo: z.string().optional() },
+      (a) => this.connectorProjects.setupInfo(a),
+      true,
+    );
+    tool('create_project', `Legt ein Projekt an. ${CREATE_PROJECT_ASK_RULE}`, { name: z.string(), key: z.string(), ...fields }, async (a) => {
+      if (who.orchestrator || who.projectIds !== null) throw new ForbiddenException('Projekte anlegen darf nur der Nutzer mit Zugriff auf alle Projekte');
+      return this.connectorProjects.create(a);
+    });
+    tool(
+      'update_project',
+      'Ändert Name, Projektdokument, Basis-Branch, GitHub-Konto/Repository, Rechner, Ordner, Laufort oder Pause eines Projekts. Das Kürzel bleibt.',
+      { project: projectArg, name: z.string().optional(), ...fields },
+      async ({ project, ...a }) => {
+        const p = await this.project(who, project);
+        return this.connectorProjects.update(p.key, a);
+      },
     );
     tool('pause_project', 'Hält ein Projekt an (keine neuen Agenten) oder setzt es fort. Laufende Agenten laufen weiter.', { project: projectArg, paused: z.boolean() }, async (a) => {
       const p = await this.project(who, a.project);

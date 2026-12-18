@@ -160,6 +160,12 @@ export class GithubService {
     return { ...link, hint, suggestion };
   }
 
+  /** HIVE-245: does `owner/name` exist in the account (case-insensitive), and which default branch it has */
+  async repoLookup(accountId: string, fullName: string): Promise<{ exists: boolean; defaultBranch: string | null }> {
+    const hit = (await this.fetchRepos(accountId)).find((r) => r.fullName.toLowerCase() === fullName.toLowerCase());
+    return { exists: !!hit, defaultBranch: hit?.defaultBranch ?? null };
+  }
+
   /** Suggestion `owner/name` from the project's repo URL (F-01), or null. */
   async suggestion(key: string): Promise<{ suggestion: string | null }> {
     const [project] = await this.db.select().from(projects).where(eq(projects.key, key.toUpperCase()));
