@@ -132,6 +132,12 @@ Rechner → Server: `run.progress` mit `usage`, `turns`, `step` und neuen Eintr�
 
 MCP-Werkzeuge: `get_project`, `pause_project`, `set_parallel_agents` (Max, optional Min), `set_agent_override`, `create_column`, `update_column`, `delete_column`, `delete_ticket`, `restore_ticket`, `search_tickets`, `list_machines`, `ping_machine`, `list_notifications`, `mark_notifications_read`, `search_docs`, `expand_doc`, `list_runs`, `get_consumption` (Verbrauch eines Zeitraums, HIVE-234; auch für den Orchestrator), `get_run_activity`, `list_projects`, `get_board`, `get_ticket`, `create_ticket`, `update_ticket`, `move_ticket`, `comment_ticket`, `list_open_questions`, `answer_question`, `start_agent`, `stop_agent`, `queue_state`, `ask_orchestrator`, `read_orchestrator_chat`. Jedes Werkzeug prüft die bei der Zustimmung gewählten Projekte.
 
+Schlanke Abrufe (HIVE-236):
+
+- `get_situation`: Lagebild in einem Aufruf. Rahmen (Pause, Maschinen, Versionen, CI, Budgets), alle Tickets mit Abweichungen als Kurzzeilen, „Fertig“ und Backlog nur als Zahl.
+- `get_column(project, column, offset?, limit?)`: Tickets einer Spalte seitenweise als Kurzzeilen mit Gesamtzahl. Seitengröße Standard 20, Maximum 50.
+- `view_image(ticket, attachment)`: liefert ein PNG/JPG-Anhang als Bild, verkleinert auf höchstens 1 MB. Ist ein JPG nach dem Verkleinern größer als 1 MB, kommt `413`; ein nicht lesbares PNG ergibt `415`. Der Orchestrator hat das Werkzeug nicht. Regel: Bilder nur nach ausdrücklicher Erlaubnis durch Sven im Gespräch ansehen, denn Bilder kosten viele Tokens.
+
 ## Releases (HIVE-128, HIVE-231)
 
 Nur für Admins.

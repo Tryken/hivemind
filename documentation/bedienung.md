@@ -362,6 +362,8 @@ Mit dem Connector bedienst du Hivemind direkt aus dem Claude-Chat, auch per Spra
 Claude kann damit in allen freigegebenen Projekten:
 
 - Projekte und Boards lesen, also welche Tickets in welcher Spalte liegen und welcher Agent gerade daran arbeitet
+- einen Überblick holen: `get_situation` zeigt das Lagebild in einem Aufruf, `get_column` blättert durch eine Spalte (20 Tickets pro Seite, höchstens 50)
+- Bilder von Tickets ansehen (`view_image`, verkleinert auf höchstens 1 MB), aber nur, wenn du es im Gespräch ausdrücklich erlaubt hast. Claude fragt dich dafür im Gespräch, nicht über eine Rückfrage in Hivemind.
 - Tickets lesen, anlegen, ändern, kommentieren und verschieben
 - offene Rückfragen aller Projekte auflisten und beantworten
 - Agenten starten und stoppen, die Warteschlange ansehen
