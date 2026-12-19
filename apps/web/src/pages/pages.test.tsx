@@ -246,11 +246,20 @@ describe('BoardPage', () => {
     ];
     mockApi({ 'GET /projects/CBS/board': () => b, 'GET /tickets/:key': () => d });
     renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
-    const link = await screen.findByRole('link', { name: 'neu.png bei den Anhängen ansehen' });
-    expect(link.getAttribute('href')).toBe('#anhaenge');
-    fireEvent.click(link);
-    await waitFor(() => expect(document.getElementById('anhaenge')).not.toBeNull());
-    expect(window.location.hash).toBe('#anhaenge');
+    const btn = await screen.findByRole('button', { name: 'neu.png vergrößern' });
+    expect(screen.queryByText(/attachment:/)).toBeNull();
+    fireEvent.click(btn);
+    await waitFor(() => expect(screen.getAllByRole('dialog').length).toBeGreaterThan(0));
+  });
+
+  it('HIVE-262: an unknown attachment ref shows a fallback instead of raw text', async () => {
+    const b = makeBoard();
+    const d = detail(b);
+    d.comments[0]!.body = 'Fertig attachment:CBS-1/99999999-9999-9999-9999-999999999999';
+    mockApi({ 'GET /projects/CBS/board': () => b, 'GET /tickets/:key': () => d });
+    renderAt(<BoardPage />, '/p/CBS/t/CBS-1', '/p/:projectKey/t/:ticketKey');
+    expect(await screen.findByText('Anhang nicht verfügbar')).toBeTruthy();
+    expect(screen.queryByText(/attachment:/)).toBeNull();
   });
 
   it('shows the ticket panel with markdown, edits and comments', async () => {
