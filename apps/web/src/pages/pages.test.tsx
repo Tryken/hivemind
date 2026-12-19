@@ -578,7 +578,8 @@ describe('App routing and auth', () => {
       expect(nav).toBeTruthy();
       expect(screen.getByRole('link', { name: 'Projekte' }).getAttribute('aria-current')).toBe('page');
       expect(screen.queryByRole('link', { name: 'Chat' })).toBeNull();
-      expect(screen.getByText('Chat').closest('[aria-disabled="true"]')).toBeTruthy();
+      expect(screen.queryByText('Chat')).toBeNull();
+      expect(screen.getByText('Kein Projekt gewählt')).toBeTruthy();
       expect(await screen.findByText('1 laufen, 2 wartend')).toBeTruthy();
     });
 
