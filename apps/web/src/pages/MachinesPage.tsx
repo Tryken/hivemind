@@ -5,10 +5,13 @@ import { MachineHealth } from './MachineHealth';
 import { machinesApi, sortMachines, useMachineMutation, useMachines } from '../api/machines';
 import { ApiError } from '../api/client';
 import { useServerToken } from '../api/server-token';
-import { Button, EmptyState, ErrorState, Field, IconButton, Input, Skeleton } from '../ui/components';
+import { Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../ui/components';
+import { PageContainer } from '../components/PageContainer';
+import { RowMenu } from '../components/RowMenu';
 import { toast } from '../ui/toast';
 import { ago } from '../ui/time';
 
+const OFFLINE_HINT = 'Geht ein Rechner offline, warten seine Tickets. Sie laufen weiter, sobald die App wieder verbunden ist.';
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
 
 function StatusBadge({ m }: { m: Machine }) {
@@ -184,38 +187,21 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
       </td>
       <td className="border-b border-line px-4 py-3">
         {!revoked && (
-          <div className="flex justify-end gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<Radio size={14} />}
-              loading={pinging}
-              disabled={!m.online}
-              onClick={() => void ping()}
-            >
-              Verbindung testen
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<Download size={14} />}
-              loading={updating}
-              disabled={!m.online}
-              onClick={() => void updateApp()}
-            >
-              App aktualisieren
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={lowDisk ? <TriangleAlert size={14} className="text-error" /> : <HardDrive size={14} />}
-              aria-expanded={health}
-              onClick={() => setHealth((v) => !v)}
-            >
-              Zustand
-            </Button>
-            <IconButton label="Umbenennen" icon={<Pencil size={14} />} onClick={() => setEditing(true)} />
-            <IconButton label="Sperren" icon={<Ban size={14} />} onClick={doRevoke} />
+          <div className="flex justify-end">
+            <RowMenu
+              label={`Aktionen für ${m.name}`}
+              items={[
+                { label: pinging ? 'Verbindung wird getestet …' : 'Verbindung testen', icon: <Radio size={14} />, disabled: !m.online || pinging, onSelect: () => void ping() },
+                { label: updating ? 'App wird aktualisiert …' : 'App aktualisieren', icon: <Download size={14} />, disabled: !m.online || updating, onSelect: () => void updateApp() },
+                {
+                  label: health ? 'Zustand ausblenden' : 'Zustand anzeigen',
+                  icon: lowDisk ? <TriangleAlert size={14} className="text-error" /> : <HardDrive size={14} />,
+                  onSelect: () => setHealth((v) => !v),
+                },
+                { label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setEditing(true) },
+                { label: 'Sperren', icon: <Ban size={14} />, danger: true, onSelect: doRevoke },
+              ]}
+            />
           </div>
         )}
       </td>
@@ -238,7 +224,7 @@ export function MachinesPage() {
   const [adding, setAdding] = useState(false);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-6 py-8">
+    <PageContainer width="wide" className="gap-6">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1">
           <h1 className="display m-0">Rechner</h1>
@@ -270,9 +256,12 @@ export function MachinesPage() {
             title="Noch kein Rechner verbunden"
             description="Installiere die Hivemind-App auf dem Rechner mit deinen Projekten und füge sein Token hier ein."
             action={
-              <Button variant="primary" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
-                Rechner hinzufügen
-              </Button>
+              <div className="flex flex-col items-center gap-3">
+                <Button variant="primary" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
+                  Rechner hinzufügen
+                </Button>
+                <p className="small m-0 max-w-[420px] text-center text-ink-muted">{OFFLINE_HINT}</p>
+              </div>
             }
           />
         )
@@ -280,7 +269,7 @@ export function MachinesPage() {
         <div className="overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="w-full border-separate border-spacing-0 text-[14px]">
             <thead>
-              <tr className="caption text-left text-ink-muted">
+              <tr className="caption whitespace-nowrap text-left text-ink-muted">
                 <th scope="col" className="w-[32%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
                   Rechner
                 </th>
@@ -309,9 +298,7 @@ export function MachinesPage() {
           </table>
         </div>
       )}
-      <p className="small m-0 text-ink-muted">
-        Geht ein Rechner offline, warten seine Tickets. Sie laufen weiter, sobald die App wieder verbunden ist.
-      </p>
-    </div>
+      {machines.data && machines.data.length > 0 && <p className="small m-0 text-ink-muted">{OFFLINE_HINT}</p>}
+    </PageContainer>
   );
 }

@@ -49,6 +49,7 @@ describe('ReleasesPage', () => {
     expect(screen.getByText('HIVE-0: Alt')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dev-Release erstellen' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('dialog').parentElement!.className).toMatch(/fixed inset-0.*bg-black/);
     fireEvent.click(screen.getByRole('button', { name: 'Release starten' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/releases/dev'))).toBe(true));
     expect(calls.find((c) => c.method === 'POST')?.body).toContain('"confirm":true');
@@ -66,6 +67,7 @@ describe('ReleasesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Release starten' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('dialog').parentElement!.className).toMatch(/fixed inset-0.*bg-black/);
   });
 
   it('disables the button with the reason and shows the empty state and steps', async () => {

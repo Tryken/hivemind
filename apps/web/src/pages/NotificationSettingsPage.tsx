@@ -42,7 +42,7 @@ export function NotificationSettingsPage() {
     run(() => pushApi.setPrefs({ ...prefs, [type]: on }), on ? `${PUSH_LABELS[type].title} sind an` : `${PUSH_LABELS[type].title} sind aus`);
 
   return (
-    <div className="mx-auto flex w-full max-w-[560px] flex-col gap-6 px-6 py-8">
+    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-6 py-8">
       <h1 className="title m-0">Benachrichtigungen</h1>
       <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4" aria-labelledby="push-title">
         <h2 id="push-title" className="heading m-0">

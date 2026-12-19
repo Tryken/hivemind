@@ -45,7 +45,7 @@ function Row({
     <li
       ref={s.setNodeRef}
       style={{ transform: CSS.Transform.toString(s.transform), transition: s.transition }}
-      className={`flex items-center gap-3 rounded-md border border-line bg-surface px-3 py-2 ${s.isDragging ? 'opacity-60' : ''}`}
+      className={`grid grid-cols-[16px_16px_20px_72px_minmax(0,1fr)_96px_72px_56px] items-center gap-3 rounded-md border border-line bg-surface px-3 py-2 ${s.isDragging ? 'opacity-60' : ''}`}
     >
       <button
         type="button"
@@ -59,22 +59,28 @@ function Row({
       <input type="checkbox" aria-label={`${ticket.key} auswählen`} checked={selected} onChange={onToggle} />
       <span className="mono w-5 text-ink-muted">{index + 1}</span>
       <span className="mono text-ink-muted">{ticket.key}</span>
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 truncate text-left text-ink">
-        {ticket.title}
-      </button>
-      {selected && missing && <span className="small text-wait">{missing}</span>}
+      <div className="flex min-w-0 items-center gap-2">
+        <button type="button" onClick={onOpen} title={ticket.title} className="min-w-0 truncate text-left text-ink">
+          {ticket.title}
+        </button>
+        {selected && missing && <span className="small flex-none whitespace-nowrap text-wait">{missing}</span>}
+        {ticket.tags.map((t) => (
+          <span key={t} className="flex-none">
+            <TagChip tag={t} />
+          </span>
+        ))}
+      </div>
       <TicketTypeBadge type={ticket.type} />
-      <span className="small text-ink-muted">{PRIORITY[ticket.priority]}</span>
-      {ticket.tags.map((t) => (
-        <TagChip key={t} tag={t} />
-      ))}
-      {ticket.storyPoints != null ? (
-        <StoryPoints value={ticket.storyPoints} />
-      ) : (
-        <span title="Noch nicht geschätzt" className="small text-ink-muted">
-          –
-        </span>
-      )}
+      <span className="small whitespace-nowrap text-ink-muted">{PRIORITY[ticket.priority]}</span>
+      <span className="flex justify-end">
+        {ticket.storyPoints != null ? (
+          <StoryPoints value={ticket.storyPoints} />
+        ) : (
+          <span title="Noch nicht geschätzt" className="small text-ink-muted">
+            –
+          </span>
+        )}
+      </span>
     </li>
   );
 }
@@ -149,7 +155,7 @@ export function BacklogPage() {
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+    <div className="mx-auto flex min-h-0 w-full min-w-0 max-w-[1080px] flex-1 flex-col gap-3 overflow-y-auto px-4 py-6 md:px-6 md:py-8">
       <div className="flex items-baseline gap-3">
         <h1 className="title m-0">Backlog</h1>
         <span className="mono text-ink-muted">{board.data.project.key}</span>

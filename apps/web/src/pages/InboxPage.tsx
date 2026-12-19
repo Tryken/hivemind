@@ -164,7 +164,7 @@ export function StuckSection() {
 export function InboxPage() {
   const q = useInbox();
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 p-4">
+    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 px-4 py-6 md:px-6 md:py-8">
       <h1 className="heading">Posteingang</h1>
       <StuckSection />
       {q.isPending ? (

@@ -361,7 +361,7 @@ export function DocsPage() {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
   }, [hash]);
   return (
-    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-6">
+    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 p-6">
       <h1 className="heading m-0">Docs</h1>
       <SearchSection project={projectKey} selected={selected} setSelected={setSelected} />
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[280px_1fr]">

@@ -11,6 +11,7 @@ import {
   type UpdateProjectInput,
 } from '@ab/shared';
 import { boardApi, keys, useBoard, useGlobalSettings, useProjectSettings } from '../api/board';
+import { PageContainer } from '../components/PageContainer';
 import { AgentConfigCard } from '../components/AgentConfigCard';
 import { useMachines } from '../api/machines';
 import { useRebuildState, useStartRebuild } from '../api/docs';
@@ -284,7 +285,7 @@ function SectionForm({
     >
       {children}
       <div
-        className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-3 border-t border-line bg-surface px-1 py-3"
+        className="flex flex-wrap items-center gap-3 border-t border-line bg-surface px-1 py-3"
         role="group"
         aria-label="Änderungen dieses Abschnitts"
       >
@@ -663,7 +664,7 @@ export function ProjectSettingsPage() {
   const guard: SectionGuard = { dirty, setDirty, saveRef };
 
   return (
-    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-6 py-8">
+    <PageContainer width="wide" className="gap-6">
       <Link
         to={`/p/${projectKey}`}
         className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
@@ -721,6 +722,6 @@ export function ProjectSettingsPage() {
           }}
         />
       )}
-    </div>
+    </PageContainer>
   );
 }

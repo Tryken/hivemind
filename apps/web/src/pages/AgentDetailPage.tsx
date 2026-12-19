@@ -307,7 +307,7 @@ export function AgentDetailPage() {
   const agent = useLibraryAgent(agentId);
   const versions = useAgentVersions(agentId);
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 p-4">
+    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 p-4">
       <Link to="/agents/bibliothek" className="small text-ink-muted">
         Zurück zu Agenten
       </Link>

@@ -127,6 +127,19 @@ describe('BacklogPage (HIVE-131)', () => {
     expect((screen.getByRole('button', { name: 'Nach Neu verschieben' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('keeps the points cell at the same column index with missing description and tags (HIVE-266)', () => {
+    board.data = data([tk(1, { storyPoints: 5 }), tk(2, { storyPoints: null, tags: ['idee'] })]);
+    ui();
+    fireEvent.click(screen.getByLabelText('HIVE-2 auswählen'));
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    const last = (r: HTMLElement) => r.lastElementChild as HTMLElement;
+    expect(rows[0]!.children.length).toBe(rows[1]!.children.length);
+    expect(last(rows[1]!).textContent).toBe('–');
+    expect(last(rows[0]!).textContent).toContain('5');
+    expect(rows[1]!.className).toContain('grid-cols-[');
+  });
+
   it('moves the selection to "Bereit" when ready, "Neu" always', async () => {
     board.data = data([tk(2, { description: 'Text\n- [ ] Kriterium' })]);
     ui();

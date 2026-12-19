@@ -288,7 +288,7 @@ export function UsagePage() {
     </Link>
   );
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] min-w-0 flex-col gap-4 p-4">
+    <div className="mx-auto flex w-full max-w-[1080px] min-w-0 flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="title m-0 flex-1">Verbrauch</h1>
         {projectKey && (

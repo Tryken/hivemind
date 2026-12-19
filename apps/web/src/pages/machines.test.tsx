@@ -89,6 +89,24 @@ describe('MachinesPage', () => {
     expect(await screen.findByText('Noch kein Rechner verbunden')).toBeTruthy();
   });
 
+  const menuAction = (row: HTMLElement, name: string) => {
+    fireEvent.click(within(row).getByRole('button', { name: /^Aktionen für/ }));
+    fireEvent.click(within(row).getByRole('menuitem', { name }));
+  };
+
+  it('shows the offline hint in the empty state and headers without wrapping', async () => {
+    mockApi({ 'GET /machines': () => [] });
+    renderAt(<MachinesPage />, '/');
+    expect(await screen.findByText(/Geht ein Rechner offline/)).toBeTruthy();
+  });
+
+  it('keeps table headers on one line', async () => {
+    mockApi({ 'GET /machines': () => [m()] });
+    renderAt(<MachinesPage />, '/');
+    const head = (await screen.findByRole('columnheader', { name: 'Zuletzt gesehen' })).parentElement!;
+    expect(head.className).toContain('whitespace-nowrap');
+  });
+
   it('lists machines with status, pings, renames and revokes', async () => {
     let list = [
       m(),
@@ -110,24 +128,26 @@ describe('MachinesPage', () => {
     expect(within(screen.getByRole('row', { name: /Alt/ })).getByText('Gesperrt')).toBeTruthy();
     expect(within(screen.getByRole('row', { name: /Alt/ })).getByText('noch nie')).toBeTruthy();
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Verbindung testen' }));
+    // HIVE-266: row actions live in the "…" menu
+    expect(within(row).queryByRole('button', { name: 'Verbindung testen' })).toBeNull();
+    menuAction(row, 'Verbindung testen');
     expect(await screen.findByText('Antwortzeit 12 ms')).toBeTruthy();
     pingFails = true;
-    fireEvent.click(within(row).getByRole('button', { name: 'Verbindung testen' }));
+    menuAction(row, 'Verbindung testen');
     expect(await screen.findByText('Werkstatt-PC antwortet nicht')).toBeTruthy();
 
     // rename: unchanged name just closes the editor, a new one saves
-    fireEvent.click(within(row).getByRole('button', { name: 'Umbenennen' }));
+    menuAction(row, 'Umbenennen');
     fireEvent.click(within(row).getByRole('button', { name: 'Speichern' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Umbenennen' }));
+    menuAction(row, 'Umbenennen');
     fireEvent.change(within(row).getByLabelText('Neuer Name'), { target: { value: 'Werkstatt' } });
     fireEvent.click(within(row).getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByRole('row', { name: /Werkstatt\b/ })).toBeTruthy();
 
     vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     const r = screen.getByRole('row', { name: /Werkstatt/ });
-    fireEvent.click(within(r).getByRole('button', { name: 'Sperren' }));
-    fireEvent.click(within(r).getByRole('button', { name: 'Sperren' }));
+    menuAction(r, 'Sperren');
+    menuAction(r, 'Sperren');
     await waitFor(() => expect(screen.getAllByText('Gesperrt')).toHaveLength(2));
   });
 
@@ -144,7 +164,7 @@ describe('MachinesPage', () => {
     render(<Toaster />);
     renderAt(<MachinesPage />, '/');
     const row = await screen.findByRole('row', { name: /Werkstatt-PC/ });
-    const click = () => fireEvent.click(within(row).getByRole('button', { name: 'App aktualisieren' }));
+    const click = () => menuAction(row, 'App aktualisieren');
     click();
     expect(await screen.findByText('Werkstatt-PC aktualisiert auf v0.2.0')).toBeTruthy();
     click();
@@ -168,12 +188,12 @@ describe('MachinesPage', () => {
     render(<Toaster />);
     renderAt(<MachinesPage />, '/');
     const row = await screen.findByRole('row', { name: /Werkstatt-PC/ });
-    fireEvent.click(within(row).getByRole('button', { name: 'Umbenennen' }));
+    menuAction(row, 'Umbenennen');
     fireEvent.change(within(row).getByLabelText('Neuer Name'), { target: { value: 'Neu' } });
     fireEvent.click(within(row).getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText('Name zu lang')).toBeTruthy();
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    fireEvent.click(within(row).getByRole('button', { name: 'Sperren' }));
+    menuAction(row, 'Sperren');
     expect(await screen.findByText('Rechner nicht gefunden')).toBeTruthy();
   });
 

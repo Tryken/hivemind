@@ -404,7 +404,7 @@ function AddColumn({ projectKey }: { projectKey: string }) {
       />
     </form>
   ) : (
-    <Button variant="ghost" icon={<Plus size={16} />} className="flex-none" onClick={() => setOpen(true)}>
+    <Button variant="ghost" icon={<Plus size={16} />} className="mr-6 flex-none whitespace-nowrap" onClick={() => setOpen(true)}>
       Spalte hinzufügen
     </Button>
   );

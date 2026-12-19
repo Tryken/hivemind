@@ -156,7 +156,7 @@ export function ReleasesPage() {
   const [confirm, setConfirm] = useState(false);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-4 sm:p-6">
+    <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-4 py-6 md:px-6 md:py-8">
       <h1 className="m-0 text-[20px] font-semibold">Releases</h1>
       {q.isPending ? (
         <div className="flex flex-col gap-3" aria-busy="true">

@@ -44,7 +44,7 @@ export function SecurityPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[560px] flex-col gap-6 px-6 py-8">
+    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-6 py-8">
       <h1 className="title m-0">Sicherheit</h1>
       {params.get('welcome') && !me.data?.totpEnabled && (
         <p className="m-0 rounded-md bg-accent-soft px-3 py-2 text-accent-text">

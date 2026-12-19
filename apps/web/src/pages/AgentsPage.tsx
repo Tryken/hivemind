@@ -94,7 +94,7 @@ export function AgentsPage() {
         : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-6 py-8">
+    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 px-6 py-8">
       <div className="small text-ink-muted">
         Hivemind · <Link to="/agents/bibliothek">Agenten-Bibliothek</Link>
       </div>
