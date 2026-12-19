@@ -64,6 +64,8 @@ export const ProjectSchema = z.object({
   runLocation: RunLocationSchema,
   /** HIVE-76: keep one slot free for reviews */
   reserveReviewSlot: z.boolean().optional(),
+  /** HIVE-253: the orchestrator approves harmless commands "Nur dieses Mal" before the human is asked (default on) */
+  orchestratorApproval: z.boolean().optional(),
   /** HIVE-3: project override of the archive delay in days; null = global value */
   archiveAfterDays: z.number().int().min(1).nullable().optional(),
   /** HIVE-139: GitHub assignment (account, `owner/name`, base branch); never a token */
@@ -512,6 +514,7 @@ export const UpdateProjectInputSchema = z
     minParallelAgents: z.number().int().min(1, 'Mindestens 1 Agent').max(8),
     runLocation: RunLocationSchema,
     reserveReviewSlot: z.boolean(),
+    orchestratorApproval: z.boolean(),
     archiveAfterDays: ArchiveAfterDaysSchema.nullable(),
     dailyTokenBudget: z.number().int().min(10_000, 'Mindestens 10.000 Tokens').max(1_000_000_000).nullable(),
   })

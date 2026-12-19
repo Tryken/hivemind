@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import {
   AgentConfigOverrideSchema,
@@ -27,7 +27,8 @@ import { adjustAgentTarget, BoardService, projectAgentTarget } from '../board/bo
 import { MachinesService } from '../machines/machines.service';
 import { MachineRpcError } from '../machines/machine-hub';
 import { RunsService, type RunRow } from './runs.service';
-import { chatPrompt, runBudget, systemPrompt, systemPromptTemplate, taskPrompt } from './context';
+import { chatPrompt, missingScreenshotsNote, runBudget, screenshotsFor, systemPrompt, systemPromptTemplate, taskPrompt } from './context';
+import { ReferenceScreenshotsService } from './reference-screenshots.service';
 import { ChatService } from './chat.service';
 import { ServerRunnerService } from './server-runner.service';
 
@@ -112,6 +113,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly chat: ChatService,
     private readonly serverRunner: ServerRunnerService,
+    @Optional() private readonly screens?: ReferenceScreenshotsService,
   ) {}
 
   onModuleInit(): void {
@@ -740,10 +742,16 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     const once = onceCommands(detail.comments, run.id, lost);
     // HIVE-90: this run uses up the "Nur dieses Mal" grants; later runs of the ticket do not get them
     if (once.length) await this.board.consumeOnceGrants(key, run.id, lost);
+    // HIVE-256: designer only; a missing reference never stops the run, the comment says so
+    const names = screenshotsFor(role, detail.ticket.description);
+    const shots = names.length && this.screens ? await this.screens.forNames(project.id, config.baseBranch, names) : null;
+    const note = shots?.missing.length ? missingScreenshotsNote(shots.missing) : '';
+    if (note) await this.board.addComment(key, { role: 'designer', name: 'Designer' }, note).catch(() => undefined);
     return RunStartSchema.parse({
       runId: run.id,
       role,
       ticketKey: key,
+      ...(shots?.images.length ? { images: shots.images } : {}),
       // HIVE-63: "Nur dieses Mal" approvals of this ticket count for the run that follows the answer
       // HIVE-29: the model chosen at enqueue time (story point tiers) wins over the role default
       config: {
@@ -762,17 +770,18 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         baseBranch: config.baseBranch,
         ticketBranch: role === 'developer' || role === 'designer' ? branch : undefined,
       }),
-      prompt: taskPrompt({
-        projectName: project.name,
-        projectDoc: project.projectDoc,
-        ticketKey: key,
-        title: detail.ticket.title,
-        description: detail.ticket.description,
-        storyPoints: detail.ticket.storyPoints,
-        type: detail.ticket.type,
-        comments: detail.comments,
-        baseBranch: config.baseBranch,
-      }),
+      prompt:
+        taskPrompt({
+          projectName: project.name,
+          projectDoc: project.projectDoc,
+          ticketKey: key,
+          title: detail.ticket.title,
+          description: detail.ticket.description,
+          storyPoints: detail.ticket.storyPoints,
+          type: detail.ticket.type,
+          comments: detail.comments,
+          baseBranch: config.baseBranch,
+        }) + (note ? `\n\n# Screenshots\n${note}` : ''),
     });
   }
 

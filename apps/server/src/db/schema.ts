@@ -130,6 +130,8 @@ export const projects = pgTable('projects', {
   paused: boolean('paused').notNull().default(false),
   /** HIVE-76: keep one agent slot free for reviews while other roles wait (only with 2+ slots) */
   reserveReviewSlot: boolean('reserve_review_slot').notNull().default(false),
+  /** HIVE-253: orchestrator approves harmless permission requests itself */
+  orchestratorApproval: boolean('orchestrator_approval').notNull().default(true),
   /** HIVE-59: since when the project is paused ("Angehalten seit …"); null while not paused */
   pausedAt: timestamp('paused_at', { withTimezone: true }),
   /** F-16: where orchestrator and consultant run (local | server); developers always run locally */
