@@ -204,7 +204,9 @@ Die Einstellungen sind in Abschnitte gegliedert, jeder mit eigener Adresse (`/p/
 
 Jeder Abschnitt hat unten eine feste Leiste mit „Speichern“ und „Verwerfen“ und speichert nur seine eigenen Felder. Bei Änderungen zeigt sie „Ungespeicherte Änderungen“. Wechselst du dann den Abschnitt, fragt ein Dialog: „Weiter bearbeiten“, „Verwerfen“ oder „Speichern und wechseln“ (Esc = weiter bearbeiten). Agentenzahl 0 und Budget 0 zeigen eine Warnung.
 
-Zuordnung: **Allgemein** (Name, Pausieren, Archivieren, Projektdokument) · **Ordner** (Rechner, Projektordner, Orchestrator-Ort, Claude-Token für den Server) · **Agenten** (Min/Max, Übersteuern, Rollen, Modelle) · **Budget** (Tagesbudget, Platz für Reviews, Warteschlange) · **Design** (Doku neu aufbauen). Archivieren und Löschen des Projekts gibt es noch nicht.
+Zuordnung: **Allgemein** (Name, Pausieren, Archivieren, Projektdokument) · **Ordner** (Rechner, Projektordner, Orchestrator-Ort, Claude-Token für den Server) · **Agenten** (Min/Max, Übersteuern, Rollen, Modelle) · **Budget** (Tagesbudget, Platz für Reviews, Orchestrator-Freigabe, Warteschlange) · **Design** (Doku neu aufbauen). Archivieren und Löschen des Projekts gibt es noch nicht.
+
+**Orchestrator-Freigabe** (Budget, Standard: an): Fragt ein Agent nach einer Befehlsfreigabe, prüft zuerst der Orchestrator. Harmlose Befehle (lesen, `git add`, `git checkout -- <Pfade>`, `git merge --abort`, `git diff/log/status`, `gh run list/view`) gibt er nur „Nur dieses Mal“ frei. Alles Riskante (Löschen, Push, Zugangsdaten, Netzwerk, Paketänderungen, Pfade außerhalb des Arbeitsordners) und alles Unklare geht weiter an dich; diese Sperrliste steht fest im Code. Jede Entscheidung steht als Kommentar im Ticket (Befehl, Ja/Nein, Begründung) und im Posteingang als „Vom Orchestrator freigegeben“. Derselbe Befehl wird pro Ticket höchstens dreimal automatisch freigegeben. Schaltest du die Einstellung aus, fragt jeder Agent dich direkt.
 
 Die Felder im Einzelnen:
 

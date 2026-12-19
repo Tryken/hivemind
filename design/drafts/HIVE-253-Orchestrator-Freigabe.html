@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Orchestrator-Freigabe (HIVE-253)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.page{width:640px;max-width:100%;box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-4);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl)}
+.page.narrow{width:360px}
+.sec{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-card);min-width:0}
+.sec h2{margin:0;font-size:15px;font-weight:600}
+.sec p{margin:0;font-size:13px;color:var(--ink-muted)}
+.sw{display:flex;align-items:center;gap:var(--space-3);min-height:44px;cursor:pointer}
+.sw .t{flex:1;min-width:0}
+.sw .t b{display:block;font-size:13px;font-weight:600}
+.sw .t span{display:block;font-size:12px;color:var(--ink-muted)}
+.sw input{position:absolute;opacity:0;width:44px;height:44px;margin:0}
+.track{flex:none;width:40px;height:24px;border-radius:var(--radius-md);background:var(--control-border);position:relative;transition:background .15s}
+.track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:var(--radius-md);background:var(--surface);transition:transform .15s}
+.sw input:checked + .track{background:var(--accent)}
+.sw input:checked + .track::after{transform:translateX(16px)}
+.sw input:focus-visible + .track{outline:2px solid var(--accent);outline-offset:2px}
+.sw{position:relative}
+@media (prefers-reduced-motion:reduce){.track,.track::after{transition:none}}
+.grp{display:flex;flex-direction:column;gap:var(--space-2)}
+.gh{font-size:12px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.04em;margin:var(--space-2) 0 0}
+.item{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--surface-sunken);font-size:12px;color:var(--ink-muted);overflow-wrap:anywhere}
+.item code{font-family:var(--font-mono);color:var(--ink)}
+.note{display:flex;gap:var(--space-2);align-items:flex-start;font-size:12px;color:var(--ink-muted)}
+.note svg{flex:none;width:14px;height:14px;margin-top:1px}
+.warn{padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);border:1px solid var(--warning);font-size:12px;color:var(--warning)}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600;align-self:flex-start}
+.err{padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--danger);background:var(--danger-soft);display:flex;flex-direction:column;gap:var(--space-2);font-size:13px}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.inbox{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);border-radius:var(--radius-md);background:var(--surface-sunken);font-size:13px}
+.inbox small{font-size:12px;color:var(--ink-muted)}
+.chip{align-self:flex-start;font-size:11px;padding:2px var(--space-2);border-radius:var(--radius-md);border:1px solid var(--line);color:var(--ink-muted)}
+</style>
+</head>
+<body>
+<!-- HIVE-253: Schalter "Orchestrator-Freigabe" im Abschnitt "Agenten" der Projekteinstellungen. Standard an. Speichert sofort beim Umlegen (wie die globalen Werte), Tippfläche 44 px. Sperrliste nur Info, nicht änderbar. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs><symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol></defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · Desktop: Abschnitt „Agenten“, Schalter an (Standard)</p>
+    <div class="page">
+      <section class="sec" aria-labelledby="of-title">
+        <h2 id="of-title">Orchestrator-Freigabe</h2>
+        <p>Fragt ein Agent nach einem Befehl, prüft zuerst der Orchestrator. Harmlose Befehle gibt er nur dieses Mal frei. Alles Riskante und alles Unklare landet bei dir.</p>
+        <label class="sw">
+          <input type="checkbox" role="switch" checked aria-label="Orchestrator-Freigabe">
+          <span class="track"></span>
+          <span class="t"><b>Orchestrator darf harmlose Befehle freigeben</b><span>An: Du siehst nur riskante Rückfragen.</span></span>
+        </label>
+        <div class="grp">
+          <p class="gh">Immer bei dir (feste Sperrliste)</p>
+          <div class="item">Löschen (<code>rm</code>, <code>git clean</code>, <code>git branch -D</code>)</div>
+          <div class="item"><code>git push --force</code>, <code>git reset --hard</code>, Push auf fremde Branches</div>
+          <div class="item">Zugangsschlüssel: <code>.env</code>, Tokens, <code>gh auth</code>, <code>printenv</code></div>
+          <div class="item">Netzwerk (<code>curl</code>, <code>wget</code>), Paketänderungen, alles außerhalb des Arbeitsordners</div>
+        </div>
+        <div class="note"><svg><use href="#i-info"/></svg><span>Die Liste ist im Code fest und lässt sich hier nicht ändern. „Immer für dieses Projekt“ gibt der Orchestrator nie. Jede Entscheidung steht als Kommentar im Ticket und im Posteingang unter „Vom Orchestrator freigegeben“.</span></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · Schalter aus</p>
+    <div class="page narrow">
+      <section class="sec">
+        <h2>Orchestrator-Freigabe</h2>
+        <p>Fragt ein Agent nach einem Befehl, prüft zuerst der Orchestrator.</p>
+        <label class="sw">
+          <input type="checkbox" role="switch" aria-label="Orchestrator-Freigabe">
+          <span class="track"></span>
+          <span class="t"><b>Orchestrator darf harmlose Befehle freigeben</b><span>Aus: Jede Freigabe geht direkt an dich.</span></span>
+        </label>
+        <p class="warn" role="status">Mehr Rückfragen: auch Befehle wie <code>git add</code> warten auf dich.</p>
+      </section>
+    </div>
+    <p class="cap" style="margin-top:var(--space-4)">3 · Handy (360 px), an</p>
+    <div class="page narrow">
+      <section class="sec">
+        <h2>Orchestrator-Freigabe</h2>
+        <label class="sw">
+          <input type="checkbox" role="switch" checked aria-label="Orchestrator-Freigabe">
+          <span class="track"></span>
+          <span class="t"><b>Orchestrator darf harmlose Befehle freigeben</b><span>An: Du siehst nur riskante Rückfragen.</span></span>
+        </label>
+        <div class="grp"><p class="gh">Immer bei dir</p>
+          <div class="item">Löschen, Force-Push, Zugangsschlüssel, Netzwerk, Paketänderungen</div></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · Zustände</p>
+    <div class="page narrow" aria-busy="true">
+      <p class="cap" style="margin:0">Laden: Schalter hält seinen Platz</p>
+      <section class="sec"><h2>Orchestrator-Freigabe</h2><div class="sk" style="height:44px"></div></section>
+      <p class="cap" style="margin:0">Speichern fehlgeschlagen: Schalter springt zurück</p>
+      <section class="sec"><h2>Orchestrator-Freigabe</h2>
+        <label class="sw"><input type="checkbox" role="switch" checked aria-label="Orchestrator-Freigabe"><span class="track"></span><span class="t"><b>Orchestrator darf harmlose Befehle freigeben</b></span></label>
+        <div class="err" role="alert"><span>Speichern fehlgeschlagen</span><button class="btn">Erneut versuchen</button></div></section>
+      <p class="cap" style="margin:0">Fehler beim Laden</p>
+      <section class="sec"><h2>Orchestrator-Freigabe</h2>
+        <div class="err" role="alert"><span>Einstellung nicht verfügbar</span><button class="btn">Erneut laden</button></div></section>
+    </div>
+
+    <p class="cap" style="margin-top:var(--space-4)">5 · Posteingang „Vom Orchestrator freigegeben“ (Leer + Eintrag)</p>
+    <div class="page narrow">
+      <section class="sec">
+        <h2>Vom Orchestrator freigegeben</h2>
+        <div class="inbox"><span class="chip">Ja, nur dieses Mal</span><code style="font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere">git add apps/web/e2e/__screenshots__/linux/board.png</code><small>HIVE-187 · Begründung: Lesender Konfliktabschluss im Ticket-Branch.</small></div>
+        <p>Leer: Noch nichts vom Orchestrator freigegeben.</p>
+      </section>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -263,3 +263,66 @@ export function decide(ctx: PermissionContext, tool: string, input: Record<strin
   }
   return deny(`Werkzeug ${tool} wird nicht unterstützt`);
 }
+
+// ---------- HIVE-253: Orchestrator als Freigabe-Stufe ----------
+/** The orchestrator may approve at most this many identical commands per ticket; the next one goes to the human (loop brake, HIVE-187). */
+export const ORCHESTRATOR_MAX_REPEATS = 3;
+
+/**
+ * HIVE-253: fixed blocklist (code, never prompt). Commands matching one of these always go to the human.
+ * Checked on the normalised, lower-cased command, before the allow rules.
+ */
+export const ORCHESTRATOR_BLOCKLIST: ReadonlyArray<{ re: RegExp; reason: string }> = [
+  { re: /(^|[\s/])(rm|rmdir|del|erase|rd|remove-item|unlink|shred)(\s|$)/, reason: 'Löschen' },
+  { re: /\bgit\s+(clean|rm)\b/, reason: 'Löschen mit git' },
+  { re: /\bgit\s+branch\s+(-\w*d|--delete)/, reason: 'Branch löschen' },
+  { re: /\bgit\s+push\b/, reason: 'Push' },
+  { re: /(^|\s)(--force\S*|-f|\+\S+)(\s|$)/, reason: 'Force oder Plus-Ref' },
+  { re: /\bgit\s+(reset|restore|rebase|update-ref|config|remote|filter-branch)\b/, reason: 'verändert Verlauf oder Konfiguration' },
+  { re: /\.env|token|secret|password|passwd|credential|authorization|bearer|\.pem|\.key|\.p12|id_rsa|id_ed25519|\.npmrc|\.netrc|\.ssh/, reason: 'Zugangsdaten' },
+  { re: /\bgh\s+(auth|secret|api|ssh-key|gpg-key|config)\b/, reason: 'gh Zugang' },
+  { re: /(^|\s)(printenv|env|set|export|declare|get-childitem\s+env:)(\s|$)/, reason: 'Umgebungsvariablen' },
+  { re: /(^|\s)(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm|nc|ncat|ssh|scp|ftp|telnet)(\s|$)/, reason: 'Netzwerk' },
+  { re: /\b(pnpm|npm|yarn|bun|pip|pip3|cargo|go)\s+(add|remove|rm|uninstall|install|i|update|upgrade|dlx|exec|x|publish|link|unlink|get)\b/, reason: 'Paketänderung' },
+  { re: /(^|\s)(npx|pnpx|bunx|sh|bash|zsh|cmd|powershell|pwsh|eval|node|python|python3|sudo|chmod|chown|kill|taskkill)(\s|$)/, reason: 'führt beliebigen Code aus' },
+  { re: /node_modules/, reason: 'Abhängigkeitsordner' },
+];
+
+const SAFE_PATH = /^[A-Za-z0-9_@.][A-Za-z0-9_@./-]*$/;
+const READ_PROGRAMS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'grep', 'rg', 'find', 'stat', 'file', 'tree']);
+
+/** A relative path (or `.`) inside the working folder: no `..`, no absolute path, no git internals. */
+function isSafeRelPath(t: string): boolean {
+  if (!SAFE_PATH.test(t)) return false;
+  return !t.split('/').some((s) => s === '..' || s === '.git');
+}
+
+export type OrchestratorDecision = { approve: true; reason: string } | { approve: false; reason: string };
+
+/**
+ * HIVE-253: the orchestrator's decision for a permission request. `approve: true` = "Nur dieses Mal" granted by the
+ * orchestrator; `approve: false` = forwarded to the human (blocklist hit or unclear). Never "always".
+ */
+export function orchestratorDecision(command: string): OrchestratorDecision {
+  const c = command.trim().replace(/\s+/g, ' ');
+  const lower = c.toLowerCase();
+  if (!c) return { approve: false, reason: 'Befehl fehlt' };
+  if (SHELL_META.test(c) || /[\\'"*?[\]${}~!#%^(),]/.test(c) || /^[a-z]:/i.test(c))
+    return { approve: false, reason: 'Sonderzeichen, Verkettung oder Pfad außerhalb des Arbeitsordners' };
+  for (const b of ORCHESTRATOR_BLOCKLIST) if (b.re.test(lower)) return { approve: false, reason: `Sperrliste: ${b.reason}` };
+  const t = c.split(' ');
+  if (t[0] === 'git' && t[1] === 'add' && t.length > 2 && t.slice(2).every(isSafeRelPath))
+    return { approve: true, reason: 'git add auf Pfaden im Arbeitsordner ist harmlos' };
+  if (t[0] === 'git' && t[1] === 'checkout' && t[2] === '--' && t.length > 3 && t.slice(3).every(isSafeRelPath))
+    return { approve: true, reason: 'git checkout -- verwirft nur Änderungen an genannten Pfaden im Arbeitsordner' };
+  if (c === 'git merge --abort') return { approve: true, reason: 'Ein laufender Merge wird abgebrochen' };
+  if (isGitReadCommand(c) || GH_RUN_LIST.test(c) || GH_RUN_VIEW.test(c)) return { approve: true, reason: 'Der Befehl liest nur' };
+  if (
+    READ_PROGRAMS.has(t[0]!) &&
+    t.slice(1).every((x) =>
+      x.startsWith('-') ? /^-{1,2}[A-Za-z0-9-]+$/.test(x) && !/^-(exec|delete|ok|fprint|fls|-pre|-hostname)/.test(x) : isSafeRelPath(x),
+    )
+  )
+    return { approve: true, reason: 'Der Befehl liest nur im Arbeitsordner' };
+  return { approve: false, reason: 'Unklar, ob harmlos' };
+}

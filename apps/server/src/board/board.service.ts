@@ -179,6 +179,7 @@ export const toProject = (p: ProjectRow): Project => ({
   throttleReason: projectAgentTarget(p).throttleReason,
   runLocation: p.runLocation === 'server' ? 'server' : 'local',
   reserveReviewSlot: p.reserveReviewSlot,
+  orchestratorApproval: p.orchestratorApproval,
   archiveAfterDays: p.archiveAfterDays,
   githubAccountId: p.githubAccountId,
   githubRepo: p.githubRepo,
@@ -1268,7 +1269,7 @@ export class BoardService implements OnModuleInit {
   }
 
   /** F-08: answers are stored on the question, echoed as a comment, and the ticket goes back to the agent. */
-  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers, authorName?: string): Promise<Comment> {
+  async answerQuestion(key: string, commentId: string, userId: string, answers: Answers, authorName?: string, note?: string): Promise<Comment> {
     const { ticket } = await this.ticketByKey(key);
     const [row] = await this.db
       .select()
@@ -1279,7 +1280,7 @@ export class BoardService implements OnModuleInit {
     if (row.answers) throw new ConflictException('Diese Rückfrage ist schon beantwortet');
     const question = row.question as StoredQuestion;
     const [updated] = await this.db.update(comments).set({ answers }).where(eq(comments.id, commentId)).returning();
-    const [user] = await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+    const [user] = userId ? await this.db.select({ username: users.username }).from(users).where(eq(users.id, userId)) : [];
     const permission = question.permission;
     let text = `Antworten:\n${answersAsText(question, answers)}`;
     if (permission) {
@@ -1288,7 +1289,7 @@ export class BoardService implements OnModuleInit {
         await this.allowCommand(ticket.projectId, prefix);
         text = `Freigabe erteilt: „${prefix}“ ist ab jetzt für dieses Projekt erlaubt.`;
       } else if (answers.decision === 'once' || answers.decision === 'always' || answers.decision === 'allow') {
-        text = `Freigabe erteilt: „${permission.command}“ ist nur dieses Mal erlaubt.`;
+        text = `Freigabe erteilt: „${permission.command}“ ist nur dieses Mal erlaubt.${note ? ` ${note}` : ''}`;
       } else {
         text = `Freigabe abgelehnt: „${permission.command}“ ist nicht erlaubt. Mach ohne diesen Befehl weiter.`;
       }

@@ -66,7 +66,7 @@ const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const ACTIVE = new Set(['queued', 'running', 'waiting']);
 const PROJECT_SETTING_KEYS = [
   'name', 'paused', 'machineId', 'repoPath', 'projectDoc', 'maxParallelAgents', 'minParallelAgents',
-  'runLocation', 'reserveReviewSlot', 'archiveAfterDays', 'dailyTokenBudget',
+  'runLocation', 'reserveReviewSlot', 'orchestratorApproval', 'archiveAfterDays', 'dailyTokenBudget',
 ];
 /** zod error → 400 with the rule's German message (same text as the UI) */
 function parseOrThrow<S extends z.ZodTypeAny>(schema: S, value: unknown): z.infer<S> {
