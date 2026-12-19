@@ -158,6 +158,10 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 
 Unter „Epics“ in der Projekt-Navigation legst du Epics an, benennst sie um und löschst sie. Jedes Epic zeigt seine Tickets, „fertig von gesamt“ (Tickets und Punkte) und einen Fortschrittsbalken. Über das X neben einem Ticket entfernst du es aus dem Epic. Ein Name, den es im Projekt schon gibt (Groß-/Kleinschreibung egal), sperrt das Speichern. Löschst du ein Epic, bleiben seine Tickets erhalten und verlieren nur die Zuordnung. Die Liste zeigt die Tickets, die im Board geladen sind.
 
+- **Anlegen:** „Epic anlegen“ auf der Seite „Epics“, Namen eintippen, Enter. Danach ordnest du Tickets im Ticket-Panel unter „Eigenschaften › Epic“ zu.
+- **Filtern:** Im Board wählst du unter der Tag-Leiste ein oder mehrere Epics (ODER).
+- **Umbrella-Tickets als Epics:** Die früheren Sammel-Tickets HIVE-158 (158a–158e) und HIVE-164 (164a–164g) sind Epics mit ihren Untertickets. Ein Admin überträgt sie mit `pnpm --filter @ab/server db:migrate-epics [PROJEKT]` (braucht `DATABASE_URL`, mehrfaches Ausführen ist unbedenklich). Die Umbrella-Tickets selbst bearbeitest du nicht mehr, Arbeit läuft in den Untertickets.
+
 ## Ticket schnell anlegen
 
 - „Neues Ticket“ gibt es überall: Plus in der Kopfzeile (Handy) bzw. Knopf „Neues Ticket“ (Desktop) und in der Befehlspalette (Strg+K).
