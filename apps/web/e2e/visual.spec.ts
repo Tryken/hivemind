@@ -975,6 +975,15 @@ for (const s of [
       const img = page.getByTestId('viewer-image');
       const stage = page.getByTestId('viewer-stage');
       const zoom = page.getByTestId('viewer-zoom');
+      if (s.touch) {
+        // Handy: nur Icons (Zurück, Zähler, Weiter, Schließen), Zoom per Geste
+        await expect(page.getByRole('button', { name: 'Schließen', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Vergrößern', exact: true })).toBeHidden();
+        await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toHaveCount(0);
+        return;
+      }
       await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
       await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
       await expect(zoom).toHaveText('156 %');
