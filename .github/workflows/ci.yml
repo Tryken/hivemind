@@ -24,9 +24,19 @@ jobs:
 
   # HIVE-35: Screenshot-Tests (Linux-Referenzen unter apps/web/e2e/__screenshots__/linux)
   # HIVE-151: Auf dev zählt nur der Lauf nach update-screenshots (workflow_dispatch); der Push-Lauf hätte alte Referenzen.
+  # HIVE-258: dunkel und hell parallel; rot, sobald einer der beiden rot ist
   screenshots:
+    name: screenshots (${{ matrix.theme }})
     if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - theme: dunkel
+            refs: '*.png'
+          - theme: hell
+            refs: '*-hell.png'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -36,14 +46,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @ab/web exec playwright install --with-deps chromium
-      # Scharf, sobald der Workflow update-screenshots die Linux-Referenzen committet hat.
+      # Scharf je Theme, sobald update-screenshots dessen Referenzen committet hat (helle kamen mit HIVE-258 dazu)
       - name: Screenshot-Tests
-        if: ${{ hashFiles('apps/web/e2e/__screenshots__/linux/*.png') != '' }}
-        run: pnpm --filter @ab/web e2e
+        if: ${{ hashFiles(format('apps/web/e2e/__screenshots__/linux/{0}', matrix.refs)) != '' }}
+        run: pnpm --filter @ab/web e2e --project=${{ matrix.theme }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: screenshot-diffs
+          name: screenshot-diffs-${{ matrix.theme }}
           path: apps/web/test-results
 
   # The tray app runs on Windows: catch path and git quirks before a release does.

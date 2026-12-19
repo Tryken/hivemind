@@ -61,6 +61,9 @@ export function disallowedToolsFor(role: string, codegraphOk: boolean): string[]
 }
 
 /** HIVE-69: one log line from SDK getContextUsage (categories with tokens), e.g. "System-Prompt 3000 · MCP-Werkzeuge 9000" */
+/** HIVE-254: internal signal, the merge conflict already returned the ticket; the run ends without an agent */
+class MergeReturned extends Error {}
+
 export function contextUsageLine(u: unknown): { summary: string; detail?: string } {
   const r = (u ?? {}) as { totalTokens?: number; categories?: { name?: string; tokens?: number }[]; mcpTools?: { name?: string; serverName?: string; tokens?: number }[]; memoryFiles?: { path?: string; tokens?: number }[] };
   const cats = (r.categories ?? []).filter((c) => (c.tokens ?? 0) > 0).map((c) => `${c.name} ${c.tokens}`);
@@ -167,6 +170,13 @@ export interface RunnerDeps {
     /** HIVE-55: aborted when the run is stopped; setup steps must end their child processes */
     signal?: AbortSignal,
   ) => Promise<string>;
+  /** HIVE-254: reviewer: the app merges origin/<base> into the ticket branch (and pushes) before the agent starts */
+  mergeBase?: (
+    worktree: string,
+    branch: string,
+    base: string,
+    signal?: AbortSignal,
+  ) => Promise<{ status: 'up-to-date' } | { status: 'merged'; pushed: true } | { status: 'conflict'; files: string[] }>;
   /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
   baseWorktree?: (
     repoPath: string,
@@ -733,6 +743,7 @@ export class RunManager {
     let budgetNote: string | undefined;
     let rec: ActivityRecorder | undefined;
     let moved = false;
+    let returnedToDev = false;
     let idleDone = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -772,6 +783,26 @@ export class RunManager {
         );
         log.setRoot(cwd);
         if (p.role === 'developer' || p.role === 'designer') worktree = cwd;
+        if (p.role === 'reviewer' && this.deps.mergeBase) {
+          log.system(`mischt origin/${p.baseBranch} in den Ticket-Branch`);
+          void log.flush(true);
+          const merge = await untilAborted(this.deps.mergeBase(cwd, p.branch, p.baseBranch, entry.abort.signal), entry.abort.signal);
+          if (merge.status === 'conflict') {
+            const list = merge.files.map((f) => `- ${f}`).join('\n');
+            await this.deps.request('board.comment', {
+              runId: p.runId,
+              body: `Merge von origin/${p.baseBranch} hat Konflikte in Code-Dateien. Der Merge wurde abgebrochen, der Reviewer-Lauf nicht gestartet. Bitte lösen:\n${list}`,
+              summary: `Merge-Konflikt mit ${p.baseBranch}: ${merge.files.length} Datei(en), zurück an Entwickler`,
+            });
+            await this.deps.request('board.move_status', { runId: p.runId, column: 'Bereit' });
+            returnedToDev = true;
+            throw new MergeReturned();
+          }
+          if (merge.status === 'merged') {
+            log.system(`origin/${p.baseBranch} eingemischt und gepusht`);
+            await this.deps.request('ci.run_workflow', { runId: p.runId, name: 'Update screenshots', branch: p.branch });
+          }
+        }
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
@@ -950,7 +981,7 @@ export class RunManager {
         recorder.system(s.summary, s.detail);
       }
     } catch (e) {
-      if (!entry.reason && !idleDone) {
+      if (!entry.reason && !idleDone && !(e instanceof MergeReturned)) {
         status = 'failed';
         error = e instanceof Error ? e.message : String(e);
       }
@@ -973,7 +1004,7 @@ export class RunManager {
     const headSha = worktree && this.deps.headSha ? await this.deps.headSha(worktree).catch(() => undefined) : undefined;
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
-    if (p.role === 'reviewer' && status === 'done') {
+    if (p.role === 'reviewer' && status === 'done' && !returnedToDev) {
       // HIVE-58: repo docs of the merged state go to the graph while the run is still open on the server
       await this.deps
         .syncDocs?.({ repoPath: p.repoPath, baseBranch: p.baseBranch, runId: p.runId })
