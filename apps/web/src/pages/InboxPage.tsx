@@ -133,8 +133,8 @@ export function StuckSection() {
         <Skeleton className="h-16 w-full motion-reduce:animate-none" />
       </div>
     );
-  if (q.isError) return <ErrorState message="Hängende Tickets nicht verfügbar" onRetry={() => void q.refetch()} />;
-  if (!q.data.length) return null;
+  // HIVE-263: the inbox shows exactly one error block; a failed stuck list stays silent
+  if (q.isError || !q.data.length) return null;
   return (
     <section aria-label="Hängende Tickets" className="flex flex-col gap-3">
       <h2 className="small flex items-center gap-2 font-semibold text-ink-muted">
