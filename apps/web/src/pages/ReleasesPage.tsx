@@ -109,7 +109,7 @@ function Steps({ running }: { running: NonNullable<ReleasesOverview['running']> 
           const { Icon, tone } = STEP_ICON[s.state];
           return (
             <li key={s.id} data-state={s.state} className={`flex items-center gap-2 text-[13px] ${s.state === 'done' ? 'text-ink' : ''}`}>
-              <Icon size={16} aria-hidden className={`shrink-0 ${tone} ${s.state === 'active' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+              <Icon size={16} aria-hidden className={`shrink-0 ${tone} ${s.state === 'active' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
               <span>{s.label}</span>
               <span className={`ml-auto text-[12px] font-semibold ${s.state === 'done' ? 'text-done' : s.state === 'failed' ? 'text-error' : 'text-ink-muted'}`}>
                 {STATE_TEXT[s.state]}
