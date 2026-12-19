@@ -697,6 +697,60 @@ describe('agent runs, queue and board tools', () => {
     }
   });
 
+  describe('HIVE-253: Orchestrator als Freigabe-Stufe', () => {
+    const begin = async (title: string) => {
+      for (const r of await app.get<Db>(DB).select().from(agentRuns).where(eq(agentRuns.status, 'running'))) await finish(r.id, 'done');
+      await req('PATCH', '/projects/HM', { maxParallelAgents: 8, paused: false });
+      const t = (await req('POST', '/projects/HM/tickets', { title, columnId: col('Bereit').id })).json();
+      await until(async () => (await runs(t.key)).some((r) => r.status === 'running'), 'developer running');
+      return { t, run: (await runs(t.key))[0]! };
+    };
+    const ask = (runId: string, command: string) => machine.call('board.request_permission', { runId, command, reason: 'Konflikt lösen' });
+
+    it('Standard: Einstellung ist an und lässt sich umschalten', async () => {
+      expect((await req('GET', '/projects/HM/settings')).json().orchestratorApproval).toBe(true);
+      expect((await req('PATCH', '/projects/HM', { orchestratorApproval: false })).json().orchestratorApproval).toBe(false);
+      expect((await req('GET', '/projects/HM/settings')).json().orchestratorApproval).toBe(false);
+      await req('PATCH', '/projects/HM', { orchestratorApproval: true });
+    });
+
+    it('harmloser Befehl: der Orchestrator gibt „Nur dieses Mal“ frei und kommentiert', async () => {
+      const { t, run } = await begin('Orchestrator Ja');
+      const before = machine.starts.length;
+      const cmd = 'git add apps/web/e2e/__screenshots__/linux/a.png';
+      expect((await ask(run.id, cmd)).ok).toBe(true);
+      await finish(run.id, 'waiting');
+      await until(async () => (await detail(t.key)).comments.some((x) => x.authorName === 'Orchestrator'), 'orchestrator answered');
+      await until(() => machine.starts.length > before, 'run continues after orchestrator approval');
+      const d = await detail(t.key);
+      const c = d.comments.find((x) => x.authorName === 'Orchestrator' && x.body.includes('Ja.'));
+      expect(c?.body).toContain(cmd);
+      expect(d.comments.find((x) => x.question?.permission)?.answers).toMatchObject({ decision: 'once' });
+      const ids = (await runs(t.key)).map((r) => r.id);
+      const mine = (machine.starts as { runId: string; onceCommands?: string[] }[]).filter((s) => ids.includes(s.runId));
+      expect(mine.at(-1)?.onceCommands).toEqual([cmd]);
+      expect(mine).toHaveLength(2);
+    });
+
+    it('Sperrliste: geht an Sven, Kommentar mit Nein, offene Rückfrage', async () => {
+      const { t, run } = await begin('Orchestrator Nein');
+      expect((await ask(run.id, 'git clean -fd')).ok).toBe(true);
+      const d = await detail(t.key);
+      expect(d.comments.some((x) => x.authorName === 'Orchestrator' && x.body.includes('Nein') && x.body.includes('git clean -fd'))).toBe(true);
+      expect(d.comments.find((x) => x.question?.permission && !x.answers)).toBeDefined();
+    });
+
+    it('abgeschaltet: jede Freigabe geht direkt an Sven', async () => {
+      await req('PATCH', '/projects/HM', { orchestratorApproval: false });
+      const { t, run } = await begin('Orchestrator aus');
+      expect((await ask(run.id, 'git status')).ok).toBe(true);
+      const d = await detail(t.key);
+      expect(d.comments.some((x) => x.authorName === 'Orchestrator')).toBe(false);
+      expect(d.comments.find((x) => x.question?.permission && !x.answers)).toBeDefined();
+      await req('PATCH', '/projects/HM', { orchestratorApproval: true });
+    });
+  });
+
   it('HIVE-81: the watchdog requeues a waiting run without an open question', async () => {
     // free the slots held by runs of earlier tests
     for (const r of await app.get<Db>(DB).select().from(agentRuns).where(eq(agentRuns.status, 'running'))) await finish(r.id, 'done');

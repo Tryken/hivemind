@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
   type OnModuleInit,
 } from '@nestjs/common';
+import { orchestratorDecision, ORCHESTRATOR_MAX_REPEATS } from '@ab/shared/permissions';
 import { ChatService } from './chat.service';
 import { fullCommentIds, handoverComment, summaryOf } from './context';
 import { MachinesService } from '../machines/machines.service';
@@ -179,6 +180,9 @@ export class AgentToolsService implements OnModuleInit {
     return this.dispatch(method, parsed.data, run, key);
   }
 
+  /** HIVE-253: runs whose permission request the orchestrator approved; value = comment text of the answer */
+  private readonly pendingGrants = new Map<string, string>();
+
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
     // HIVE-251: a run that failed or was stopped can no longer receive the answer: its questions expire
@@ -236,6 +240,11 @@ export class AgentToolsService implements OnModuleInit {
       }
     }
     await this.runs.purgeActivity();
+    if (result.status === 'waiting' || result.status === 'done') {
+      await this.settleOrchestratorGrant(run).catch((e: unknown) =>
+        this.log.warn(`orchestrator grant for run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}`),
+      );
+    } else this.pendingGrants.delete(run.id);
     if (!run.ticketId) {
       // runs without a ticket work on the project chat (F-15)
       const text =
@@ -397,7 +406,8 @@ export class AgentToolsService implements OnModuleInit {
     question: AskUserInput,
     role: string,
     permission?: PermissionRequest,
-  ): Promise<void> {
+    silent = false,
+  ): Promise<string> {
     const { ticket } = await this.board.ticketByKey(key);
     const waitCol = await this.board.columnByName(ticket.projectId, WAIT_COLUMN_NAME);
     // after the answer the ticket goes back to the column that starts this role again (the developer's "Bereit",
@@ -405,7 +415,7 @@ export class AgentToolsService implements OnModuleInit {
     const back = (await this.board.columnForRole(ticket.projectId, role))?.id ?? ticket.columnId;
     // HIVE-251: at most one open question per ticket; the new one visibly replaces the old
     await this.board.expireQuestions(ticket.id, 'superseded');
-    await this.board.addComment(key, author, question.title, {
+    const asked = await this.board.addComment(key, author, question.title, {
       ...question,
       returnColumnId: back,
       ...(permission ? { permission } : {}),
@@ -414,12 +424,55 @@ export class AgentToolsService implements OnModuleInit {
       await this.board.moveTicket(key, { columnId: waitCol.id, position: 0 });
     // HIVE-22: the board says why the ticket waits; the answer (or any move out of the column) clears it again
     await this.board.setSystemTag(key, permission ? 'Freigabe' : 'Rückfrage', true);
-    await this.notifications.create(
-      'question',
-      `${author.name} fragt: ${question.title}`,
-      ticket.id,
-      permission ? 'approval' : 'question',
-    );
+    if (!silent)
+      await this.notifications.create(
+        'question',
+        `${author.name} fragt: ${question.title}`,
+        ticket.id,
+        permission ? 'approval' : 'question',
+      );
+    return asked.id;
+  }
+
+  /**
+   * HIVE-253: the orchestrator decides first. Returns true when it approved "Nur dieses Mal" (the ticket then goes
+   * back to the agent); false = forwarded to the human. Every decision is a ticket comment.
+   */
+  private async orchestratorStage(
+    key: string,
+    author: { role: RunnableRole; name: string },
+    run: RunRow,
+    input: RequestPermissionInput,
+  ): Promise<boolean> {
+    const project = await this.board.projectById(run.projectId);
+    if (!project.orchestratorApproval) return false;
+    const detail = await this.board.ticketDetail(key);
+    const repeats = detail.comments.filter((c) => c.question?.permission?.command === input.command).length;
+    const verdict = orchestratorDecision(input.command);
+    const approve = verdict.approve && repeats < ORCHESTRATOR_MAX_REPEATS;
+    const reason = verdict.approve && !approve ? 'Derselbe Befehl wurde schon mehrfach freigegeben (Schleifenbremse)' : verdict.reason;
+    const orch = { role: 'human' as const, name: 'Orchestrator' };
+    if (!approve) {
+      await this.board.addComment(key, orch, `Orchestrator: „${input.command}“ Nein, weitergeleitet an dich. ${reason}.`);
+      return false;
+    }
+    // the question stays open and silent until the run ends (settleOrchestratorGrant): only then can the answer restart it
+    await this.askHuman(key, author, permissionQuestion(input), run.role, { ...input, prefix: commandPrefix(input.command) }, true);
+    this.pendingGrants.set(run.id, `Orchestrator: Ja. ${reason}.`);
+    return true;
+  }
+
+  /** HIVE-253: the run that asked has ended; the orchestrator's "Nur dieses Mal" answer now sends the ticket back. */
+  private async settleOrchestratorGrant(run: RunRow): Promise<void> {
+    const note = this.pendingGrants.get(run.id);
+    if (!note || !run.ticketId) return;
+    this.pendingGrants.delete(run.id);
+    const key = await this.runs.ticketKeyOf(run);
+    const detail = await this.board.ticketDetail(key);
+    const open = [...detail.comments].reverse().find((c) => c.question?.permission && !c.answers);
+    if (!open) return;
+    await this.board.answerQuestion(key, open.id, '', { decision: 'once' }, 'Orchestrator', note);
+    await this.notifications.create('reply', `Vom Orchestrator freigegeben: ${open.question!.permission!.command}`, detail.ticket.id);
   }
 
   private async dispatch(method: BoardToolMethod, input: unknown, run: RunRow, key: string) {
@@ -537,6 +590,8 @@ export class AgentToolsService implements OnModuleInit {
         const { command, reason } = input as RequestPermissionInput;
         const blocked = ungrantableReason(command);
         if (blocked) throw new BadRequestException(`${blocked}. Dafür gibt es keine Freigabe.`);
+        if (await this.orchestratorStage(key, author, run, { command, reason }))
+          return { ok: true, note: 'Der Orchestrator hat „Nur dieses Mal“ freigegeben. Beende den Lauf jetzt, der nächste Lauf darf den Befehl.' };
         const question = permissionQuestion({ command, reason });
         await this.askHuman(key, author, question, run.role, { command, reason, prefix: commandPrefix(command) });
         return { ok: true, note: 'Freigabe angefragt. Beende den Lauf jetzt.' };
