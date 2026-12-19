@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, RotateCcw } from 'lucide-react';
+import { Archive, RotateCcw } from 'lucide-react';
 import { useRestoreTicket, useTicketSearch } from '../api/board';
-import { Button, EmptyState, ErrorState, Input, Skeleton } from '../ui/components';
+import { BackLink, Button, EmptyState, ErrorState, Input, Skeleton } from '../ui/components';
 
 type Scope = 'archived' | 'all';
 
@@ -16,12 +16,7 @@ export function ArchivePage() {
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[720px] flex-col gap-5 px-4 py-8 sm:px-6">
-      <Link
-        to={`/p/${projectKey}`}
-        className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
-      >
-        <ArrowLeft size={14} /> Zurück zum Board
-      </Link>
+      <BackLink to={`/p/${projectKey}`}>Zurück zum Board</BackLink>
       <h1 className="title m-0">Archiv</h1>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center [&>input]:w-full">
         <Input
