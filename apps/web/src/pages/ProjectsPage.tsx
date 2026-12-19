@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -194,7 +195,7 @@ export function ProjectsPage() {
   const [creating, setCreating] = useState(params.has('neu'));
 
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-6 py-8">
+    <PageContainer className="gap-6">
       <div className="flex items-center gap-3">
         <h1 className="title m-0 flex-1">Projekte</h1>
         {!creating && (projects.data?.length ?? 0) > 0 && (
@@ -246,6 +247,6 @@ export function ProjectsPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

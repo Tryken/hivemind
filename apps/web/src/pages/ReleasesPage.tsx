@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import ReactMarkdown from 'react-markdown';
 import { Link } from 'react-router-dom';
 import type { ChangelogEntry, ReleasesOverview, ReleaseStep, ReleaseVersion } from '@ab/shared';
@@ -156,7 +157,7 @@ export function ReleasesPage() {
   const [confirm, setConfirm] = useState(false);
 
   return (
-    <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-4 py-6 md:px-6 md:py-8">
+    <PageContainer width="wide" className="gap-5">
       <h1 className="m-0 text-[20px] font-semibold">Releases</h1>
       {q.isPending ? (
         <div className="flex flex-col gap-3" aria-busy="true">
@@ -197,6 +198,6 @@ export function ReleasesPage() {
           {confirm && <ConfirmDialog data={q.data} onClose={() => setConfirm(false)} />}
         </>
       )}
-    </main>
+    </PageContainer>
   );
 }

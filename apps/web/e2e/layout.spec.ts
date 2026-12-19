@@ -79,6 +79,46 @@ test.describe('Desktop 1440x900', () => {
   }
 });
 
+// HIVE-266: Desktop-Layout bei 1280 px
+test.describe('Desktop 1280x800 (HIVE-266)', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('„Spalte hinzufügen“ liegt voll im Viewport', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.waitForLoadState('networkidle');
+    const box = await page.getByRole('button', { name: 'Spalte hinzufügen' }).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(1280);
+  });
+
+  test('Speichern-Leiste überlappt „Projektdokument“ nicht', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/settings');
+    await page.waitForLoadState('networkidle');
+    const field = await page.getByLabel('Projektdokument (Markdown)').boundingBox();
+    const bar = await page.getByRole('group', { name: 'Änderungen dieses Abschnitts' }).first().boundingBox();
+    expect(field).not.toBeNull();
+    expect(bar).not.toBeNull();
+    expect(bar!.y).toBeGreaterThanOrEqual(field!.y + field!.height - 1);
+  });
+
+  test('Backlog: Punkte-Zelle steht in jeder Zeile an gleicher x-Position', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE/backlog');
+    await page.waitForLoadState('networkidle');
+    const xs = await page.evaluate(() =>
+      [...document.querySelectorAll('[class*="grid-cols-["]')].map((row) => {
+        const last = row.lastElementChild as HTMLElement;
+        return Math.round(last.getBoundingClientRect().left);
+      }),
+    );
+    expect(xs.length).toBeGreaterThan(1);
+    expect(new Set(xs).size).toBe(1);
+  });
+});
+
 for (const size of [
   { width: 390, height: 844 },
   { width: 500, height: 800 },

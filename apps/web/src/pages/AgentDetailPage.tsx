@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link, useParams } from 'react-router-dom';
 import { Bot, ChevronDown, ChevronRight } from 'lucide-react';
 import { LOCAL_ONLY_BUILTIN_ROLES, type AgentColumnPrompt, type AgentPromptVersion, type AgentRunLocation, type LibraryAgent } from '@ab/shared';
@@ -307,7 +308,7 @@ export function AgentDetailPage() {
   const agent = useLibraryAgent(agentId);
   const versions = useAgentVersions(agentId);
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 p-4">
+    <PageContainer width="wide">
       <Link to="/agents/bibliothek" className="small text-ink-muted">
         Zurück zu Agenten
       </Link>
@@ -333,6 +334,6 @@ export function AgentDetailPage() {
           <SlotsEditor agent={agent.data} />
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

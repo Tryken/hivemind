@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, RotateCcw } from 'lucide-react';
 import { useRestoreTicket, useTicketSearch } from '../api/board';
@@ -15,7 +16,7 @@ export function ArchivePage() {
   const restore = useRestoreTicket(projectKey);
 
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 px-6 py-8">
+    <PageContainer className="gap-5">
       <Link
         to={`/p/${projectKey}`}
         className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
@@ -80,6 +81,6 @@ export function ArchivePage() {
           ))}
         </ul>
       )}
-    </div>
+    </PageContainer>
   );
 }

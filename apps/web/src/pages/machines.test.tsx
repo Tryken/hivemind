@@ -94,7 +94,7 @@ describe('MachinesPage', () => {
     fireEvent.click(within(row).getByRole('menuitem', { name }));
   };
 
-  it('shows the offline hint in the empty state and headers without wrapping', async () => {
+  it('shows the offline hint in the empty state', async () => {
     mockApi({ 'GET /machines': () => [] });
     renderAt(<MachinesPage />, '/');
     expect(await screen.findByText(/Geht ein Rechner offline/)).toBeTruthy();

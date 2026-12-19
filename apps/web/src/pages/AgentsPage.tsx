@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link } from 'react-router-dom';
 import { Bot, ChevronDown, ChevronRight, Square } from 'lucide-react';
 import type { ActiveRun } from '@ab/shared';
@@ -94,7 +95,7 @@ export function AgentsPage() {
         : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 px-6 py-8">
+    <PageContainer width="wide">
       <div className="small text-ink-muted">
         Hivemind · <Link to="/agents/bibliothek">Agenten-Bibliothek</Link>
       </div>
@@ -147,6 +148,6 @@ export function AgentsPage() {
           </ul>
         )}
       </section>
-    </div>
+    </PageContainer>
   );
 }

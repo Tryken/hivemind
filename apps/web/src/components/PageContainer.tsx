@@ -13,6 +13,6 @@ export function PageContainer({
   children: ReactNode;
 }) {
   return (
-    <div className={`mx-auto flex w-full min-w-0 ${PAGE_WIDTH[width]} flex-col gap-4 px-4 py-6 md:px-6 md:py-8 ${className}`}>{children}</div>
+    <div className={`mx-auto flex w-full min-w-0 ${PAGE_WIDTH[width]} flex-col ${/\bgap-/.test(className) ? '' : 'gap-4'} px-4 py-6 md:px-6 md:py-8 ${className}`}>{children}</div>
   );
 }

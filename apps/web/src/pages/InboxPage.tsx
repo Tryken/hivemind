@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
@@ -164,7 +165,7 @@ export function StuckSection() {
 export function InboxPage() {
   const q = useInbox();
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 px-4 py-6 md:px-6 md:py-8">
+    <PageContainer>
       <h1 className="heading">Posteingang</h1>
       <StuckSection />
       {q.isPending ? (
@@ -194,6 +195,6 @@ export function InboxPage() {
           );
         })
       )}
-    </div>
+    </PageContainer>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -487,7 +488,7 @@ export function ServerSettingsPage() {
   const me = useMe();
   const admin = useIsAdmin();
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-6 py-8">
+    <PageContainer className="gap-6">
       <Link to="/" className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink">
         <ArrowLeft size={14} /> Zurück zu den Projekten
       </Link>
@@ -508,6 +509,6 @@ export function ServerSettingsPage() {
       ) : (
         <EmptyState icon={<span aria-hidden>🔒</span>} title="Nur für Admins" description="Server-Einstellungen darf nur ein Admin ändern." />
       )}
-    </div>
+    </PageContainer>
   );
 }

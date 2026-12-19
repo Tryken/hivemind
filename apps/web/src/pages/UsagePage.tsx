@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link, useParams } from 'react-router-dom';
 import { Gauge } from 'lucide-react';
 import { USAGE_MIN_SAMPLE, USAGE_RANGES, type UsageReport } from '@ab/shared';
@@ -288,7 +289,7 @@ export function UsagePage() {
     </Link>
   );
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] min-w-0 flex-col gap-4 p-4">
+    <PageContainer width="wide">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="title m-0 flex-1">Verbrauch</h1>
         {projectKey && (
@@ -328,6 +329,6 @@ export function UsagePage() {
       ) : (
         <Report r={q.data} base={base} />
       )}
-    </div>
+    </PageContainer>
   );
 }

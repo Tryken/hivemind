@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { BellOff, BellRing } from 'lucide-react';
 import { PUSH_TYPES, type PushPrefs, type PushType } from '@ab/shared';
 import { ASKED_KEY, pushApi, pushSupported, usePushState, useRefreshPush } from '../api/push';
@@ -42,7 +43,7 @@ export function NotificationSettingsPage() {
     run(() => pushApi.setPrefs({ ...prefs, [type]: on }), on ? `${PUSH_LABELS[type].title} sind an` : `${PUSH_LABELS[type].title} sind aus`);
 
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-6 py-8">
+    <PageContainer className="gap-6">
       <h1 className="title m-0">Benachrichtigungen</h1>
       <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4" aria-labelledby="push-title">
         <h2 id="push-title" className="heading m-0">
@@ -107,7 +108,7 @@ export function NotificationSettingsPage() {
           </>
         )}
       </section>
-    </div>
+    </PageContainer>
   );
 }
 

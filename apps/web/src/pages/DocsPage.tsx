@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { RichMarkdown } from '../components/RichMarkdown';
 import { BookOpen, ChevronRight, Gavel, ListTree, Search, Ticket } from 'lucide-react';
@@ -361,7 +362,7 @@ export function DocsPage() {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
   }, [hash]);
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 p-6">
+    <PageContainer width="wide">
       <h1 className="heading m-0">Docs</h1>
       <SearchSection project={projectKey} selected={selected} setSelected={setSelected} />
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[280px_1fr]">
@@ -377,6 +378,6 @@ export function DocsPage() {
           <TicketDocsSection project={projectKey} />
         </div>
       </div>
-    </div>
+    </PageContainer>
   );
 }

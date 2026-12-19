@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Bot } from 'lucide-react';
@@ -146,7 +147,7 @@ export function AgentLibraryPage() {
     });
 
   return (
-    <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-4 px-4 py-6 md:px-6 md:py-8">
+    <PageContainer width="wide">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="small text-ink-muted">Serverweit</div>
@@ -201,6 +202,6 @@ export function AgentLibraryPage() {
           }}
         />
       )}
-    </div>
+    </PageContainer>
   );
 }

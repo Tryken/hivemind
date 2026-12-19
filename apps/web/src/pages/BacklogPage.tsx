@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { PageContainer } from '../components/PageContainer';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -155,7 +156,7 @@ export function BacklogPage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-0 w-full min-w-0 max-w-[1080px] flex-1 flex-col gap-3 overflow-y-auto px-4 py-6 md:px-6 md:py-8">
+    <PageContainer width="wide" className="min-h-0 flex-1 gap-3 overflow-y-auto">
       <div className="flex items-baseline gap-3">
         <h1 className="title m-0">Backlog</h1>
         <span className="mono text-ink-muted">{board.data.project.key}</span>
@@ -221,6 +222,6 @@ export function BacklogPage() {
           </SortableContext>
         </DndContext>
       )}
-    </div>
+    </PageContainer>
   );
 }
