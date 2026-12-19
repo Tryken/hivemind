@@ -331,6 +331,14 @@ Denselben Verlauf zeigt das Ticket-Panel im Abschnitt Agenten, die Karte im Boar
 
 Beim Start eines Entwicklers wandert das Ticket nach „In Arbeit“. Dringende Tickets (Priorität 1) starten vor älteren mit niedrigerer Priorität. Frische Arbeitsordner bekommen ihre Abhängigkeiten (`pnpm install`) von der App, bevor der Agent beginnt.
 
+## Fehlgeschlagene Läufe
+
+Scheitert ein Lauf bei einem Ticket in einer Agenten-Spalte, plant Hivemind ihn selbst neu ein: höchstens zweimal, nach 2 und nach 10 Minuten. Jeder Versuch steht als Kommentar im Ticket („Lauf gescheitert: … Neuer Versuch 1/2“). Gezählt werden gescheiterte Läufe derselben Rolle in Folge; ein erfolgreicher Lauf oder eine andere Rolle setzt den Zähler zurück.
+
+Es gibt keine Wiederholung, solange das Projekt pausiert ist, das Budget oder das Limit erreicht ist, die Schleifenbremse greift oder der Rechner offline ist.
+
+Scheitert auch die letzte Wiederholung, oder meldet der Stillstand-Alarm ein Ticket ohne Lauf, bekommt der Orchestrator genau eine Chat-Nachricht mit Ticket, Spalte, letztem Fehler, letztem Kommentar und Laufanzahl. Er löst das innerhalb seiner Freigaben. Du bekommst erst Bescheid im Posteingang, wenn er es nicht lösen kann.
+
 ## Token-Budget pro Ticket
 
 Damit Tokens nicht unbemerkt in einem Ticket verbrennen, hat jeder Lauf ein Budget. Erreicht der Verbrauch des Laufs das **Doppelte des Budgets**, stoppt er sauber und fragt dich.
