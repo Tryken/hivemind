@@ -504,8 +504,13 @@ function BoardColumn({
       }`}
     >
       <header className="flex items-center gap-2 px-3 pb-[6px] pt-[10px]">
-        <ColumnTitle column={column} empty={list.length === 0} />
-        <span className="text-[12px] text-ink-muted">{list.length + hidden}</span>
+        {/* HIVE-265: on the phone the column name and count live in the tab only */}
+        {!full && (
+          <>
+            <ColumnTitle column={column} empty={list.length === 0} />
+            <span className="text-[12px] text-ink-muted">{list.length + hidden}</span>
+          </>
+        )}
         <span className="flex-1" />
         <IconButton
           label={`Ticket in ${column.name} anlegen`}

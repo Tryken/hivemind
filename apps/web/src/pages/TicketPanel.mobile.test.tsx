@@ -38,12 +38,26 @@ describe('TicketPanel Handy-Vollbild', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('macht Weiter und Verschieben nach mindestens 44px hoch', async () => {
-    open();
-    const move = await screen.findByRole('button', { name: 'Verschieben nach …' });
-    expect(move.className).toContain('max-md:!h-11');
-    const next = await screen.findByRole('button', { name: /^Weiter nach/ });
-    expect(next.className).toContain('max-md:!h-11');
+  it('HIVE-265: am Handy ist der Kopf einzeilig mit „…“-Menü und Weiter als eigener Balken', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: true,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      open();
+      expect(await screen.findByRole('button', { name: /^Weiter nach/ })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Archivieren' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Ticket löschen' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Ticket-Aktionen' }));
+      expect(screen.getByRole('menuitem', { name: /Archivieren/ })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: /Löschen/ })).toBeTruthy();
+      expect(screen.getByText('Verschieben nach …')).toBeTruthy();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('öffnet das Verschieben-Menü', async () => {
