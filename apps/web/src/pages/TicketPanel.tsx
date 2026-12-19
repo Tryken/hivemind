@@ -32,6 +32,7 @@ import {
   useUpdateTicket,
   useUpload,
 } from '../api/board';
+import { useEpicActions, useEpics } from '../api/epics';
 import { hasOlderComments, nextColumn } from '../board/logic';
 import { MoveMenuButton } from '../components/MoveMenu';
 import { useArchiveFlow } from '../components/ArchiveFlow';
@@ -367,6 +368,8 @@ export function TicketPanel({
   const answer = useAnswer(ticketKey);
   const older = useLoadOlderComments(ticketKey);
   const remove = useDeleteTicket(board.project.key);
+  const epics = useEpics(board.project.key);
+  const epicActions = useEpicActions(board.project.key);
   const archiveFlow = useArchiveFlow(board.project.key);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -657,6 +660,23 @@ export function TicketPanel({
                 {PRIORITIES.map(([v, l]) => (
                   <option key={v} value={v}>
                     {l}
+                  </option>
+                ))}
+              </select>
+            </dd>
+            <dt className="text-ink-muted">Epic</dt>
+            <dd className="m-0">
+              <select
+                aria-label="Epic"
+                value={t.epicId ?? ''}
+                disabled={epicActions.assign.isPending}
+                onChange={(e) => epicActions.assign.mutate({ ticketKey: t.key, epicId: e.target.value || null })}
+                className="max-w-full rounded-md border border-line bg-surface px-2 py-1 text-ink max-md:h-11"
+              >
+                <option value="">Kein Epic</option>
+                {(epics.data ?? []).map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
                   </option>
                 ))}
               </select>
