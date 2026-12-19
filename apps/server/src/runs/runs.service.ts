@@ -530,13 +530,27 @@ export class RunsService {
       })
       .where(eq(agentRuns.id, run.id))
       .returning();
-    if (result.status === 'failed')
+    if (result.status === 'failed') {
       await this.notifications.create(
         'failed',
         `Agent fehlgeschlagen: ${result.error ?? 'unbekannter Fehler'}`,
         run.ticketId,
       );
+      for (const fn of this.failedListeners) fn(row!);
+    }
     return this.publish(row!);
+  }
+
+  private readonly failedListeners: ((run: RunRow) => void)[] = [];
+
+  /** HIVE-269: called after a run ended as failed (retry service). */
+  onFailed(fn: (run: RunRow) => void): void {
+    this.failedListeners.push(fn);
+  }
+
+  /** HIVE-269: newest runs of a ticket. */
+  async recentForTicket(ticketId: string, limit: number): Promise<RunRow[]> {
+    return this.db.select().from(agentRuns).where(eq(agentRuns.ticketId, ticketId)).orderBy(desc(agentRuns.createdAt)).limit(limit);
   }
 
   /** HIVE-24: live numbers and new log lines of a running run; old lines beyond the cap are dropped. */

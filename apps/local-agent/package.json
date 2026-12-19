@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@ab/shared": "workspace:*",
+    "@playwright/test": "1.49.1",
     "@types/node": "22.10.2",
     "@types/ws": "8.5.13",
     "electron": "33.3.1",

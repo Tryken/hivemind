@@ -171,6 +171,14 @@ describe('systemPrompt', () => {
     expect(p).not.toContain('{{');
   });
 
+  it('HIVE-255: reviewer and developer prompts name ci_status and forbid curl and gh for other branches', () => {
+    for (const role of ['reviewer', 'developer'] as const) {
+      const p = systemPrompt(role, '', { baseBranch: 'dev', ticketBranch: 'HIVE-1-x' });
+      expect(p).toContain('ci_status');
+      expect(p).toContain('nicht curl oder gh');
+    }
+  });
+
   it('HIVE-224: reviewer checks the CI of the ticket branch against the base before merging', () => {
     const p = systemPrompt('reviewer', '', { baseBranch: 'main' });
     expect(p).toContain('CI gate');

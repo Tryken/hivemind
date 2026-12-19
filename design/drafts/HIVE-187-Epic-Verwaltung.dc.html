@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Epic-Verwaltung (HIVE-187)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2);max-width:360px}
+.col{display:flex;flex-direction:column;min-width:0}
+.ico{width:16px;height:16px;flex:none}
+.frame{box-sizing:border-box;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl);min-width:0}
+.m{width:360px}.d{width:720px;max-width:100%}
+.head{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.head h3{margin:0;font-size:16px;flex:1 1 8rem;min-width:0;overflow-wrap:anywhere}
+h4{margin:0;font-size:13px}
+small,.muted{color:var(--ink-muted);font-size:12px}
+.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.btn.danger{background:var(--error-soft);border-color:var(--error);color:var(--error)}
+.btn.ghost{background:none;border-color:transparent;color:var(--accent-text)}
+.icon-btn{width:44px;padding:0}
+/* Fortschritt: Zahl und Balken, nie nur Farbe */
+.prog{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface)}
+.stats{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-5);font-size:13px}
+.stats b{font-size:18px;font-weight:700;display:block}
+.bar{height:8px;border-radius:var(--radius-pill);background:var(--surface-sunken);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--done)}
+.list{display:flex;flex-direction:column;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.li{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;padding:var(--space-2) var(--space-3);min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);min-width:0}
+.li .t{flex:1 1 8rem;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.key{font-family:var(--font-mono);font-size:12px;color:var(--ink-faint)}
+.tag{font-size:12px;color:var(--ink-muted);padding:0 var(--space-2);border:1px solid var(--line);border-radius:var(--radius-pill)}
+.tag.done{color:var(--done);border-color:var(--done);background:var(--done-soft);font-weight:600}
+.pts{font-size:12px;color:var(--ink-muted);font-family:var(--font-mono)}
+.field{display:flex;flex-direction:column;gap:var(--space-1)}
+.field label{font-size:12px;font-weight:600}
+.inp{min-height:44px;box-sizing:border-box;padding:0 var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;display:flex;align-items:center}
+.inp.bad{border-color:var(--error)}
+.hint{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);font-size:12px;min-width:0}
+.hint span{min-width:0;overflow-wrap:anywhere}
+.hint.err{background:var(--error-soft);color:var(--error)}
+.hint.warn{background:var(--wait-soft);color:var(--wait)}
+.hint.info{background:var(--surface-sunken);color:var(--ink-muted)}
+.actions{display:flex;gap:var(--space-2);flex-wrap:wrap;justify-content:flex-end}
+.sheet{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-xl);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);box-shadow:var(--shadow-card)}
+.side{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:var(--space-4)}
+@media (max-width:640px){.side{grid-template-columns:minmax(0,1fr)}}
+.sk{border-radius:var(--radius-md);background:var(--surface-sunken);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+</style>
+</head>
+<body>
+<!-- HIVE-187: Epic-Verwaltung. Nur Tokens; Ziele mind. 44 px hoch; bei 360 px kein Überlauf. Dunkel gezeigt, hell folgt den Tokens. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-10"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2 20h20zM12 10v5M12 18v.5"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4M6 5h12l-2 4 2 4H6"/></symbol>
+  </defs>
+</svg>
+<div class="row" data-theme="dark">
+
+  <!-- 1 Desktop: Epic-Ansicht -->
+  <div class="col">
+    <p class="cap">1 · Desktop: Epic-Ansicht mit Ticketliste, „fertig von gesamt“ und Punkten</p>
+    <div class="frame d">
+      <div class="head"><svg class="ico"><use href="#i-flag"/></svg><h3>Rechnungs-Export</h3>
+        <button class="btn icon-btn" aria-label="Epic umbenennen"><svg class="ico"><use href="#i-edit"/></svg></button>
+        <button class="btn icon-btn" aria-label="Epic löschen"><svg class="ico"><use href="#i-trash"/></svg></button>
+        <button class="btn pri"><svg class="ico"><use href="#i-plus"/></svg>Ticket hinzufügen</button></div>
+      <div class="prog">
+        <div class="stats"><span><b>3 von 5</b>Tickets fertig</span><span><b>8 von 13</b>Punkte fertig</span></div>
+        <div class="bar" role="progressbar" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100" aria-label="60 Prozent der Tickets fertig"><i style="width:60%"></i></div>
+      </div>
+      <ul class="list">
+        <li class="li"><span class="key">HIVE-167</span><span class="t">CSV-Spalten festlegen</span><span class="pts">3 P.</span><span class="tag done">Fertig</span><button class="btn ghost icon-btn" aria-label="HIVE-167 aus Epic entfernen"><svg class="ico"><use href="#i-x"/></svg></button></li>
+        <li class="li"><span class="key">HIVE-168</span><span class="t">Rechnungs-Export als CSV</span><span class="pts">5 P.</span><span class="tag done">Fertig</span><button class="btn ghost icon-btn" aria-label="HIVE-168 aus Epic entfernen"><svg class="ico"><use href="#i-x"/></svg></button></li>
+        <li class="li"><span class="key">HIVE-170</span><span class="t">Export per E-Mail</span><span class="pts">–</span><span class="tag">In Arbeit</span><button class="btn ghost icon-btn" aria-label="HIVE-170 aus Epic entfernen"><svg class="ico"><use href="#i-x"/></svg></button></li>
+      </ul>
+      <small>Tickets ohne Schätzung zählen 0 Punkte. Zeile öffnet das Ticket-Panel.</small>
+    </div>
+  </div>
+
+  <!-- 2 Handy: Epic-Ansicht -->
+  <div class="col">
+    <p class="cap">2 · Handy: gleiche Inhalte einspaltig, Aktionen im Menü „Mehr“</p>
+    <div class="frame m">
+      <div class="head"><svg class="ico"><use href="#i-flag"/></svg><h3>Rechnungs-Export</h3>
+        <button class="btn icon-btn" aria-label="Mehr"><svg class="ico"><use href="#i-edit"/></svg></button></div>
+      <div class="prog">
+        <div class="stats"><span><b>3 von 5</b>Tickets fertig</span><span><b>8 von 13</b>Punkte</span></div>
+        <div class="bar"><i style="width:60%"></i></div>
+      </div>
+      <ul class="list">
+        <li class="li"><span class="key">HIVE-167</span><span class="pts">3 P.</span><span class="tag done">Fertig</span><span class="t" style="flex-basis:100%">CSV-Spalten festlegen</span></li>
+        <li class="li"><span class="key">HIVE-170</span><span class="pts">–</span><span class="tag">In Arbeit</span><span class="t" style="flex-basis:100%">Export per E-Mail</span></li>
+      </ul>
+      <button class="btn pri"><svg class="ico"><use href="#i-plus"/></svg>Ticket hinzufügen</button>
+    </div>
+  </div>
+
+  <!-- 3 Anlegen / Umbenennen -->
+  <div class="col">
+    <p class="cap">3 · Anlegen und Umbenennen (Desktop: Dialog, Handy: Sheet von unten). Doppelter Name: Fehlertext, Speichern gesperrt</p>
+    <div class="sheet m">
+      <h4>Neues Epic</h4>
+      <div class="field"><label for="n1">Name</label><div class="inp bad" id="n1" aria-invalid="true">Rechnungs-Export</div>
+        <div class="hint err" role="alert"><svg class="ico"><use href="#i-warn"/></svg><span>Ein Epic mit diesem Namen gibt es schon. Wähle einen anderen Namen.</span></div></div>
+      <div class="actions"><button class="btn">Abbrechen</button><button class="btn pri" disabled style="opacity:.5">Epic anlegen</button></div>
+    </div>
+    <div class="sheet m" style="margin-top:var(--space-3)">
+      <h4>Epic umbenennen</h4>
+      <div class="field"><label for="n2">Name</label><div class="inp" id="n2">Rechnungs-Export v2</div>
+        <small>Leer nicht erlaubt. Groß-/Kleinschreibung zählt beim Vergleich nicht.</small></div>
+      <div class="actions"><button class="btn">Abbrechen</button><button class="btn pri">Speichern</button></div>
+    </div>
+  </div>
+
+  <!-- 4 Ticket-Panel -->
+  <div class="col">
+    <p class="cap">4 · Ticket-Panel: Epic zuordnen, wechseln, entfernen</p>
+    <div class="sheet m">
+      <h4>Epic</h4>
+      <div class="li"><svg class="ico"><use href="#i-flag"/></svg><span class="t">Rechnungs-Export</span><button class="btn ghost icon-btn" aria-label="Epic entfernen"><svg class="ico"><use href="#i-x"/></svg></button></div>
+      <h4>Anderes Epic wählen</h4>
+      <div class="inp">Epic suchen</div>
+      <ul class="list">
+        <li class="li"><span class="t">Rechnungs-Export</span><svg class="ico" style="color:var(--done)"><use href="#i-check"/></svg></li>
+        <li class="li"><span class="t">Benachrichtigungen</span><span class="pts">4 Tickets</span></li>
+        <li class="li"><span class="t" style="color:var(--accent-text)"><svg class="ico" style="vertical-align:middle"><use href="#i-plus"/></svg> Neues Epic „Export“ anlegen</span></li>
+      </ul>
+    </div>
+    <div class="sheet m" style="margin-top:var(--space-3)">
+      <h4>Epic</h4>
+      <div class="li"><span class="t muted">Kein Epic</span><button class="btn">Epic wählen</button></div>
+    </div>
+  </div>
+
+  <!-- 5 Löschen -->
+  <div class="col">
+    <p class="cap">5 · Löschen eines Epics mit Tickets: Tickets bleiben erhalten und verlieren nur die Zuordnung</p>
+    <div class="sheet m">
+      <h4>Epic „Rechnungs-Export“ löschen?</h4>
+      <div class="hint warn" role="alert"><svg class="ico"><use href="#i-warn"/></svg><span>5 Tickets gehören zu diesem Epic. Sie werden nicht gelöscht, haben danach aber kein Epic mehr.</span></div>
+      <div class="actions"><button class="btn">Abbrechen</button><button class="btn danger"><svg class="ico"><use href="#i-trash"/></svg>Epic löschen</button></div>
+    </div>
+    <div class="sheet m" style="margin-top:var(--space-3)">
+      <h4>Epic „Export“ löschen?</h4>
+      <div class="hint info"><svg class="ico"><use href="#i-check"/></svg><span>Keine Tickets zugeordnet.</span></div>
+      <div class="actions"><button class="btn">Abbrechen</button><button class="btn danger">Epic löschen</button></div>
+    </div>
+    <p class="cap" style="margin-top:var(--space-2)">Hinweis für die Umsetzung: In den Epic-Operationen gibt es bisher kein Löschen, der Server braucht einen Endpunkt.</p>
+  </div>
+
+  <!-- 6 Zustände -->
+  <div class="col">
+    <p class="cap">6 · Zustände der Epic-Ansicht: Laden, Leer, Fehler</p>
+    <div class="frame m" aria-busy="true">
+      <div class="sk" style="height:24px;width:60%"></div>
+      <div class="sk" style="height:72px"></div>
+      <div class="sk" style="height:44px"></div><div class="sk" style="height:44px"></div>
+    </div>
+    <div class="frame m" style="margin-top:var(--space-3)">
+      <div class="head"><svg class="ico"><use href="#i-flag"/></svg><h3>Export</h3></div>
+      <div class="prog"><div class="stats"><span><b>0 von 0</b>Tickets fertig</span></div><div class="bar"><i style="width:0"></i></div></div>
+      <div class="hint info"><svg class="ico"><use href="#i-flag"/></svg><span>Noch keine Tickets in diesem Epic. Füge Tickets hinzu, um den Fortschritt zu sehen.</span></div>
+      <button class="btn pri"><svg class="ico"><use href="#i-plus"/></svg>Ticket hinzufügen</button>
+    </div>
+    <div class="frame m" style="margin-top:var(--space-3)">
+      <div class="hint err" role="alert"><svg class="ico"><use href="#i-warn"/></svg><span>Epics nicht ladbar</span></div>
+      <button class="btn">Erneut laden</button>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
