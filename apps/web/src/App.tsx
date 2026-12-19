@@ -16,6 +16,7 @@ import { BoardPage } from './pages/BoardPage';
 import { BacklogPage } from './pages/BacklogPage';
 import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { ArchivePage } from './pages/ArchivePage';
+import { EpicsPage } from './pages/EpicsPage';
 import { ServerSettingsPage } from './pages/ServerSettingsPage';
 import { ReleasesPage } from './pages/ReleasesPage';
 import { MachinesPage } from './pages/MachinesPage';
@@ -167,6 +168,7 @@ export function App() {
           <Route path="/p/:projectKey/backlog/t/:ticketKey" element={<BoardPage />} />
           <Route path="/p/:projectKey/settings/:section?" element={<ProjectSettingsPage />} />
           <Route path="/p/:projectKey/archive" element={<ArchivePage />} />
+          <Route path="/p/:projectKey/epics" element={<EpicsPage />} />
           <Route path="/p/:projectKey/chat" element={<ChatPage />} />
           <Route path="/p/:projectKey/docs" element={<DocsPage />} />
           <Route path="/p/:projectKey/design" element={<DesignPage />} />

@@ -598,6 +598,16 @@ export async function mockApi(page: Page, opts: MockOptions) {
         children: [],
         parentKey: null,
       });
+    // HIVE-187: epic list with progress (state leer = none)
+    if (path === '/projects/HIVE/epics' && route.request().method() === 'GET')
+      return json(
+        opts.state === 'leer'
+          ? []
+          : [
+              { id: 'e1', projectId: 'p1', name: 'Board-Überarbeitung', createdAt: now, progress: { doneTickets: 1, totalTickets: 3, donePoints: 3, totalPoints: 8 } },
+              { id: 'e2', projectId: 'p1', name: 'Login und Sicherheit', createdAt: now, progress: { doneTickets: 0, totalTickets: 0, donePoints: 0, totalPoints: 0 } },
+            ],
+      );
     // HIVE-152: archive list, archive (HIVE-1 has a running agent) and restore
     if (path === '/projects/HIVE/tickets/search')
       return json(opts.archiv ? [{ ...ticket(7, 'c3', 'Alte Doku aufräumen'), archivedAt: now }, { ...ticket(8, 'c3', 'Login-Fehler beheben'), archivedAt: now }] : []);
