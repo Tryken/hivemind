@@ -108,9 +108,9 @@ export interface ReleasesOverview {
   changelog: Changelog;
   markdown: string;
   versions: ReleaseVersion[];
-  ci: { state: 'green' | 'red' | 'running' | 'unknown'; reason: string | null };
-  /** why the button is disabled; null = may release */
-  blocked: { code: ReleaseBlock; reason: string } | null;
+  ci: { state: 'green' | 'red' | 'running' | 'unknown'; reason: string | null; url?: string | null };
+  /** why the button is disabled; null = may release. `url`: the CI run on dev (HIVE-267), absent without a run. */
+  blocked: { code: ReleaseBlock; reason: string; url?: string } | null;
   /** a release started from here is in progress (or just failed) */
   running: { steps: ReleaseStep[]; failed: boolean; url: string | null } | null;
 }

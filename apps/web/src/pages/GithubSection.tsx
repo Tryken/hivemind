@@ -112,16 +112,22 @@ export function GithubSection({ settings, guard }: { settings: ProjectSettings; 
       noValidate
     >
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-1 text-[13px] font-medium">1. Account</legend>
-        <label className="flex items-center gap-[10px]">
-          <input type="radio" name="account" checked={accountId === ''} onChange={() => pickAccount('')} className="accent-accent" />
-          <span>Keiner</span>
+        <legend className="mb-1 text-[13px] font-medium">1. GitHub-Account für dieses Projekt</legend>
+        <label className="flex items-start gap-[10px]">
+          <input type="radio" name="account" checked={accountId === ''} onChange={() => pickAccount('')} className="mt-1 accent-accent" />
+          <span className="flex flex-col">
+            <b className="text-[14px]">Kein Account</b>
+            <span className="text-[12px] text-ink-muted">Branches, CI-Status und Releases sind für dieses Projekt aus.</span>
+          </span>
         </label>
         {accounts.data.map((a) => (
-          <label key={a.id} className="flex items-center gap-[10px]">
-            <input type="radio" name="account" checked={accountId === a.id} onChange={() => pickAccount(a.id)} className="accent-accent" />
-            <span>
-              {a.label} <span className="mono text-ink-muted">{a.login}</span>
+          <label key={a.id} className="flex items-start gap-[10px]">
+            <input type="radio" name="account" checked={accountId === a.id} onChange={() => pickAccount(a.id)} className="mt-1 accent-accent" />
+            <span className="flex flex-col">
+              <b className="text-[14px]">Account von {a.login} (privat)</b>
+              <span className="text-[12px] text-ink-muted">
+                Der Agent pusht Branches und startet CI mit diesem Zugang. Er sieht nur Repos, auf die {a.login} Zugriff hat.
+              </span>
             </span>
           </label>
         ))}

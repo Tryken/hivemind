@@ -18,13 +18,21 @@ const time = (iso: string | null) =>
 const duration = (sec: number | null) => (sec == null ? null : sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`);
 
 /** Form + colour, never colour alone (circle spinner, tick, cross, dash). */
-export function CiIcon({ state, checkedAt }: { state: TicketCiState; checkedAt?: string | null }) {
+export function CiIcon({ state, checkedAt, withText }: { state: TicketCiState; checkedAt?: string | null; withText?: boolean }) {
   const { label, tone, Icon } = STATE[state];
   const at = time(checkedAt ?? null);
   const text = at ? `${label}, Stand ${at}` : label;
+  const icon = <Icon size={withText ? 12 : 14} aria-hidden className={state === 'running' ? 'animate-spin motion-reduce:animate-none' : ''} />;
+  if (withText)
+    return (
+      <span role="img" aria-label={text} title={text} className={`inline-flex h-5 flex-none items-center gap-1 rounded-sm px-2 text-[12px] font-semibold ${tone}`}>
+        {icon}
+        <span aria-hidden>{label}</span>
+      </span>
+    );
   return (
     <span role="img" aria-label={text} title={text} className={`inline-flex h-5 w-5 flex-none items-center justify-center rounded-pill ${tone}`}>
-      <Icon size={14} aria-hidden className={state === 'running' ? 'animate-spin motion-reduce:animate-none' : ''} />
+      {icon}
     </span>
   );
 }
@@ -34,6 +42,15 @@ export function CardCi({ projectKey, ticketKey }: { projectKey: string; ticketKe
   const q = useProjectCi(projectKey);
   const item = q.data?.linked ? q.data.tickets?.[ticketKey] : undefined;
   if (!item) return null;
+  if (item.state === 'failure')
+    return (
+      <span className="inline-flex flex-none flex-col items-center gap-0.5">
+        <CiIcon state={item.state} checkedAt={item.checkedAt} />
+        <span aria-hidden className="text-[10px] font-semibold leading-none text-error">
+          CI rot
+        </span>
+      </span>
+    );
   return <CiIcon state={item.state} checkedAt={item.checkedAt} />;
 }
 
@@ -102,7 +119,7 @@ function RunRow({ run }: { run: TicketCiRun }) {
   const parts = [state === 'running' ? 'läuft' : (run.conclusion ?? ''), duration(run.durationSec), time(run.at)].filter(Boolean);
   return (
     <li className={`flex min-w-0 items-start gap-3 rounded-lg border bg-surface px-4 py-3 ${bad ? 'border-error' : 'border-line'}`}>
-      <CiIcon state={state} />
+      <CiIcon state={state} withText />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <b className="break-words text-[13px]">{run.name}</b>
         <small className="break-words text-[12px] text-ink-muted">{parts.join(' · ')}</small>

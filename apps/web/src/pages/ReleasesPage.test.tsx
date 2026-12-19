@@ -90,6 +90,41 @@ describe('ReleasesPage', () => {
     expect(screen.getByText('Release läuft')).toBeTruthy();
   });
 
+  it('HIVE-267: blocked hint links to the CI run, falls back to no link', async () => {
+    respond({ ...base, blocked: { code: 'ci_red', reason: 'CI auf dev ist rot: Typecheck', url: 'https://github.com/x/actions/runs/9' } });
+    const { unmount } = render(ui());
+    const link = await screen.findByRole('link', { name: /Lauf auf GitHub öffnen/ });
+    expect(link.getAttribute('href')).toBe('https://github.com/x/actions/runs/9');
+    expect(screen.getByRole('alert').textContent).toContain('CI auf dev ist rot: Typecheck');
+    unmount();
+    respond({ ...base, blocked: { code: 'ci_red', reason: 'CI auf dev ist rot' } });
+    render(ui());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Lauf auf GitHub öffnen/ })).toBeNull();
+  });
+
+  it('HIVE-267: every step shows an icon and a status word', async () => {
+    respond({
+      ...base,
+      running: {
+        failed: false,
+        url: null,
+        steps: [
+          { id: 'built', label: 'Gebaut', state: 'done' },
+          { id: 'published', label: 'Veröffentlicht', state: 'active' },
+          { id: 'app', label: 'App aktualisiert', state: 'pending' },
+        ],
+      },
+    });
+    const { container } = render(ui());
+    await screen.findByText('Release läuft');
+    for (const [state, word] of [['done', 'fertig'], ['active', 'läuft'], ['pending', 'wartet']]) {
+      const li = container.querySelector(`li[data-state="${state}"]`)!;
+      expect(li.querySelector('svg')).toBeTruthy();
+      expect(li.textContent).toContain(word);
+    }
+  });
+
   it('expands older versions with grouped tickets as links, flags incomplete ones and shows the empty state', async () => {
     const v = (tag: string, tickets: unknown) => ({ tag, date: '2026-11-20T10:00:00Z', prerelease: true, notes: '', tickets });
     respond({

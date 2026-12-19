@@ -26,7 +26,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { RateWindow } from '@ab/shared';
-import { SETTINGS_SECTIONS } from '../pages/settings-sections';
 import { useHealth } from '../api/health';
 import { useInboxCount } from '../api/inbox';
 import { useQueue } from '../api/runs';
@@ -140,15 +139,15 @@ const projectNav = (base: string): NavDef[] => [
     to: `${base}/settings`,
     icon: ic(Settings),
     isActive: (p, b) => p === `${b}/settings` || p.startsWith(`${b}/settings/`),
-    sub: SETTINGS_SECTIONS.map((s) => ({ label: s.label, hash: s.id, path: `settings/${s.id}` })),
+    // HIVE-267: die Abschnitte stehen nur im Inhalt der Seite, nicht doppelt in der Seitenleiste.
   },
 ];
 
 const workNav: NavDef[] = [
   // `/` redirects to the inbox on phones (HIVE-117), so the project list is linked as `/projekte` (HIVE-134).
   { label: 'Projekte', to: '/projekte', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
-  { label: 'Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
-  { label: 'Bibliothek', to: '/agents/bibliothek', icon: ic(Library), isActive: (p) => p === '/agents/bibliothek' },
+  { label: 'Laufende Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
+  { label: 'Agenten-Vorlagen', to: '/agents/bibliothek', icon: ic(Library), isActive: (p) => p === '/agents/bibliothek' },
   { label: 'Verbrauch', to: '/usage', icon: ic(Gauge), isActive: (p) => p === '/usage' },
   { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
   { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },

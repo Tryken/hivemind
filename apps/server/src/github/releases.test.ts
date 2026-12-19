@@ -73,6 +73,7 @@ describe('ReleasesService.overview', () => {
     const red = { ...green, conclusion: 'failure', failedStep: 'Test: vitest' };
     expect((await setup({ runs: [red] }).svc.overview('HIVE')).blocked).toEqual({ code: 'ci_red', reason: 'CI auf dev ist rot: Test: vitest' });
     expect((await setup({ runs: [{ ...red, failedStep: undefined }] }).svc.overview('HIVE')).blocked?.reason).toBe('CI auf dev ist rot');
+    expect((await setup({ runs: [{ ...red, url: 'https://x/runs/1' }] }).svc.overview('HIVE')).blocked?.url).toBe('https://x/runs/1');
     expect((await setup({ runs: [{ ...green, status: 'in_progress', conclusion: null }] }).svc.overview('HIVE')).blocked?.code).toBe('ci_running');
     expect((await setup({ runs: [] }).svc.overview('HIVE')).blocked?.code).toBe('ci_unknown');
     expect((await setup({ runs: [{ ...green, conclusion: 'cancelled' }] }).svc.overview('HIVE')).blocked?.code).toBe('ci_unknown');

@@ -26,6 +26,14 @@ describe('CI display', () => {
     expect(screen.getByRole('img', { name: 'CI rot' })).toBeTruthy();
   });
 
+  it('HIVE-267: shows the label as text next to the icon for every state', () => {
+    for (const [state, label] of [['failure', 'CI rot'], ['success', 'CI grün'], ['running', 'CI läuft'], ['none', 'Keine CI']] as const) {
+      const { unmount } = render(<CiIcon state={state} withText />);
+      expect(screen.getByRole('img', { name: label }).textContent).toBe(label);
+      unmount();
+    }
+  });
+
   it('shows runs with the failed step', async () => {
     respond({
       ...base,

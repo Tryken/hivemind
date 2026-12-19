@@ -150,7 +150,7 @@ export function AgentLibraryPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="small text-ink-muted">Serverweit</div>
-          <h1 className="display m-0">Agenten</h1>
+          <h1 className="display m-0">Agenten-Vorlagen</h1>
         </div>
         <Button variant="primary" onClick={() => setCreating(true)} className="max-md:h-10">
           Agent anlegen

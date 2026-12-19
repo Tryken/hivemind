@@ -94,9 +94,9 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'Arbeitsplatz' })).toBeTruthy();
     expect(screen.getByText('Konto')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Posteingang' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Agenten' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Laufende Agenten' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Arbeitsplatz' }));
-    expect(screen.queryByRole('link', { name: 'Agenten' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Laufende Agenten' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Arbeitsplatz' }).getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -137,7 +137,7 @@ describe('Sidebar', () => {
     const more = screen.getByRole('button', { name: 'Mehr' });
     fireEvent.click(more);
     expect(screen.getByRole('dialog', { name: 'Mehr' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Agenten' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Laufende Agenten' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Rechner' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sicherheit' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Abmelden' })).toBeTruthy();

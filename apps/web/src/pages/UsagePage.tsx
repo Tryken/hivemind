@@ -57,7 +57,14 @@ function DayChart({ r }: { r: UsageReport }) {
   const bw = W / Math.max(days.length, 1);
   const y = (v: number) => H - (v / max) * H;
   return (
-    <div>
+    <div className="flex flex-col gap-2">
+      <span className="small text-ink-muted">Tokens pro Tag</span>
+      <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+        <div className="caption mono flex flex-col justify-between text-right text-ink-muted" data-testid="axis-y">
+          <span>{fmt(max)}</span>
+          <span>{fmt(Math.round(max / 2))}</span>
+          <span>0</span>
+        </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Tokens pro Tag, gestapelt nach Eingabe, Ausgabe und Cache" className="h-auto w-full">
         {days.map((d, i) => {
           let top = H;
@@ -71,16 +78,29 @@ function DayChart({ r }: { r: UsageReport }) {
           <line x1={0} x2={W} y1={y(r.budget.dailyTokens)} y2={y(r.budget.dailyTokens)} strokeDasharray="6 4" strokeWidth={2} className="stroke-error" />
         )}
       </svg>
-      <ul className="caption m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-ink-muted">
+        <div className="caption col-start-2 flex justify-between text-ink-muted" data-testid="axis-x">
+          <span>{days[0]?.day ?? ''}</span>
+          <span>Tag</span>
+          <span>{days[days.length - 1]?.day ?? ''}</span>
+        </div>
+      </div>
+      <ul className="small m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-ink">
         {SERIES.map((s) => (
-          <li key={s.key} className="flex items-center gap-1">
-            <svg width="10" height="10" aria-hidden>
-              <rect width="10" height="10" className={s.cls} />
+          <li key={s.key} className="flex items-center gap-2">
+            <svg width="12" height="12" aria-hidden>
+              <rect width="12" height="12" rx="2" className={s.cls} />
             </svg>
             {s.label}
           </li>
         ))}
-        {r.budget.dailyTokens !== null && <li>Gestrichelt: Tagesbudget ({fmt(r.budget.dailyTokens)})</li>}
+        {r.budget.dailyTokens !== null && (
+          <li className="flex items-center gap-2">
+            <svg width="16" height="4" aria-hidden>
+              <line x1="0" x2="16" y1="2" y2="2" strokeDasharray="4 2" strokeWidth={2} className="stroke-error" />
+            </svg>
+            Tagesbudget ({fmt(r.budget.dailyTokens)})
+          </li>
+        )}
         {r.budget.weeklyTokens !== null && <li>Wochenbudget: {fmt(r.budget.weeklyTokens)}</li>}
       </ul>
     </div>
@@ -88,6 +108,16 @@ function DayChart({ r }: { r: UsageReport }) {
 }
 
 function Scatter({ r }: { r: UsageReport }) {
+  if (r.scatter.length < USAGE_MIN_SAMPLE)
+    return (
+      <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-line p-6 text-center text-ink-muted">
+        <b className="text-ink">Zu wenige abgeschlossene Tickets</b>
+        <span className="small">
+          Ab {USAGE_MIN_SAMPLE} Tickets mit Punkten zeigt das Diagramm, wie viele Tokens ein Punkt kostet. Aktuell:{' '}
+          {r.scatter.length === 1 ? '1 Ticket' : `${r.scatter.length} Tickets`}.
+        </span>
+      </div>
+    );
   const W = 600;
   const H = 200;
   const max = Math.max(1, ...r.scatter.map((p) => p.tokens));
