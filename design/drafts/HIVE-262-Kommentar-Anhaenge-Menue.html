@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-262: Kommentar Anhänge, Menü, Fehler</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.row{display:flex;gap:var(--space-6);flex-wrap:wrap;align-items:flex-start}
+.win{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);position:relative;overflow:hidden;font-size:13px}
+.d{width:520px;max-width:100%;height:420px}
+.m{width:390px;max-width:100%;height:700px}
+.cm{padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-2)}
+.hd{display:flex;align-items:center;gap:var(--space-2);color:var(--ink-muted);font-size:12px}
+.hd b{color:var(--ink);font-weight:600}
+.dots{margin-left:auto;width:30px;height:30px;border-radius:var(--radius-md);display:grid;place-items:center;color:var(--ink-muted)}
+.m .dots{width:44px;height:44px}
+.dots.on{background:var(--surface-hover)}
+.thumb{width:160px;aspect-ratio:16/10;border-radius:var(--radius-md);border:1px solid var(--line);background:linear-gradient(135deg,var(--surface-sunken),var(--surface));display:grid;place-items:center;color:var(--ink-muted);font-size:12px;cursor:zoom-in}
+.thumb.f{outline:2px solid var(--accent);outline-offset:2px}
+.fb{display:inline-flex;align-items:center;gap:var(--space-2);border:1px dashed var(--line);border-radius:var(--radius-md);padding:var(--space-1) var(--space-3);color:var(--ink-muted);font-size:12px;width:fit-content}
+.menu{position:absolute;min-width:200px;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-1);box-shadow:var(--shadow-pop);z-index:5}
+.menu div{min-height:32px;display:flex;align-items:center;padding:0 var(--space-3);color:var(--error);border-radius:var(--radius-md);background:var(--surface-hover)}
+.m .menu div{min-height:44px}
+.nav{position:absolute;left:0;right:0;bottom:0;height:56px;background:var(--surface-raised);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;color:var(--ink-muted);padding-bottom:env(safe-area-inset-bottom,0)}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.sheet{position:absolute;left:0;right:0;bottom:56px;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0;padding:var(--space-3) var(--space-4);z-index:5}
+.sheet div{min-height:44px;display:flex;align-items:center;color:var(--error)}
+.err{display:flex;gap:var(--space-3);align-items:flex-start;border:1px solid var(--line);background:var(--surface-raised);border-radius:var(--radius-lg);padding:var(--space-3);box-shadow:var(--shadow-pop)}
+.err i{width:22px;height:22px;border-radius:999px;background:var(--error-soft);color:var(--error);display:grid;place-items:center;font-style:normal;flex:none}
+.err .rt{margin-top:var(--space-2);display:inline-flex;min-height:30px;align-items:center;border:1px solid var(--line);border-radius:var(--radius-md);padding:0 var(--space-3)}
+.m .err .rt{min-height:44px}
+.toast{position:absolute;left:var(--space-3);right:var(--space-3);bottom:calc(56px + var(--space-3));z-index:6}
+ul.n{margin:0;padding-left:var(--space-5);font-size:13px;color:var(--ink-muted);line-height:1.6;max-width:760px}
+</style>
+</head>
+<body>
+<div><h2 class="ab">1 · Vorschau: attachment-Verweise im Fließtext werden Bild-Vorschau (Klick öffnet Bildbetrachter); unbekannte Verweise → Hinweis statt Rohtext</h2>
+<div class="row"><div class="win d"><div class="cm">
+<div class="hd"><b>Agent</b> · vor 2 Min</div>
+<div>Fertig</div>
+<div class="thumb f">Vorschau 1</div>
+<div class="thumb">Vorschau 2</div>
+<div class="fb">⚠ Anhang nicht verfügbar</div>
+</div></div></div></div>
+
+<div><h2 class="ab">2 · Menü: am „…“-Knopf verankert (rechtsbündig, flip/shift bei Kollision); Handy: Bottom-Sheet über der unteren Navigation</h2>
+<div class="row">
+<div class="win d"><div class="cm"><div class="hd"><b>Sven</b> · vor 5 Min<span class="dots on">⋯</span></div><div>Kommentartext</div></div>
+<div class="menu" style="right:var(--space-4);top:56px"><div>Löschen</div></div></div>
+<div class="win m"><div class="cm"><div class="hd"><b>Sven</b> · vor 5 Min<span class="dots on">⋯</span></div><div>Kommentartext</div></div>
+<div class="scrim"></div><div class="sheet"><div>Löschen</div><div style="color:var(--ink-muted)">Abbrechen</div></div>
+<div class="nav"><span>Board</span><span>Chat</span><span>Mehr</span></div></div>
+</div></div>
+
+<div><h2 class="ab">3 · Fehler: Toast sitzt über der Navigation (Handy) bzw. unten rechts (Desktop), Kommentartext bleibt lesbar</h2>
+<div class="row">
+<div class="win d"><div class="cm"><div class="hd"><b>Sven</b> · vor 5 Min<span class="dots">⋯</span></div><div>Kommentartext bleibt sichtbar</div></div>
+<div class="err" style="position:absolute;right:var(--space-4);bottom:var(--space-4);width:360px;max-width:calc(100% - 2*var(--space-4))"><i>!</i><div><b>Kommentar nicht gelöscht</b><div style="color:var(--ink-muted)">Server nicht erreichbar</div><span class="rt">Erneut versuchen</span></div></div></div>
+<div class="win m"><div class="cm"><div class="hd"><b>Sven</b> · vor 5 Min<span class="dots">⋯</span></div><div>Kommentartext bleibt sichtbar</div></div>
+<div class="toast"><div class="err"><i>!</i><div><b>Kommentar nicht gelöscht</b><div style="color:var(--ink-muted)">Server nicht erreichbar</div><span class="rt">Erneut versuchen</span></div></div></div>
+<div class="nav"><span>Board</span><span>Chat</span><span>Mehr</span></div></div>
+</div></div>
+
+<ul class="n">
+<li>Verweise <code>attachment:KEY/id</code> werden auch ohne Markdown-Bildsyntax erkannt.</li>
+<li>Menü: Portal mit Ankerposition und Kollisionslogik; unter 768 px Bottom-Sheet oberhalb der Navigation.</li>
+<li>Toaster: Handy unten mit Abstand Navigationshöhe plus Safe-Area, volle Breite abzüglich Rand.</li>
+</ul>
+</body>
+</html>
