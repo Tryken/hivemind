@@ -295,6 +295,40 @@ test.describe('Seitenleiste', () => {
     await expect(page.getByRole('button', { name: 'Seitenleiste ausklappen' })).toBeVisible();
     await shot(page, 'seitenleiste-eingeklappt');
   });
+
+  // HIVE-260: Fußbereich liegt bei 1280x800 vollständig im Viewport, die Leiste scrollt innen
+  test('Fußbereich vollständig sichtbar', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    const footer = page.getByTestId('sidebar-footer');
+    await expect(footer).toBeVisible();
+    const box = await footer.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+    const logout = await page.getByRole('button', { name: 'Abmelden' }).boundingBox();
+    expect(logout).not.toBeNull();
+    expect(logout!.y + logout!.height).toBeLessThanOrEqual(800);
+    const nav = await page.getByRole('navigation', { name: 'Hauptnavigation' }).boundingBox();
+    expect(nav!.y + nav!.height).toBeLessThanOrEqual(800);
+  });
+
+  // HIVE-260: eingeklappt überdeckt das Zähler-Badge das Icon nicht
+  test('eingeklappt: Badge überlappt Icon nicht', async ({ page }) => {
+    await mockApi(page, { signedIn: true });
+    await page.goto('/p/HIVE');
+    await page.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
+    const link = page.getByRole('link', { name: /^Posteingang/ });
+    await expect(link).toBeVisible();
+    const badge = link.locator('span[aria-hidden]');
+    if ((await badge.count()) === 0) return;
+    const b = await badge.boundingBox();
+    const i = await link.locator('svg').first().boundingBox();
+    expect(b).not.toBeNull();
+    expect(i).not.toBeNull();
+    const overlap = b!.x < i!.x + i!.width && b!.x + b!.width > i!.x && b!.y < i!.y + i!.height && b!.y + b!.height > i!.y;
+    expect(overlap).toBe(false);
+  });
 });
 
 test.describe('Handy', () => {
