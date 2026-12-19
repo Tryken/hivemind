@@ -970,6 +970,27 @@ for (const s of [
       await shot(page, `bildbetrachter-${s.name}`);
     });
 
+    test('Kopfleiste bleibt vollständig, Betrachter liegt außerhalb', async ({ page }) => {
+      await open(page);
+      const header = page.locator('header').first();
+      await expect(header.getByRole('link', { name: 'HIVE', exact: true })).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Neues Ticket' })).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Suchen' })).toBeVisible();
+      const dialog = page.getByRole('dialog', { name: /Bildansicht/ });
+      await expect(header.getByRole('dialog')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Neues Ticket' })).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Suchen' })).toHaveCount(0);
+    });
+
+    test('Reduced Motion: keine Übergangsanimation am Bild', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await open(page);
+      const duration = await page
+        .getByTestId('viewer-image')
+        .evaluate((e) => getComputedStyle(e).transitionDuration);
+      expect(duration.split(',').every((d) => parseFloat(d) === 0)).toBe(true);
+    });
+
     test('Zoom, Verschieben, Zurücksetzen, Blättern', async ({ page }) => {
       await open(page);
       const img = page.getByTestId('viewer-image');
