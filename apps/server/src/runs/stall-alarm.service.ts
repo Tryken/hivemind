@@ -3,6 +3,7 @@ import { Inject } from '@nestjs/common';
 import { CONFIG, type AppConfig } from '../config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BoardService } from '../board/board.service';
+import { RunRetryService } from './run-retry.service';
 import { RunControlService, type StalledTicket } from './run-control.service';
 
 const CHECK_MS = 30_000;
@@ -20,6 +21,7 @@ export class StallAlarmService implements OnModuleInit, OnModuleDestroy {
     private readonly control: RunControlService,
     private readonly board: BoardService,
     private readonly notifications: NotificationsService,
+    private readonly retry: RunRetryService,
   ) {}
 
   onModuleInit(): void {
@@ -36,7 +38,11 @@ export class StallAlarmService implements OnModuleInit, OnModuleDestroy {
   async check(): Promise<string[]> {
     const stalled = await this.control.stalled();
     const keys = new Set(stalled.map((s) => s.ticket));
-    for (const k of this.alarmed.keys()) if (!keys.has(k)) this.alarmed.delete(k);
+    for (const k of this.alarmed.keys())
+      if (!keys.has(k)) {
+        this.alarmed.delete(k);
+        this.retry.clearEscalation(k);
+      }
     const fresh: string[] = [];
     for (const s of stalled) {
       if (this.alarmed.has(s.ticket)) continue;
@@ -44,6 +50,8 @@ export class StallAlarmService implements OnModuleInit, OnModuleDestroy {
       const { ticket } = await this.board.ticketByKey(s.ticket);
       await this.notifications.create('failed', stallMessage(s), ticket.id);
       fresh.push(s.ticket);
+      // HIVE-269: the orchestrator looks at it first (once per stall; skipped if the retry service already told it)
+      if (!this.retry.wasEscalated(s.ticket)) await this.retry.escalate(s.ticket, null, 0).catch((e) => this.log.warn(String(e)));
     }
     return fresh;
   }
