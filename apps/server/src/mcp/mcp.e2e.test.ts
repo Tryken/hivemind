@@ -359,6 +359,10 @@ describe('MCP connector (OAuth + tools)', () => {
 
     // an agent question, answered through the connector
     const boardSvc = app.get(BoardService);
+    const held = (await boardSvc.ticketByKey('COZY-2')).ticket;
+    await boardSvc.recordRunEnd(held.id, { role: 'developer', status: 'done', headSha: 'abc1234' }, 3);
+    await boardSvc.recordRunEnd(held.id, { role: 'developer', status: 'done', headSha: 'abc1234' }, 3);
+    expect(await call('resume_ticket', { ticket: 'COZY-2' })).toEqual({ key: 'COZY-2', resumed: true });
     const wait = (await call<{ columns: { name: string }[] }>('get_board', { project: 'COZY' })).columns.find(
       (c) => c.name === 'Rückfrage / Freigabe',
     );
