@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
 import {
   ArchiveAfterDaysSchema,
   SetClaudeTokenInputSchema,
@@ -15,7 +14,7 @@ import { AgentConfigCard } from '../components/AgentConfigCard';
 import { useMachines } from '../api/machines';
 import { useRebuildState, useStartRebuild } from '../api/docs';
 import { ApiError } from '../api/client';
-import { Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
+import { BackLink, Button, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { toast } from '../ui/toast';
 import { AgentCountControl } from '../components/AgentCountControl';
 import { ModelSettingsCard } from '../components/ModelSettingsCard';
@@ -664,12 +663,7 @@ export function ProjectSettingsPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-6 py-8">
-      <Link
-        to={`/p/${projectKey}`}
-        className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
-      >
-        <ArrowLeft size={14} /> Zurück zum Board
-      </Link>
+      <BackLink to={`/p/${projectKey}`}>Zurück zum Board</BackLink>
       <div>
         <div className="small text-ink-muted">Hivemind</div>
         <h1 className="display m-0">Projekteinstellungen</h1>
