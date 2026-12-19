@@ -4,6 +4,7 @@ import { ArrowLeft, Layers, Pencil, Trash2, X } from 'lucide-react';
 import { isDoneColumn, type EpicWithProgress } from '@ab/shared';
 import { useBoard } from '../api/board';
 import { epicNameError, useEpicActions, useEpics } from '../api/epics';
+import { PageContainer } from '../components/PageContainer';
 import { Button, EmptyState, ErrorState, IconButton, Input, Skeleton } from '../ui/components';
 
 /** Name form for creating and renaming; the save button stays disabled while the name is invalid or a duplicate. */
@@ -93,7 +94,7 @@ export function EpicsPage() {
   const list = epics.data ?? [];
 
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 px-4 py-6 md:px-6 md:py-8">
+    <PageContainer className="gap-5">
       <Link
         to={`/p/${projectKey}`}
         className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
@@ -176,6 +177,6 @@ export function EpicsPage() {
           })}
         </ul>
       )}
-    </div>
+    </PageContainer>
   );
 }
