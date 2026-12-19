@@ -93,7 +93,9 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((o) => !o)}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 font-semibold text-on-accent transition duration-fast motion-reduce:transition-none"
+            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 transition duration-fast motion-reduce:transition-none ${
+              open ? 'border border-line text-ink hover:bg-surface-hover' : 'bg-accent font-semibold text-on-accent'
+            }`}
           >
             {open ? 'Schließen' : action}
           </button>
