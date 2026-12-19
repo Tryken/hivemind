@@ -970,11 +970,49 @@ for (const s of [
       await shot(page, `bildbetrachter-${s.name}`);
     });
 
+    test('Kopfleiste bleibt vollständig, Betrachter liegt außerhalb', async ({ page }) => {
+      await open(page);
+      const header = page.locator('header').first();
+      await expect(header.getByRole('link', { name: 'HIVE', exact: true })).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Neues Ticket' })).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Suchen' })).toBeVisible();
+      const dialog = page.getByRole('dialog', { name: /Bildansicht/ });
+      await expect(header.getByRole('dialog')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Neues Ticket' })).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Suchen' })).toHaveCount(0);
+    });
+
+    test('Reduced Motion: keine Übergangsanimation am Bild', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await open(page);
+      // global reduce rule in index.css clamps durations to 1ms; poll, as a
+      // theme-switch transition class may still be active right after load
+      await expect
+        .poll(async () => {
+          const d = await page
+            .getByTestId('viewer-image')
+            .evaluate((e) => getComputedStyle(e).transitionDuration);
+          return d.split(',').every((x) => parseFloat(x) <= 0.001);
+        })
+        .toBe(true);
+    });
+
     test('Zoom, Verschieben, Zurücksetzen, Blättern', async ({ page }) => {
       await open(page);
       const img = page.getByTestId('viewer-image');
       const stage = page.getByTestId('viewer-stage');
       const zoom = page.getByTestId('viewer-zoom');
+      if (s.touch) {
+        // Handy: nur Icons (Zurück, Zähler, Weiter, Schließen), Zoom per Geste
+        await expect(
+          page.getByRole('dialog', { name: /Bildansicht/ }).getByRole('button', { name: 'Schließen', exact: true }),
+        ).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Vergrößern', exact: true })).toBeHidden();
+        await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: /Bildansicht/ })).toHaveCount(0);
+        return;
+      }
       await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
       await page.getByRole('button', { name: 'Vergrößern', exact: true }).click();
       await expect(zoom).toHaveText('156 %');
