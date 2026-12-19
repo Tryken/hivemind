@@ -111,8 +111,9 @@ test.describe('Desktop 1280x800 (HIVE-266)', () => {
   });
 
   test('Backlog: Punkte-Zelle steht in jeder Zeile an gleicher x-Position', async ({ page }) => {
-    await mockApi(page, { signedIn: true });
+    await mockApi(page, { signedIn: true, backlog: true });
     await page.goto('/p/HIVE/backlog');
+    await page.getByTestId('backlog-row').first().waitFor();
     await page.waitForLoadState('networkidle');
     const xs = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="backlog-row"]')].map((row) => {
