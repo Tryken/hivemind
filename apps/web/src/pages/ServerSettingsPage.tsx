@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { PageContainer } from '../components/PageContainer';
 import { Link } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   SetUpdateWebhookInputSchema,
@@ -26,7 +25,7 @@ import {
   useUpdateStatus,
   type UpdateOutcome,
 } from '../api/update';
-import { Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../ui/components';
+import { BackLink, Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../ui/components';
 import { toast } from '../ui/toast';
 import { GithubAccountsCard } from './GithubAccountsCard';
 
@@ -489,9 +488,7 @@ export function ServerSettingsPage() {
   const admin = useIsAdmin();
   return (
     <PageContainer className="gap-6">
-      <Link to="/" className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink">
-        <ArrowLeft size={14} /> Zurück zu den Projekten
-      </Link>
+      <BackLink to="/">Zurück zu den Projekten</BackLink>
       <div>
         <div className="small text-ink-muted">Hivemind</div>
         <h1 className="display m-0">Server-Einstellungen</h1>

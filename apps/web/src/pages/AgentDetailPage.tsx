@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { PageContainer } from '../components/PageContainer';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Bot, ChevronDown, ChevronRight } from 'lucide-react';
 import { LOCAL_ONLY_BUILTIN_ROLES, type AgentColumnPrompt, type AgentPromptVersion, type AgentRunLocation, type LibraryAgent } from '@ab/shared';
 import { useAgentColumnPrompts, useAgentVersions, useLibraryAgent, useSaveColumnPrompt, useResetAgentPrompt, useUpdateLibraryAgent } from '../api/agent-library';
 import { ApiError } from '../api/client';
 import { AREAS, LEVEL_LABEL, TEMPLATES, levelsOf, templateOf, toolsOf, type Level } from '../components/agent-permissions';
-import { Button, EmptyState, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
+import { BackLink, Button, EmptyState, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Speichern fehlgeschlagen');
 
@@ -309,9 +309,7 @@ export function AgentDetailPage() {
   const versions = useAgentVersions(agentId);
   return (
     <PageContainer width="wide">
-      <Link to="/agents/bibliothek" className="small text-ink-muted">
-        Zurück zu Agenten
-      </Link>
+      <BackLink to="/agents/bibliothek">Zurück zu Agenten</BackLink>
       {agent.isPending ? (
         <div aria-label="Lädt" className="flex flex-col gap-3">
           <Skeleton className="h-8 w-48" />
