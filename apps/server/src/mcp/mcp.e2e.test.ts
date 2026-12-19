@@ -353,6 +353,8 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
     expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toMatchObject({ queued: false });
+    // HIVE-159: resume_ticket lifts the loop brake; a ticket without hold is a conflict
+    await expect(call('resume_ticket', { ticket: 'COZY-2' })).rejects.toThrow();
     expect(await call('queue_state')).toMatchObject({ pausedUntil: null });
 
     // an agent question, answered through the connector

@@ -3,6 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { LOOP_TAG, type Board, type Inbox, type Ticket } from '@ab/shared';
 import { createTestApp, sessionCookie } from '../test-utils';
 import { BoardService } from './board.service';
+import { RunControlService } from '../runs/run-control.service';
 
 describe('loop brake (HIVE-159)', () => {
   let app: NestFastifyApplication;
@@ -74,5 +75,12 @@ describe('loop brake (HIVE-159)', () => {
     // same HEAD again counts as a first return
     expect(await end({ status: 'done', headSha: 'aaa1111' })).toBeNull();
     expect((await call('POST', `/tickets/${ticket.key}/resume`)).statusCode).toBe(409);
+  });
+
+  it('a manual start on a held ticket says why instead of "role switched off"', async () => {
+    await end({ status: 'done', headSha: 'aaa1111' });
+    await end({ status: 'done', headSha: 'aaa1111' });
+    const res = await app.get(RunControlService).start(ticket.key, 'developer');
+    expect(res).toMatchObject({ queued: false, message: expect.stringContaining('Angehalten: Schleife') });
   });
 });

@@ -76,6 +76,8 @@ export class RunControlService {
     const siblings = role === 'developer' ? await this.board.openSiblingKeys(ticket) : [];
     if (siblings.length)
       return { queued: false, message: `Wartet auf ${siblings.join(', ')}. Es startet von selbst, sobald der Vorgänger fertig ist.` };
+    if (ticket.loopReason)
+      return { queued: false, message: `Angehalten: Schleife (${ticket.loopReason}). Erst „Fortsetzen“, dann startet der Agent.` };
     if (!(await this.runs.hasOpenRun(ticket.id)))
       return { queued: false, message: 'Diese Rolle ist in den Projekteinstellungen ausgeschaltet.' };
     return { queued: false, message: 'Für dieses Ticket läuft schon ein Agent.' };
