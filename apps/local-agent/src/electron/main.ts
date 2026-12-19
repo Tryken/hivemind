@@ -62,6 +62,19 @@ let state: ConnectionState = 'unconfigured';
 let runningAgents = 0;
 let pendingUpdate: UpdateInfo | null = null;
 
+/**
+ * HIVE-257: Testmodus für die Screenshot-Tests (apps/local-agent/e2e). HM_E2E = JSON {state, update?}.
+ * Kein Server, kein Tray, kein Schlüsselbund, feste Voraussetzungs-Prüfung, fester Zeitstempel; nur Platzhalterdaten.
+ */
+const e2e = process.env.HM_E2E ? (JSON.parse(process.env.HM_E2E) as { state: ConnectionState; update?: UpdatePhase }) : null;
+const E2E_TOKEN = 'PLATZHALTER-0000000000000000';
+const E2E_PREREQS: PrerequisiteResult[] = [
+  { id: 'git', label: 'Git', status: 'ok', version: '2.45.0' },
+  { id: 'node', label: 'Node.js', status: 'ok', version: '22.12.0' },
+  { id: 'pnpm', label: 'pnpm', status: 'ok', version: '9.15.0' },
+  { id: 'gh', label: 'GitHub CLI', status: 'missing', hint: 'Installiere die GitHub CLI.', installCommand: 'winget install GitHub.cli' },
+];
+
 /** HIVE-155: app log in <userData>/logs, max 10 MB; the run flag shows whether the last exit was clean */
 const applog = new AppLog(join(app.getPath('userData'), 'logs'));
 const runFlag = join(app.getPath('userData'), 'running.flag');
@@ -119,6 +132,7 @@ function loadSettings(): Settings {
 
 /** Token lives encrypted with the OS key store (DPAPI on Windows), never in settings.json or logs. */
 function loadToken(): string {
+  if (e2e) return E2E_TOKEN;
   let stored: string | null = null;
   try {
     if (existsSync(tokenFile())) stored = safeStorage.decryptString(readFileSync(tokenFile()));
@@ -233,7 +247,8 @@ const monitor = new ConnectionMonitor({
       console.warn('Zeitpunkt der letzten Verbindung nicht gespeichert:', e);
     }
   },
-  networkOnline: () => net.isOnline(),
+  networkOnline: () => (e2e ? true : net.isOnline()),
+  now: e2e ? () => new Date('2026-01-15T10:00:00Z') : undefined,
   // source of "Update läuft": the app's own update download/install (the server sends no such signal)
   updating: () => updatePhase.phase === 'downloading',
   reconnect: () => startTunnel(),
@@ -364,6 +379,11 @@ setInterval(reconcileRuns, 60_000).unref();
 function startTunnel() {
   tunnel?.stop();
   tunnel = null;
+  if (e2e) {
+    state = e2e.state;
+    monitor.setState(e2e.state);
+    return;
+  }
   if (!settings.serverUrl) return setState('unconfigured');
   tunnel = new TunnelClient({
     url: tunnelUrl(settings.serverUrl),
@@ -571,6 +591,7 @@ let prereqRun: Promise<PrerequisiteResult[]> | null = null;
 
 /** Runs all checks (shared between concurrent callers) and updates the tray warning. */
 function runPrereqCheck(): Promise<PrerequisiteResult[]> {
+  if (e2e) return Promise.resolve(E2E_PREREQS);
   prereqRun ??= checkPrerequisites(knownRepos)
     .then((results) => {
       unmetPrereqs = unmetCount(results);
@@ -664,7 +685,7 @@ async function promptUpdate(info: UpdateInfo) {
   if (response === 0) installSilently();
 }
 
-let updatePhase: UpdatePhase = { phase: 'idle' };
+let updatePhase: UpdatePhase = e2e?.update ?? { phase: 'idle' };
 function setUpdatePhase(next: UpdatePhase) {
   updatePhase = next;
   win?.webContents.send('update:state', updatePhase);
@@ -739,7 +760,7 @@ function pendingVersion(): string {
 }
 
 /** Settings window buttons */
-ipcMain.handle('update:state', () => (app.isPackaged ? updatePhase : { phase: 'dev' }));
+ipcMain.handle('update:state', () => (app.isPackaged || e2e ? updatePhase : { phase: 'dev' }));
 ipcMain.handle('update:check', () => {
   if (!app.isPackaged) return setUpdatePhase({ phase: 'dev' });
   checkSafely();
@@ -878,8 +899,10 @@ void Promise.all([app.whenReady(), instanceLock]).then(([, locked]) => {
   }
   settings = loadSettings();
   token = loadToken();
-  tray = new Tray(nativeImage.createFromPath(join(__dirname, '../assets/tray.png')));
-  tray.on('click', openSettings);
+  if (!e2e) {
+    tray = new Tray(nativeImage.createFromPath(join(__dirname, '../assets/tray.png')));
+    tray.on('click', openSettings);
+  }
   knownRepos = loadRepos();
   try {
     knownBases = JSON.parse(readFileSync(basesFile(), 'utf8')) as Record<string, string>;
@@ -908,5 +931,5 @@ void Promise.all([app.whenReady(), instanceLock]).then(([, locked]) => {
       reportHealth();
     })
     .catch(() => undefined);
-  if (state === 'unconfigured' && !process.argv.includes('--hidden')) openSettings();
+  if ((e2e || state === 'unconfigured') && !process.argv.includes('--hidden')) openSettings();
 });
