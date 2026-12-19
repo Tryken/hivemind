@@ -83,6 +83,33 @@ describe('Lightbox', () => {
     ptr('pointerup', 1, 0);
   });
 
+  it('has labelled icon controls, closes on a downward swipe and returns focus', () => {
+    const onClose = vi.fn();
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+    const { unmount } = renderAt(<Lightbox images={list} index={0} onIndex={vi.fn()} onClose={onClose} />, '/', '/');
+    for (const n of ['Zurück', 'Weiter', 'Schließen', 'Bild 1 von 2']) {
+      expect(screen.getByLabelText(n)).toBeTruthy();
+    }
+    const stage = screen.getByTestId('viewer-stage');
+    const ptr = (type: string, x: number, y: number, pointerType = 'touch') => {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      Object.defineProperty(ev, 'pointerType', { value: pointerType });
+      fireEvent(stage, ev);
+    };
+    ptr('pointerdown', 100, 100);
+    ptr('pointerup', 105, 150);
+    expect(onClose).not.toHaveBeenCalled();
+    ptr('pointerdown', 100, 100);
+    ptr('pointerup', 105, 260);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it('pans only when zoomed', () => {
     renderAt(<Lightbox images={list} index={0} onIndex={vi.fn()} onClose={vi.fn()} />, '/', '/');
     const stage = screen.getByTestId('viewer-stage');
