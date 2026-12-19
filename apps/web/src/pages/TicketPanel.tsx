@@ -6,7 +6,6 @@ import { splitAttachmentRefs } from '../api/chat';
 import { ArrowLeft, FileText, ImageOff, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import {
   ATTACHMENTS_ANCHOR,
-  ATTACHMENT_REF_RE,
   attachmentThumbUrl,
   attachmentUrl,
   linkDesignRefs,
@@ -218,47 +217,6 @@ export function Gallery({ list, ticketKey, showFeedback }: { list: Attachment[];
       {showFeedback && <Feedback ticketKey={ticketKey} />}
       {open && <Lightbox images={images} index={Math.min(sel, images.length - 1)} onIndex={setSel} onClose={() => setOpen(false)} />}
     </section>
-  );
-}
-
-/** HIVE-179: sets the anchor in the URL and scrolls to the attachments section once the tab has rendered it */
-export function jumpToAttachments(reducedMotion: boolean): void {
-  window.location.hash = ATTACHMENTS_ANCHOR;
-  setTimeout(
-    () => document.getElementById(ATTACHMENTS_ANCHOR)?.scrollIntoView?.({ behavior: reducedMotion ? 'auto' : 'smooth' }),
-    0,
-  );
-}
-
-/** HIVE-179: thumbnails of the images a comment references (`attachment:KEY/id`); a click jumps to the attachments section. */
-export function CommentShots({ body, list, onJump }: { body: string; list: Attachment[]; onJump: () => void }) {
-  const ids = new Set([...body.matchAll(ATTACHMENT_REF_RE)].map((m) => m[2]!.toLowerCase()));
-  const shots = list.filter((a) => ids.has(a.id.toLowerCase()) && isImage(a));
-  if (shots.length === 0) return null;
-  return (
-    <ul aria-label="Screenshots" className="m-0 mt-2 flex list-none flex-wrap gap-2 p-0">
-      {shots.map((a) => (
-        <li key={a.id} className="min-w-0 max-w-full">
-          <a
-            href={`#${ATTACHMENTS_ANCHOR}`}
-            aria-label={`${a.fileName} bei den Anhängen ansehen`}
-            onClick={(e) => {
-              e.preventDefault();
-              onJump();
-            }}
-            className="block overflow-hidden rounded-md border border-line bg-surface-sunken"
-          >
-            <img
-              src={a.hasThumbnail ? attachmentThumbUrl(a) : attachmentUrl(a)}
-              alt={a.fileName}
-              loading="lazy"
-              decoding="async"
-              className="block h-auto max-h-40 w-full max-w-[320px] object-cover"
-            />
-          </a>
-        </li>
-      ))}
-    </ul>
   );
 }
 
