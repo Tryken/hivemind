@@ -152,6 +152,11 @@ Ein Klick auf eine Karte öffnet das Ticket rechts neben dem Board. Bereits geö
 - **Block „Code“ im Ticket-Detail (Tab „Lauf“):** oben der Branch-Name (Tippen kopiert ihn) mit dem CI-Status daneben. Darunter steht eine Zeile wie „5 Commits vor dev, letzter vor 10 Minuten“ (der genaue Zeitpunkt steht im Tooltip) und drei Links nach GitHub: Branch, Änderungen gegen dev (Vergleich) und Commits. Die Liste der geänderten Dateien klappst du auf; oben steht die Summe (Dateien, Zeilen + und −), je Datei siehst du + und − sowie neu, geändert oder gelöscht. Ein Klick auf eine Datei öffnet ihre Änderung im GitHub-Vergleich. GitHub listet höchstens 300 Dateien, dann erscheint ein Hinweis. Ohne Branch steht dort „Kein Branch“. Ist das Projekt nicht mit GitHub verbunden, siehst du nur den Branch-Namen ohne Links. Ist der Branch gelöscht oder gemergt, zeigt der Block einen Hinweis statt eines Fehlers. Antworten von GitHub merkt sich der Server etwa eine Minute.
 - **CI-Symbol auf der Karte:** neben dem Schlüssel: Kreisel = läuft, Haken = grün, Kreuz = rot, Strich = keine CI. Der Tooltip nennt den Zeitpunkt des Abrufs. Ist das Projekt nicht mit GitHub verbunden, erscheint kein Symbol, und der Abschnitt „Builds“ verweist auf die Projekteinstellungen.
 - Esc oder das X schließt das Panel.
+- **Epic zuordnen:** Unter „Eigenschaften“ wählst du im Feld „Epic“ ein Epic oder „Kein Epic“ (entfernt die Zuordnung).
+
+## Epics
+
+Unter „Epics“ in der Projekt-Navigation legst du Epics an, benennst sie um und löschst sie. Jedes Epic zeigt seine Tickets, „fertig von gesamt“ (Tickets und Punkte) und einen Fortschrittsbalken. Über das X neben einem Ticket entfernst du es aus dem Epic. Ein Name, den es im Projekt schon gibt (Groß-/Kleinschreibung egal), sperrt das Speichern. Löschst du ein Epic, bleiben seine Tickets erhalten und verlieren nur die Zuordnung. Die Liste zeigt die Tickets, die im Board geladen sind.
 
 ## Ticket schnell anlegen
 
