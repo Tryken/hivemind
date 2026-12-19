@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -53,6 +54,7 @@ import { ServerRunnerService } from './server-runner.service';
 import { DocsService } from '../docs/docs.service';
 import { GithubCiService } from '../github/github-ci.service';
 import { CiWaitService } from './ci-wait.service';
+import { ReferenceScreenshotsService } from './reference-screenshots.service';
 
 const ROLE_NAME: Record<RunnableRole, string> = {
   consultant: 'Consultant',
@@ -97,6 +99,7 @@ export class AgentToolsService implements OnModuleInit {
     private readonly docs: DocsService,
     private readonly ci: GithubCiService,
     private readonly ciWait: CiWaitService,
+    @Optional() private readonly screens?: ReferenceScreenshotsService,
   ) {}
 
   private orchestratorOps: OrchestratorOpsRunner | null = null;
@@ -181,6 +184,7 @@ export class AgentToolsService implements OnModuleInit {
 
   private async finish(machineId: string | null, run: RunRow, result: RunFinished) {
     const finished = await this.runs.finish(machineId, result);
+    this.screens?.release(run.id);
     // HIVE-251: a run that failed or was stopped can no longer receive the answer: its questions expire
     if (run.ticketId && (result.status === 'failed' || result.status === 'stopped'))
       await this.board.expireQuestions(run.ticketId, 'run_ended', { role: run.role, since: run.createdAt }).catch(() => 0);
@@ -522,6 +526,12 @@ export class AgentToolsService implements OnModuleInit {
           data: Buffer.from(f.dataBase64, 'base64'),
         });
         return { id: a.id, fileName: a.fileName };
+      }
+      case 'board.get_screenshot': {
+        // HIVE-256: images are an exception for the designer only; the reload limit is enforced here
+        if (run.role !== 'designer' || !this.screens) throw new ForbiddenException('get_screenshot ist nur für den Designer');
+        const { name } = input as { name: string };
+        return this.screens.reload(run.id, run.projectId, (await this.runs.configFor(run.projectId)).baseBranch, name);
       }
       case 'board.report_progress': {
         const { runId: _r, ...progress } = input as ReportProgressInput & { runId: string };

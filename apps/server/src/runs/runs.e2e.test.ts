@@ -787,11 +787,15 @@ describe('agent runs, queue and board tools', () => {
     });
 
     it('reviewer and designer prompts resolve PNG conflicts without asking', () => {
-      for (const role of ['reviewer', 'designer'] as const) {
-        const p = systemPromptTemplate(role, 'HIVE-1-x');
-        expect(p).toContain('apps/web/e2e/__screenshots__/**');
-        expect(p).toMatch(/never ask the human|never a question to the human/);
-      }
+      const p = systemPromptTemplate('designer', 'HIVE-1-x');
+      expect(p).toContain('apps/web/e2e/__screenshots__/**');
+      expect(p).toMatch(/never ask the human|never a question to the human/);
+    });
+
+    it('reviewer prompt says dev is already merged by the app (HIVE-254)', () => {
+      const p = systemPromptTemplate('reviewer', 'HIVE-1-x');
+      expect(p).toContain('is already merged into the ticket branch by the app');
+      expect(p).not.toContain('PNG conflicts');
     });
   });
 });

@@ -12,6 +12,7 @@ import {
   type AgentsFileState,
   type Checkpoint,
   type RunFinished,
+  type RunImage,
   type RunStart,
   type RunUsage,
 } from './agents';
@@ -49,18 +50,38 @@ export const codegraphDisallowedTools = [
   'overview',
 ].map((t) => `mcp__${CODEGRAPH_SERVER}__codegraph_${t}`);
 
+/**
+ * HIVE-256: the first message. Plain text, or text plus the reference images (designer only; the caller passes
+ * `undefined` for every other role) as one streamed user message.
+ */
+export function promptInput(text: string, images: RunImage[] | undefined): string {
+  if (!images?.length) return text;
+  const content = [
+    ...images.flatMap((i) => [
+      { type: 'text', text: `Screenshot „${i.name}“ (aktueller Stand):` },
+      { type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } },
+    ]),
+    { type: 'text', text },
+  ];
+  const message = { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' };
+  return { [Symbol.asyncIterator]: async function* () { yield message; } } as unknown as string;
+}
+
 /** HIVE-69: tools to remove from the model's context (disallowed, not just not allowed) */
 export function disallowedToolsFor(role: string, codegraphOk: boolean): string[] {
   if (role === 'orchestrator') return [];
   const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
     .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
-    .concat(['ci_status', 'run_workflow', 'wait_for_ci'])
+    .concat(['ci_status', 'run_workflow', 'wait_for_ci', 'get_screenshot'])
     .filter((t) => !boardToolsFor(role).includes(t))
     .map((t) => `mcp__board__${t}`);
   return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
 }
 
 /** HIVE-69: one log line from SDK getContextUsage (categories with tokens), e.g. "System-Prompt 3000 · MCP-Werkzeuge 9000" */
+/** HIVE-254: internal signal, the merge conflict already returned the ticket; the run ends without an agent */
+class MergeReturned extends Error {}
+
 export function contextUsageLine(u: unknown): { summary: string; detail?: string } {
   const r = (u ?? {}) as { totalTokens?: number; categories?: { name?: string; tokens?: number }[]; mcpTools?: { name?: string; serverName?: string; tokens?: number }[]; memoryFiles?: { path?: string; tokens?: number }[] };
   const cats = (r.categories ?? []).filter((c) => (c.tokens ?? 0) > 0).map((c) => `${c.name} ${c.tokens}`);
@@ -96,7 +117,10 @@ export interface SdkLike {
     shape: z.ZodRawShape,
     handler: (
       args: Record<string, unknown>,
-    ) => Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }>,
+    ) => Promise<{
+      content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[];
+      isError?: boolean;
+    }>,
   ): unknown;
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
@@ -167,6 +191,13 @@ export interface RunnerDeps {
     /** HIVE-55: aborted when the run is stopped; setup steps must end their child processes */
     signal?: AbortSignal,
   ) => Promise<string>;
+  /** HIVE-254: reviewer: the app merges origin/<base> into the ticket branch (and pushes) before the agent starts */
+  mergeBase?: (
+    worktree: string,
+    branch: string,
+    base: string,
+    signal?: AbortSignal,
+  ) => Promise<{ status: 'up-to-date' } | { status: 'merged'; pushed: true } | { status: 'conflict'; files: string[] }>;
   /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
   baseWorktree?: (
     repoPath: string,
@@ -369,6 +400,8 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'expand_doc',
   ],
   reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'request_permission', 'report_progress', 'ci_status', 'run_workflow', 'wait_for_ci'],
+  // HIVE-256: only the designer may load reference screenshots
+  designer: [...BOARD_TOOLS, 'get_screenshot'],
 };
 export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
 export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
@@ -733,6 +766,7 @@ export class RunManager {
     let budgetNote: string | undefined;
     let rec: ActivityRecorder | undefined;
     let moved = false;
+    let returnedToDev = false;
     let idleDone = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -772,6 +806,26 @@ export class RunManager {
         );
         log.setRoot(cwd);
         if (p.role === 'developer' || p.role === 'designer') worktree = cwd;
+        if (p.role === 'reviewer' && this.deps.mergeBase) {
+          log.system(`mischt origin/${p.baseBranch} in den Ticket-Branch`);
+          void log.flush(true);
+          const merge = await untilAborted(this.deps.mergeBase(cwd, p.branch, p.baseBranch, entry.abort.signal), entry.abort.signal);
+          if (merge.status === 'conflict') {
+            const list = merge.files.map((f) => `- ${f}`).join('\n');
+            await this.deps.request('board.comment', {
+              runId: p.runId,
+              body: `Merge von origin/${p.baseBranch} hat Konflikte in Code-Dateien. Der Merge wurde abgebrochen, der Reviewer-Lauf nicht gestartet. Bitte lösen:\n${list}`,
+              summary: `Merge-Konflikt mit ${p.baseBranch}: ${merge.files.length} Datei(en), zurück an Entwickler`,
+            });
+            await this.deps.request('board.move_status', { runId: p.runId, column: 'Bereit' });
+            returnedToDev = true;
+            throw new MergeReturned();
+          }
+          if (merge.status === 'merged') {
+            log.system(`origin/${p.baseBranch} eingemischt und gepusht`);
+            await this.deps.request('ci.run_workflow', { runId: p.runId, name: 'Update screenshots', branch: p.branch });
+          }
+        }
       } else if (p.role === 'consultant' && this.deps.baseWorktree) {
         log.system('holt den aktuellen Stand');
         void log.flush(true);
@@ -851,7 +905,7 @@ export class RunManager {
         return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
       };
       const messages = sdk.query({
-        prompt: depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt,
+        prompt: promptInput(depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt, p.role === 'designer' ? p.images : undefined),
         options: {
           cwd,
           model: p.config.model,
@@ -950,7 +1004,7 @@ export class RunManager {
         recorder.system(s.summary, s.detail);
       }
     } catch (e) {
-      if (!entry.reason && !idleDone) {
+      if (!entry.reason && !idleDone && !(e instanceof MergeReturned)) {
         status = 'failed';
         error = e instanceof Error ? e.message : String(e);
       }
@@ -973,7 +1027,7 @@ export class RunManager {
     const headSha = worktree && this.deps.headSha ? await this.deps.headSha(worktree).catch(() => undefined) : undefined;
     // HIVE-54: whatever the agent left running (test workers, shells) goes with the run
     await this.deps.cleanupProcesses?.(p.runId).catch(() => undefined);
-    if (p.role === 'reviewer' && status === 'done') {
+    if (p.role === 'reviewer' && status === 'done' && !returnedToDev) {
       // HIVE-58: repo docs of the merged state go to the graph while the run is still open on the server
       await this.deps
         .syncDocs?.({ repoPath: p.repoPath, baseBranch: p.baseBranch, runId: p.runId })
@@ -1218,6 +1272,22 @@ export class RunManager {
             mimeType: mimeOf(fileName),
             dataBase64: data.toString('base64'),
           });
+        },
+      ),
+      sdk.tool(
+        'get_screenshot',
+        'Designer only: load the current reference screenshot of a page from the base branch (name = file name without .png, e.g. board-handy). At most 4 calls per run; costs many tokens.',
+        { name: s },
+        async (a) => {
+          try {
+            const img = (await this.deps.request('board.get_screenshot', { runId: p.runId, name: String(a.name) })) as RunImage;
+            return { content: [{ type: 'image' as const, data: img.data, mimeType: img.mediaType }] };
+          } catch (e) {
+            return {
+              content: [{ type: 'text' as const, text: `Fehler: ${e instanceof Error ? e.message : String(e)}` }],
+              isError: true,
+            };
+          }
         },
       ),
       sdk.tool(

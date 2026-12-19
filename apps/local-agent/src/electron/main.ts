@@ -27,7 +27,7 @@ import { ensureToken, generateMachineToken, maskToken } from '../token';
 import { TunnelClient, type TunnelSocket } from '../tunnel';
 import { RunManager, type SdkLike } from '../runner';
 import { osKill, osProcessList, ProcessReaper, spawnTracked } from '../reaper';
-import { checkpoint, headSha, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git, queuedGit } from '../git';
+import { checkpoint, headSha, cleanupMergedWorktree, ensureBaseWorktree, ensureWorktree, git, mergeBaseIntoBranch, queuedGit } from '../git';
 import { collectRepoDocs, syncRepoDocs, type HashStore } from '../repo-docs';
 import { runHousekeeping } from '../housekeeping';
 import { prewarm,runAgentInstall, setupDeps, type SetupOptions } from '../deps-cache';
@@ -328,6 +328,7 @@ const runner = new RunManager({
     }
     return dir;
   },
+  mergeBase: (dir, branch, base, signal) => mergeBaseIntoBranch(dir, branch, base, git, signal),
   baseWorktree: async (repo, base, note, signal) => {
     const dir = await ensureBaseWorktree(repo, base, undefined, undefined, note, signal);
     // HIVE-82: warm the install cache for the fresh origin/<base> in the background

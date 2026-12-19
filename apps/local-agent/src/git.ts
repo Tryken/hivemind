@@ -216,6 +216,53 @@ async function moveToTrash(dir: string): Promise<string> {
  * F-06: one worktree per ticket branch. Parallel agents never share a working copy, and the user's
  * checkout in the repo stays untouched. Reuses an existing worktree or branch.
  */
+/**
+ * Generated files (screenshot references, e2e reports) are marked `merge=ours` in .gitattributes. Git only
+ * knows that driver when the repository config defines it, so the app sets it before every run. Merging dev into
+ * a ticket branch then keeps the branch's files instead of stopping with conflicts the agent must ask about;
+ * the screenshot workflow renders them again anyway.
+ */
+export async function ensureMergeDrivers(repoPath: string, run: Git = git): Promise<void> {
+  await run(repoPath, ['config', 'merge.ours.name', 'keep the current branch (generated files)']).catch(() => undefined);
+  await run(repoPath, ['config', 'merge.ours.driver', 'true']).catch(() => undefined);
+}
+
+export type MergeBaseResult =
+  | { status: 'up-to-date' }
+  | { status: 'merged'; pushed: true }
+  | { status: 'conflict'; files: string[] };
+
+/**
+ * HIVE-254: before a reviewer run the app (not the agent) brings the ticket branch to origin/<base>.
+ * Generated files resolve through `merge=ours`; real conflicts abort the merge (clean worktree) and are
+ * reported with their file list. Fetch, merge and push errors throw: the run must not start silently.
+ */
+export async function mergeBaseIntoBranch(
+  dir: string,
+  branch: string,
+  base: string,
+  run: Git = git,
+  signal?: AbortSignal,
+): Promise<MergeBaseResult> {
+  await run(dir, ['fetch', 'origin', base], signal);
+  const before = (await run(dir, ['rev-parse', 'HEAD'], signal)).trim();
+  try {
+    await run(dir, ['merge', '--no-edit', `origin/${base}`], signal);
+  } catch (e) {
+    const files = (await run(dir, ['diff', '--name-only', '--diff-filter=U'], signal).catch(() => ''))
+      .split('\n')
+      .map((f) => f.trim())
+      .filter(Boolean);
+    await run(dir, ['merge', '--abort'], signal).catch(() => undefined);
+    if (!files.length) throw new Error(`Merge von origin/${base} fehlgeschlagen: ${(e as Error).message}`);
+    return { status: 'conflict', files };
+  }
+  const after = (await run(dir, ['rev-parse', 'HEAD'], signal)).trim();
+  if (after === before) return { status: 'up-to-date' };
+  await run(dir, ['push', 'origin', `HEAD:${branch}`], signal);
+  return { status: 'merged', pushed: true };
+}
+
 export async function ensureWorktree(
   repoPath: string,
   branch: string,
@@ -229,6 +276,7 @@ export async function ensureWorktree(
   const run = bound(runGit, repoPath, signal);
   const dir = worktreePath(repoPath, branch);
   for (const f of clearStaleLocks(repoPath)) await warn(`Verwaiste Git-Sperre entfernt: ${f}`);
+  await ensureMergeDrivers(repoPath, run);
   // Reuse by asking the folder itself: git lists Windows paths in other spellings (C:/…, RUNNER~1)
   if (exists(dir)) {
     const head = await run(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '');
@@ -312,6 +360,7 @@ export async function ensureBaseWorktree(
   const run = bound(runGit, repoPath, signal);
   const dir = baseWorktreePath(repoPath);
   for (const f of clearStaleLocks(repoPath)) await note(`Verwaiste Git-Sperre entfernt: ${f}`);
+  await ensureMergeDrivers(repoPath, run);
   const fetched = await fetchBase(repoPath, base, run);
   if (fetched) await note(fetched);
   const hasRemote = await run(repoPath, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]).then(

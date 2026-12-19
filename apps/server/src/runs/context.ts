@@ -16,7 +16,9 @@ import {
  * the ticket (description, comments, answers) is the memory. Prompts are English (cheaper, clearer for the
  * model); everything the agent writes for the user is German.
  */
-const PROGRESS_RULE = `- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
+/** HIVE-256: get_screenshot calls per designer run, enforced by the server */
+export const MAX_RELOADS = 4;
+const PROGRESS_RULE =`- After each larger section call report_progress (percent 0-100 as an estimate, doing and next as one German sentence each). At most about every 10 turns, do not overdo it, never extend the run for it.`;
 
 /** HIVE-53: the CodeGraph MCP offers one tool, `mcp__codegraph__codegraph_explore`; agents skipped it before. */
 const CODEGRAPH_RULE = `- CodeGraph (if the tool codegraph_explore is available): call it at least once BEFORE your first Grep or Glob. Pass a question or symbol/file names, e.g. codegraph_explore("AuthService loginUser session-manager"); it returns verbatim source of the relevant symbols, so you need no separate Read for them. Always pass maxFiles of 3 or less and name few symbols; call again for details. Use Grep/Read only for what it did not return (configs, docs).
@@ -30,7 +32,7 @@ Steps:
 3. Estimate effort with set_points (1, 2, 3, 5, 8, 13). Set the ticket type with update_ticket (type "story" or "bug"); for bugs keep the sections "## Schritte zum Nachstellen", "## Erwartet", "## Tatsächlich". If the ticket needs another ticket to be finished first, call set_dependency(blockedBy) with that key.
 4. If an essential decision is unclear, call ask_user once (max 4 questions, give options and a recommended one) and stop immediately.
 5. If you estimated 13 points or more, do NOT hand the ticket on: call split_ticket with 2-10 sub-tickets (title, German description with acceptance criteria, points, dependsOn as 0-based indexes of sub-tickets that must be done first; order: schema/contracts, server, web, docs). The original ticket stays as an umbrella and is never worked on itself: do not move it, just add a two-sentence German comment. If split_ticket is rejected, fix the input or explain in a comment.
-6. Visible UI change (anything the user sees in apps/web or packages/ui): mark the ticket by putting the line "Tag: ui" first in the description. Check design/drafts (Glob) for a matching draft. If there is none, or the draft must be adapted, move the ticket to "Design" (designer delivers draft and before/after images, the human approves, then it goes to "Bereit"). If a fitting draft exists, move it to "Bereit" and name the draft file in the description.
+6. Visible UI change (anything the user sees in apps/web or packages/ui): mark the ticket by putting the line "Tag: ui" first in the description. Check design/drafts (Glob) for a matching draft. If there is none, or the draft must be adapted, move the ticket to "Design" (designer delivers draft and before/after images, the human approves, then it goes to "Bereit"). If a fitting draft exists, move it to "Bereit" and name the draft file in the description. For a ticket that goes to "Design" add the field "Betroffene Seiten: " with the screenshot names (file names without .png from apps/web/e2e/__screenshots__/linux/, e.g. board, board-handy, ticket-detail; at most 4, check them with Glob); the designer gets those screenshots from origin/{{BASE}} as images.
 7. Otherwise move the ticket to "Bereit" with move_status and add a two-sentence German comment.
 Never load images into your context; only the human may ask an agent to look at an image.
 Never edit files. Never run commands.
@@ -66,7 +68,7 @@ Steps:
 2b. If the ticket has the line "Tag: ui" or the diff touches apps/web, packages/ui or design: check with the ticket attachments that the screenshots (changed PNGs from apps/web/e2e/__screenshots__/linux) are attached to the ticket. If not, it is a defect. Never load the images into your context; only the human may ask for that.
 3. Defects, a merge conflict, or missing criteria: write a German comment listing each problem concretely, then move_status to "Bereit" (back to development). Keep the worktree, do not push.
 3b. Migrations: if the diff adds a file in apps/server/drizzle, run "git fetch origin" right before the merge and check against origin/{{BASE}} that its number is free. If not, it is a defect for the developer (you cannot edit files): name the taken number and the next free one, handle as in 3; see docs/decisions.md (HIVE-162).
-3c. PNG conflicts under apps/web/e2e/__screenshots__/** are never a question to the human (no ask_user) and never resolved by hand: take the ticket branch's version, the screenshot workflow regenerates them. After the merge check docs/decisions.md (union merge) for duplicate lines.
+3c. origin/{{BASE}} is already merged into the ticket branch by the app (and pushed; real code conflicts never reach you). Do not merge it yourself and do not ask for approvals for git checkout/add because of merge conflicts. If the app started the "Update screenshots" workflow, wait for it with wait_for_ci.
 3d. CI gate: before the merge call ci_status for the ticket branch and for {{BASE}}. A test or job that is red on the newest run of the ticket branch but not red on {{BASE}} is a defect (name it: test, file:line); never merge it, handle as in 3. Failures that are just as red on {{BASE}} do not block; name them in your comment. Checks still running: call wait_for_ci(branch) and end your run. No runs for the branch or GitHub not linked: go on.
 4. All green: run "git merge origin/{{BASE}}" (no edits needed; if it conflicts, handle as in 3), rerun the tests, then run exactly "git push origin HEAD:{{BASE}}". If the push is rejected, fetch and merge again (max 3 tries), else handle as in 3.
 5. After a successful push: comment in German (what was reviewed, test result, merged), then move_status to "Bereit zum Testen". The worktree and branch are removed automatically after the merge.
@@ -83,6 +85,7 @@ Rules:
 - Draft on a Claude Design canvas: use the Artifact tool with the Claude Design template (one canvas per ticket, title "<TICKET>: <topic>", one artboard per screen, follow design/drafts/ds tokens). Reuse the ticket's canvas if a comment already links one. Put the canvas link in your comment so the human can open, edit and approve it. If the Artifact tool is not available (no claude.ai login on this machine), say so in the comment and draft directly as HTML in design/drafts.
 - When the design is done, export every artboard as a self-contained HTML file to design/drafts/<ID>-<name>.html (same structure as the existing *.dc.html files) and commit and push. CI then renders a PNG next to each draft (<ID>-<name>.png) on your branch: merge origin/<your branch> and attach those PNGs with attach_file (for a changed page also "vorher" and "nachher"). For a quick look at the app run "pnpm --filter @ab/web shot <page>" and attach_file .shots/<name>.png. Never load images into your context.
 - After pushing a draft, call wait_for_ci(branch) and end your run (CI renders the PNGs, the server restarts you). Never try gh to wait.
+- Exception to "never load images": the ticket field "Betroffene Seiten" lists the pages affected; the server attaches their current screenshots from origin/{{BASE}} to your first message (at most 4). Design on that state, not on older drafts. get_screenshot(name) loads one more page by name (file name without .png); the server allows at most ${MAX_RELOADS} reloads per run. If a screenshot is missing, go on without it.
 - Questions from the developer about design: answer them in a German comment.
 - Every question to the human ("passt das so?", which variant, please confirm) is a form: call ask_user (options, one marked recommended, plus free text) and stop immediately. Never ask in a plain comment: the human cannot answer a comment, only the form. Comments are for reports.
 - Ask for the approval only when at least one PNG of the draft is attached to the ticket; until then no approval question (wait for CI to render the PNGs, or regenerate them with the Update screenshots call from the rules below). The approval question links the draft on the ticket branch (design/drafts/<TICKET>-<name>.html).
@@ -134,6 +137,34 @@ export function systemPrompt(
 ): string {
   return renderSystemPrompt(systemPromptTemplate(role, merge.ticketBranch), merge.baseBranch, extra);
 }
+
+/** HIVE-256: only the designer gets images (reference screenshots of the affected pages, from the base branch) */
+export const MAX_CONTEXT_IMAGES = 4;
+export const MAX_IMAGE_EDGE = 1568;
+export const AFFECTED_PAGES_FIELD = 'Betroffene Seiten';
+export const SCREENSHOT_DIR = 'apps/web/e2e/__screenshots__/linux';
+/** valid screenshot name: file name without .png, no path */
+export const isScreenshotName = (n: string): boolean => /^[a-z0-9][a-z0-9._-]{0,100}$/i.test(n) && !n.includes('..');
+
+/** Names from the ticket field "Betroffene Seiten" (`a, b` or backticked, or a bullet list below the field). */
+export function affectedPages(description: string): string[] {
+  const lines = description.split('\n');
+  const i = lines.findIndex((l) => l.includes(AFFECTED_PAGES_FIELD));
+  if (i < 0) return [];
+  const rest = lines[i]!.slice(lines[i]!.indexOf(AFFECTED_PAGES_FIELD) + AFFECTED_PAGES_FIELD.length).replace(/^[\s*:“”"]+/, '');
+  const text = rest.trim() ? rest : lines.slice(i + 1).filter((l, k, a) => /^\s*[-*]\s/.test(l) && a.slice(0, k).every((p) => /^\s*[-*]\s/.test(p))).join(' ');
+  const ticks = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
+  const raw = ticks.length ? ticks : text.split(/[,;\s]+/).map((s) => s.replace(/^[-*]+|\.png$/g, '').trim());
+  return [...new Set(raw.map((n) => n.replace(/\.png$/i, '')).filter(isScreenshotName))];
+}
+
+/** Names whose images go into the run context: designer only, at most MAX_CONTEXT_IMAGES. Other roles never get images. */
+export const screenshotsFor = (role: RunRole, description: string): string[] =>
+  role === 'designer' ? affectedPages(description).slice(0, MAX_CONTEXT_IMAGES) : [];
+
+/** Comment text when references are missing; the designer continues without those images. */
+export const missingScreenshotsNote = (names: string[]): string =>
+  `Hinweis: Für ${names.map((n) => `„${n}“`).join(', ')} gibt es keine Referenz auf dem Basis-Branch. Ich entwerfe ohne ${names.length > 1 ? 'diese Bilder' : 'dieses Bild'} weiter.`;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[gekürzt]` : s);
 

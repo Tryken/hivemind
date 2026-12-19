@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import {
   ensureWorktree,
   fetchBase,
   git,
+  mergeBaseIntoBranch,
   worktreePath,
   type Git,
 } from './git';
@@ -257,6 +258,86 @@ describe('git worktrees', { timeout: 30_000 }, () => {
     rmSync(dir, { recursive: true, force: true });
     expect(await ensureWorktree(repo, 'HM-7-gone', 'dev')).toBe(dir);
     expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe('HM-7-gone');
+  });
+
+  it('merges dev into a ticket branch without conflicts in generated screenshots (merge=ours driver)', async () => {
+    const { origin, repo } = await setup();
+    const id = ['-c', 'user.email=a@b', '-c', 'user.name=a'];
+    const put = async (cwd: string, content: string, msg: string) => {
+      mkdirSync(join(cwd, 'shots'), { recursive: true });
+      writeFileSync(join(cwd, 'shots', 'a.png'), content);
+      writeFileSync(join(cwd, '.gitattributes'), 'shots/** merge=ours\n');
+      await git(cwd, ['add', '-A']);
+      await git(cwd, [...id, 'commit', '-q', '-m', msg]);
+    };
+    await put(origin, 'base', 'shots');
+    const dir = await ensureWorktree(repo, 'HM-8-shots', 'dev');
+    await put(dir, 'ticket', 'ticket shots');
+    await put(origin, 'dev', 'dev shots');
+    await git(dir, ['fetch', '-q', 'origin', 'dev']);
+    await git(dir, [...id, 'merge', '--no-edit', 'origin/dev']);
+    expect(readFileSync(join(dir, 'shots', 'a.png'), 'utf8')).toBe('ticket');
+  });
+
+  describe('mergeBaseIntoBranch (HIVE-254)', () => {
+    const id = ['-c', 'user.email=a@b', '-c', 'user.name=a'];
+    const run: Git = (cwd, args, signal) => git(cwd, [...id, ...args], signal);
+    const put = async (cwd: string, file: string, content: string, msg: string) => {
+      mkdirSync(join(cwd, 'shots'), { recursive: true });
+      writeFileSync(join(cwd, file), content);
+      writeFileSync(join(cwd, '.gitattributes'), 'shots/** merge=ours\n');
+      await git(cwd, ['add', '-A']);
+      await git(cwd, [...id, 'commit', '-q', '-m', msg]);
+    };
+
+    it('merges origin/dev cleanly and pushes; up-to-date does nothing', async () => {
+      const { origin, repo } = await setup();
+      const dir = await ensureWorktree(repo, 'HM-9-clean', 'dev');
+      expect(await mergeBaseIntoBranch(dir, 'HM-9-clean', 'dev', run)).toEqual({ status: 'up-to-date' });
+      await put(dir, 'ticket.txt', 't', 'ticket');
+      await put(origin, 'dev.txt', 'd', 'dev');
+      expect(await mergeBaseIntoBranch(dir, 'HM-9-clean', 'dev', run)).toEqual({ status: 'merged', pushed: true });
+      expect(readFileSync(join(dir, 'dev.txt'), 'utf8')).toBe('d');
+      expect((await git(origin, ['rev-parse', 'HM-9-clean'])).trim()).toBe((await git(dir, ['rev-parse', 'HEAD'])).trim());
+    });
+
+    it('resolves a conflict in a generated screenshot by itself (merge=ours)', async () => {
+      const { origin, repo } = await setup();
+      await put(origin, 'shots/a.png', 'base', 'shots');
+      const dir = await ensureWorktree(repo, 'HM-9-shot', 'dev');
+      await put(dir, 'shots/a.png', 'ticket', 'ticket shots');
+      await put(origin, 'shots/a.png', 'dev', 'dev shots');
+      expect((await mergeBaseIntoBranch(dir, 'HM-9-shot', 'dev', run)).status).toBe('merged');
+      expect(readFileSync(join(dir, 'shots', 'a.png'), 'utf8')).toBe('ticket');
+    });
+
+    it('aborts on a code conflict, lists the files and leaves a clean worktree', async () => {
+      const { origin, repo } = await setup();
+      await put(origin, 'src.ts', 'base', 'base');
+      const dir = await ensureWorktree(repo, 'HM-9-code', 'dev');
+      await put(dir, 'src.ts', 'ticket', 'ticket');
+      await put(origin, 'src.ts', 'dev', 'dev');
+      const before = (await git(dir, ['rev-parse', 'HEAD'])).trim();
+      expect(await mergeBaseIntoBranch(dir, 'HM-9-code', 'dev', run)).toEqual({ status: 'conflict', files: ['src.ts'] });
+      expect((await git(dir, ['rev-parse', 'HEAD'])).trim()).toBe(before);
+      expect((await git(dir, ['status', '--porcelain'])).trim()).toBe('');
+      await expect(git(dir, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).rejects.toThrow();
+    });
+
+    it('throws when the fetch fails', async () => {
+      const { origin, repo } = await setup();
+      const dir = await ensureWorktree(repo, 'HM-9-off', 'dev');
+      await git(dir, ['remote', 'set-url', 'origin', join(origin, 'missing')]);
+      await expect(mergeBaseIntoBranch(dir, 'HM-9-off', 'dev', run)).rejects.toThrow();
+    });
+
+    it('throws when the merge fails without conflict files', async () => {
+      const fake: Git = async (_c, args) => {
+        if (args[0] === 'merge' && args[1] === '--no-edit') throw new Error('boom');
+        return args[0] === 'rev-parse' ? 'abc\n' : '';
+      };
+      await expect(mergeBaseIntoBranch('/d', 'b', 'dev', fake)).rejects.toThrow(/fehlgeschlagen: boom/);
+    });
   });
 
   it('warns on fetch failure and continues with the local base', async () => {
