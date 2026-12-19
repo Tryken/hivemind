@@ -317,7 +317,11 @@ describe('BoardPage', () => {
         { description: 'Neu' },
       ]),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    // HIVE-261: Schließen-X sitzt in der Kopfzeile, nicht in einer eigenen Zeile darunter
+    const closeButton = screen.getByRole('button', { name: 'Schließen' });
+    expect(closeButton.closest('header')).not.toBeNull();
+    expect(closeButton.closest('header')).toBe(screen.getByRole('button', { name: 'Ticket löschen' }).closest('header'));
+    fireEvent.click(closeButton);
     await screen.findByTestId('elsewhere');
   });
 

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HIVE-261: Buttons vereinheitlichen</title>
+<style>
+:root,[data-theme="dark"]{--bg:#0d0e11;--surface:#15161a;--surface-hover:#22242a;--line:#262830;--control-border:#666a75;--ink:#ededf0;--ink-muted:#a0a3ad;--ink-faint:#70737d;--accent:#ff8a5c;--on-accent:#1c0d06;--error:#ff7b7b;--error-soft:#3a1717;
+/* NEU: Disabled-Tokens */
+--disabled-surface:#1b1c21;--disabled-border:#262830;--disabled-ink:#70737d;--disabled-opacity:.6;
+--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--radius-md:6px;--radius-lg:10px;--font-sans:"Geist",ui-sans-serif,system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/21px var(--font-sans);padding:var(--space-6)}
+h1{font-size:20px;margin:0 0 var(--space-2)}h2{font-size:15px;margin:var(--space-6) 0 var(--space-3)}
+.note{color:var(--ink-muted);font-size:13px;max-width:70ch}
+.board{display:flex;flex-wrap:wrap;gap:var(--space-6)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4);min-width:0}
+.card.phone{width:360px;max-width:100%}.card.desk{flex:1 1 560px}
+.lbl{font-size:12px;color:var(--ink-faint);margin-bottom:var(--space-3)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-bottom:var(--space-3)}
+/* Button: Icon inline links, feste Höhe je Größe */
+.btn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:var(--space-2);white-space:nowrap;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);color:var(--ink);font:500 14px/1 var(--font-sans);height:32px;padding:0 var(--space-3);cursor:pointer}
+.btn svg{width:14px;height:14px;flex:none}
+.btn.sm{height:26px;padding:0 var(--space-2);font-size:13px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--ink-muted)}
+.btn.danger{background:var(--error-soft);border-color:var(--error-soft);color:var(--error)}
+.btn:disabled{background:var(--disabled-surface);border-color:var(--disabled-border);color:var(--disabled-ink);opacity:var(--disabled-opacity);cursor:default}
+.iconbtn{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:var(--radius-md);background:none;border:0;color:var(--ink-muted)}
+.back{display:inline-flex;align-items:center;gap:var(--space-1);color:var(--ink-muted);text-decoration:none;font-size:13px;margin-bottom:var(--space-3)}
+.back svg{width:14px;height:14px}
+.head{display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-3)}
+.head .t{flex:1;min-width:0;font-weight:600}
+.item{display:flex;align-items:center;gap:var(--space-2);border-top:1px solid var(--line);padding:var(--space-2) 0}
+.item .n{flex:1;min-width:0;overflow-wrap:anywhere}
+.item.stack{flex-wrap:wrap}
+</style>
+</head>
+<body>
+<h1>HIVE-261: Buttons vereinheitlichen</h1>
+<p class="note">Entwurf für die Button-Komponente (liegt real in <code>apps/web/src/ui/components.tsx</code>, nicht in <code>packages/ui</code>), den Zurück-Link und die Kopfzeile im Ticket-Detail. Neue Tokens: <code>--disabled-surface</code>, <code>--disabled-border</code>, <code>--disabled-ink</code>, <code>--disabled-opacity</code>.</p>
+
+<h2>1 · Button-Varianten, Größen, Disabled</h2>
+<div class="board"><div class="card desk">
+<div class="lbl">md = 32 px, sm = 26 px · Icon links, Abstand space-2</div>
+<div class="row">
+<button class="btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 12l5 5 9-10"/></svg>Bestanden</button>
+<button class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 7h16v4H4zM6 11v8h12v-8"/></svg>Archivieren</button>
+<button class="btn ghost">Abbrechen</button>
+<button class="btn danger">Löschen</button>
+<button class="btn sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 12a8 8 0 1 0 3-6M4 4v4h4"/></svg>Wiederherstellen</button>
+</div>
+<div class="lbl">Deaktiviert: gedämpfte Fläche, Rand, Text über Disabled-Tokens, kein Orange-Mischton</div>
+<div class="row">
+<button class="btn primary" disabled>Bestanden</button>
+<button class="btn primary" disabled>Dev-Release erstellen</button>
+<button class="btn" disabled>Archivieren</button>
+<button class="btn sm" disabled>Senden</button>
+</div></div></div>
+
+<h2>2 · Ticket-Detail-Kopf: Schließen-X in der Kopfzeile</h2>
+<div class="board">
+<div class="card desk"><div class="lbl">Desktop</div>
+<a class="back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Zurück zum Board</a>
+<div class="head"><span class="t">HIVE-261 · Buttons uneinheitlich</span>
+<button class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 7h16v4H4zM6 11v8h12v-8"/></svg>Archivieren</button>
+<button class="iconbtn" aria-label="Schließen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+<div class="card phone"><div class="lbl">Handy</div>
+<a class="back" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Zurück zu Agenten</a>
+<div class="head"><span class="t">HIVE-261</span>
+<button class="btn sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 7h16v4H4zM6 11v8h12v-8"/></svg>Archivieren</button>
+<button class="iconbtn" aria-label="Schließen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+</div>
+
+<h2>3 · Archiv auf dem Handy: Namen umbrechen statt kürzen</h2>
+<div class="card phone">
+<div class="item stack"><span class="n">Alte Doku aufräumen und neu strukturieren</span><button class="btn sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 12a8 8 0 1 0 3-6M4 4v4h4"/></svg>Wiederherstellen</button></div>
+<div class="item stack"><span class="n">Login-Fehler beheben</span><button class="btn sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 12a8 8 0 1 0 3-6M4 4v4h4"/></svg>Wiederherstellen</button></div>
+</div>
+
+<h2>Für den Entwickler</h2>
+<p class="note">Button: <code>flex-row</code>, <code>h-8</code>/<code>h-[26px]</code> fest, Icon <code>shrink-0</code>. Disabled nur über die neuen Tokens. Ein <code>BackLink</code>-Baustein (Pfeil links, ink-muted) ersetzt alle „Zurück zu…“-Links. Schließen-X als IconButton am Ende der Kopfzeile.</p>
+</body>
+</html>
