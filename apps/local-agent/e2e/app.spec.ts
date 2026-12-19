@@ -27,7 +27,8 @@ const SCENARIOS: Scenario[] = [
 ];
 
 for (const s of SCENARIOS) {
-  test(`app-${s.name}`, async ({}, info) => {
+  test(`app-${s.name}`, async () => {
+    const info = test.info();
     const dir = mkdtempSync(join(tmpdir(), 'hm-e2e-'));
     if (s.settings) {
       writeFileSync(
