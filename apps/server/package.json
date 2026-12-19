@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "build": "node scripts/build.mjs",
     "start": "node dist/main.js",
+    "db:migrate-epics": "node -r @swc-node/register scripts/migrate-umbrellas-to-epics.ts",
     "db:backfill-releases": "node -r @swc-node/register scripts/backfill-release-tickets.ts",
     "db:renumber":"node -r @swc-node/register scripts/db-renumber.ts",
     "db:migrate": "drizzle-kit migrate",
