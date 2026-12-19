@@ -324,6 +324,69 @@ describe('git worktrees', { timeout: 30_000 }, () => {
       await expect(git(dir, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).rejects.toThrow();
     });
 
+    it('takes the remote ticket branch first when it is ahead (CI screenshot commit), then pushes', async () => {
+      const { origin, repo } = await setup();
+      const dir = await ensureWorktree(repo, 'HM-9-ahead', 'dev');
+      await put(dir, 'ticket.txt', 't', 'ticket');
+      await git(dir, ['push', '-q', 'origin', 'HEAD:HM-9-ahead']);
+      // CI commits screenshots on the remote ticket branch; the local worktree does not know them
+      await git(origin, ['checkout', '-q', 'HM-9-ahead']);
+      await put(origin, 'shots/ci.png', 'ci', 'ci shots');
+      await git(origin, ['checkout', '-q', 'dev']);
+      await put(origin, 'dev.txt', 'd', 'dev');
+      expect(await mergeBaseIntoBranch(dir, 'HM-9-ahead', 'dev', run)).toEqual({ status: 'merged', pushed: true });
+      expect(readFileSync(join(dir, 'shots', 'ci.png'), 'utf8')).toBe('ci');
+      expect(readFileSync(join(dir, 'dev.txt'), 'utf8')).toBe('d');
+      expect((await git(origin, ['rev-parse', 'HM-9-ahead'])).trim()).toBe((await git(dir, ['rev-parse', 'HEAD'])).trim());
+    });
+
+    it('retries the push once after a non-fast-forward rejection', async () => {
+      const calls: string[] = [];
+      let pushes = 0;
+      let head = 0;
+      const fake: Git = async (_c, args) => {
+        calls.push(args.join(' '));
+        if (args[0] === 'push' && ++pushes === 1) throw new Error('rejected (non-fast-forward)');
+        if (args[0] === 'merge' && args[2] === 'origin/dev') head = 1;
+        return args[0] === 'rev-parse' ? `sha${head}\n` : '';
+      };
+      expect(await mergeBaseIntoBranch('/d', 'b', 'dev', fake)).toEqual({ status: 'merged', pushed: true });
+      expect(pushes).toBe(2);
+      expect(calls.filter((c) => c === 'merge --no-edit origin/b')).toHaveLength(2);
+    });
+
+    it('reports a conflict with the remote ticket branch after a rejected push', async () => {
+      let pushes = 0;
+      let head = 0;
+      let bMerges = 0;
+      const fake: Git = async (_c, args) => {
+        if (args[0] === 'push' && ++pushes === 1) throw new Error('rejected');
+        if (args[0] === 'merge' && args[2] === 'origin/dev') head = 1;
+        if (args[0] === 'merge' && args[2] === 'origin/b' && ++bMerges === 2) throw new Error('conflict');
+        if (args[0] === 'diff') return 'x.ts\n';
+        return args[0] === 'rev-parse' ? `sha${head}\n` : '';
+      };
+      expect(await mergeBaseIntoBranch('/d', 'b', 'dev', fake)).toEqual({ status: 'conflict', files: ['x.ts'] });
+    });
+
+    it('lists conflicts with the remote ticket branch before merging the base', async () => {
+      const fake: Git = async (_c, args) => {
+        if (args[0] === 'merge' && args[2] === 'origin/b') throw new Error('conflict');
+        if (args[0] === 'diff') return 'y.ts\n';
+        return args[0] === 'rev-parse' ? 'abc\n' : '';
+      };
+      expect(await mergeBaseIntoBranch('/d', 'b', 'dev', fake)).toEqual({ status: 'conflict', files: ['y.ts'] });
+    });
+
+    it('skips the remote ticket branch when it was never pushed', async () => {
+      const fake: Git = async (_c, args) => {
+        if (args[0] === 'fetch' && args[2] === 'b') throw new Error("couldn't find remote ref");
+        if (args[0] === 'merge' && args[2] === 'origin/b') throw new Error('must not merge');
+        return args[0] === 'rev-parse' ? 'abc\n' : '';
+      };
+      expect(await mergeBaseIntoBranch('/d', 'b', 'dev', fake)).toEqual({ status: 'up-to-date' });
+    });
+
     it('throws when the fetch fails', async () => {
       const { origin, repo } = await setup();
       const dir = await ensureWorktree(repo, 'HM-9-off', 'dev');

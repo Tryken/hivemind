@@ -234,6 +234,8 @@ export type MergeBaseResult =
 
 /**
  * HIVE-254: before a reviewer run the app (not the agent) brings the ticket branch to origin/<base>.
+ * First it takes origin/<branch> (the remote ticket branch is often ahead: CI screenshot commits), else the
+ * push is rejected as non-fast-forward and every reviewer run fails in seconds.
  * Generated files resolve through `merge=ours`; real conflicts abort the merge (clean worktree) and are
  * reported with their file list. Fetch, merge and push errors throw: the run must not start silently.
  */
@@ -244,22 +246,44 @@ export async function mergeBaseIntoBranch(
   run: Git = git,
   signal?: AbortSignal,
 ): Promise<MergeBaseResult> {
+  /** Merges one ref; real conflicts abort the merge and return their files, other errors throw. */
+  const mergeRef = async (ref: string): Promise<string[] | null> => {
+    try {
+      await run(dir, ['merge', '--no-edit', ref], signal);
+      return null;
+    } catch (e) {
+      const files = (await run(dir, ['diff', '--name-only', '--diff-filter=U'], signal).catch(() => ''))
+        .split('\n')
+        .map((f) => f.trim())
+        .filter(Boolean);
+      await run(dir, ['merge', '--abort'], signal).catch(() => undefined);
+      if (!files.length) throw new Error(`Merge von ${ref} fehlgeschlagen: ${(e as Error).message}`);
+      return files;
+    }
+  };
+  /** The remote ticket branch can be ahead (CI screenshot commits, a push from another run): take it first. */
+  const syncRemoteBranch = async (): Promise<string[] | null> => {
+    const fetched = await run(dir, ['fetch', 'origin', branch], signal).then(
+      () => true,
+      () => false, // branch not pushed yet
+    );
+    return fetched ? mergeRef(`origin/${branch}`) : null;
+  };
   await run(dir, ['fetch', 'origin', base], signal);
+  const behind = await syncRemoteBranch();
+  if (behind) return { status: 'conflict', files: behind };
   const before = (await run(dir, ['rev-parse', 'HEAD'], signal)).trim();
+  const conflict = await mergeRef(`origin/${base}`);
+  if (conflict) return { status: 'conflict', files: conflict };
+  if ((await run(dir, ['rev-parse', 'HEAD'], signal)).trim() === before) return { status: 'up-to-date' };
   try {
-    await run(dir, ['merge', '--no-edit', `origin/${base}`], signal);
-  } catch (e) {
-    const files = (await run(dir, ['diff', '--name-only', '--diff-filter=U'], signal).catch(() => ''))
-      .split('\n')
-      .map((f) => f.trim())
-      .filter(Boolean);
-    await run(dir, ['merge', '--abort'], signal).catch(() => undefined);
-    if (!files.length) throw new Error(`Merge von origin/${base} fehlgeschlagen: ${(e as Error).message}`);
-    return { status: 'conflict', files };
+    await run(dir, ['push', 'origin', `HEAD:${branch}`], signal);
+  } catch {
+    // someone pushed in between (non-fast-forward): take their commits and push once more
+    const again = await syncRemoteBranch();
+    if (again) return { status: 'conflict', files: again };
+    await run(dir, ['push', 'origin', `HEAD:${branch}`], signal);
   }
-  const after = (await run(dir, ['rev-parse', 'HEAD'], signal)).trim();
-  if (after === before) return { status: 'up-to-date' };
-  await run(dir, ['push', 'origin', `HEAD:${branch}`], signal);
   return { status: 'merged', pushed: true };
 }
 
