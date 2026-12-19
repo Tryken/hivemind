@@ -621,5 +621,10 @@ export async function mockApi(page: Page, opts: MockOptions) {
     if (path === '/projects/HIVE/docs/toc') return json({ topics: [] });
     return json([]);
   });
-  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  await page.addInitScript(() => {
+    localStorage.setItem('theme', 'dark');
+    // The push prompt (NotificationSettingsPage) opens as a modal whenever the browser reports permission
+    // 'default'; some Chromium builds do, and the modal then blocks clicks (e.g. "Zustand" on /machines).
+    localStorage.setItem('hivemind.push.asked', '1');
+  });
 }
