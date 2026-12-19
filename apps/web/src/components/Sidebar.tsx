@@ -75,12 +75,22 @@ function NavItem({ label, icon, collapsed, to, active, count }: ItemProps & { to
       aria-current={active ? 'page' : undefined}
       className={`${itemClass(active, collapsed)} relative`}
     >
-      {icon}
+      <span className="relative inline-flex">
+        {icon}
+        {shown && collapsed && (
+          <span
+            aria-hidden
+            className="caption absolute bottom-full left-full inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent"
+          >
+            {count}
+          </span>
+        )}
+      </span>
       {!collapsed && <span className="flex-1 truncate">{label}</span>}
-      {shown && (
+      {shown && !collapsed && (
         <span
           aria-hidden
-          className={`caption inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent ${collapsed ? 'absolute -right-1 -top-1' : ''}`}
+          className="caption inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent"
         >
           {count}
         </span>
