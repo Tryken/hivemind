@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeWaitReason, type WaitReasonInput } from './wait-reason';
 import { StallAlarmService, stallMessage } from './stall-alarm.service';
 import type { StalledTicket } from './run-control.service';
@@ -49,6 +49,9 @@ const stalled: StalledTicket = {
 };
 
 describe('StallAlarmService', () => {
+  const retry = { wasEscalated: vi.fn().mockReturnValue(false), escalate: vi.fn().mockResolvedValue(true), clearEscalation: vi.fn() };
+  beforeEach(() => retry.escalate.mockClear());
+
   it('message has key, column, time, last run and last comment', () => {
     const m = stallMessage(stalled);
     expect(m).toContain('HIVE-9');
@@ -67,6 +70,7 @@ describe('StallAlarmService', () => {
       { stalled: () => Promise.resolve([]) } as never,
       { ticketByKey: () => Promise.resolve({ ticket: { id: 't1' } }) } as never,
       { create } as never,
+      retry as never,
     );
     expect(await svc.check()).toEqual([]);
     expect(create).not.toHaveBeenCalled();
@@ -80,15 +84,18 @@ describe('StallAlarmService', () => {
       { stalled: () => Promise.resolve(list) } as never,
       { ticketByKey: () => Promise.resolve({ ticket: { id: 't1' } }) } as never,
       { create } as never,
+      retry as never,
     );
     expect(await svc.check()).toEqual(['HIVE-9']);
     expect(await svc.check()).toEqual([]);
     expect(create).toHaveBeenCalledTimes(1);
+    expect(retry.escalate).toHaveBeenCalledTimes(1); // HIVE-269: one orchestrator message per stall
     list = [];
     await svc.check();
     list = [stalled];
     expect(await svc.check()).toEqual(['HIVE-9']);
     expect(create).toHaveBeenCalledTimes(2);
+    expect(retry.escalate).toHaveBeenCalledTimes(2);
     svc.onModuleInit();
     svc.onModuleDestroy();
   });
