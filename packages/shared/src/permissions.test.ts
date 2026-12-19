@@ -12,6 +12,36 @@ const dev: PermissionContext = {
 const cons: PermissionContext = { ...dev, role: 'consultant', tools: ['Read', 'Glob', 'Grep', 'Edit', 'Bash'] };
 const ok = { behavior: 'allow' };
 
+describe('HIVE-255: read other branches, write only the own', () => {
+  const base = { ...dev, commands: [], baseBranch: 'dev', pushTarget: 'HIVE-1-x' };
+  const rev: PermissionContext = { ...base, role: 'reviewer', pushTarget: 'dev' };
+  it.each([base, rev])('allows reads on foreign refs for $role', (ctx) => {
+    for (const c of [
+      'git diff origin/dev',
+      'git diff origin/dev...origin/HIVE-9-y',
+      'git log origin/HIVE-9-y',
+      'git show origin/HIVE-9-y:a.ts',
+      'git merge-base HEAD origin/HIVE-9-y',
+      'git fetch origin HIVE-9-y',
+      'git fetch origin feature/x',
+    ])
+      expect(checkCommand(ctx, c)).toEqual(ok);
+  });
+  it.each([base, rev])('denies writes and odd fetches on foreign refs for $role', (ctx) => {
+    for (const c of [
+      'git push origin HIVE-9-y',
+      'git push origin HEAD:HIVE-9-y',
+      'git merge origin/HIVE-9-y',
+      'git checkout HIVE-9-y',
+      'git checkout origin/HIVE-9-y',
+      'git fetch origin ../x',
+      'git fetch origin --upload-pack=x',
+      'git fetch origin a b',
+    ])
+      expect(checkCommand(ctx, c).behavior).toBe('deny');
+  });
+});
+
 describe('agent permissions', () => {
   it('always allows board tools, denies tools not in the role list', () => {
     expect(decide(dev, 'mcp__board__comment', {})).toEqual(ok);

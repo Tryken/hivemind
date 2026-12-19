@@ -115,7 +115,9 @@ const CONFLICT_CMDS: RegExp[] = [
 ];
 
 /** HIVE-229: read-only git/gh commands (see STANDARD_GRANT_GROUPS). Arguments are checked token by token. */
-const GIT_READ = /^git (?:show|log|diff|ls-tree|status)(?: (\S+(?: \S+)*))?$/;
+const GIT_READ = /^git (?:show|log|diff|ls-tree|status|merge-base)(?: (\S+(?: \S+)*))?$/;
+/** HIVE-255: fetching any branch only updates origin/* refs (read); merge, checkout and push stay restricted. */
+const GIT_FETCH_BRANCH = /^git fetch origin ([A-Za-z0-9_][A-Za-z0-9_./-]*)$/;
 const GIT_READ_BAD_FLAG = /^(?:--output|--ext-diff|--textconv|--no-index|--open-files-in-pager|-O|--exec)/;
 const GIT_READ_TOKEN = /^[A-Za-z0-9_./:@^~=,+-]+$/;
 const GH_RUN_LIST = /^gh run list(?: --limit [0-9]{1,2})?$/;
@@ -135,6 +137,8 @@ function isGitReadCommand(c: string): boolean {
 /** HIVE-229: harmless reads that developer, reviewer and designer run without a permission request. */
 export function isStandardGrantCommand(ctx: Pick<PermissionContext, 'role'>, c: string): boolean {
   if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return false;
+  const fetch = GIT_FETCH_BRANCH.exec(c);
+  if (fetch) return !fetch[1]!.split('/').includes('..');
   return isGitReadCommand(c) || GH_RUN_LIST.test(c) || GH_RUN_VIEW.test(c);
 }
 
