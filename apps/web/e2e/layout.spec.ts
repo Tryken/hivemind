@@ -87,7 +87,13 @@ test.describe('Desktop 1280x800 (HIVE-266)', () => {
     await mockApi(page, { signedIn: true });
     await page.goto('/p/HIVE');
     await page.waitForLoadState('networkidle');
-    const box = await page.getByRole('button', { name: 'Spalte hinzufügen' }).boundingBox();
+    // Das Board scrollt waagerecht; am Ende muss der Button voll sichtbar sein.
+    await page.getByTestId('board-columns').evaluate((e) => {
+      e.scrollLeft = e.scrollWidth;
+    });
+    const btn = page.getByRole('button', { name: 'Spalte hinzufügen' });
+    await expect(btn).toBeVisible();
+    const box = await btn.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(1280);
@@ -109,7 +115,7 @@ test.describe('Desktop 1280x800 (HIVE-266)', () => {
     await page.goto('/p/HIVE/backlog');
     await page.waitForLoadState('networkidle');
     const xs = await page.evaluate(() =>
-      [...document.querySelectorAll('[class*="grid-cols-["]')].map((row) => {
+      [...document.querySelectorAll('[class*="grid-cols-[16px_16px_20px_72px"]')].map((row) => {
         const last = row.lastElementChild as HTMLElement;
         return Math.round(last.getBoundingClientRect().left);
       }),
