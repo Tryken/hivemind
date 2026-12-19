@@ -24,7 +24,7 @@ for (const v of [
       await expect(buttons.nth(1).locator('img')).toHaveJSProperty('complete', true);
       await expect(page).toHaveScreenshot(`kommentar-vorschau-${v.name.toLowerCase()}.png`, { fullPage: true });
       await buttons.nth(0).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: /^Bildansicht:/ })).toBeVisible();
     });
 
     test('reiner Textkommentar zeigt keine Vorschaubilder', async ({ page }) => {
