@@ -79,6 +79,11 @@ function AddMachine({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** HIVE-264: unter 768 px wird jede Tabellenzeile zur Karte, die Spaltenköpfe stehen als Beschriftung vor dem Wert. */
+const CARD_TR = 'max-md:mb-3 max-md:flex max-md:flex-col max-md:rounded-lg max-md:border max-md:border-line max-md:bg-surface max-md:p-3';
+const CARD_CELL = 'max-md:block max-md:min-w-0 max-md:border-b-0 max-md:px-0 max-md:py-1';
+const CARD_LABEL = 'max-md:before:mr-2 max-md:before:text-ink-muted max-md:before:content-[attr(data-label)]';
+
 function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | undefined }) {
   const toggle = useMachineMutation(machinesApi.setClaudeToken);
   const tokenHint =
@@ -141,8 +146,8 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
   const lowDisk = !!m.health && m.health.disk.freeBytes < LOW_DISK_BYTES;
   return (
     <>
-    <tr className={revoked ? 'opacity-60' : undefined}>
-      <th scope="row" className="border-b border-line px-4 py-3 text-left font-medium">
+    <tr className={`${CARD_TR}${revoked ? ' opacity-60' : ''}`}>
+      <th scope="row" className={`border-b border-line px-4 py-3 text-left font-medium ${CARD_CELL}`}>
         {editing ? (
           <form onSubmit={submitName} className="flex items-center gap-2">
             <Input name="name" defaultValue={m.name} aria-label="Neuer Name" autoFocus className="h-8" />
@@ -157,14 +162,14 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
           </span>
         )}
       </th>
-      <td className="border-b border-line px-4 py-3">
+      <td data-label="Status" className={`border-b border-line px-4 py-3 ${CARD_CELL} ${CARD_LABEL}`}>
         <StatusBadge m={m} />
       </td>
-      <td className="mono border-b border-line px-4 py-3">{m.appVersion ?? '–'}</td>
-      <td className="small border-b border-line px-4 py-3 text-ink-muted">
+      <td data-label="App" className={`mono border-b border-line px-4 py-3 ${CARD_CELL} ${CARD_LABEL}`}>{m.appVersion ?? '–'}</td>
+      <td data-label="Zuletzt gesehen" className={`small border-b border-line px-4 py-3 text-ink-muted ${CARD_CELL} ${CARD_LABEL}`}>
         {m.online ? 'jetzt' : m.lastSeenAt ? ago(m.lastSeenAt) : 'noch nie'}
       </td>
-      <td className="small border-b border-line px-4 py-3">
+      <td data-label="Claude-Token" className={`small border-b border-line px-4 py-3 ${CARD_CELL} ${CARD_LABEL}`}>
         {revoked ? (
           '–'
         ) : (
@@ -182,9 +187,9 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
           </label>
         )}
       </td>
-      <td className="border-b border-line px-4 py-3">
+      <td className={`border-b border-line px-4 py-3 ${CARD_CELL}`}>
         {!revoked && (
-          <div className="flex justify-end gap-1">
+          <div className="flex justify-end gap-1 max-md:flex-wrap max-md:justify-start">
             <Button
               size="sm"
               variant="ghost"
@@ -221,8 +226,8 @@ function MachineRow({ m, tokenPresent }: { m: Machine; tokenPresent: boolean | u
       </td>
     </tr>
     {health && !revoked && (
-      <tr>
-        <td colSpan={6} className="border-b border-line bg-surface-sunken px-4 py-3">
+      <tr className="max-md:block">
+        <td colSpan={6} className="border-b border-line bg-surface-sunken px-4 py-3 max-md:block">
           <MachineHealth m={m} />
         </td>
       </tr>
@@ -238,7 +243,7 @@ export function MachinesPage() {
   const [adding, setAdding] = useState(false);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-6 py-8">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-6 px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1">
           <h1 className="display m-0">Rechner</h1>
@@ -277,9 +282,9 @@ export function MachinesPage() {
           />
         )
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="w-full border-separate border-spacing-0 text-[14px]">
-            <thead>
+        <div className="overflow-x-auto rounded-lg border border-line bg-surface max-md:border-0 max-md:bg-transparent">
+          <table className="w-full border-separate border-spacing-0 text-[14px] max-md:block">
+            <thead className="max-md:hidden">
               <tr className="caption text-left text-ink-muted">
                 <th scope="col" className="w-[32%] border-b border-line bg-surface-sunken px-4 py-2 font-medium">
                   Rechner
@@ -301,7 +306,7 @@ export function MachinesPage() {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block">
               {sortMachines(machines.data).map((m) => (
                 <MachineRow key={m.id} m={m} tokenPresent={serverToken.data?.present} />
               ))}

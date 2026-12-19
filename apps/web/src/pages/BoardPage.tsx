@@ -170,7 +170,13 @@ export function TicketCard({
           <Popup
             label={`Aktionen für ${ticket.key}`}
             onClose={closeMenu}
-            style={{ position: 'fixed', left: menu.x, top: menu.y }}
+            style={{
+              position: 'fixed',
+              // HIVE-264: Menü bleibt vollständig im Viewport
+              left: Math.max(8, Math.min(menu.x, window.innerWidth - 216)),
+              top: Math.max(8, Math.min(menu.y, window.innerHeight - 260)),
+              maxWidth: 'calc(100vw - 16px)',
+            }}
           >
             <MoveItems columns={columns} columnId={ticket.columnId} onMove={onMove} onDone={closeMenu} />
             <div role="separator" className="my-1 h-px bg-line" />

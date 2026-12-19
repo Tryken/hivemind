@@ -663,7 +663,7 @@ export function ProjectSettingsPage() {
   const guard: SectionGuard = { dirty, setDirty, saveRef };
 
   return (
-    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-6 py-8">
+    <div className="mx-auto flex w-full min-w-0 max-w-[960px] flex-col gap-6 px-4 py-8 sm:px-6">
       <Link
         to={`/p/${projectKey}`}
         className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink"
@@ -675,8 +675,12 @@ export function ProjectSettingsPage() {
         <h1 className="display m-0">Projekteinstellungen</h1>
       </div>
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <nav aria-label="Abschnitte der Einstellungen" className="md:w-[200px] md:shrink-0">
-          <ul className="m-0 flex list-none gap-1 overflow-x-auto p-0 md:flex-col">
+        <nav aria-label="Abschnitte der Einstellungen" className="min-w-0 md:w-[200px] md:shrink-0">
+          {/* HIVE-264: auf dem Handy scrollt die Leiste seitlich, der Verlauf am rechten Rand zeigt das an */}
+          <ul
+            data-testid="settings-tabs"
+            className="m-0 flex list-none gap-1 overflow-x-auto p-0 pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] md:flex-col md:pr-0 md:[mask-image:none]"
+          >
             {SETTINGS_SECTIONS.map((s) => {
               const to = `${base}/${s.id}`;
               const active = s.id === section;
