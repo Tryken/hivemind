@@ -115,7 +115,7 @@ test.describe('Desktop 1280x800 (HIVE-266)', () => {
     await page.goto('/p/HIVE/backlog');
     await page.waitForLoadState('networkidle');
     const xs = await page.evaluate(() =>
-      [...document.querySelectorAll('[class*="grid-cols-[16px_16px_20px_72px"]')].map((row) => {
+      [...document.querySelectorAll('[data-testid="backlog-row"]')].map((row) => {
         const last = row.lastElementChild as HTMLElement;
         return Math.round(last.getBoundingClientRect().left);
       }),

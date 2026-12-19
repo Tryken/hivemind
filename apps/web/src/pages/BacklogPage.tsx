@@ -46,7 +46,8 @@ function Row({
     <li
       ref={s.setNodeRef}
       style={{ transform: CSS.Transform.toString(s.transform), transition: s.transition }}
-      className={`grid grid-cols-[16px_16px_20px_72px_minmax(0,1fr)_96px_72px_56px] items-center gap-3 rounded-md border border-line bg-surface px-3 py-2 ${s.isDragging ? 'opacity-60' : ''}`}
+      data-testid="backlog-row"
+      className={`flex flex-wrap items-center gap-3 md:grid md:grid-cols-[16px_16px_20px_72px_minmax(0,1fr)_96px_72px_56px] md:flex-nowrap rounded-md border border-line bg-surface px-3 py-2 ${s.isDragging ? 'opacity-60' : ''}`}
     >
       <button
         type="button"
