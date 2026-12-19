@@ -988,7 +988,8 @@ for (const s of [
       const duration = await page
         .getByTestId('viewer-image')
         .evaluate((e) => getComputedStyle(e).transitionDuration);
-      expect(duration.split(',').every((d) => parseFloat(d) === 0)).toBe(true);
+      // global reduce rule in index.css clamps durations to 1ms
+      expect(duration.split(',').every((d) => parseFloat(d) <= 0.001)).toBe(true);
     });
 
     test('Zoom, Verschieben, Zurücksetzen, Blättern', async ({ page }) => {
@@ -998,7 +999,9 @@ for (const s of [
       const zoom = page.getByTestId('viewer-zoom');
       if (s.touch) {
         // Handy: nur Icons (Zurück, Zähler, Weiter, Schließen), Zoom per Geste
-        await expect(page.getByRole('button', { name: 'Schließen', exact: true })).toBeVisible();
+        await expect(
+          page.getByRole('dialog', { name: /Bildansicht/ }).getByRole('button', { name: 'Schließen', exact: true }),
+        ).toBeVisible();
         await expect(page.getByRole('button', { name: 'Vergrößern', exact: true })).toBeHidden();
         await page.getByRole('button', { name: 'Weiter', exact: true }).click();
         await page.keyboard.press('Escape');
