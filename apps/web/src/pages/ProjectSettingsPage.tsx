@@ -470,6 +470,7 @@ function BudgetSection({ settings, guard }: { settings: ProjectSettings; guard: 
         pick={(f) => ({
           dailyTokenBudget: String(f.get('dailyTokenBudget')).trim() ? Number(f.get('dailyTokenBudget')) : null,
           reserveReviewSlot: f.get('reserveReviewSlot') === 'on',
+          orchestratorApproval: f.get('orchestratorApproval') === 'on',
         })}
       >
         <Field
@@ -495,6 +496,20 @@ function BudgetSection({ settings, guard }: { settings: ProjectSettings; guard: 
           <span>
             Platz für Reviews freihalten{' '}
             <span className="text-ink-muted">· ab 2 Agenten, andere Rollen nutzen höchstens einen Platz weniger</span>
+          </span>
+        </label>
+        <label className="flex items-center gap-[10px]">
+          <input
+            name="orchestratorApproval"
+            type="checkbox"
+            defaultChecked={settings.orchestratorApproval ?? true}
+            className="h-4 w-4 accent-accent"
+          />
+          <span>
+            Orchestrator-Freigabe{' '}
+            <span className="text-ink-muted">
+              · harmlose Befehle gibt der Orchestrator „Nur dieses Mal“ selbst frei, riskante fragen dich weiter
+            </span>
           </span>
         </label>
       </SectionForm>

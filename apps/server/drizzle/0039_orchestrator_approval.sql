@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "orchestrator_approval" boolean DEFAULT true NOT NULL;

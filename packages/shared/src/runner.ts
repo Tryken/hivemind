@@ -12,6 +12,7 @@ import {
   type AgentsFileState,
   type Checkpoint,
   type RunFinished,
+  type RunImage,
   type RunStart,
   type RunUsage,
 } from './agents';
@@ -49,12 +50,29 @@ export const codegraphDisallowedTools = [
   'overview',
 ].map((t) => `mcp__${CODEGRAPH_SERVER}__codegraph_${t}`);
 
+/**
+ * HIVE-256: the first message. Plain text, or text plus the reference images (designer only; the caller passes
+ * `undefined` for every other role) as one streamed user message.
+ */
+export function promptInput(text: string, images: RunImage[] | undefined): string {
+  if (!images?.length) return text;
+  const content = [
+    ...images.flatMap((i) => [
+      { type: 'text', text: `Screenshot „${i.name}“ (aktueller Stand):` },
+      { type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } },
+    ]),
+    { type: 'text', text },
+  ];
+  const message = { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' };
+  return { [Symbol.asyncIterator]: async function* () { yield message; } } as unknown as string;
+}
+
 /** HIVE-69: tools to remove from the model's context (disallowed, not just not allowed) */
 export function disallowedToolsFor(role: string, codegraphOk: boolean): string[] {
   if (role === 'orchestrator') return [];
   const board = ['request_permission', 'attach_file', 'record_decision', 'split_ticket', 'set_points', 'update_ticket']
     .concat(['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'report_progress', 'search_docs', 'expand_doc'])
-    .concat(['ci_status', 'run_workflow', 'wait_for_ci'])
+    .concat(['ci_status', 'run_workflow', 'wait_for_ci', 'get_screenshot'])
     .filter((t) => !boardToolsFor(role).includes(t))
     .map((t) => `mcp__board__${t}`);
   return [...board, ...(codegraphOk ? codegraphDisallowedTools : [])];
@@ -99,7 +117,10 @@ export interface SdkLike {
     shape: z.ZodRawShape,
     handler: (
       args: Record<string, unknown>,
-    ) => Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }>,
+    ) => Promise<{
+      content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[];
+      isError?: boolean;
+    }>,
   ): unknown;
   createSdkMcpServer(options: { name: string; version?: string; tools: unknown[] }): unknown;
 }
@@ -379,6 +400,8 @@ const ROLE_BOARD_TOOLS: Record<string, string[]> = {
     'expand_doc',
   ],
   reviewer: ['get_ticket', 'get_comment', 'comment', 'move_status', 'ask_user', 'request_permission', 'report_progress', 'ci_status', 'run_workflow', 'wait_for_ci'],
+  // HIVE-256: only the designer may load reference screenshots
+  designer: [...BOARD_TOOLS, 'get_screenshot'],
 };
 export const boardToolsFor = (role: string): string[] => ROLE_BOARD_TOOLS[role] ?? BOARD_TOOLS;
 export const boardToolNamesFor = (role: string): string[] => boardToolsFor(role).map((t) => `mcp__board__${t}`);
@@ -882,7 +905,7 @@ export class RunManager {
         return command === input.command ? verdict : { behavior: 'allow', updatedInput: { ...input, command } };
       };
       const messages = sdk.query({
-        prompt: depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt,
+        prompt: promptInput(depsMissing ? `${p.prompt}\n\n${DEPS_MISSING_HINT}` : p.prompt, p.role === 'designer' ? p.images : undefined),
         options: {
           cwd,
           model: p.config.model,
@@ -1249,6 +1272,22 @@ export class RunManager {
             mimeType: mimeOf(fileName),
             dataBase64: data.toString('base64'),
           });
+        },
+      ),
+      sdk.tool(
+        'get_screenshot',
+        'Designer only: load the current reference screenshot of a page from the base branch (name = file name without .png, e.g. board-handy). At most 4 calls per run; costs many tokens.',
+        { name: s },
+        async (a) => {
+          try {
+            const img = (await this.deps.request('board.get_screenshot', { runId: p.runId, name: String(a.name) })) as RunImage;
+            return { content: [{ type: 'image' as const, data: img.data, mimeType: img.mediaType }] };
+          } catch (e) {
+            return {
+              content: [{ type: 'text' as const, text: `Fehler: ${e instanceof Error ? e.message : String(e)}` }],
+              isError: true,
+            };
+          }
         },
       ),
       sdk.tool(
