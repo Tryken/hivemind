@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-266: Desktop-Layout korrigieren</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.note{max-width:1000px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:0 0 var(--space-2)}
+.fr{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative}
+.d{width:900px;max-width:100%;padding:var(--space-5)}
+.m{width:390px;max-width:100%;padding:var(--space-4)}
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:var(--space-4)}
+.card{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+label.f{font-size:13px;font-weight:600}
+.ta{border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-sunken,var(--bg));min-height:80px;padding:var(--space-3);font-size:13px;color:var(--ink-muted)}
+.bar{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:var(--space-2);padding:var(--space-3);border-top:1px solid var(--line);background:var(--surface)}
+.btn{height:28px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:13px;white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--accent-ink,#fff);border-color:transparent}
+.btn.dg{background:var(--error);color:#fff;border-color:transparent}
+.cols{display:flex;gap:var(--space-3);overflow-x:auto;padding-bottom:var(--space-2)}
+.col{flex:none;width:200px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);padding:var(--space-3);font-size:13px;min-height:90px}
+.add{flex:none;display:inline-flex;align-items:center;height:32px;padding:0 var(--space-3);border:1px dashed var(--line);border-radius:var(--radius-md);font-size:13px;color:var(--ink-muted);white-space:nowrap}
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:var(--space-4)}
+.dlg{width:380px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-xl,var(--radius-lg));background:var(--surface-raised,var(--surface));padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3)}
+.dlg h3{margin:0;font-size:16px}
+.dlg p{margin:0;font-size:13px;color:var(--ink-muted)}
+.dlg .acts{display:flex;justify-content:flex-end;gap:var(--space-2)}
+.bl{display:grid;grid-template-columns:72px minmax(0,1fr) 96px 72px 56px;gap:var(--space-3);align-items:center;padding:var(--space-2) var(--space-3);border-top:1px solid var(--line);font-size:13px}
+.bl.h{color:var(--ink-muted);font-size:12px;border-top:0}
+.bl .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bl .mut{color:var(--ink-muted);font-style:italic}
+.tag{font-size:11px;border-radius:999px;padding:1px 8px;background:var(--accent-soft);color:var(--accent-text);margin-left:var(--space-2)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.mt{display:grid;grid-template-columns:minmax(0,1.4fr) 110px 120px 140px 40px;gap:var(--space-3);align-items:center;padding:var(--space-2) var(--space-3);border-top:1px solid var(--line);font-size:13px}
+.mt.h{color:var(--ink-muted);font-size:12px;border-top:0;white-space:nowrap}
+.menu{width:28px;height:28px;display:grid;place-items:center;border-radius:var(--radius-md);color:var(--ink-muted)}
+.pop{position:absolute;right:var(--space-5);width:170px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface-raised,var(--surface));padding:4px;font-size:13px}
+.pop div{padding:6px var(--space-3);border-radius:var(--radius-md)}
+.pop div:first-child{background:var(--surface-hover)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:var(--space-2);text-align:center;padding:var(--space-6) var(--space-4)}
+.empty .t{font-weight:600}
+.empty .s{font-size:13px;color:var(--ink-muted);max-width:360px}
+.hint{font-size:12px;color:var(--ink-muted);text-align:center;max-width:420px;margin:var(--space-3) auto 0}
+.spec{border-collapse:collapse;font-size:13px}
+.spec td,.spec th{border:1px solid var(--line);padding:var(--space-1) var(--space-3);text-align:left}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-266: Desktop-Layout korrigieren</h2>
+<p><b>Eine Breiten-Regel:</b> Alle Seiten nutzen einen gemeinsamen Container <code>PageContainer</code> in <code>packages/ui</code> (zentriert, <code>px-6</code>, Handy <code>px-4</code>). Zwei Stufen statt Wildwuchs: <b>schmal 720 px</b> (Einstellungen, Formulare, Posteingang) und <b>breit 1080 px</b> (Listen/Tabellen: Releases, Backlog, Rechner, Verbrauch). Board bleibt volle Breite mit horizontalem Scroll. Posteingang und Releases sind damit nicht mehr schmäler als ihre Gruppe.</p>
+<p><b>Keine neuen Tokens.</b> Release-Bestätigung nutzt die vorhandene Dialog-Komponente („Agent läuft noch“): zentriert, Abdunkelung, Fokusfalle, Escape schließt.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Einstellungen · Speichern-Leiste überdeckt nichts mehr</h2>
+<div class="fr d">
+ <div class="wrap">
+  <div class="card">
+   <label class="f">Projektdokument</label>
+   <div class="ta">Markdown, das jeder Agent als Kontext bekommt …</div>
+  </div>
+  <div class="bar"><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+ </div>
+</div>
+<p class="note">Die Leiste liegt <b>im Fluss</b> unter dem letzten Feld (sticky am Rand des Scrollbereichs), der Inhalt bekommt unten Platz in Leistenhöhe. Handy: gleiche Regel, Leiste über der Tab-Leiste.</p>
+</div>
+
+<div>
+<h2 class="ab">2 · Board 1280 px · „+ Spalte hinzufügen“ voll sichtbar</h2>
+<div class="fr d" style="width:900px">
+ <div class="cols">
+  <div class="col">Backlog</div><div class="col">In Arbeit</div><div class="col">Review</div>
+  <span class="add">+ Spalte hinzufügen</span>
+ </div>
+</div>
+<p class="note">Der Button sitzt <b>hinter der letzten Spalte</b> mit <code>flex: none</code> und <code>white-space: nowrap</code>, rechts bleibt Seitenrand (<code>pr-6</code>); die Spaltenreihe scrollt, nicht der Button.</p>
+</div>
+
+<div>
+<h2 class="ab">3 · Releases · Bestätigung als Modal-Dialog</h2>
+<div class="fr d" style="min-height:300px">
+ <div class="ov">
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="rt">
+   <h3 id="rt">Dev-Release erstellen?</h3>
+   <p>Es wird ein neues Release aus dem aktuellen Stand von dev gebaut und veröffentlicht.</p>
+   <div class="acts"><span class="btn">Abbrechen</span><span class="btn p">Release erstellen</span></div>
+  </div>
+ </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Backlog · feste Spalten, Punkte immer an gleicher Stelle</h2>
+<div class="fr d">
+ <div class="wrap" style="max-width:1080px">
+  <div class="card" style="padding:0">
+   <div class="bl h"><span>Status</span><span>Titel</span><span>Priorität</span><span class="num">Punkte</span><span></span></div>
+   <div class="bl"><span>Backlog</span><span class="tx">Login mit Passkey</span><span>Hoch</span><span class="num">5</span><span class="menu">…</span></div>
+   <div class="bl"><span>Backlog</span><span class="tx mut">Beschreibung fehlt <span class="tag">idee</span></span><span>Mittel</span><span class="num">–</span><span class="menu">…</span></div>
+   <div class="bl"><span>Bereit</span><span class="tx">Export als CSV für Verbrauchsseite mit sehr langem Titel</span><span>Niedrig</span><span class="num">3</span><span class="menu">…</span></div>
+  </div>
+ </div>
+</div>
+<p class="note">Grid mit festen Spalten (Status 72 px, Priorität 96 px, Punkte 72 px rechtsbündig, Aktion 56 px). Nur der Titel ist flexibel und kürzt mit „…“ (Tooltip mit vollem Text). Fehlt die Punkte-Angabe, steht der Platzhalter „–“ an gleicher x-Position. Tags hängen am Titel, nie in einer eigenen Spalte.</p>
+</div>
+
+<div>
+<h2 class="ab">5 · Rechner · Tabelle mit „…“-Menü</h2>
+<div class="fr d" style="min-height:260px">
+ <div class="wrap" style="max-width:1080px">
+  <div class="card" style="padding:0">
+   <div class="mt h"><span>Name</span><span>Zustand</span><span>Letzter Kontakt</span><span>Version</span><span></span></div>
+   <div class="mt"><span>sciesla-rechner</span><span>Online</span><span>vor 1 Min.</span><span>0.14.2</span><span class="menu">…</span></div>
+   <div class="mt"><span>buero-pc</span><span>Offline</span><span>gestern</span><span>0.14.1</span><span class="menu">…</span></div>
+  </div>
+ </div>
+ <div class="pop" style="top:112px"><div>Umbenennen</div><div>Token erneuern</div><div style="color:var(--error)">Entfernen</div></div>
+</div>
+<p class="note">Köpfe <code>white-space: nowrap</code>, eine Zeile hoch. Zeilenaktionen (Umbenennen, Token erneuern, Entfernen) liegen im „…“-Menü (Aria-Label „Aktionen für <i>Name</i>“). Gefährliches „Entfernen“ im Fehlerton, mit Bestätigung wie bisher.</p>
+</div>
+
+<div>
+<h2 class="ab">6 · Rechner leer · Hinweis gehört zur Leerzustand-Karte</h2>
+<div class="fr d" style="min-height:260px">
+ <div class="wrap" style="max-width:1080px">
+  <div class="card">
+   <div class="empty">
+    <div class="t">Noch kein Rechner verbunden</div>
+    <div class="s">Installiere die Windows-App und melde dich an, dann erscheint dein Rechner hier.</div>
+    <span class="btn p">Rechner verbinden</span>
+    <div class="hint">Geht ein Rechner offline, pausieren seine Läufe, bis er zurück ist.</div>
+   </div>
+  </div>
+ </div>
+</div>
+<p class="note">Der Hinweis „Geht ein Rechner offline …“ steht <b>innerhalb</b> der Leerzustand-Karte unter der Aktion, zentriert, in gedämpfter Schrift. Im Zustand mit Rechnern (<code>machines-zustand</code>) steht er unter der Tabelle, linksbündig im selben Container.</p>
+</div>
+
+<div>
+<h2 class="ab">7 · Handy · Einstellungen</h2>
+<div class="fr m">
+ <div class="card"><label class="f">Projektdokument</label><div class="ta">Markdown …</div></div>
+ <div class="bar" style="margin-top:var(--space-3)"><span class="btn">Verwerfen</span><span class="btn p">Speichern</span></div>
+</div>
+</div>
+
+</body>
+</html>
