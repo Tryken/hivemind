@@ -449,6 +449,7 @@ const scrollers = (page: Page) =>
   page.evaluate(() => {
     const own = [...document.querySelectorAll('*')].filter((el) => {
       const o = getComputedStyle(el).overflowY;
+      if (el.closest('[data-testid="sidebar-scroll"]')) return false; // HIVE-260: Seitenleiste scrollt innen
       return (o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1;
     });
     const doc = document.documentElement.scrollHeight > window.innerHeight ? 1 : 0;
