@@ -8,7 +8,8 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react';
-import { Bookmark, Bug, Loader2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, Bug, Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { TICKET_TYPE_LABELS, type AgentRole, type AgentState, type TicketType } from '@ab/shared';
 
 /* Component set mirrors the Agenten-Board design system (design/README.md). Tokens only. */
@@ -31,24 +32,39 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     ghost: 'bg-transparent border-transparent text-ink-muted hover:text-ink hover:bg-surface-hover',
     danger: 'bg-error-soft border-error-soft text-error',
   };
+  // Disabled: eigene gedämpfte Fläche statt halbtransparentem Orange (kein Braunton).
+  const disabledStyle =
+    variant === 'ghost'
+      ? 'disabled:opacity-50'
+      : 'disabled:border-line disabled:bg-surface-sunken disabled:text-ink-muted disabled:opacity-70 disabled:hover:brightness-100';
   return (
     <button
       ref={ref}
       type="button"
       disabled={disabled || loading}
       className={cx(
-        'inline-flex items-center gap-[6px] whitespace-nowrap rounded-md border font-medium transition duration-fast ease-out active:scale-[.97] disabled:cursor-default disabled:opacity-50',
+        'inline-flex items-center gap-[6px] whitespace-nowrap rounded-md border font-medium transition duration-fast ease-out active:scale-[.97] disabled:cursor-default',
         size === 'md' ? 'h-8 px-3 text-[14px]' : 'h-[26px] px-2 text-[13px]',
         variants[variant],
+        disabledStyle,
         className,
       )}
       {...rest}
     >
-      {loading ? <Loader2 size={14} className="animate-spin" /> : icon}
-      {children != null && <span>{children}</span>}
+      {loading ? <Loader2 size={14} className="shrink-0 animate-spin" /> : icon}
+      {children != null && <span className="inline-flex items-center gap-[6px] whitespace-nowrap">{children}</span>}
     </button>
   );
 });
+
+/** Einheitlicher Zurück-Link mit Pfeil links. */
+export function BackLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1 text-[13px] text-ink-muted no-underline hover:text-ink">
+      <ArrowLeft size={14} aria-hidden /> {children}
+    </Link>
+  );
+}
 
 export function IconButton({
   label,
