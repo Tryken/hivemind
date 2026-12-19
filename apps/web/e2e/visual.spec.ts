@@ -985,11 +985,16 @@ for (const s of [
     test('Reduced Motion: keine Übergangsanimation am Bild', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await open(page);
-      const duration = await page
-        .getByTestId('viewer-image')
-        .evaluate((e) => getComputedStyle(e).transitionDuration);
-      // global reduce rule in index.css clamps durations to 1ms
-      expect(duration.split(',').every((d) => parseFloat(d) <= 0.001)).toBe(true);
+      // global reduce rule in index.css clamps durations to 1ms; poll, as a
+      // theme-switch transition class may still be active right after load
+      await expect
+        .poll(async () => {
+          const d = await page
+            .getByTestId('viewer-image')
+            .evaluate((e) => getComputedStyle(e).transitionDuration);
+          return d.split(',').every((x) => parseFloat(x) <= 0.001);
+        })
+        .toBe(true);
     });
 
     test('Zoom, Verschieben, Zurücksetzen, Blättern', async ({ page }) => {
