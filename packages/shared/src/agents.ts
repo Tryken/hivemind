@@ -375,8 +375,18 @@ export const ActiveRunSchema = AgentRunSchema.extend({
 });
 export type ActiveRun = z.infer<typeof ActiveRunSchema>;
 
+/** HIVE-256: reference screenshot for the designer (PNG, long edge already scaled down), base64 */
+export const RunImageSchema = z.object({
+  name: z.string().min(1).max(120),
+  mediaType: z.literal('image/png'),
+  data: z.string().max(14_000_000),
+});
+export type RunImage = z.infer<typeof RunImageSchema>;
+
 /** server → machine `run.start` */
 export const RunStartSchema = z.object({
+  /** HIVE-256: images for the first message; only designer runs ever get any (max 4) */
+  images: z.array(RunImageSchema).max(4).optional(),
   runId: z.string(),
   role: RunRoleSchema,
   /** empty for orchestrator runs */
@@ -897,6 +907,8 @@ export const BoardToolSchemas = {
     mimeType: z.string().min(1).max(100),
     dataBase64: z.string().max(28_000_000),
   }),
+  /** HIVE-256 (designer only): reload one reference screenshot of the base branch */
+  'board.get_screenshot': z.object({ runId: z.string(), name: z.string().min(1).max(120) }),
   'board.ask_user': AskUserInputSchema.extend({ runId: z.string() }),
   'board.request_permission': RequestPermissionInputSchema.extend({ runId: z.string() }),
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),

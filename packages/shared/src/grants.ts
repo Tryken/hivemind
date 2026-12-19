@@ -131,6 +131,7 @@ export const TOOL_NEEDS: Record<string, Need> = {
   'board.move_status': { area: 'board', level: 'work' },
   'board.set_dependency': { area: 'board', level: 'work' },
   'board.attach_file': { area: 'board', level: 'work' },
+  'board.get_screenshot': { area: 'board', level: 'read' },
   'board.report_progress': { area: 'board', level: 'work' },
   'board.ask_user': { area: 'board', level: 'work' },
   'board.request_permission': { right: 'request_permission' },
