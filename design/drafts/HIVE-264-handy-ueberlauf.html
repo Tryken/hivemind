@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-264: Handy ohne Überlauf</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:var(--space-2) 0}
+.row{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.m{width:390px;max-width:100%;height:640px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--line);flex:none;min-width:0}
+.top h1{margin:0;font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib{width:44px;height:44px;display:inline-grid;place-items:center;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface);flex:none;font-size:18px}
+.scroll{flex:1;min-height:0;overflow:hidden;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.mono{font-family:var(--font-mono)}
+.mut{color:var(--ink-muted);font-size:12px}
+.kv{display:flex;justify-content:space-between;gap:var(--space-3);font-size:13px;min-width:0}
+.kv span:first-child{color:var(--ink-muted);flex:none}
+.kv span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--success);margin-right:var(--space-2)}
+.dot.off{background:var(--ink-muted)}
+.btn{height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:14px;background:var(--surface);white-space:nowrap}
+.bubble{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);max-width:100%;min-width:0;font-size:14px;display:flex;flex-direction:column;gap:var(--space-2)}
+.diff{background:var(--surface-sunken);border:1px solid var(--line);border-radius:var(--radius-md);overflow-x:auto;font-family:var(--font-mono);font-size:12px;line-height:1.5;max-width:100%;position:relative}
+.diff pre{margin:0;padding:var(--space-2) var(--space-3);width:max-content;min-width:100%}
+.diff .a{color:var(--success)}.diff .d{color:var(--error)}
+.diff::after,.tabs::after{content:"";position:sticky;right:0;top:0;width:24px;height:100%;pointer-events:none}
+.menu{position:absolute;left:var(--space-4);right:var(--space-4);bottom:var(--space-4);background:var(--surface-raised,var(--surface));border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-card,0 8px 24px #0006);padding:var(--space-2);display:flex;flex-direction:column}
+.menu span{height:44px;display:flex;align-items:center;padding:0 var(--space-3);border-radius:var(--radius-md);font-size:14px;gap:var(--space-3)}
+.menu span.hl{background:var(--surface-sunken)}
+.scrim{position:absolute;inset:0;background:#0006}
+.tabwrap{position:relative;flex:none;border-bottom:1px solid var(--line)}
+.tabs{display:flex;overflow-x:auto;gap:var(--space-1);padding:var(--space-2) var(--space-4);scrollbar-width:none}
+.tabs span{flex:none;height:44px;display:grid;place-items:center;padding:0 var(--space-4);font-size:14px;color:var(--ink-muted);border-radius:var(--radius-md)}
+.tabs span.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.fade{position:absolute;top:0;bottom:0;right:0;width:40px;background:linear-gradient(to right,transparent,var(--bg));pointer-events:none;display:flex;align-items:center;justify-content:flex-end;padding-right:var(--space-1);color:var(--ink-muted)}
+.sel{height:44px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-3);font-size:14px}
+.bl{display:grid;grid-template-columns:auto 1fr;gap:2px var(--space-3);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);min-width:0}
+.bl .k{font-size:12px;color:var(--ink-muted);align-self:center}
+.bl .t{font-size:14px;font-weight:600;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.bl .p{grid-column:1/-1;display:flex;gap:var(--space-2);flex-wrap:wrap;font-size:12px;color:var(--ink-muted)}
+.chip{border:1px solid var(--line);border-radius:var(--radius-md);padding:2px var(--space-2);font-size:12px;color:var(--ink-muted);white-space:nowrap}
+.inp{height:44px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-sunken);display:flex;align-items:center;padding:0 var(--space-3);font-size:14px;color:var(--ink-muted);width:100%;min-width:0}
+.chips{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.code{background:var(--surface-sunken);border:1px solid var(--line);border-radius:var(--radius-md);overflow:hidden}
+.code .h{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);font-size:12px;min-width:0}
+.code .path{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left;font-family:var(--font-mono)}
+.code pre{margin:0;padding:var(--space-3);font-family:var(--font-mono);font-size:12px;overflow-x:auto}
+.nb{white-space:nowrap}
+.menu-more{position:absolute;right:var(--space-3);top:56px;width:240px;background:var(--surface-raised,var(--surface));border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-card,0 8px 24px #0006);padding:var(--space-2)}
+.menu-more .it{height:44px;display:flex;align-items:center;padding:0 var(--space-3);font-size:14px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-sunken);padding:3px;margin:var(--space-1) var(--space-2)}
+.seg b{height:36px;display:grid;place-items:center;border-radius:var(--radius-sm,4px);color:var(--ink-muted);font-weight:400}
+.seg b.on{background:var(--surface);color:var(--ink)}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-264: Handy-Ansichten ohne Überlauf (390 px)</h2>
+<p><b>Grundregel:</b> Die Seite ist nie breiter als der Viewport (<span class="mono">scrollWidth ≤ innerWidth</span>). Flex- und Grid-Kinder mit Text bekommen <span class="mono">min-width: 0</span>; was wirklich breit ist (Diff, Code, Tab-Leiste), scrollt <b>innerhalb</b> seines eigenen Blocks. Desktop-Layout (ab <span class="mono">sm</span>) bleibt unverändert; alle Änderungen gelten nur unter 640 px. Farben, Abstände, Radien sind Tokens.</p>
+<p><b>1 Rechner:</b> Tabelle wird zu Karten (Name, Status-Punkt, Zeilen Schlüssel/Wert, Aktionen darunter). <b>2 Chat-Diff:</b> Sprechblase hat <span class="mono">max-width: 100%; min-width: 0</span>, der Diff-Block scrollt waagerecht. <b>3 Kontextmenü:</b> als Bottom-Sheet am unteren Rand mit Abdunklung, 44 px hohe Zeilen, nie außerhalb des Viewports.</p>
+<p><b>4 Einstellungs-Tabs:</b> Leiste scrollt waagerecht, rechter Rand hat einen Verlauf mit Pfeil als Wisch-Hinweis (Aktiver Reiter wird in den Blick gescrollt). Darunter alternativ für „Projekt“-Seiten mit vielen Reitern eine Auswahlliste. <b>5 Kopfzeile unter 400 px:</b> Theme-Umschalter wandert ins „Mehr“-Menü (drei Icons Dunkel / Hell / System, je 36 px hoch). <b>6 Backlog:</b> Titel bekommt die volle Zeile (bis zu 2 Zeilen), Priorität und Punkte stehen in zweiter Zeile. <b>7 Archiv-Suche:</b> Suchfeld volle Breite, Platzhalter „Tickets durchsuchen“ ganz sichtbar, Filter-Chips umbrechen darunter. <b>8 Code-Block:</b> Pfad wird am Anfang mit „…“ gekürzt (Dateiname bleibt sichtbar), kein Umbruch im Wort. <b>9 Design-Karte:</b> „· 2 Dateien“ ist ein Block ohne Umbruch (<span class="mono">white-space: nowrap</span>), Zeit ausgeschrieben („vor 352 Tagen“, „vor 1 Stunde“, „vor 3 Minuten“); ein gemeinsamer Formatierer für alle Stellen.</p>
+<p><b>Zustände:</b> Skeleton-, Leer- und Fehlerzustand der Ansichten bleiben unverändert, sie erben nur die Breitenregeln. Reduzierte Bewegung: kein Verlauf-Animation, Sheet erscheint ohne Übergang.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Rechner als Karten · 3 · Kontextmenü · 2 · Chat-Diff</h2>
+<div class="row">
+  <div class="m">
+    <div class="top"><h1>Rechner</h1><span class="ib">⋯</span></div>
+    <div class="scroll">
+      <div class="card"><div class="kv"><b><span class="dot"></span>Svens-Desktop</b><span class="mut">online</span></div>
+        <div class="kv"><span>Version</span><span class="mono">0.14.2</span></div>
+        <div class="kv"><span>Letzter Kontakt</span><span>vor 12 Sekunden</span></div>
+        <div class="kv"><span>Arbeitsordner</span><span class="mono">E:\Projekte\.hivemind-worktrees</span></div>
+        <div style="display:flex;gap:var(--space-2)"><span class="btn" style="flex:1">Testen</span><span class="btn" style="flex:1">Aufräumen</span><span class="btn" style="width:44px;padding:0">⋯</span></div></div>
+      <div class="card"><div class="kv"><b><span class="dot off"></span>Laptop-Büro</b><span class="mut">offline</span></div>
+        <div class="kv"><span>Version</span><span class="mono">0.13.9</span></div>
+        <div class="kv"><span>Letzter Kontakt</span><span>vor 3 Tagen</span></div></div>
+    </div>
+  </div>
+  <div class="m">
+    <div class="top"><h1>Einrichtungs-Chat</h1></div>
+    <div class="scroll">
+      <div class="bubble"><span>Ich habe die Konfiguration angepasst:</span>
+        <div class="diff"><pre><span class="d">- "install": "pnpm install --frozen-lockfile --prefer-offline"</span>
+<span class="a">+ "install": "pnpm install --frozen-lockfile"</span></pre></div>
+        <span class="mut">← seitlich wischen</span></div>
+    </div>
+  </div>
+  <div class="m">
+    <div class="top"><h1>Archiv</h1></div>
+    <div class="scroll"><div class="card"><b>HIVE-12 Login-Seite</b><span class="mut">Erledigt · vor 3 Tagen</span></div></div>
+    <div class="scrim"></div>
+    <div class="menu"><span class="hl">Wiederherstellen</span><span>Ticket öffnen</span><span>Link kopieren</span><span style="color:var(--error)">Endgültig löschen</span></div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Einstellungs-Tabs · 5 · „Mehr“-Menü mit Theme · 6 · Backlog</h2>
+<div class="row">
+  <div class="m">
+    <div class="top"><h1>Projekt-Einstellungen</h1></div>
+    <div class="tabwrap"><div class="tabs"><span class="on">Allgemein</span><span>GitHub</span><span>Agenten</span><span>Deploy</span><span>Zugriff</span></div><div class="fade">›</div></div>
+    <div class="scroll">
+      <div class="mut">Alternative bei sehr vielen Reitern:</div>
+      <div class="sel"><span>GitHub</span><span>▾</span></div>
+      <div class="card"><div class="kv"><span>Repository</span><span class="mono">sven/hivemind-with-a-very-long-name</span></div></div>
+    </div>
+  </div>
+  <div class="m">
+    <div class="top"><h1>Board</h1><span class="ib">⌕</span><span class="ib">⋯</span></div>
+    <div class="menu-more"><div class="it">Verbrauch</div><div class="it">Einstellungen</div><div class="mut" style="padding:var(--space-1) var(--space-3)">Design</div><div class="seg"><b class="on">☾</b><b>☀</b><b>▭</b></div></div>
+    <div class="scroll"><div class="card"><b>Spalte „In Arbeit“</b><span class="mut">3 Tickets</span></div></div>
+  </div>
+  <div class="m">
+    <div class="top"><h1>Backlog</h1></div>
+    <div class="scroll">
+      <div class="bl"><span class="k mono">HIVE-264</span><span class="t">Bug: Handy – Inhalte laufen aus dem Bildschirm oder werden abgeschnitten</span><span class="p"><span class="chip">Hoch</span><span class="chip">8 Punkte</span></span></div>
+      <div class="bl"><span class="k mono">HIVE-251</span><span class="t">Verbrauch: Wochenansicht</span><span class="p"><span class="chip">Mittel</span><span class="chip">3 Punkte</span></span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">7 · Archiv-Suche · 8 · Code-Block · 9 · Design-Karte</h2>
+<div class="row">
+  <div class="m">
+    <div class="top"><h1>Archiv</h1></div>
+    <div class="scroll">
+      <div class="inp">Tickets durchsuchen</div>
+      <div class="chips"><span class="chip">Alle Status</span><span class="chip">Typ</span><span class="chip">Zeitraum</span></div>
+      <div class="card"><b>HIVE-12 Login-Seite</b><span class="mut">Erledigt</span></div>
+    </div>
+  </div>
+  <div class="m">
+    <div class="top"><h1>Chat</h1></div>
+    <div class="scroll">
+      <div class="code"><div class="h"><span class="path">apps/web/src/pages/SettingsPage.tsx</span><span class="chip">Kopieren</span></div>
+<pre>export function SettingsPage() {
+  return null;
+}</pre></div>
+      <span class="mut">Der Pfad ist rechtsbündig sichtbar, „…“ steht am Anfang.</span>
+    </div>
+  </div>
+  <div class="m">
+    <div class="top"><h1>Design</h1></div>
+    <div class="scroll">
+      <div class="card"><div style="aspect-ratio:16/10;border-radius:var(--radius-md);background:var(--surface-sunken);border:1px solid var(--line)"></div>
+        <b>Startseite</b><span class="mut"><span class="mono">HIVE-165</span> <span class="nb">· 2 Dateien</span> <span class="nb">· vor 352 Tagen</span></span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+</body>
+</html>
