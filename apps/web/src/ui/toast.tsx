@@ -59,7 +59,7 @@ export function Toaster() {
     return () => window.removeEventListener('keydown', onKey);
   }, [has]);
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-[calc(var(--nav-height)+var(--safe-bottom)+1rem)] right-4 z-50 md:bottom-4 flex flex-col gap-2" aria-live="polite">
       <AnimatePresence>
         {list.map((t) => (
           <motion.div
