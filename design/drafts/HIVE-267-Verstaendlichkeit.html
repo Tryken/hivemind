@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-267: Verständlichkeit</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.pair{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.tag{font-size:12px;font-weight:600;color:var(--ink-muted)}
+.tag.n{color:var(--accent-text)}
+.board{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3);width:560px;max-width:100%;min-width:0}
+.board.m{width:390px}
+.card{padding:var(--space-4);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.hint{font-size:12px;color:var(--ink-muted)}
+.mono{font-family:var(--font-mono)}
+.lead{font-size:16px;font-weight:600}
+.row{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.btn{height:32px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;font-size:14px;color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.off{opacity:.5}
+.ico{width:16px;height:16px;flex:none}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:var(--space-2) 0}
+.kbd{font-family:var(--font-mono);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 var(--space-1)}
+/* Navigation */
+.shell{display:grid;grid-template-columns:200px 1fr;gap:var(--space-4);min-width:0}
+.side{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:2px}
+.item{padding:var(--space-1) var(--space-3);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;height:32px;display:flex;align-items:center}
+.item.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+.item.sub{margin-left:var(--space-4);font-size:13px;height:28px}
+.tabs{display:flex;flex-direction:column;gap:2px}
+.tabs .item.on{background:var(--surface-sunken);color:var(--ink)}
+/* Form */
+.opt{display:flex;gap:var(--space-3);align-items:flex-start;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md)}
+.opt.on{border-color:var(--accent);background:var(--accent-soft)}
+.radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink-muted);flex:none;margin-top:2px}
+.opt.on .radio{border-color:var(--accent);background:radial-gradient(var(--accent) 40%,transparent 45%)}
+.f{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.inp{height:32px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-sunken);display:flex;align-items:center;padding:0 var(--space-3);font-size:14px;width:200px;max-width:100%}
+.inp .ph{color:var(--ink-muted);flex:1}
+.inp .u{color:var(--ink-muted);border-left:1px solid var(--line);padding-left:var(--space-2);margin-left:var(--space-2)}
+/* Meldungen */
+.err{background:var(--error-soft);color:var(--error);border-radius:var(--radius-md);padding:var(--space-3);font-size:13px;display:flex;gap:var(--space-2);align-items:flex-start}
+.err b{display:block}
+.err a{color:var(--error);text-decoration:underline;font-weight:600}
+.err .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.plain{font-size:13px;color:var(--ink-muted)}
+/* Schritte */
+.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
+.m .steps{grid-template-columns:1fr}
+.stp{display:flex;align-items:center;gap:var(--space-2);font-size:13px;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);color:var(--ink-muted)}
+.stp .st{margin-left:auto;font-size:12px;font-weight:600}
+.stp.done{color:var(--ink)}
+.stp.done .ico{color:var(--success,var(--accent))}
+.stp.done .st{color:var(--success,var(--accent))}
+.stp.now{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft);font-weight:600}
+.stp.wait .ico{color:var(--ink-muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+/* CI */
+.ci{display:inline-flex;align-items:center;gap:var(--space-1);font-size:12px;font-weight:600;height:20px;padding:0 var(--space-2);border-radius:var(--radius-sm)}
+.ci.red{background:var(--error-soft);color:var(--error)}
+.ci.ok{background:var(--surface-sunken);color:var(--success,var(--accent))}
+.ci.run{background:var(--accent-soft);color:var(--accent-text)}
+.ci.ico-only{padding:0 var(--space-1)}
+.tk{display:flex;gap:var(--space-2);align-items:center;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);font-size:13px;min-width:0}
+.tk .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tip{position:relative;display:inline-flex}
+.tip .bub{position:absolute;bottom:calc(100% + var(--space-1));right:0;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1) var(--space-2);font-size:12px;white-space:nowrap;color:var(--ink)}
+/* Chart */
+.chart{display:grid;grid-template-columns:auto 1fr;gap:var(--space-1) var(--space-2);font-size:11px;color:var(--ink-muted)}
+.yax{display:flex;flex-direction:column;justify-content:space-between;text-align:right;height:120px}
+.plot{height:120px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);position:relative;display:flex;align-items:flex-end;gap:6px;padding:0 var(--space-2)}
+.plot i{flex:1;background:var(--accent);display:block;border-radius:2px 2px 0 0}
+.plot i.o{background:var(--wait,var(--accent-text))}
+.plot .bud{position:absolute;left:0;right:0;border-top:2px dashed var(--error)}
+.xax{grid-column:2;display:flex;justify-content:space-between}
+.ytitle{grid-column:1/3;font-size:12px;color:var(--ink-muted)}
+.xtitle{grid-column:2;text-align:center;font-size:12px}
+.leg{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);font-size:13px;color:var(--ink);padding:0;margin:0;list-style:none}
+.leg li{display:flex;align-items:center;gap:var(--space-2)}
+.sw{width:12px;height:12px;border-radius:2px;display:inline-block}
+.sw.dash{height:0;width:16px;border-top:2px dashed var(--error);border-radius:0}
+.empty{align-items:center;text-align:center;padding:var(--space-6);color:var(--ink-muted);font-size:14px;gap:var(--space-2)}
+.empty b{color:var(--ink)}
+.mini{display:flex;flex-direction:column;gap:var(--space-2)}
+.sec{font-size:12px;color:var(--ink-muted);font-weight:600}
+.agrow{display:flex;gap:var(--space-3);align-items:center;font-size:14px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="x" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 5.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.2l2.2 2.2L11 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".3"/><path d="M8 1a7 7 0 0 1 7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="warn" viewBox="0 0 16 16"><path d="M8 1.8l6.5 11.4h-13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.3v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="ext" viewBox="0 0 16 16"><path d="M6 3H3v10h10v-3M9 2.5h4.5V7M13.5 2.5L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-267: Verständlichkeit bei Einstellungen, Releases, Verbrauch, CI und Agenten</h2>
+<p><b>Grundsatz:</b> Nur Beschriftung, Icons, Hinweise, Achsen und Leerzustände ändern, kein Verhalten. Jeder Status nennt sich beim Namen (Icon plus Text, nie nur Farbe oder Hover). Texte: du, Verb zuerst, keine Ausrufezeichen. Alle Farben und Abstände aus den Tokens.</p>
+<p><b>Punkte:</b> 1 Projekteinstellungen mit einer Navigation · 2 GitHub-Projekt: Account-Auswahl erklärt · 3 Budget mit Einheit „%“ · 4 Release blockiert mit Link zum CI-Lauf · 5 Release läuft mit Status-Icons · 6 CI rot als Label · 7 Verbrauch: Achsen, Legende, Leerzustand · 8 Agenten benannt.</p>
+</section>
+
+<!-- 1 -->
+<div>
+<h2 class="ab">1 · Projekteinstellungen: eine Navigation</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher: Unterpunkte in der Seitenleiste und nochmal links im Inhalt</span>
+    <div class="board"><div class="shell">
+      <div class="side"><div class="item">Board</div><div class="item on">Einstellungen</div><div class="item sub">Allgemein</div><div class="item sub">GitHub</div><div class="item sub">Agenten</div></div>
+      <div class="tabs"><div class="item on">Allgemein</div><div class="item">GitHub</div><div class="item">Agenten</div></div>
+    </div></div></div>
+  <div class="col"><span class="tag n">Nachher: Seitenleiste zeigt nur „Einstellungen“, die Abschnitte stehen nur im Inhalt</span>
+    <div class="board"><div class="shell">
+      <div class="side"><div class="item">Board</div><div class="item on">Einstellungen</div><div class="item">Verbrauch</div></div>
+      <div class="tabs" aria-label="Abschnitte der Einstellungen"><div class="item on">Allgemein</div><div class="item">GitHub</div><div class="item">Agenten</div></div>
+    </div></div></div>
+  <div class="col"><span class="tag n">Nachher · Handy</span>
+    <div class="board m"><div class="row" style="gap:var(--space-1);overflow:hidden;flex-wrap:nowrap"><div class="item on" style="background:var(--surface-sunken);color:var(--ink)">Allgemein</div><div class="item">GitHub</div><div class="item">Agenten</div></div><span class="hint">Die Leiste scrollt seitlich. Es gibt genau eine Liste mit Abschnitten.</span></div></div>
+</div>
+</div>
+
+<!-- 2 -->
+<div>
+<h2 class="ab">2 · GitHub-Projekt: Account-Auswahl</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher</span>
+    <div class="board"><div class="opt on"><span class="radio"></span><span>sven</span></div><div class="opt"><span class="radio"></span><span>Kein Account</span></div></div></div>
+  <div class="col"><span class="tag n">Nachher: Label nennt Besitzer und Art, Erklärung darunter</span>
+    <div class="board">
+      <div class="sec">GitHub-Account für dieses Projekt</div>
+      <div class="opt on"><span class="radio"></span><div class="f"><b style="font-size:14px">Account von sven (privat)</b><span class="hint">Der Agent pusht Branches und startet CI mit diesem Zugang. Er sieht nur Repos, auf die sven Zugriff hat.</span></div></div>
+      <div class="opt"><span class="radio"></span><div class="f"><b style="font-size:14px">Kein Account</b><span class="hint">Branches, CI-Status und Releases sind für dieses Projekt aus.</span></div></div>
+    </div></div>
+</div>
+</div>
+
+<!-- 3 -->
+<div>
+<h2 class="ab">3 · Server-Einstellungen: Wochenbudget</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher: Feld ohne Einheit</span>
+    <div class="board"><b>Wochenbudget</b><div class="inp"><span class="ph">80</span></div></div></div>
+  <div class="col"><span class="tag n">Nachher: Einheit im Feld, Platzhalter mit Beispiel</span>
+    <div class="board"><b>Wochenbudget</b>
+      <label class="f"><span style="font-size:13px">Pause ab Anteil des Wochenlimits</span>
+        <div class="inp"><span class="ph">z. B. 80</span><span class="u">%</span></div></label>
+      <span class="hint">Bei 80 % pausieren neue Agentenläufe bis zum nächsten Wochenstart. Leer lassen heißt: kein Budget.</span>
+    </div></div>
+</div>
+</div>
+
+<!-- 4 -->
+<div>
+<h2 class="ab">4 · Releases blockiert: Warnhinweis mit Link</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher: Fließtext</span>
+    <div class="board"><span class="lead">Seit dev.7 sind 5 Tickets fertig</span><div class="plain">CI auf dev ist rot: Typecheck</div><span class="btn p off">Dev-Release erstellen</span></div></div>
+  <div class="col"><span class="tag n">Nachher: Icon, Grund fett, Link zum Lauf</span>
+    <div class="board"><span class="lead">Seit dev.7 sind 5 Tickets fertig</span>
+      <div class="err" role="alert"><svg class="ico"><use href="#warn"/></svg><div class="tx"><b>CI auf dev ist rot: Typecheck</b><span>Behebe den Fehler, dann kannst du releasen.</span><a href="#">Lauf auf GitHub öffnen <svg class="ico" style="width:12px;height:12px;vertical-align:-1px"><use href="#ext"/></svg></a></div></div>
+      <span class="btn p off" aria-disabled="true">Dev-Release erstellen</span>
+      <span class="hint">Ohne Lauf-URL entfällt nur der Link, der Hinweis bleibt.</span></div></div>
+</div>
+</div>
+
+<!-- 5 -->
+<div>
+<h2 class="ab">5 · Release läuft: Status-Icons</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher: Punkt plus Text</span>
+    <div class="board"><div class="steps"><span class="stp done"><span class="dot" style="background:var(--success,var(--accent))"></span>Gebaut</span><span class="stp now"><span class="dot"></span>Veröffentlichen …</span><span class="stp"><span class="dot" style="background:var(--ink-muted)"></span>Server aktualisiert</span></div></div></div>
+  <div class="col"><span class="tag n">Nachher: Icon und Statuswort je Schritt (fertig, läuft, wartet)</span>
+    <div class="board"><div class="steps">
+      <span class="stp done"><svg class="ico"><use href="#check"/></svg>Gebaut<span class="st">fertig</span></span>
+      <span class="stp now"><svg class="ico"><use href="#spin"/></svg>Veröffentlichen<span class="st">läuft</span></span>
+      <span class="stp wait"><svg class="ico"><use href="#clock"/></svg>Server aktualisiert<span class="st">wartet</span></span>
+      <span class="stp wait"><svg class="ico"><use href="#clock"/></svg>App aktualisiert<span class="st">wartet</span></span>
+    </div><span class="hint">„fertig“ steht in Ink statt gedämpft, das Icon ist grün. Das Drehen des Icons entfällt bei reduzierter Bewegung.</span></div></div>
+</div>
+</div>
+
+<!-- 6 -->
+<div>
+<h2 class="ab">6 · CI-Status am Ticket: „CI rot“ statt nacktem X</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher</span>
+    <div class="board"><div class="tk"><span class="mono hint">HIVE-250</span><span class="t">Webhook prüfen</span><span style="color:var(--error)">✕</span></div></div></div>
+  <div class="col"><span class="tag n">Nachher · Desktop: rotes X mit Text „CI rot“ und Tooltip</span>
+    <div class="board">
+      <div class="tk"><span class="mono hint">HIVE-250</span><span class="t">Webhook prüfen</span>
+        <span class="tip"><span class="bub">CI rot: Typecheck</span><span class="ci red" aria-label="CI rot"><svg class="ico" style="width:12px;height:12px"><use href="#x"/></svg>CI rot</span></span></div>
+      <div class="tk"><span class="mono hint">HIVE-251</span><span class="t">Seitenleiste</span><span class="ci run" aria-label="CI läuft"><svg class="ico" style="width:12px;height:12px"><use href="#spin"/></svg>CI läuft</span></div>
+      <div class="tk"><span class="mono hint">HIVE-252</span><span class="t">Archiv</span><span class="ci ok" aria-label="CI grün"><svg class="ico" style="width:12px;height:12px"><use href="#check"/></svg>CI grün</span></div>
+    </div></div>
+  <div class="col"><span class="tag n">Nachher · Handy: Text bleibt sichtbar, kein Hover nötig</span>
+    <div class="board m">
+      <div class="tk"><span class="t">Webhook prüfen</span><span class="ci red" aria-label="CI rot"><svg class="ico" style="width:12px;height:12px"><use href="#x"/></svg>CI rot</span></div>
+      <div class="tk"><span class="t">Seitenleiste</span><span class="ci run" aria-label="CI läuft"><svg class="ico" style="width:12px;height:12px"><use href="#spin"/></svg>CI läuft</span></div>
+      <span class="hint">Dasselbe Label gilt auf der Builds-Seite je Zustand. Auf dem Board-Kärtchen (eng) bleibt das Icon mit aria-label „CI rot“ und der Text unter dem Icon.</span>
+    </div></div>
+</div>
+</div>
+
+<!-- 7 -->
+<div>
+<h2 class="ab">7 · Verbrauch: Achsen, Legende, Leerzustand</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher: keine Achsenwerte, Legende klein</span>
+    <div class="board"><div class="plot" style="margin-left:0"><i style="height:40%"></i><i style="height:70%"></i><i style="height:55%"></i><i style="height:90%"></i><i style="height:30%"></i></div><span class="hint">Eingabe · Ausgabe · Cache · Gestrichelt: Tagesbudget</span></div></div>
+  <div class="col"><span class="tag n">Nachher: Tokens pro Tag</span>
+    <div class="board">
+      <b>Tokens pro Tag</b>
+      <div class="chart">
+        <span class="ytitle">Tokens (in Tausend)</span>
+        <div class="yax"><span>800</span><span>400</span><span>0</span></div>
+        <div class="plot"><i style="height:40%"></i><i class="o" style="height:70%"></i><i style="height:55%"></i><i class="o" style="height:90%"></i><i style="height:30%"></i><span class="bud" style="bottom:75%"></span></div>
+        <div class="xax"><span>12.12.</span><span>14.12.</span><span>16.12.</span></div>
+        <span class="xtitle">Tag</span>
+      </div>
+      <ul class="leg"><li><span class="sw" style="background:var(--accent)"></span>Eingabe</li><li><span class="sw" style="background:var(--wait,var(--accent-text))"></span>Ausgabe</li><li><span class="sw" style="background:var(--ink-muted)"></span>Cache</li><li><span class="sw dash"></span>Tagesbudget (600 Tsd.)</li></ul>
+    </div></div>
+  <div class="col"><span class="tag n">Nachher: „Punkte gegen Tokens“ ohne genug Daten</span>
+    <div class="board"><b>Punkte gegen Tokens</b>
+      <div class="card empty"><b>Zu wenige abgeschlossene Tickets</b><span>Ab 3 Tickets mit Punkten zeigt das Diagramm, wie viele Tokens ein Punkt kostet. Aktuell: 1 Ticket.</span></div></div></div>
+</div>
+</div>
+
+<!-- 8 -->
+<div>
+<h2 class="ab">8 · Agenten: „Laufende Agenten“ und „Agenten-Vorlagen“</h2>
+<div class="pair">
+  <div class="col"><span class="tag">Vorher: Menüpunkt „Bibliothek“, Link „Agenten-Bibliothek“</span>
+    <div class="board"><div class="side" style="border:0;padding:0"><div class="item">Agenten</div><div class="item">Bibliothek</div></div></div></div>
+  <div class="col"><span class="tag n">Nachher</span>
+    <div class="board">
+      <div class="side" style="border:0;padding:0"><div class="item on">Laufende Agenten</div><div class="item">Agenten-Vorlagen</div></div>
+      <h3 style="margin:var(--space-2) 0 0;font-size:16px">Laufende Agenten</h3>
+      <span class="hint">Agenten, die gerade an einem Ticket arbeiten. Vorlagen definieren, wie sie arbeiten: <a href="#" style="color:var(--accent-text)">Agenten-Vorlagen</a></span>
+      <div class="card empty"><b>Gerade arbeitet kein Agent</b><span>Laufende Agenten aller Projekte erscheinen hier live.</span></div>
+    </div></div>
+  <div class="col"><span class="tag n">Nachher · Vorlagenseite</span>
+    <div class="board"><h3 style="margin:0;font-size:16px">Agenten-Vorlagen</h3><span class="hint">Fertige Rollen zum Übernehmen in ein Projekt. <a href="#" style="color:var(--accent-text)">Laufende Agenten ansehen</a></span></div></div>
+</div>
+</div>
+
+<section class="note">
+<p><b>Zustände:</b> Skeleton, Leer und Fehler bleiben je Seite wie bisher, neu ist nur der Leerzustand beim Streudiagramm. <b>Doku:</b> „Bibliothek“ wird zu „Agenten-Vorlagen“ in <span class="kbd">documentation/</span>.</p>
+</section>
+
+</body>
+</html>
