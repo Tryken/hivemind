@@ -2,10 +2,10 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { RichMarkdown } from '../components/RichMarkdown';
-import { ArrowLeft, FileText, Paperclip, Pencil, Trash2, X } from 'lucide-react';
+import { splitAttachmentRefs } from '../api/chat';
+import { ArrowLeft, FileText, ImageOff, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import {
   ATTACHMENTS_ANCHOR,
-  ATTACHMENT_REF_RE,
   attachmentThumbUrl,
   attachmentUrl,
   linkDesignRefs,
@@ -221,32 +221,37 @@ export function Gallery({ list, ticketKey, showFeedback }: { list: Attachment[];
   );
 }
 
-/** HIVE-179: sets the anchor in the URL and scrolls to the attachments section once the tab has rendered it */
-export function jumpToAttachments(reducedMotion: boolean): void {
-  window.location.hash = ATTACHMENTS_ANCHOR;
-  setTimeout(
-    () => document.getElementById(ATTACHMENTS_ANCHOR)?.scrollIntoView?.({ behavior: reducedMotion ? 'auto' : 'smooth' }),
-    0,
-  );
-}
-
-/** HIVE-179: thumbnails of the images a comment references (`attachment:KEY/id`); a click jumps to the attachments section. */
-export function CommentShots({ body, list, onJump }: { body: string; list: Attachment[]; onJump: () => void }) {
-  const ids = new Set([...body.matchAll(ATTACHMENT_REF_RE)].map((m) => m[2]!.toLowerCase()));
-  const shots = list.filter((a) => ids.has(a.id.toLowerCase()) && isImage(a));
-  if (shots.length === 0) return null;
+/** HIVE-262: bare `attachment:KEY/id` refs become previews (click opens the viewer); unknown ones a fallback, never raw text. */
+export function CommentBody({ body, list, ticketKey }: { body: string; list: Attachment[]; ticketKey: string }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const parts: (string | { id: string })[] = [];
+  for (const p of splitAttachmentRefs(body)) {
+    const prev = parts[parts.length - 1];
+    if (typeof p === 'string') parts.push(p);
+    else if (typeof prev === 'string' && prev.endsWith('](')) parts.push(`attachment:${p.ticketKey}/${p.id}`);
+    else parts.push({ id: p.id });
+  }
+  const images = list.filter(isImage);
+  const idx = (id: string) => images.findIndex((a) => a.id.toLowerCase() === id.toLowerCase());
   return (
-    <ul aria-label="Screenshots" className="m-0 mt-2 flex list-none flex-wrap gap-2 p-0">
-      {shots.map((a) => (
-        <li key={a.id} className="min-w-0 max-w-full">
-          <a
-            href={`#${ATTACHMENTS_ANCHOR}`}
-            aria-label={`${a.fileName} bei den Anhängen ansehen`}
-            onClick={(e) => {
-              e.preventDefault();
-              onJump();
-            }}
-            className="block overflow-hidden rounded-md border border-line bg-surface-sunken"
+    <>
+      {parts.map((p, i) => {
+        if (typeof p === 'string') return p.trim() ? <MarkdownView key={i} source={p} ticketKey={ticketKey} /> : null;
+        const n = idx(p.id);
+        const a = n >= 0 ? images[n]! : undefined;
+        if (!a)
+          return (
+            <span key={i} className="small mt-1 inline-flex items-center gap-1 rounded-sm border border-line px-[6px] py-1 text-ink-muted">
+              <ImageOff size={12} /> Anhang nicht verfügbar
+            </span>
+          );
+        return (
+          <button
+            key={i}
+            type="button"
+            aria-label={`${a.fileName} vergrößern`}
+            onClick={() => setOpen(n)}
+            className="mt-2 block max-w-full overflow-hidden rounded-md border border-line bg-surface-sunken p-0"
           >
             <img
               src={a.hasThumbnail ? attachmentThumbUrl(a) : attachmentUrl(a)}
@@ -255,10 +260,11 @@ export function CommentShots({ body, list, onJump }: { body: string; list: Attac
               decoding="async"
               className="block h-auto max-h-40 w-full max-w-[320px] object-cover"
             />
-          </a>
-        </li>
-      ))}
-    </ul>
+          </button>
+        );
+      })}
+      {open !== null && <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    </>
   );
 }
 
@@ -890,17 +896,7 @@ export function TicketPanel({
                   ) : c.question ? (
                     <p className="small m-0 text-wait">Rückfrage oben im Ticket: {c.body}</p>
                   ) : (
-                    <>
-                      <MarkdownView source={c.body} ticketKey={t.key} />
-                      <CommentShots
-                        body={c.body}
-                        list={detail.data.attachments}
-                        onJump={() => {
-                          setTab('files');
-                          jumpToAttachments(!!reduced);
-                        }}
-                      />
-                    </>
+                    <CommentBody body={c.body} list={detail.data.attachments} ticketKey={t.key} />
                   )}
                 </div>
               </motion.div>
