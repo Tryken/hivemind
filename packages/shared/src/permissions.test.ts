@@ -1,6 +1,15 @@
 import { posix, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { builtinCommands, checkCommand, checkPath, decide, pushTargetFor, type PermissionContext } from './permissions';
+import {
+  builtinCommands,
+  checkCommand,
+  checkPath,
+  decide,
+  isGhRunRead,
+  isStandardGrantCommand,
+  pushTargetFor,
+  type PermissionContext,
+} from './permissions';
 
 const dev: PermissionContext = {
   root: '/work/hm',
@@ -297,5 +306,36 @@ describe('agent permissions', () => {
     expect(decide(win, 'Edit', { file_path: 'Library\\x' }).behavior).toBe('deny');
     const { path: _p, ...native } = dev;
     expect(decide(native, 'Read', { file_path: 'src/a.ts' })).toEqual(ok);
+  });
+});
+
+describe('isGhRunRead (HIVE-260: --repo blocked a reviewer)', () => {
+  it('allows read-only run list/view with --repo or -R in any order', () => {
+    expect(isGhRunRead('gh run view 50546013527 --repo Tryken/hivemind --log-failed')).toBe(true);
+    expect(isGhRunRead('gh run view 1 --log-failed -R Tryken/hivemind')).toBe(true);
+    expect(isGhRunRead('gh run view 1 --exit-status --log')).toBe(true);
+    expect(isGhRunRead('gh run list --repo a/b --limit 5')).toBe(true);
+    expect(isGhRunRead('gh run list')).toBe(true);
+  });
+
+  it('rejects writes, unknown or repeated flags and bad values', () => {
+    expect(isGhRunRead('gh run rerun 1')).toBe(false);
+    expect(isGhRunRead('gh run cancel 1 --repo a/b')).toBe(false);
+    expect(isGhRunRead('gh run view abc')).toBe(false);
+    expect(isGhRunRead('gh run view')).toBe(false);
+    expect(isGhRunRead('gh run view 1 --repo')).toBe(false);
+    expect(isGhRunRead('gh run view 1 --repo a/b/c')).toBe(false);
+    expect(isGhRunRead('gh run view 1 --log --log')).toBe(false);
+    expect(isGhRunRead('gh run view 1 --limit 5')).toBe(false);
+    expect(isGhRunRead('gh run list --limit 500')).toBe(false);
+    expect(isGhRunRead('gh run list --log-failed')).toBe(false);
+    expect(isGhRunRead('gh run list --branch dev')).toBe(false);
+    expect(isGhRunRead('gh pr view 1')).toBe(false);
+    expect(isGhRunRead('git run view 1')).toBe(false);
+  });
+
+  it('is a standard grant for the reviewer', () => {
+    expect(isStandardGrantCommand({ role: 'reviewer' }, 'gh run view 9 --repo Tryken/hivemind --log-failed')).toBe(true);
+    expect(isStandardGrantCommand({ role: 'consultant' }, 'gh run view 9 --repo Tryken/hivemind')).toBe(false);
   });
 });

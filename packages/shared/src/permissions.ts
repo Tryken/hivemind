@@ -120,8 +120,39 @@ const GIT_READ = /^git (?:show|log|diff|ls-tree|status|merge-base)(?: (\S+(?: \S
 const GIT_FETCH_BRANCH = /^git fetch origin ([A-Za-z0-9_][A-Za-z0-9_./-]*)$/;
 const GIT_READ_BAD_FLAG = /^(?:--output|--ext-diff|--textconv|--no-index|--open-files-in-pager|-O|--exec)/;
 const GIT_READ_TOKEN = /^[A-Za-z0-9_./:@^~=,+-]+$/;
-const GH_RUN_LIST = /^gh run list(?: --limit [0-9]{1,2})?$/;
-const GH_RUN_VIEW = /^gh run view [0-9]{1,20}(?: --log-failed| --log| --exit-status)?$/;
+const GH_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/**
+ * Read-only `gh run list|view` in any flag order, optionally with `--repo|-R owner/name` (agents add it often;
+ * HIVE-260 stalled on a permission request for `gh run view <id> --repo … --log-failed`). Only listed flags pass.
+ */
+export function isGhRunRead(c: string): boolean {
+  const t = c.split(' ');
+  if (t[0] !== 'gh' || t[1] !== 'run' || (t[2] !== 'list' && t[2] !== 'view')) return false;
+  const view = t[2] === 'view';
+  let i = 3;
+  if (view) {
+    if (!/^[0-9]{1,20}$/.test(t[3] ?? '')) return false;
+    i = 4;
+  }
+  const seen = new Set<string>();
+  while (i < t.length) {
+    const flag = t[i]!;
+    if (seen.has(flag)) return false;
+    seen.add(flag);
+    const value = t[i + 1] ?? '';
+    if (flag === '--repo' || flag === '-R') {
+      if (!GH_REPO.test(value)) return false;
+      i += 2;
+    } else if (view && (flag === '--log-failed' || flag === '--log' || flag === '--exit-status')) {
+      i += 1;
+    } else if (!view && flag === '--limit') {
+      if (!/^[0-9]{1,2}$/.test(value)) return false;
+      i += 2;
+    } else return false;
+  }
+  return true;
+}
 
 function isGitReadCommand(c: string): boolean {
   const m = GIT_READ.exec(c);
@@ -139,7 +170,7 @@ export function isStandardGrantCommand(ctx: Pick<PermissionContext, 'role'>, c: 
   if (ctx.role !== 'developer' && ctx.role !== 'reviewer' && ctx.role !== 'designer') return false;
   const fetch = GIT_FETCH_BRANCH.exec(c);
   if (fetch) return !fetch[1]!.split('/').includes('..');
-  return isGitReadCommand(c) || GH_RUN_LIST.test(c) || GH_RUN_VIEW.test(c);
+  return isGitReadCommand(c) || isGhRunRead(c);
 }
 
 /**
@@ -320,7 +351,7 @@ export function orchestratorDecision(command: string): OrchestratorDecision {
   if (t[0] === 'git' && t[1] === 'checkout' && t[2] === '--' && t.length > 3 && t.slice(3).every(isSafeRelPath))
     return { approve: true, reason: 'git checkout -- verwirft nur Änderungen an genannten Pfaden im Arbeitsordner' };
   if (c === 'git merge --abort') return { approve: true, reason: 'Ein laufender Merge wird abgebrochen' };
-  if (isGitReadCommand(c) || GH_RUN_LIST.test(c) || GH_RUN_VIEW.test(c)) return { approve: true, reason: 'Der Befehl liest nur' };
+  if (isGitReadCommand(c) || isGhRunRead(c)) return { approve: true, reason: 'Der Befehl liest nur' };
   if (
     READ_PROGRAMS.has(t[0]!) &&
     t.slice(1).every((x) =>
