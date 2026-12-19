@@ -90,7 +90,7 @@ export function MobileBoard({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden" data-testid="mobile-board">
       <ColumnTabs board={board} activeId={current.id} onSelect={onChange} />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden p-4" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden px-4 pb-4 pt-2" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <motion.div
           key={current.id}
           className="flex min-h-0 flex-1 flex-col"
