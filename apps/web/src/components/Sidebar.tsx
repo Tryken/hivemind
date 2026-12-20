@@ -492,6 +492,10 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
             <ThemeToggle />
           </div>
           <hr className="my-1 border-line" />
+          <div className="flex items-center justify-between px-2 py-1">
+            <span className="text-[12px] font-medium text-ink">Design</span>
+            <ThemeToggle />
+          </div>
           <div aria-label="Token-Verbrauch" className="flex flex-col gap-2 py-1">
             <span className="px-2 text-[12px] font-medium text-ink">Token-Verbrauch</span>
             <TokenWindow collapsed={false} />

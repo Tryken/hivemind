@@ -316,6 +316,16 @@ export class McpToolsService implements OnModuleInit {
         return this.control.start(a.ticket, a.role);
       },
     );
+    tool(
+      'resume_ticket',
+      'Hebt die Schleifenbremse eines Tickets auf (wie „Fortsetzen“ im Ticket): Zähler zurück, der Agent der Spalte startet wieder. Vorher die Ursache der Schleife beheben.',
+      { ticket: ticketArg },
+      async (a) => {
+        await this.ticket(who, a.ticket);
+        const t = await this.board.resumeLoop(a.ticket);
+        return { key: t.key, resumed: true };
+      },
+    );
     tool('stop_agent', 'Stoppt den laufenden oder wartenden Agenten eines Tickets.', { ticket: ticketArg }, async (a) => {
       await this.ticket(who, a.ticket);
       const active = (await this.runs.forTicket(a.ticket)).filter((r) => ACTIVE.has(r.status));

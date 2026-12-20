@@ -353,10 +353,16 @@ describe('MCP connector (OAuth + tools)', () => {
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 1 });
     expect(await call('stop_agent', { ticket: 'COZY-1' })).toEqual({ stopped: 0 });
     expect(await call('start_agent', { ticket: 'COZY-2', role: 'consultant' })).toMatchObject({ queued: false });
+    // HIVE-159: resume_ticket lifts the loop brake; a ticket without hold is a conflict
+    await expect(call('resume_ticket', { ticket: 'COZY-2' })).rejects.toThrow();
     expect(await call('queue_state')).toMatchObject({ pausedUntil: null });
 
     // an agent question, answered through the connector
     const boardSvc = app.get(BoardService);
+    const held = (await boardSvc.ticketByKey('COZY-2')).ticket;
+    await boardSvc.recordRunEnd(held.id, { role: 'developer', status: 'done', headSha: 'abc1234' }, 3);
+    await boardSvc.recordRunEnd(held.id, { role: 'developer', status: 'done', headSha: 'abc1234' }, 3);
+    expect(await call('resume_ticket', { ticket: 'COZY-2' })).toEqual({ key: 'COZY-2', resumed: true });
     const wait = (await call<{ columns: { name: string }[] }>('get_board', { project: 'COZY' })).columns.find(
       (c) => c.name === 'Rückfrage / Freigabe',
     );

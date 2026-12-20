@@ -83,7 +83,8 @@ function Shell() {
           <Search size={14} aria-hidden /> <span className="hidden sm:inline">Suchen</span>
           <kbd className="mono hidden whitespace-nowrap rounded-sm border border-line px-1 text-[11px] sm:inline">Strg K</kbd>
         </button>
-        <div className="max-[399px]:hidden">
+        <div className="hidden md:block">
+
           <ThemeToggle />
         </div>
         <NotificationBell />
