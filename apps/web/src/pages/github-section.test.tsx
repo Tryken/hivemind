@@ -42,7 +42,7 @@ describe('GithubSection', () => {
       'GET /projects': () => [],
     });
     renderAt(<Harness s={settings()} />, '/');
-    await userEvent.click(await screen.findByLabelText(/Privat/));
+    await userEvent.click(await screen.findByLabelText(/Account von sven \(privat\)/));
     await userEvent.type(screen.getByPlaceholderText('owner/name suchen'), 'hive');
     // Entprellte Suche abwarten, sonst wird der Treffer während des Klicks neu gerendert.
     await new Promise((r) => setTimeout(r, 600));
@@ -66,7 +66,7 @@ describe('GithubSection', () => {
   it('refuses to save an account without repository', async () => {
     mockApi({ 'GET /github/accounts': () => [account], [REPOS]: () => repos, 'GET /projects/HIVE/github/suggestion': () => ({ suggestion: null }) });
     renderAt(<Harness s={settings()} />, '/');
-    await userEvent.click(await screen.findByLabelText(/Privat/));
+    await userEvent.click(await screen.findByLabelText(/Account von sven \(privat\)/));
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText(/Wähle ein Repository/)).toBeTruthy();
   });
@@ -80,11 +80,11 @@ describe('GithubSection', () => {
     });
     renderAt(<Harness s={settings({ githubAccountId: account.id, githubRepo: 'sven/hive', githubBaseBranch: 'main' })} />, '/');
     expect(await screen.findByText(/Keine Treffer/)).toBeTruthy();
-    await userEvent.click(screen.getByLabelText('Keiner'));
+    await userEvent.click(screen.getByLabelText(/Kein Account/));
     expect(screen.getByText('Ungespeicherte Änderungen')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Verwerfen' }));
     expect(screen.queryByText('Ungespeicherte Änderungen')).toBeNull();
-    await userEvent.click(screen.getByLabelText('Keiner'));
+    await userEvent.click(screen.getByLabelText(/Kein Account/));
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText('Ungültig')).toBeTruthy();
   });

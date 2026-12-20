@@ -320,7 +320,19 @@ function WeeklyBudgetCard() {
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
           <Field label="Agenten pausieren ab (% Wochenauslastung)" hint="Leer lassen oder entfernen: kein Budget. So bleibt für deine eigene Arbeit etwas übrig.">
-            <Input name="weeklyBudget" inputMode="numeric" value={shown} onChange={(e) => setValue(e.target.value)} />
+            <div className="flex items-center gap-2">
+              <Input
+                name="weeklyBudget"
+                inputMode="numeric"
+                placeholder="z. B. 80"
+                value={shown}
+                onChange={(e) => setValue(e.target.value)}
+                className="w-28"
+              />
+              <span className="text-ink-muted" data-testid="weekly-budget-unit">
+                %
+              </span>
+            </div>
           </Field>
           <div className="flex gap-2">
             <Button type="submit" variant="primary" loading={busy}>

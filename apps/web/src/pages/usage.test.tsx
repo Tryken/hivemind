@@ -43,6 +43,14 @@ describe('UsagePage', () => {
     expect(screen.getByText('Zu wenig Daten (ab 3)')).toBeTruthy();
   });
 
+  it('HIVE-267: labels the axes and explains too few finished tickets in the scatter plot', async () => {
+    show(ok(report));
+    expect(await screen.findByText('Zu wenige abgeschlossene Tickets')).toBeTruthy();
+    expect(screen.getByText(/Aktuell: 1 Ticket\./)).toBeTruthy();
+    expect(screen.getByTestId('axis-y').textContent).toContain('0');
+    expect(screen.getByTestId('axis-x').textContent).toContain('Tag');
+  });
+
   it('shows the empty state', async () => {
     show(ok({ ...report, totals: { input: 0, output: 0, cache: 0, runs: 0 } }));
     expect(await screen.findByText('Noch kein Verbrauch')).toBeTruthy();

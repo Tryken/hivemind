@@ -142,7 +142,7 @@ export class ReleasesService {
     if (!run) return { state: 'unknown', reason: `Auf ${RELEASE_BRANCH} gibt es keinen CI-Lauf` };
     if (ACTIVE.includes(run.status)) return { state: 'running', reason: 'CI läuft noch auf dev' };
     if (run.conclusion === 'success') return { state: 'green', reason: null };
-    if (run.conclusion === 'failure') return { state: 'red', reason: `CI auf dev ist rot${run.failedStep ? `: ${run.failedStep}` : ''}` };
+    if (run.conclusion === 'failure') return { state: 'red', reason: `CI auf dev ist rot${run.failedStep ? `: ${run.failedStep}` : ''}`, url: run.url };
     return { state: 'unknown', reason: 'Der CI-Status auf dev ist unklar' };
   }
 
@@ -184,6 +184,7 @@ export class ReleasesService {
         : {
             code: ci.state === 'red' ? 'ci_red' : ci.state === 'running' ? 'ci_running' : 'ci_unknown',
             reason: ci.reason as string,
+            ...(ci.url ? { url: ci.url } : {}),
           };
     return { lastTag: last?.tag ?? null, changelog, markdown: changelogMarkdown(changelog), versions, ci, blocked, running };
   }

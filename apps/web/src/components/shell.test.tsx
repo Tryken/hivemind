@@ -148,6 +148,17 @@ describe('ProjectSettingsPage', () => {
     });
   });
 
+  it('HIVE-267: shows exactly one section navigation', async () => {
+    mockApi({
+      'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '# Ziel', agentConfig: AGENT_VIEW }),
+      'GET /server/claude-token': () => ({ present: false, updatedAt: null }),
+    });
+    renderAt(<ProjectSettingsPage />, '/p/CBS/settings/allgemein', SECTION_ROUTE);
+    await screen.findByLabelText('Projektname');
+    expect(screen.getAllByRole('navigation')).toHaveLength(1);
+    expect(screen.getAllByRole('list')).toHaveLength(1);
+  });
+
   it('validates the agent count and warns about 0', async () => {
     mockApi({
       'GET /projects/CBS/settings': () => ({ ...board().project, projectDoc: '', agentConfig: AGENT_VIEW }),

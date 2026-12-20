@@ -2,17 +2,18 @@ import { useState } from 'react';
 import { PageContainer } from '../components/PageContainer';
 import ReactMarkdown from 'react-markdown';
 import { Link } from 'react-router-dom';
+import { Check, Clock, ExternalLink, Loader2, TriangleAlert, X } from 'lucide-react';
 import type { ChangelogEntry, ReleasesOverview, ReleaseStep, ReleaseVersion } from '@ab/shared';
 import { ApiError } from '../api/client';
 import { useCreateDevRelease, useReleases } from '../api/releases';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
 import { toast } from '../ui/toast';
 
-const DOT: Record<ReleaseStep['state'], string> = {
-  done: 'bg-success',
-  active: 'bg-accent',
-  pending: 'bg-line',
-  failed: 'bg-error',
+const STEP_ICON: Record<ReleaseStep['state'], { Icon: typeof Check; tone: string }> = {
+  done: { Icon: Check, tone: 'text-done' },
+  active: { Icon: Loader2, tone: 'text-accent-text' },
+  pending: { Icon: Clock, tone: 'text-ink-muted' },
+  failed: { Icon: X, tone: 'text-error' },
 };
 
 const STATE_TEXT: Record<ReleaseStep['state'], string> = {
@@ -105,13 +106,18 @@ function Steps({ running }: { running: NonNullable<ReleasesOverview['running']> 
     <section aria-label="Release-Status" className="rounded-md border border-line bg-surface p-4">
       <h2 className="m-0 mb-2 text-[14px] font-semibold">{running.failed ? 'Release fehlgeschlagen' : 'Release läuft'}</h2>
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
-        {running.steps.map((s) => (
-          <li key={s.id} className="flex items-center gap-2 text-[13px]">
-            <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${DOT[s.state]}`} />
-            <span>{s.label}</span>
-            <span className="text-ink-muted">{STATE_TEXT[s.state]}</span>
-          </li>
-        ))}
+        {running.steps.map((s) => {
+          const { Icon, tone } = STEP_ICON[s.state];
+          return (
+            <li key={s.id} data-state={s.state} className={`flex items-center gap-2 text-[13px] ${s.state === 'done' ? 'text-ink' : ''}`}>
+              <Icon size={16} aria-hidden className={`shrink-0 ${tone} ${s.state === 'active' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
+              <span>{s.label}</span>
+              <span className={`ml-auto text-[12px] font-semibold ${s.state === 'done' ? 'text-done' : s.state === 'failed' ? 'text-error' : 'text-ink-muted'}`}>
+                {STATE_TEXT[s.state]}
+              </span>
+            </li>
+          );
+        })}
       </ol>
       {running.url && (
         <a href={running.url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[13px] text-accent">
@@ -155,6 +161,7 @@ function ConfirmDialog({ data, onClose }: { data: ReleasesOverview; onClose: () 
 export function ReleasesPage() {
   const q = useReleases();
   const [confirm, setConfirm] = useState(false);
+  const blockedUrl = q.data?.blocked?.url;
 
   return (
     <PageContainer width="wide" className="gap-5">
@@ -180,9 +187,18 @@ export function ReleasesPage() {
               </Button>
             </div>
             {q.data.blocked && (
-              <p role="status" className="m-0 text-[13px] text-warning">
-                {q.data.blocked.reason}
-              </p>
+              <div role="alert" className="flex items-start gap-2 rounded-md bg-error-soft p-3 text-[13px] text-error">
+                <TriangleAlert size={16} aria-hidden className="mt-0.5 shrink-0" />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <b className="[overflow-wrap:anywhere]">{q.data.blocked.reason}</b>
+                  <span>Behebe den Fehler, dann kannst du releasen.</span>
+                  {blockedUrl && (
+                    <a href={blockedUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-error underline">
+                      Lauf auf GitHub öffnen <ExternalLink size={12} aria-hidden />
+                    </a>
+                  )}
+                </div>
+              </div>
             )}
             <Notes text={q.data.markdown} />
           </section>

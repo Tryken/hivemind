@@ -97,10 +97,10 @@ export function AgentsPage() {
   return (
     <PageContainer width="wide">
       <div className="small text-ink-muted">
-        Hivemind · <Link to="/agents/bibliothek">Agenten-Bibliothek</Link>
+        Hivemind · <Link to="/agents/bibliothek">Agenten-Vorlagen</Link>
       </div>
       <div className="flex items-baseline gap-3">
-        <h1 className="display m-0">Agenten</h1>
+        <h1 className="display m-0">Laufende Agenten</h1>
         {runs.isSuccess && (queued.length > 0 || waiting.length > 0) && (
           <span className="small text-ink-muted">
             <Link to={boardKey ? `/p/${boardKey}` : '/'}>
