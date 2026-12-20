@@ -14,3 +14,4 @@ apps/server/.tmp-renumber/
 apps/web/e2e/_diag/
 apps/web/e2e/diff-report.txt
 apps/web/e2e/__screenshots__/win32/
+apps/web/e2e/_sheets/
