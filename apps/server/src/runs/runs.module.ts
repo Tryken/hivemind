@@ -15,6 +15,7 @@ import { RunControlService } from './run-control.service';
 import { UsageService } from './usage.service';
 import { CiWaitService } from './ci-wait.service';
 import { StallAlarmService } from './stall-alarm.service';
+import { RunRetryService } from './run-retry.service';
 import { CiWebhookController } from './ci-webhook.controller';
 import { ScreenshotAttachService } from './screenshot-attach.service';
 import { ReferenceScreenshotsService } from './reference-screenshots.service';
@@ -30,6 +31,7 @@ const loadAgentSdk: SdkLoader = async () =>
     ScreenshotAttachService,
     ReferenceScreenshotsService,
     StallAlarmService,
+    RunRetryService,
     RunsService,
     ChatService,
     QueueService,

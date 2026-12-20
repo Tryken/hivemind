@@ -1,5 +1,9 @@
 # Releases
 
+## Changelog
+
+- **Epics:** Tickets lassen sich zu Epics gruppieren (Fortschritt, Filter im Board, Zuordnung im Ticket-Panel). Die Umbrella-Tickets HIVE-158 und HIVE-164 werden mit `pnpm --filter @ab/server db:migrate-epics` zu Epics mit ihren Untertickets, siehe [Bedienung](bedienung.md#epics).
+
 ## Release per Knopf
 
 Auf GitHub unter **Actions › Release › Run workflow** den Branch wählen (meist `dev`) und die Art:

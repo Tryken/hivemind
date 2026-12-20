@@ -94,7 +94,9 @@ function Card({ item, action, wait }: { item: InboxItem; action: string; wait: b
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((o) => !o)}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-accent px-4 font-semibold text-on-accent transition duration-fast motion-reduce:transition-none"
+            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 transition duration-fast motion-reduce:transition-none ${
+              open ? 'border border-line text-ink hover:bg-surface-hover' : 'bg-accent font-semibold text-on-accent'
+            }`}
           >
             {open ? 'Schließen' : action}
           </button>
@@ -134,8 +136,8 @@ export function StuckSection() {
         <Skeleton className="h-16 w-full motion-reduce:animate-none" />
       </div>
     );
-  if (q.isError) return <ErrorState message="Hängende Tickets nicht verfügbar" onRetry={() => void q.refetch()} />;
-  if (!q.data.length) return null;
+  // HIVE-263: the inbox shows exactly one error block; a failed stuck list stays silent
+  if (q.isError || !q.data.length) return null;
   return (
     <section aria-label="Hängende Tickets" className="flex flex-col gap-3">
       <h2 className="small flex items-center gap-2 font-semibold text-ink-muted">
