@@ -113,11 +113,15 @@ export class CiWaitService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  /** Atomic: only the caller that clears the wait state continues; repeated events find nothing. */
+  /**
+   * Atomic: only the caller that clears the wait state continues; repeated events find nothing.
+   * Also forgets the last hand-over commit for the loop brake (HIVE-159): a CI verdict is new information, so the
+   * next hand-over of the same commit (e.g. after a flaky red run turned green) is not a loop.
+   */
   private async claim(w: Waiting): Promise<boolean> {
     const rows = await this.db
       .update(tickets)
-      .set({ ciWaitStartedAt: null, ciSha: null, ciBranch: null })
+      .set({ ciWaitStartedAt: null, ciSha: null, ciBranch: null, lastHeadSha: null })
       .where(and(eq(tickets.id, w.id), eq(tickets.ciSha, w.sha), isNotNull(tickets.ciWaitStartedAt)))
       .returning({ id: tickets.id });
     return rows.length > 0;

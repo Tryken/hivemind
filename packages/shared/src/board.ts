@@ -304,7 +304,7 @@ export const TicketChildSchema = z.object({
 export type TicketChild = z.infer<typeof TicketChildSchema>;
 
 export const CreateTicketInputSchema = z.object({
-  title: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1, 'Gib einen Titel ein').max(200, 'Der Titel darf höchstens 200 Zeichen lang sein'),
   description: z.string().max(50_000).default(''),
   columnId: z.string().uuid().optional(),
   type: TicketTypeSchema.default('story'),
@@ -315,7 +315,7 @@ export type CreateTicketInput = z.input<typeof CreateTicketInputSchema>;
 
 /** HIVE-244: the editable ticket fields; the UI, the REST API and the connector all validate with these rules */
 export const TicketFieldsSchema = z.object({
-  title: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1, 'Gib einen Titel ein').max(200, 'Der Titel darf höchstens 200 Zeichen lang sein'),
   description: z.string().max(50_000),
   type: TicketTypeSchema,
   priority: PrioritySchema,

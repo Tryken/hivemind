@@ -36,11 +36,9 @@ describe('inbox "Hängt" section', () => {
     ui();
     expect(screen.getByLabelText('Hängende Tickets laden')).toBeTruthy();
   });
-  it('shows an error with retry', () => {
+  it('stays silent on error, the inbox shows the only error block (HIVE-263)', () => {
     query.isError = true;
-    ui();
-    fireEvent.click(screen.getByRole('button'));
-    expect(refetch).toHaveBeenCalled();
+    expect(ui().container.textContent).toBe('');
   });
   it('renders nothing when empty', () => {
     query.data = [];

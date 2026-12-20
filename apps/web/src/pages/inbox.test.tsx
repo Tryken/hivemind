@@ -27,6 +27,13 @@ describe('InboxPage', () => {
     expect(await screen.findByText('Kaputt')).toBeTruthy();
   });
 
+  it('shows exactly one error block when inbox and stuck list fail (HIVE-263)', async () => {
+    mockApi({ 'GET /inbox': () => status(500, 'Kaputt'), 'GET /inbox/stuck': () => status(500, 'Kaputt') });
+    renderAt(<InboxPage />, '/posteingang');
+    await screen.findByText('Kaputt');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
   it('answers a question inline and sends the answers', async () => {
     const comment = {
       id: 'c1',
