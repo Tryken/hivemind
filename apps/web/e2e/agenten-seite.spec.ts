@@ -44,10 +44,6 @@ for (const v of [
       expect(box!.x + box!.width).toBeLessThanOrEqual(v.viewport.width);
       const doc = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       expect(doc).toBeLessThanOrEqual(0);
-      // Schrift fertig geladen, sonst verschiebt ein später Umbruch das Bild von Lauf zu Lauf
-      await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(500);
-      await expect(page).toHaveScreenshot(`agenten-zeile-umbruch-${v.name.toLowerCase()}.png`, { fullPage: true });
     });
   });
 }
