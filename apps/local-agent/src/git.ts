@@ -10,11 +10,22 @@ import { osKill } from './reaper';
 /** Runs git without a shell; resolves stdout, rejects with git's message. */
 export type Git = (cwd: string, args: string[], signal?: AbortSignal) => Promise<string>;
 
+/** HIVE-270: upper bound for one git call (clone/fetch of a large repo included). */
+export const GIT_TIMEOUT_MS = 10 * 60_000;
+
 /* v8 ignore start -- thin OS adapter */
 export const git: Git = (cwd, args, signal) =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Lauf abgebrochen'));
-    const child = execFile('git', args, { cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // HIVE-270: never wait for a credential prompt, and never hang forever (a hung git held a run for hours)
+    const options = {
+      cwd,
+      windowsHide: true,
+      maxBuffer: 10 * 1024 * 1024,
+      timeout: GIT_TIMEOUT_MS,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+    };
+    const child = execFile('git', args, options, (err, stdout, stderr) => {
       signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) reject(new Error('Lauf abgebrochen'));
       else if (err) {
