@@ -13,6 +13,41 @@ export type Git = (cwd: string, args: string[], signal?: AbortSignal) => Promise
 /** HIVE-270: upper bound for one git call (clone/fetch of a large repo included). */
 export const GIT_TIMEOUT_MS = 10 * 60_000;
 
+/** HIVE-270: environment of every git call: never wait for a credential prompt */
+export const gitEnv = (base: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...base,
+  GIT_TERMINAL_PROMPT: '0',
+  GCM_INTERACTIVE: 'never',
+});
+
+/** HIVE-270: fetch, merge and push of the reviewer's merge step each get two minutes */
+export const MERGE_STEP_TIMEOUT_MS = 2 * 60_000;
+
+/** Wraps a Git runner: a call longer than `ms` is aborted (the adapter kills the process) and rejects with a clear text. */
+export const timedGit =
+  (run: Git, ms: number): Git =>
+  async (cwd, args, signal) => {
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctl.abort(); // the adapter kills the process tree
+        reject(new Error(`git ${args[0]} nach ${Math.round(ms / 1000)}s abgebrochen (Zeitlimit)`));
+      }, ms);
+    });
+    const onAbort = () => ctl.abort();
+    if (signal?.aborted) ctl.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const work = run(cwd, args, ctl.signal);
+    work.catch(() => undefined); // a late rejection after the timeout is already handled
+    try {
+      return await Promise.race([work, limit]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  };
+
 /* v8 ignore start -- thin OS adapter */
 export const git: Git = (cwd, args, signal) =>
   new Promise((resolve, reject) => {
@@ -23,7 +58,7 @@ export const git: Git = (cwd, args, signal) =>
       windowsHide: true,
       maxBuffer: 10 * 1024 * 1024,
       timeout: GIT_TIMEOUT_MS,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+      env: gitEnv(process.env),
     };
     const child = execFile('git', args, options, (err, stdout, stderr) => {
       signal?.removeEventListener('abort', onAbort);
@@ -254,9 +289,20 @@ export async function mergeBaseIntoBranch(
   dir: string,
   branch: string,
   base: string,
-  run: Git = git,
+  rawRun: Git = git,
   signal?: AbortSignal,
+  note: (text: string) => void = () => undefined,
+  timeoutMs: number = MERGE_STEP_TIMEOUT_MS,
 ): Promise<MergeBaseResult> {
+  const timed = timedGit(rawRun, timeoutMs);
+  /** every call is logged before it starts and after it ended */
+  const run: Git = async (cwd, args, sig) => {
+    const step = `git ${args.slice(0, 3).join(' ')}`;
+    if (['fetch', 'merge', 'push'].includes(args[0]!)) note(`${step} startet`);
+    const out = await timed(cwd, args, sig);
+    if (['fetch', 'merge', 'push'].includes(args[0]!)) note(`${step} fertig`);
+    return out;
+  };
   /** Merges one ref; real conflicts abort the merge and return their files, other errors throw. */
   const mergeRef = async (ref: string): Promise<string[] | null> => {
     try {

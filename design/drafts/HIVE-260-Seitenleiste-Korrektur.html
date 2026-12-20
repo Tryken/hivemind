@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIVE-260: Seitenleiste Korrektur</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);font-size:14px}
+.wrap{padding:var(--space-8);display:flex;flex-direction:column;gap:var(--space-8)}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;margin:0 0 var(--space-2);color:var(--ink-muted);font-weight:600}
+p.note{margin:var(--space-2) 0 0;color:var(--ink-muted);font-size:12px;max-width:300px;line-height:1.5}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:flex-start}
+.frame{display:flex;height:800px;max-height:800px;border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;background:var(--bg)}
+.nav{width:256px;height:100%;display:flex;flex-direction:column;background:var(--surface);border-right:1px solid var(--line)}
+.nav.col{width:56px}
+.scroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2)}
+.foot{flex:none;border-top:1px solid var(--line);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-1);background:var(--surface)}
+.top{display:flex;align-items:center;justify-content:space-between;padding:var(--space-1) var(--space-1) var(--space-2)}
+.col .top{flex-direction:column;gap:var(--space-2)}
+.brand{display:flex;align-items:center;gap:var(--space-2);font-weight:600}
+.logo{width:22px;height:22px;border-radius:var(--radius-sm);background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:12px}
+.gh{height:24px;display:flex;align-items:center;padding:0 var(--space-2);font-size:12px;font-weight:500;text-transform:uppercase;color:var(--ink-muted)}
+.col .gh{display:none}
+.sep{display:none;border:0;border-top:1px solid var(--line);margin:var(--space-1) var(--space-1)}
+.col .sep{display:block}
+.it{display:flex;align-items:center;gap:var(--space-2);height:32px;padding:0 var(--space-2);border-radius:var(--radius-md);color:var(--ink-muted);font-size:14px;position:relative;white-space:nowrap}
+.it.act{background:var(--surface-hover);color:var(--ink);font-weight:500}
+.it .ic{width:16px;text-align:center;flex:none}
+.it .lb{flex:1;overflow:hidden;text-overflow:ellipsis}
+.col .it{justify-content:center;padding:0}
+.col .it .lb{display:none}
+.badge{font-size:11px;font-weight:600;min-width:16px;text-align:center;border-radius:var(--radius-pill);padding:0 4px;background:var(--accent);color:var(--on-accent)}
+/* eingeklappt: Badge sitzt rechts neben dem Icon-Rand, nie darüber */
+.col .badge{position:absolute;top:-2px;right:-2px;transform:translate(25%,-10%);box-shadow:0 0 0 2px var(--surface)}
+.col .it:has(.badge){margin-right:0}
+.empty{margin:0 var(--space-2);padding:var(--space-2);border:1px dashed var(--line);border-radius:var(--radius-md);color:var(--ink-muted);font-size:13px;line-height:1.4}
+.empty a{color:var(--accent-text);text-decoration:underline}
+.col .empty{display:none}
+.use{padding:0 var(--space-2);font-size:12px;color:var(--ink-muted);display:flex;flex-direction:column;gap:var(--space-1)}
+.use b{color:var(--ink);font-weight:500}
+.bar{height:4px;border-radius:var(--radius-pill);background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.col .use{align-items:center}
+.col .use span,.col .use b{display:none}
+.col .bar{width:20px}
+.srv{display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-2);font-size:12px;font-weight:500;color:var(--done);flex-wrap:wrap}
+.srv i{width:8px;height:8px;border-radius:var(--radius-pill);background:currentColor}
+.col .srv{justify-content:center}.col .srv span{display:none}
+.main{flex:1;min-width:120px;padding:var(--space-4);color:var(--ink-faint)}
+.spec{max-width:620px;font-size:13px;line-height:1.6;color:var(--ink-muted)}
+.spec li{margin-bottom:var(--space-1)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>HIVE-260: Seitenleiste Korrektur</h1>
+  <div class="row">
+
+    <div>
+      <h2>Ausgeklappt, Projekt gewählt (1280×800)</h2>
+      <div class="frame">
+        <div class="nav">
+          <div class="scroll">
+            <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span><span>‹</span></div>
+            <div class="gh">Projekt HIVE</div>
+            <div class="it"><span class="ic">▦</span><span class="lb">Board</span></div>
+            <div class="it"><span class="ic">☰</span><span class="lb">Backlog</span></div>
+            <div class="it"><span class="ic">✉</span><span class="lb">Chat</span></div>
+            <div class="it"><span class="ic">▤</span><span class="lb">Docs</span></div>
+            <div class="it"><span class="ic">✎</span><span class="lb">Design</span></div>
+            <div class="it act"><span class="ic">◔</span><span class="lb">Verbrauch (Projekt)</span></div>
+            <div class="it"><span class="ic">▣</span><span class="lb">Archiv</span></div>
+            <div class="it"><span class="ic">⚙</span><span class="lb">Einstellungen</span></div>
+            <div class="gh">Arbeitsplatz</div>
+            <div class="it"><span class="ic">✉</span><span class="lb">Posteingang</span><span class="badge">3</span></div>
+            <div class="it"><span class="ic">▦</span><span class="lb">Projekte</span></div>
+            <div class="it"><span class="ic">☺</span><span class="lb">Agenten</span></div>
+            <div class="it"><span class="ic">▤</span><span class="lb">Bibliothek</span></div>
+            <div class="it"><span class="ic">◔</span><span class="lb">Verbrauch gesamt</span></div>
+            <div class="it"><span class="ic">▭</span><span class="lb">Rechner</span></div>
+            <div class="it"><span class="ic">▥</span><span class="lb">Server</span></div>
+            <div class="it"><span class="ic">➚</span><span class="lb">Releases</span></div>
+            <div class="gh">Konto</div>
+            <div class="it"><span class="ic">♪</span><span class="lb">Benachrichtigungen</span></div>
+            <div class="it"><span class="ic">⛨</span><span class="lb">Sicherheit</span></div>
+          </div>
+          <div class="foot">
+            <div class="it"><span class="ic">⏻</span><span class="lb">Abmelden</span></div>
+            <div class="use"><b>5h-Fenster 42 %</b><div class="bar"><i style="width:42%"></i></div><span>2 laufen, 1 wartend</span></div>
+            <div class="srv"><i></i><span>Server verbunden · v0.1.0</span></div>
+          </div>
+        </div>
+        <div class="main">Inhalt</div>
+      </div>
+      <p class="note">Leiste = scrollender Bereich + fester Fußbereich. Abmelden, Verbrauch und Server-Status bleiben bei 800 px immer sichtbar, die Einträge scrollen innen.</p>
+    </div>
+
+    <div>
+      <h2>Ohne Projekt, Verbrauch ohne Werte</h2>
+      <div class="frame">
+        <div class="nav">
+          <div class="scroll">
+            <div class="top"><span class="brand"><span class="logo">H</span>Hivemind</span><span>‹</span></div>
+            <div class="gh">Projekt</div>
+            <div class="empty">Kein Projekt gewählt. <a>Projekt wählen</a></div>
+            <div class="gh">Arbeitsplatz</div>
+            <div class="it"><span class="ic">✉</span><span class="lb">Posteingang</span></div>
+            <div class="it act"><span class="ic">▦</span><span class="lb">Projekte</span></div>
+            <div class="it"><span class="ic">☺</span><span class="lb">Agenten</span></div>
+            <div class="it"><span class="ic">▤</span><span class="lb">Bibliothek</span></div>
+            <div class="it"><span class="ic">◔</span><span class="lb">Verbrauch gesamt</span></div>
+            <div class="it"><span class="ic">▭</span><span class="lb">Rechner</span></div>
+            <div class="it"><span class="ic">▥</span><span class="lb">Server</span></div>
+            <div class="it"><span class="ic">➚</span><span class="lb">Releases</span></div>
+            <div class="gh">Konto</div>
+            <div class="it"><span class="ic">♪</span><span class="lb">Benachrichtigungen</span></div>
+            <div class="it"><span class="ic">⛨</span><span class="lb">Sicherheit</span></div>
+          </div>
+          <div class="foot">
+            <div class="it"><span class="ic">⏻</span><span class="lb">Abmelden</span></div>
+            <div class="use"><b>5h-Fenster</b><span>–</span></div>
+            <div class="srv"><i></i><span>Server verbunden · v0.1.0</span></div>
+          </div>
+        </div>
+        <div class="main">Inhalt</div>
+      </div>
+      <p class="note">Ohne Projekt: Projekt-Einträge entfallen, stattdessen ein Hinweis „Kein Projekt gewählt“ mit Link. Fehlende Läufe-Zahlen zeigen „–“ oder „Keine Läufe aktiv“, nie „undefined“.</p>
+    </div>
+
+    <div>
+      <h2>Eingeklappt</h2>
+      <div class="frame">
+        <div class="nav col">
+          <div class="scroll">
+            <div class="top"><span class="logo">H</span><span>›</span></div>
+            <div class="it"><span class="ic">▦</span></div>
+            <div class="it"><span class="ic">☰</span></div>
+            <div class="it act"><span class="ic">◔</span></div>
+            <hr class="sep">
+            <div class="it"><span class="ic">✉</span><span class="badge">3</span></div>
+            <div class="it"><span class="ic">▦</span></div>
+            <div class="it"><span class="ic">☺</span></div>
+            <div class="it"><span class="ic">◔</span></div>
+            <div class="it"><span class="ic">▥</span></div>
+            <hr class="sep">
+            <div class="it"><span class="ic">♪</span></div>
+            <div class="it"><span class="ic">⛨</span></div>
+          </div>
+          <div class="foot">
+            <div class="it"><span class="ic">⏻</span></div>
+            <div class="use"><div class="bar"><i style="width:42%"></i></div></div>
+            <div class="srv"><i></i></div>
+          </div>
+        </div>
+        <div class="main"></div>
+      </div>
+      <p class="note">Zwischen den Gruppen steht ein Trenner. Der Zähler sitzt an der oberen rechten Ecke der Zeile, außerhalb der 16-px-Icon-Fläche, mit Rand in Flächenfarbe.</p>
+    </div>
+  </div>
+
+  <ul class="spec">
+    <li><b>Einträge unter Arbeitsplatz</b> sind auf jeder Route gleich: Posteingang, Projekte, Agenten, Bibliothek, Verbrauch gesamt, Rechner, Server, Releases (Server/Releases nur für Admins, auf allen Seiten).</li>
+    <li><b>Bezeichnungen:</b> „Verbrauch (Projekt)“ in der Projektgruppe und „Verbrauch gesamt“ unter Arbeitsplatz, identisch im Mehr-Blatt auf dem Handy.</li>
+    <li><b>Fußbereich</b> (Abmelden, Verbrauch, Server-Status) ist fest unten, nur die Einträge darüber scrollen.</li>
+  </ul>
+</div>
+</body>
+</html>

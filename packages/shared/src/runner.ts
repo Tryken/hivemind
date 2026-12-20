@@ -164,6 +164,8 @@ export const AGENT_CLI_ENV: Record<string, string> = {
 };
 /** HIVE-78: silence after the ticket was moved that ends the run as done */
 const IDLE_DONE_MS = 3 * 60_000;
+/** HIVE-270: no log entry and no agent message for this long ends the run with an error */
+export const WATCHDOG_MS = 15 * 60_000;
 
 export interface RunnerDeps {
   /** HIVE-78: override of the idle-after-move limit (tests) */
@@ -197,7 +199,11 @@ export interface RunnerDeps {
     branch: string,
     base: string,
     signal?: AbortSignal,
+    /** HIVE-270: one run log line per step (fetch, merge, push) */
+    note?: (text: string) => void,
   ) => Promise<{ status: 'up-to-date' } | { status: 'merged'; pushed: true } | { status: 'conflict'; files: string[] }>;
+  /** HIVE-270: override of the no-progress limit (tests); default 15 min */
+  watchdogMs?: number;
   /** consultant: a read-only checkout of the freshly fetched origin/<base>, so it never sees stale code (HIVE-43) */
   baseWorktree?: (
     repoPath: string,
@@ -769,6 +775,21 @@ export class RunManager {
     let returnedToDev = false;
     let idleDone = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    // HIVE-270: watchdog: no log entry and no agent message for 15 min → the run ends with an error naming the last step
+    const clock = this.deps.now ?? Date.now;
+    const watchdogMs = this.deps.watchdogMs ?? WATCHDOG_MS;
+    let lastProgress = clock();
+    let lastLabel = 'Lauf gestartet';
+    let stalled: string | undefined;
+    const touch = (label?: string) => {
+      lastProgress = clock();
+      if (label) lastLabel = label;
+    };
+    const watchdog = setInterval(() => {
+      if (stalled || clock() - lastProgress < watchdogMs) return;
+      stalled = `Kein Fortschritt seit ${Math.round(watchdogMs / 60_000)} Min, letzter Schritt: ${lastLabel}`;
+      entry.abort.abort();
+    }, Math.max(10, Math.min(30_000, watchdogMs / 4)));
     try {
       // the log starts right away, before the (possibly slow) worktree setup
       rec = new ActivityRecorder(
@@ -781,6 +802,11 @@ export class RunManager {
         this.deps.now,
       );
       const log = rec;
+      const writeSystem = log.system.bind(log);
+      log.system = (...a: Parameters<typeof writeSystem>) => {
+        touch(String(a[0]).split('\n')[0]);
+        return writeSystem(...a);
+      };
       p = await this.withAgentsFile(p);
       log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' || p.role === 'designer' ? ` · ${p.branch}` : ''}`);
       void log.flush(true);
@@ -809,7 +835,13 @@ export class RunManager {
         if (p.role === 'reviewer' && this.deps.mergeBase) {
           log.system(`mischt origin/${p.baseBranch} in den Ticket-Branch`);
           void log.flush(true);
-          const merge = await untilAborted(this.deps.mergeBase(cwd, p.branch, p.baseBranch, entry.abort.signal), entry.abort.signal);
+          const merge = await untilAborted(
+            this.deps.mergeBase(cwd, p.branch, p.baseBranch, entry.abort.signal, (text) => {
+              log.system(text);
+              void log.flush(true);
+            }),
+            entry.abort.signal,
+          );
           if (merge.status === 'conflict') {
             const list = merge.files.map((f) => `- ${f}`).join('\n');
             await this.deps.request('board.comment', {
@@ -849,6 +881,8 @@ export class RunManager {
       const server = sdk.createSdkMcpServer({ name: 'board', version: '1.0.0', tools });
       let codegraph: CodegraphResult = { ok: false, warning: '' };
       if (!orchestrator && this.deps.codegraph) {
+        log.system('CodeGraph: prüft und bereitet den Index vor');
+        void log.flush(true);
         codegraph = await untilAborted(
           this.deps
             .codegraph(cwd, p.repoPath)
@@ -947,6 +981,7 @@ export class RunManager {
         // HIVE-78: any message shows life; the idle timer only runs once the ticket was moved
         if (idleTimer) clearTimeout(idleTimer);
         idleTimer = undefined;
+        touch(lastStep ? `Zug nach ${lastStep}` : 'Agent-Zug');
         if (m.type === 'assistant' && movedTicket(m.message)) moved = true;
         if (moved && m.type !== 'result') {
           idleTimer = setTimeout(() => {
@@ -1010,6 +1045,11 @@ export class RunManager {
       }
     }
     if (idleTimer) clearTimeout(idleTimer);
+    clearInterval(watchdog);
+    if (stalled && !entry.reason) {
+      status = 'failed';
+      error = stalled;
+    }
     if (entry.reason) status = entry.reason;
     if (status === 'budget') error = budgetNote;
     // HIVE-23: once per run, before delivery (deliver retries only resend the finished result)
