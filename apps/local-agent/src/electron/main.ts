@@ -343,7 +343,7 @@ const runner = new RunManager({
     }
     return dir;
   },
-  mergeBase: (dir, branch, base, signal) => mergeBaseIntoBranch(dir, branch, base, git, signal),
+  mergeBase: (dir, branch, base, signal, note) => mergeBaseIntoBranch(dir, branch, base, git, signal, note),
   baseWorktree: async (repo, base, note, signal) => {
     const dir = await ensureBaseWorktree(repo, base, undefined, undefined, note, signal);
     // HIVE-82: warm the install cache for the fresh origin/<base> in the background

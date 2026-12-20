@@ -88,19 +88,6 @@ export function AgentRuns({
     <section className="flex flex-col gap-3" aria-label="Agenten">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="heading m-0 flex-1">Agenten</h2>
-        {blocked && (!active || active.status === 'queued') && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Play size={13} />}
-            loading={start.isPending}
-            onClick={() =>
-              start.mutate({ role: active && active.role !== 'orchestrator' ? active.role : 'developer', force: true })
-            }
-          >
-            Trotzdem starten
-          </Button>
-        )}
         {active ? (
           <Button
             size="sm"
@@ -128,6 +115,22 @@ export function AgentRuns({
           </>
         )}
       </div>
+      {blocked && (!active || active.status === 'queued') && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-sunken px-3 py-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Play size={13} />}
+            loading={start.isPending}
+            onClick={() =>
+              start.mutate({ role: active && active.role !== 'orchestrator' ? active.role : 'developer', force: true })
+            }
+          >
+            Trotzdem starten
+          </Button>
+          <span className="min-w-0 flex-1 text-[12px] text-ink-muted">startet trotz offener Abhängigkeit</span>
+        </div>
+      )}
       {runs.isPending ? (
         <Skeleton className="h-8 w-full" />
       ) : runs.isError ? (

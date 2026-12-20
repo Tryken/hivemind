@@ -3,7 +3,8 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { RichMarkdown } from '../components/RichMarkdown';
 import { splitAttachmentRefs } from '../api/chat';
-import { ArrowLeft, FileText, ImageOff, Paperclip, Pencil, Trash2, X } from 'lucide-react';
+import { ArrowLeft, FileText, ImageOff, MoreHorizontal, Paperclip, Pencil, Trash2, X } from 'lucide-react';
+import { useIsMobile } from '../board/MobileBoard';
 import {
   ATTACHMENTS_ANCHOR,
   attachmentThumbUrl,
@@ -34,7 +35,10 @@ import {
 } from '../api/board';
 import { useEpicActions, useEpics } from '../api/epics';
 import { hasOlderComments, nextColumn } from '../board/logic';
-import { MoveMenuButton } from '../components/MoveMenu';
+import { MoveItems, MoveMenuButton, Popup } from '../components/MoveMenu';
+
+const MENU_ITEM =
+  'flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-[14px] text-ink hover:bg-surface-hover focus:bg-surface-hover focus:outline-none';
 import { useArchiveFlow } from '../components/ArchiveFlow';
 import { Archive } from 'lucide-react';
 import { AgentRuns } from '../components/AgentRuns';
@@ -414,6 +418,17 @@ export function TicketPanel({
   }, [newestId]);
   const openForms = comments.filter((c) => c.question && !c.answers);
   const lastAgentIdx = comments.reduce((acc, c, i) => (c.authorRole !== 'human' ? i : acc), -1);
+  const mobile = useIsMobile();
+  const [menu, setMenu] = useState(false);
+  const deleteTicket = (tk: NonNullable<typeof t>) => {
+    if (
+      !window.confirm(
+        `${tk.key} löschen? Kommentare, Anhänge und Agentenläufe gehen verloren. Laufende Agenten werden gestoppt.`,
+      )
+    )
+      return;
+    remove.mutate(tk, { onSuccess: onClose });
+  };
   const saveTitle = (value: string) => {
     if (t && value.trim() && value !== t.title) update.mutate({ title: value.trim() });
   };
@@ -432,7 +447,7 @@ export function TicketPanel({
       transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 34 }}
       className="fixed inset-0 z-20 flex w-full flex-col bg-surface-raised md:absolute md:inset-y-0 md:left-auto md:right-0 md:max-w-[520px] md:border-l md:border-line md:shadow-panel"
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-[10px]">
+      <header className={`flex items-center gap-2 border-b border-line px-4 py-[10px] ${mobile ? '' : 'flex-wrap'}`}>
         <IconButton
           label="Zurück zum Board"
           icon={<ArrowLeft size={18} />}
@@ -440,42 +455,84 @@ export function TicketPanel({
           className="max-md:!h-11 max-md:!w-11 md:hidden"
         />
         <span className="mono text-ink-muted">{ticketKey}</span>
-        {t && next && (
-          <Button
-            size="sm"
-            variant="primary"
-            title="Alt+→"
-            className="max-md:order-last max-md:!h-11 max-md:w-full max-md:!px-4"
-            onClick={() => moveTo(next.id)}
-          >
-            Weiter nach {next.name}
-          </Button>
-        )}
-        {t && <MoveMenuButton columns={board.columns} columnId={currentColumnId ?? t.columnId} onMove={moveTo} />}
-        <span className="flex-1" />
-        {t && !t.archivedAt && (
-          <Button size="sm" className="whitespace-nowrap max-md:!h-11 max-md:!px-4" loading={archiveFlow.pending} onClick={() => archiveFlow.archive(t)}>
-            <Archive size={14} aria-hidden /> Archivieren
-          </Button>
+        {mobile ? (
+          <>
+            <span className="flex-1" />
+            {t && (
+              <span className="relative inline-block">
+                <IconButton
+                  label="Ticket-Aktionen"
+                  icon={<MoreHorizontal size={20} />}
+                  onClick={() => setMenu((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={menu}
+                  className="max-md:!h-11 max-md:!w-11"
+                />
+                {menu && (
+                  <Popup label="Ticket-Aktionen" onClose={() => setMenu(false)} style={{ position: 'absolute', top: '100%', right: 0, marginTop: 4 }}>
+                    <MoveItems
+                      columns={board.columns}
+                      columnId={currentColumnId ?? t.columnId}
+                      onMove={moveTo}
+                      onDone={() => setMenu(false)}
+                      skipNext
+                    />
+                    {!t.archivedAt && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={MENU_ITEM}
+                        onClick={() => {
+                          setMenu(false);
+                          archiveFlow.archive(t);
+                        }}
+                      >
+                        <Archive size={14} aria-hidden /> Archivieren
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`${MENU_ITEM} text-danger`}
+                      onClick={() => {
+                        setMenu(false);
+                        deleteTicket(t);
+                      }}
+                    >
+                      <Trash2 size={14} aria-hidden /> Löschen
+                    </button>
+                  </Popup>
+                )}
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            {t && next && (
+              <Button size="sm" variant="primary" title="Alt+→" onClick={() => moveTo(next.id)}>
+                Weiter nach {next.name}
+              </Button>
+            )}
+            {t && <MoveMenuButton columns={board.columns} columnId={currentColumnId ?? t.columnId} onMove={moveTo} />}
+            <span className="flex-1" />
+            {t && !t.archivedAt && (
+              <Button size="sm" className="whitespace-nowrap" loading={archiveFlow.pending} onClick={() => archiveFlow.archive(t)}>
+                <Archive size={14} aria-hidden /> Archivieren
+              </Button>
+            )}
+            {t && <IconButton label="Ticket löschen" icon={<Trash2 size={16} />} onClick={() => deleteTicket(t)} />}
+          </>
         )}
         {archiveFlow.dialog}
-        {t && (
-          <IconButton
-            label="Ticket löschen"
-            icon={<Trash2 size={16} />}
-            onClick={() => {
-              if (
-                !window.confirm(
-                  `${t.key} löschen? Kommentare, Anhänge und Agentenläufe gehen verloren. Laufende Agenten werden gestoppt.`,
-                )
-              )
-                return;
-              remove.mutate(t, { onSuccess: onClose });
-            }}
-          />
-        )}
-        <IconButton label="Schließen" icon={<X size={16} />} onClick={onClose} />
+        {!mobile && <IconButton label="Schließen" icon={<X size={16} />} onClick={onClose} />}
       </header>
+      {mobile && t && next && (
+        <div className="flex-none border-b border-line px-4 py-2">
+          <Button size="sm" variant="primary" className="!h-9 w-full" onClick={() => moveTo(next.id)}>
+            Weiter nach {next.name}
+          </Button>
+        </div>
+      )}
       {detail.isPending ? (
         <div className="flex flex-col gap-3 p-6">
           <Skeleton className="h-5 w-3/4" />
@@ -500,7 +557,7 @@ export function TicketPanel({
             aria-label="Titel"
             onBlur={(e) => saveTitle(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3"
+            className="title border-transparent bg-transparent px-0 hover:border-line focus:px-3 max-md:!px-0"
           />
           <LoopBrakeSection ticket={t} />
           <WaitReasonSection ticketKey={t.key} />

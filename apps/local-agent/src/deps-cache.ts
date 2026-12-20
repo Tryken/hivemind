@@ -228,6 +228,20 @@ export interface SetupOptions {
   note?: (text: string) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** HIVE-270: limit for linking the cache into the worktree (default 2 min) */
+  linkTimeoutMs?: number;
+}
+
+/** HIVE-270: linking is file work only; two minutes without an end means it hangs */
+export const LINK_TIMEOUT_MS = 2 * 60_000;
+
+/** Rejects when `work` takes longer than `ms` (the work itself cannot be cancelled, the caller moves on). */
+export function withTimeout<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} nach ${Math.round(ms / 1000)}s abgebrochen (Zeitlimit)`)), ms);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }
 
 /** one install per cache folder, parallel runs with the same lockfile wait for it */
@@ -297,14 +311,19 @@ export async function setupDeps(o: SetupOptions): Promise<string | null> {
     let cache = currentCache(root, key, fs);
     if (fs.read(marker)?.trim() === basename(cache) && !missingDeps(o.dir, dirs, fs).length) return null; // linked, complete
     if (fs.exists(marker)) await unlinkModules(o.dir, dirs, fs); // stale links: never install through them
-    const link = async () => {
+    const linkSteps = async () => {
+      note('Link: verknüpft node_modules mit dem Cache');
       await linkModules(cache, o.dir, dirs, fs);
+      note('Link: prüft, ob alle Pakete aufgelöst werden');
       const missing = missingDeps(o.dir, dirs, fs);
       if (missing.length) throw new Error(`fehlende Pakete: ${missing.slice(0, 5).join(', ')}`);
       fs.write(marker, basename(cache));
       const stored = fs.read(join(cache, 'node_modules', '.hm-lock-hash'));
       if (stored) fs.write(join(o.dir, 'node_modules', '.hm-lock-hash'), stored);
+      note('Link: fertig');
     };
+    // HIVE-270: a hanging file operation must not hold the run forever
+    const link = () => withTimeout(linkSteps(), o.linkTimeoutMs ?? LINK_TIMEOUT_MS, 'Link');
     const build = async (): Promise<string | null> => {
       const problem = await buildCache(o, key);
       if (problem) note(`Cache-Aufbau fehlgeschlagen: ${problem}`);
