@@ -9,6 +9,7 @@ import {
   ensureWorktree,
   fetchBase,
   git,
+  gitEnv,
   mergeBaseIntoBranch,
   worktreePath,
   type Git,
@@ -392,6 +393,43 @@ describe('git worktrees', { timeout: 30_000 }, () => {
       const dir = await ensureWorktree(repo, 'HM-9-off', 'dev');
       await git(dir, ['remote', 'set-url', 'origin', join(origin, 'missing')]);
       await expect(mergeBaseIntoBranch(dir, 'HM-9-off', 'dev', run)).rejects.toThrow();
+    });
+
+    it('aborts a hanging git call after the time limit (HIVE-270)', async () => {
+      vi.useFakeTimers();
+      try {
+        let signal: AbortSignal | undefined;
+        const hanging: Git = (_c, args, s) => {
+          signal = s;
+          return args[0] === 'fetch' ? new Promise<string>(() => undefined) : Promise.resolve('');
+        };
+        const result = expect(mergeBaseIntoBranch('/d', 'b', 'dev', hanging, undefined, undefined, 2 * 60_000)).rejects.toThrow(
+          /git fetch nach 120s abgebrochen/,
+        );
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        await result;
+        expect(signal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('logs fetch, merge and push before and after (HIVE-270)', async () => {
+      let head = 0;
+      const fake: Git = async (_c, args) => {
+        if (args[0] === 'merge' && args[2] === 'origin/dev') head = 1;
+        return args[0] === 'rev-parse' ? `sha${head}\n` : '';
+      };
+      const notes: string[] = [];
+      await mergeBaseIntoBranch('/d', 'b', 'dev', fake, undefined, (t) => notes.push(t));
+      expect(notes).toContain('git fetch origin dev startet');
+      expect(notes).toContain('git fetch origin dev fertig');
+      expect(notes).toContain('git merge --no-edit origin/dev startet');
+      expect(notes).toContain('git push origin HEAD:b fertig');
+    });
+
+    it('git never asks for credentials (HIVE-270)', async () => {
+      expect(gitEnv({ PATH: 'x' })).toMatchObject({ PATH: 'x', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
     });
 
     it('throws when the merge fails without conflict files', async () => {
