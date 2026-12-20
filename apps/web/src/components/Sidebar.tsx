@@ -76,31 +76,27 @@ function NavItem({ label, icon, collapsed, to, active, count }: ItemProps & { to
       aria-current={active ? 'page' : undefined}
       className={`${itemClass(active, collapsed)} relative`}
     >
-      {icon}
+      <span className="relative inline-flex">
+        {icon}
+        {shown && collapsed && (
+          <span
+            aria-hidden
+            className="caption absolute bottom-full left-full inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent"
+          >
+            {count}
+          </span>
+        )}
+      </span>
       {!collapsed && <span className="flex-1 truncate">{label}</span>}
-      {shown && (
+      {shown && !collapsed && (
         <span
           aria-hidden
-          className={`caption inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent ${collapsed ? 'absolute right-0 top-0' : ''}`}
+          className="caption inline-flex min-w-[16px] items-center justify-center rounded-pill bg-accent px-1 font-semibold text-on-accent"
         >
           {count}
         </span>
       )}
     </Link>
-  );
-}
-
-function DisabledItem({ label, icon, collapsed }: ItemProps) {
-  return (
-    <span
-      aria-disabled="true"
-      title={collapsed ? `${label} (Projekt wählen)` : 'Projekt wählen'}
-      aria-label={collapsed ? label : undefined}
-      className={`${itemClass(false, collapsed)} cursor-default opacity-50 hover:bg-transparent hover:text-ink-muted`}
-    >
-      {icon}
-      {!collapsed && <span className="truncate">{label}</span>}
-    </span>
   );
 }
 
@@ -135,7 +131,7 @@ const projectNav = (base: string): NavDef[] => [
   { label: 'Chat', to: `${base}/chat`, icon: ic(MessageSquare), isActive: (p, b) => p === `${b}/chat` },
   { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs`, sub: docsSub },
   { label: 'Design', to: `${base}/design`, icon: ic(Palette), isActive: (p, b) => p === `${b}/design` },
-  { label: 'Verbrauch', to: `${base}/usage`, icon: ic(Gauge), isActive: (p, b) => p === `${b}/usage` },
+  { label: 'Verbrauch (Projekt)', to: `${base}/usage`, icon: ic(Gauge), isActive: (p, b) => p === `${b}/usage` },
   { label: 'Archiv', to: `${base}/archive`, icon: ic(Archive), isActive: (p, b) => p === `${b}/archive` },
   {
     label: 'Einstellungen',
@@ -151,7 +147,7 @@ const workNav: NavDef[] = [
   { label: 'Projekte', to: '/projekte', icon: ic(FolderKanban), isActive: (p) => p === '/' || p === '/projekte' },
   { label: 'Laufende Agenten', to: '/agents', icon: ic(Bot), isActive: (p) => p === '/agents' },
   { label: 'Agenten-Vorlagen', to: '/agents/bibliothek', icon: ic(Library), isActive: (p) => p === '/agents/bibliothek' },
-  { label: 'Verbrauch', to: '/usage', icon: ic(Gauge), isActive: (p) => p === '/usage' },
+  { label: 'Verbrauch gesamt', to: '/usage', icon: ic(Gauge), isActive: (p) => p === '/usage' },
   { label: 'Rechner', to: '/machines', icon: ic(Monitor), isActive: (p) => p === '/machines' },
   { label: 'Server', to: '/settings/server', icon: ic(Server), isActive: (p) => p === '/settings/server', admin: true },
   { label: 'Releases', to: '/releases', icon: ic(Rocket), isActive: (p) => p === '/releases', admin: true },
@@ -267,10 +263,12 @@ export function TokenWindow({ collapsed }: { collapsed: boolean }) {
   } else if (data.pausedUntil && data.pausedReason !== 'budget') {
     text = `${data.pausedReason === 'weekly' ? 'Wochenlimit' : 'Limit'} erreicht, weiter ab ${time(data.pausedUntil)}`;
     tone = 'text-wait';
-  } else if (data.running === 0 && data.queued === 0) {
+  } else if (data.running == null && data.queued == null) {
+    text = '–';
+  } else if ((data.running ?? 0) === 0 && (data.queued ?? 0) === 0) {
     text = 'Keine Läufe aktiv';
   } else {
-    text = `${data.running} laufen, ${data.queued} wartend`;
+    text = `${data.running ?? '–'} laufen, ${data.queued ?? '–'} wartend`;
   }
   if (!isError && data) {
     const five = data.windows?.five_hour;
@@ -566,12 +564,9 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
   const at = (path: string) => pathname === path;
 
   const lastBoard = getLastBoard();
-  const p = (label: string, icon: ReactNode, to: string, active: boolean) =>
-    projectKey || (label === 'Board' && lastBoard) ? (
-      <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
-    ) : (
-      <DisabledItem label={label} icon={icon} collapsed={compact} />
-    );
+  const p = (label: string, icon: ReactNode, to: string, active: boolean) => (
+    <NavItem label={label} icon={icon} collapsed={compact} to={to} active={active} />
+  );
 
   return (
     <>
@@ -581,11 +576,12 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
           aria-label="Hauptnavigation"
           onKeyDown={onArrowKeys}
           className={[
-            'flex h-full flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-2',
+            'flex h-full min-h-0 flex-col gap-1 overflow-hidden border-r border-line bg-surface p-2',
             'transition-[width] duration-base ease-out motion-reduce:transition-none',
             compact ? 'w-sidebar-collapsed' : 'w-sidebar',
           ].join(' ')}
         >
+          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="sidebar-scroll">
           <div className={`flex items-center gap-2 ${compact ? 'flex-col' : 'justify-between'} px-1 pb-2`}>
             <Link to="/" className="flex items-center gap-2 text-ink no-underline" aria-label="Hivemind">
               <img src="/icon.svg" alt="" width={22} height={22} />
@@ -612,7 +608,10 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
             onToggle={() => toggleGroup('projekt')}
           />
           <div id="nav-gruppe-projekt" hidden={!compact && !!closed.projekt} className="flex flex-col gap-1">
-            {projectNav(base).map((it) => {
+            {!projectKey && !compact && <span className="px-2 text-[13px] text-ink-muted">Kein Projekt gewählt</span>}
+            {projectNav(base)
+              .filter((it) => projectKey || (it.label === 'Board' && lastBoard))
+              .map((it) => {
               const active = it.isActive(pathname, base, !!projectKey);
               return (
                 <Fragment key={it.label}>
@@ -677,6 +676,9 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
           <div id="nav-gruppe-konto" hidden={!compact && !!closed.konto} className="flex flex-col gap-1">
             <NavItem label="Benachrichtigungen" icon={<Bell size={16} className="shrink-0" />} collapsed={compact} to="/settings/notifications" active={at('/settings/notifications')} />
             <NavItem label="Sicherheit" icon={<ShieldCheck size={16} className="shrink-0" />} collapsed={compact} to="/settings/security" active={at('/settings/security')} />
+          </div>
+          </div>
+          <div className="flex shrink-0 flex-col gap-1 border-t border-line pt-1" data-testid="sidebar-footer">
             <button
               type="button"
               onClick={onLogout}
@@ -688,8 +690,8 @@ function DesktopSidebar({ onLogout }: { onLogout: () => void }) {
               {!compact && <span className="truncate">Abmelden</span>}
             </button>
             <TokenWindow collapsed={compact} />
+            <ServerStatus collapsed={compact} />
           </div>
-          <ServerStatus collapsed={compact} />
         </nav>
       </div>
     </>
