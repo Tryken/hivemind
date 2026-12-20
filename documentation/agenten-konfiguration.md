@@ -1,45 +1,45 @@
-# Agenten-Konfiguration (agents.yaml)
+# Agenten-Konfiguration
 
-Modelle, Prompts, Werkzeuge, Befehle und den Basis-Branch der Agenten kannst du pro Repo in einer Datei `agents.yaml` pflegen. Sie liegt im Wurzelverzeichnis des Repos (dem Projektordner auf dem Rechner) und wandert mit dem Code.
+Modelle, Prompts, Werkzeuge, Befehle und den Basis-Branch der Agenten pflegst du nur noch auf dem Server: in der Agenten-Bibliothek und in den Projekteinstellungen von Hivemind. Eine Datei `agents.yaml` im Repo gibt es nicht mehr. Die App liest sie nicht und ein vorhandenes Exemplar hat keine Wirkung.
 
 ## Reihenfolge
 
 Jeder Wert kommt aus der letzten Quelle, die ihn setzt:
 
 1. **Standard** (in Hivemind eingebaut)
-2. **agents.yaml** im Repo
-3. **Projekteinstellungen** in Hivemind
+2. **Projekteinstellungen** in Hivemind
 
-Die Projekteinstellungen haben das letzte Wort. Wenn du dort einen Wert festlegst oder per Freigabe einen Befehl erlaubst, gilt er auch dann, wenn die Datei etwas anderes sagt. Listen (`tools`, `commands`) werden ersetzt, nicht zusammengefügt.
+Wenn du dort einen Wert festlegst oder per Freigabe einen Befehl erlaubst, gilt er ab dem nächsten Lauf. Listen (`tools`, `commands`) werden ersetzt, nicht zusammengefügt. `autoMerge` bleibt immer aus.
 
-Die Windows-App liest die Datei vor jedem Lauf neu. Änderungen gelten ab dem nächsten Lauf, ohne Neustart.
+## Anzeige in den Projekteinstellungen
+
+Unter **Projekteinstellungen > Agenten-Konfiguration** siehst du jeden Wert und ein Badge, woher er kommt: Standard oder Projekteinstellungen.
 
 ## Schleifenbremse: Schwelle N
 
 `loopThreshold` (Zahl 1 bis 20, Standard 3) legt fest, wie oft derselbe Agenten-Fehler (identischer Text) in Folge auftreten darf, bevor das Ticket mit dem Systemtag „Angehalten: Schleife“ angehalten wird. Eine zweite Rückgabe ohne neuen Commit hält das Ticket immer an, unabhängig von N. „Fortsetzen“ im Ticket hebt die Sperre auf. Details: bedienung.md, Abschnitt „Schleifenbremse“.
 
-## Beispiel
+## Berechtigungsstufen
 
-```yaml
-# agents.yaml (alle Felder sind optional)
-baseBranch: main
-loopThreshold: 3 # Schleifenbremse: so oft derselbe Fehler in Folge hält das Ticket an
+Was ein Agent darf, ist als Daten hinterlegt, nicht an Rollennamen im Code. Die Rechte sind in Bereiche gegliedert: Board, Code, CI, Befehle und Agenten. Je Bereich wählst du eine Stufe; unter „Erweitert“ schaltest du einzelne Rechte. Dazu kommen die erlaubten Zielspalten für Ticket-Verschiebungen. Unbekannte Rollen und unbekannte Werkzeuge sind verboten. Befehle laufen immer durch die Berechtigungsprüfung (keine Verkettung, kein `git push`).
 
-developer:
-  model: sonnet
-  prompt: Halte dich an die Regeln aus CLAUDE.md.
-  tools: [Read, Glob, Grep, Edit, Write, Bash]
-  commands:
-    - pnpm test
-    - pnpm lint
-  maxTurns: 60
+## Vorlagen
 
-reviewer:
-  model: opus
-  maxTokensPerTicket: 400000
-```
+Für die Standard-Agenten (Consultant, Designer, Entwickler, Reviewer) gibt es Vorlagen mit passenden Stufen, Werkzeugen, Befehlen und Prompt. Beim Serverstart legt Hivemind sie einmalig in der Agenten-Bibliothek an; vorhandene Einträge bleiben unberührt. Einen neuen Agenten legst du leer an oder dupliziert aus einem vorhandenen. Prompt-Änderungen erzeugen eine neue Version; mit „Zurücksetzen“ holst du eine ältere zurück.
 
-Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und `designer`. Je Abschnitt sind `model`, `prompt`, `tools`, `commands`, `maxTurns` und `maxTokensPerTicket` möglich. Unbekannte Felder werden ignoriert. `autoMerge` bleibt immer aus.
+## Slots
+
+Jeder Agent hat `slotReserve` (Plätze, die für ihn frei bleiben) und `slotMax` (höchstens so viele gleichzeitige Läufe, leer = unbegrenzt). Zusammen mit der Anzahl paralleler Agenten des Projekts bestimmt das, wie viele Läufe gleichzeitig starten. Du pflegst beides am Agenten in der Bibliothek.
+
+## Migration
+
+Von `agents.yaml` auf die Serverkonfiguration (Datenübernahme aus HIVE-206, Abschaltung der Datei in HIVE-211):
+
+1. Beim Serverstart übernimmt HIVE-206 die bisherigen Rollen-Einstellungen der Projekte (`projects.agent_config`) in die Agenten-Bibliothek: Standard-Agenten, Verknüpfung je Projekt, Spaltenprompts und Orchestrator-Einstellungen. Der Schritt ist wiederholbar.
+2. Werte, die nur in einer `agents.yaml` standen, wurden nie auf dem Server gespeichert. Übertrage sie einmal von Hand: Modell, Prompt-Zusatz, Werkzeuge, Befehle, Limits und Basis-Branch in die Projekteinstellungen bzw. an den Agenten in der Bibliothek.
+3. Prüfe unter **Projekteinstellungen > Agenten-Konfiguration**, dass die Badges „Projekteinstellungen“ zeigen und die Werte stimmen.
+4. Starte einen Lauf und prüfe die Wirkung (Modell und Befehle im Lauf-Protokoll).
+5. Lösche danach `agents.yaml` aus dem Repo. Die Datenbankspalte `projects.agents_file` ist ungenutzt und wird in einem eigenen Ticket entfernt.
 
 ## UI-Tickets und der Designer
 
@@ -54,20 +54,4 @@ Es gibt die Abschnitte `orchestrator`, `consultant`, `developer`, `reviewer` und
 
 ## Sicherheit
 
-- Die Datei wird nur als Daten gelesen und gegen das Schema geprüft. Befehle daraus werden nie als Text ausgeführt, sondern wie Befehle aus den Projekteinstellungen von der Berechtigungsprüfung begrenzt (keine Verkettung, kein `git push`).
-- Gelesen wird nur `agents.yaml` direkt im Repo-Wurzelverzeichnis. Links, Ordner und Dateien über 64 KB werden abgelehnt.
-- Schreibe keine Zugangsdaten in die Datei. Sie liegt im Repo und ist für alle sichtbar, die es lesen können.
-
-## Wenn die Datei ungültig ist
-
-Der Lauf startet dann nicht. Die Fehlermeldung steht im Lauf des Tickets und nennt Datei, Zeile, Feld und Problem, zum Beispiel:
-
-```
-agents.yaml, Zeile 4: Feld „developer.maxTurns“ muss ein Wert vom Typ Zahl sein
-```
-
-Behebe den Fehler in der Datei und starte den Agenten erneut. Fehlt die Datei, läuft alles ohne Fehler mit Standard und Projekteinstellungen.
-
-## Anzeige in den Projekteinstellungen
-
-Unter **Projekteinstellungen > Agenten-Konfiguration** siehst du jeden Wert und ein Badge, woher er kommt: Standard, agents.yaml oder Projekteinstellungen. Ob die Datei gefunden wurde, meldet die App bei jedem Lauf. Vor dem ersten Lauf steht dort „Keine agents.yaml gefunden“. Bei einer ungültigen Datei erscheint die Fehlermeldung.
+Schreibe keine Zugangsdaten in Prompts oder Befehle. Sie stehen in der Datenbank und im Lauf-Protokoll.

@@ -181,50 +181,35 @@ describe('HIVE-25 token budget', () => {
   });
 });
 
-describe('agents.yaml sources (HIVE-38)', () => {
-  const file = {
-    baseBranch: 'main',
-    developer: { model: 'opus', prompt: 'Datei', tools: ['Read'], commands: ['pnpm test'], maxTurns: 5 },
-    reviewer: { model: 'haiku' },
-  };
+describe('config sources', () => {
   const project = { developer: { model: 'sonnet', commands: ['pnpm lint'] }, baseBranch: 'release' };
 
-  it('orders default < file < project for models, prompts, tools, commands and baseBranch', () => {
-    const c = resolveAgentConfig(file, project);
-    expect(c.developer).toMatchObject({ model: 'sonnet', prompt: 'Datei', tools: ['Read'], commands: ['pnpm lint'], maxTurns: 5 });
-    expect(c.reviewer.model).toBe('haiku');
+  it('orders default < project for models, commands and baseBranch', () => {
+    const c = resolveAgentConfig(project);
+    expect(c.developer).toMatchObject({ model: 'sonnet', commands: ['pnpm lint'] });
     expect(c.consultant).toEqual(DEFAULT_AGENT_CONFIG.consultant);
     expect(c.baseBranch).toBe('release');
-    expect(resolveAgentConfig(file).baseBranch).toBe('main');
     expect(resolveAgentConfig().baseBranch).toBe('dev');
   });
 
-  it('never lets the file switch on autoMerge', () => {
-    const c = resolveAgentConfig({ developer: { autoMerge: true } }, { reviewer: { autoMerge: true } });
+  it('never lets the project switch on autoMerge', () => {
+    const c = resolveAgentConfig({ developer: { autoMerge: true }, reviewer: { autoMerge: true } });
     expect(c.developer.autoMerge).toBe(false);
     expect(c.reviewer.autoMerge).toBe(false);
   });
 
   it('names the source of every value', () => {
-    const s = configSources(file, project);
+    const s = configSources(project);
     expect(s['developer.model']).toBe('project');
-    expect(s['developer.prompt']).toBe('file');
-    expect(s['developer.maxTurns']).toBe('file');
-    expect(s['reviewer.model']).toBe('file');
+    expect(s['developer.prompt']).toBe('default');
     expect(s['consultant.model']).toBe('default');
     expect(s.baseBranch).toBe('project');
-    expect(configSources(file).baseBranch).toBe('file');
-    expect(configSources(undefined, undefined).baseBranch).toBe('default');
-    expect(configSources('kaputt', 42)['developer.model']).toBe('default');
+    expect(configSources(undefined).baseBranch).toBe('default');
+    expect(configSources(42)['developer.model']).toBe('default');
   });
 
   it('renders the system prompt', () => {
     expect(renderSystemPrompt('diff origin/{{BASE}} und {{BASE}}', 'main', '')).toBe('diff origin/main und main');
     expect(renderSystemPrompt('x', 'main', '  Regel  ')).toBe('x\n\nProject rules:\nRegel');
-  });
-
-  it('accepts the agents.file tool call', () => {
-    expect(BoardToolSchemas['agents.file'].safeParse({ runId: 'r', status: 'missing' }).success).toBe(true);
-    expect(BoardToolSchemas['agents.file'].safeParse({ runId: 'r', status: 'weird' }).success).toBe(false);
   });
 });

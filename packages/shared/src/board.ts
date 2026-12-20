@@ -2,7 +2,6 @@ import { z } from 'zod';
 import type { MachineEvent } from './machines';
 import {
   AgentConfigSchema,
-  StoredAgentsFileSchema,
   AnswersSchema,
   CONFIG_SOURCES,
   StoredQuestionSchema,
@@ -530,12 +529,10 @@ export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
 export const AgentOverrideInputSchema = z.object({ count: z.number().int().min(1).max(8).nullable() });
 export type AgentOverrideInput = z.infer<typeof AgentOverrideInputSchema>;
 
-/** HIVE-38: effective agent config with the source of every value (default | file | project) */
+/** Effective agent config with the source of every value (default | project) */
 export const AgentConfigViewSchema = z.object({
   effective: AgentConfigSchema,
   sources: z.record(z.enum(CONFIG_SOURCES)),
-  /** what the app found in agents.yaml at the last run; null = no run yet */
-  file: StoredAgentsFileSchema.nullable(),
 });
 export type AgentConfigView = z.infer<typeof AgentConfigViewSchema>;
 

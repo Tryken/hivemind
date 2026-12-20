@@ -9,7 +9,6 @@ import {
   budgetUsage,
   renderSystemPrompt,
   resolveAgentConfig,
-  type AgentsFileState,
   type Checkpoint,
   type RunFinished,
   type RunImage,
@@ -226,8 +225,6 @@ export interface RunnerDeps {
   cleanupWorktree?: (repoPath: string, branch: string, base: string) => Promise<unknown>;
   /** HIVE-58: after a finished reviewer run: send changed repo docs to the doc graph; must not throw */
   syncDocs?: (p: { repoPath: string; baseBranch: string; runId: string }) => Promise<unknown>;
-  /** HIVE-38: reads `agents.yaml` from the repo root (local app only; server runs have no repo) */
-  loadAgentsFile?: (repoPath: string) => Promise<AgentsFileState>;
   /** waits between delivery attempts of the final result */
   sleep?: (ms: number) => Promise<void>;
   onChange?: (running: number) => void;
@@ -730,16 +727,10 @@ export class RunManager {
     return { stopped: true };
   }
 
-  /**
-   * HIVE-38: reads agents.yaml fresh, reports it to the server and merges default < file < project.
-   * An invalid file throws (the run does not start); the message names file, line and field.
-   */
-  private async withAgentsFile(p: RunStart): Promise<RunStart> {
-    if (!this.deps.loadAgentsFile || !p.projectConfig) return p;
-    const file = await this.deps.loadAgentsFile(p.repoPath);
-    await this.deps.request('agents.file', { runId: p.runId, ...file }, 10_000).catch(() => undefined);
-    if (file.status === 'invalid') throw new Error(file.error ?? 'agents.yaml ist ungültig');
-    const merged = resolveAgentConfig(file.config, p.projectConfig);
+  /** Merges default < project settings (the server is the only config source). */
+  private async withProjectConfig(p: RunStart): Promise<RunStart> {
+    if (!p.projectConfig) return p;
+    const merged = resolveAgentConfig(p.projectConfig);
     const base = merged[p.role];
     // HIVE-90: one-time approvals of the ticket are not part of the merge inputs, add them back
     const once = (p.onceCommands ?? []).filter((c) => !base.commands.includes(c));
@@ -807,7 +798,7 @@ export class RunManager {
         touch(String(a[0]).split('\n')[0]);
         return writeSystem(...a);
       };
-      p = await this.withAgentsFile(p);
+      p = await this.withProjectConfig(p);
       log.system(`Lauf gestartet · ${p.config.model}${p.role === 'developer' || p.role === 'designer' ? ` · ${p.branch}` : ''}`);
       void log.flush(true);
       const sdk = await this.deps.sdk();

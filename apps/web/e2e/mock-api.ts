@@ -449,7 +449,7 @@ export async function mockApi(page: Page, opts: MockOptions) {
       return json({
         ...project,
         projectDoc: '',
-        agentConfig: { effective: resolveAgentConfig(undefined, undefined), sources: configSources(undefined, undefined), file: null },
+        agentConfig: { effective: resolveAgentConfig(undefined), sources: configSources(undefined) },
       });
     if (path === '/projects/HIVE/docs/rebuild')
       return json({ status: 'idle', done: 0, total: 0, repo: { status: 'idle', done: 0, total: 0 } });

@@ -10,7 +10,7 @@ import { board } from '../board/logic.test';
 import { useUi } from '../stores/ui';
 import { patchNotifications } from '../board/logic';
 
-const AGENT_VIEW = { effective: resolveAgentConfig(), sources: configSources(), file: null };
+const AGENT_VIEW = { effective: resolveAgentConfig(), sources: configSources() };
 
 afterEach(() => {
   vi.unstubAllGlobals();

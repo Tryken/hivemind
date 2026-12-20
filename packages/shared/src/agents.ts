@@ -11,7 +11,7 @@ import { STORY_POINTS, TicketTypeSchema } from './tickets';
 import { DocToolSchemas } from './docs';
 import { EpicNameSchema } from './epics';
 
-/** F-02: per-role agent settings. Stored on the project, overridable by `.hivemind/agents.yaml` in the repo. */
+/** F-02: per-role agent settings. Stored on the project, configured only on the server. */
 /** Roles that work on a ticket (column triggers, manual start). */
 export const RunnableRoleSchema = z.enum(['consultant', 'developer', 'reviewer', 'designer']);
 export type RunnableRole = z.infer<typeof RunnableRoleSchema>;
@@ -208,7 +208,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   baseBranch: 'dev',
 };
 
-/** Partial override (project settings, agents.yaml) over defaults; unknown keys are ignored. */
+/** Partial override (project settings) over defaults; unknown keys are ignored. */
 export const AgentConfigOverrideSchema = z
   .object({
     orchestrator: RoleConfigSchema.partial(),
@@ -242,18 +242,16 @@ export function mergeAgentConfig(base: AgentConfig, ...overrides: unknown[]): Ag
   return out;
 }
 
-// ---------- HIVE-38: agents.yaml ----------
-/** Where a value of the effective config comes from. Order of precedence: default < file < project. */
-export const CONFIG_SOURCES = ['default', 'file', 'project'] as const;
+// ---------- Effective config: default < project settings (HIVE-211: no repo file any more) ----------
+/** Where a value of the effective config comes from. Order of precedence: default < project. */
+export const CONFIG_SOURCES = ['default', 'project'] as const;
 export type ConfigSource = (typeof CONFIG_SOURCES)[number];
 export const CONFIG_ROLES = ['orchestrator', 'consultant', 'developer', 'reviewer', 'designer'] as const;
 export const ROLE_CONFIG_FIELDS = ['model', 'prompt', 'tools', 'maxTurns', 'maxTokensPerTicket', 'commands'] as const;
-export const AGENTS_FILE_NAME = 'agents.yaml';
-export const AGENTS_FILE_MAX_BYTES = 64 * 1024;
 
-/** The one place that decides the order of the sources: default < agents.yaml < project settings. */
-export function resolveAgentConfig(file?: unknown, project?: unknown): AgentConfig {
-  return mergeAgentConfig(DEFAULT_AGENT_CONFIG, file, project);
+/** The one place that decides the order of the sources: default < project settings. */
+export function resolveAgentConfig(project?: unknown): AgentConfig {
+  return mergeAgentConfig(DEFAULT_AGENT_CONFIG, project);
 }
 
 const parsedOverride = (raw: unknown): AgentConfigOverride => {
@@ -261,29 +259,15 @@ const parsedOverride = (raw: unknown): AgentConfigOverride => {
   return o.success ? o.data : {};
 };
 
-/** Source per value: `baseBranch` and `<role>.<field>`. Project settings win over the file, the file over the default. */
-export function configSources(file?: unknown, project?: unknown): Record<string, ConfigSource> {
-  const f = parsedOverride(file);
+/** Source per value: `baseBranch` and `<role>.<field>`. Project settings win over the default. */
+export function configSources(project?: unknown): Record<string, ConfigSource> {
   const p = parsedOverride(project);
-  const pick = (inFile: boolean, inProject: boolean): ConfigSource => (inProject ? 'project' : inFile ? 'file' : 'default');
-  const out: Record<string, ConfigSource> = { baseBranch: pick(f.baseBranch !== undefined, p.baseBranch !== undefined) };
+  const pick = (inProject: boolean): ConfigSource => (inProject ? 'project' : 'default');
+  const out: Record<string, ConfigSource> = { baseBranch: pick(p.baseBranch !== undefined) };
   for (const role of CONFIG_ROLES)
-    for (const field of ROLE_CONFIG_FIELDS)
-      out[`${role}.${field}`] = pick(f[role]?.[field] !== undefined, p[role]?.[field] !== undefined);
+    for (const field of ROLE_CONFIG_FIELDS) out[`${role}.${field}`] = pick(p[role]?.[field] !== undefined);
   return out;
 }
-
-/** What the app found in the repo; it reports this to the server so the settings page can show it. */
-export const AgentsFileStateSchema = z.object({
-  status: z.enum(['ok', 'missing', 'invalid']),
-  /** validated override (status ok) */
-  config: AgentConfigOverrideSchema.optional(),
-  /** German message with file, line and field path (status invalid); never contains values */
-  error: z.string().max(2000).optional(),
-});
-export type AgentsFileState = z.infer<typeof AgentsFileStateSchema>;
-/** as stored on the project and shown in the settings */
-export const StoredAgentsFileSchema = AgentsFileStateSchema.extend({ readAt: z.string() });
 
 /** System prompt = role template (with `{{BASE}}`) + the base branch + the project's extra rules. */
 export function renderSystemPrompt(template: string, baseBranch: string, extra: string): string {
@@ -399,9 +383,9 @@ export const RunStartSchema = z.object({
   prompt: z.string(),
   /** HIVE-25: token budget of this run; it stops at BUDGET_STOP_FACTOR × budget. Absent = no budget. */
   budget: z.number().int().positive().optional(),
-  /** HIVE-38: raw project override. With it the app merges default < agents.yaml < project itself. */
+  /** HIVE-38: raw project override. With it the app merges default < project itself. */
   projectConfig: AgentConfigOverrideSchema.optional(),
-  /** HIVE-90: "Nur dieses Mal" commands of this ticket; they survive the agents.yaml merge of `config` */
+  /** HIVE-90: "Nur dieses Mal" commands of this ticket; they survive the merge of `config` */
   onceCommands: z.array(z.string()).optional(),
   /** HIVE-113: the human allowed this run to read images (tag `bild-ansehen` or comment "schau dir das Bild an") */
   viewImages: z.boolean().optional(),
@@ -914,8 +898,6 @@ export const BoardToolSchemas = {
   'board.report_progress': ReportProgressInputSchema.extend({ runId: z.string() }),
   /** HIVE-65: idle poll of the app (usage API), no run needed */
   'usage.report': z.object({ windows: RateWindowsSchema, note: z.string().max(300).nullable().optional() }),
-  /** HIVE-38: the app reports what it found in `agents.yaml` before every run */
-  'agents.file': AgentsFileStateSchema.extend({ runId: z.string() }),
   'run.finished': RunFinishedSchema,
   'run.progress': RunProgressSchema,
   // orchestrator tools (F-15)

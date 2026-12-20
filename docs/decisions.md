@@ -1,6 +1,7 @@
 # Decisions (one line each: date · topic · decision · why)
 
 2026-12-10 · stack · TS everywhere, pnpm+turbo monorepo · one language, shared types
+2026-12-20 · agents.yaml entfällt (HIVE-211) · Agenten-Konfiguration nur auf dem Server (Standard < Projekteinstellungen); Leser, WS-Nachricht `agents.file` und Anzeige entfernt; `projects.agents_file` bleibt ungenutzt bis zu einem eigenen Ticket, Paket `yaml` ebenso (supersedes HIVE-38 yaml-Eintrag) · eine Quelle statt Datei im Repo, Details in docs/agenten.md
 2026-12-17 · offline grace (HIVE-223) · a machine keeps its running runs for 10 min after the tunnel drops (then requeue); the app reconnects at once, then 1–30 s backoff · short drops no longer end runs as stopped, details in docs/connection.md
 2026-12-17 · thumbnails (HIVE-179) · server makes PNG thumbnails (max 320 px) with node:zlib itself, no sharp · new dependency was not approved; non-PNG/unsupported files get no thumbnail and the web falls back to the original
 2026-12-15 · server accounts (HIVE-140) · server agents use named accounts with a fine-grained GitHub token (Actions rw, Contents r, Metadata r, no admin), stored encrypted, never shown again · least privilege, token independent of a user machine
