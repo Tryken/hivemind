@@ -14,7 +14,7 @@ on:
   push:
     # HIVE-151: auch auf dev, sonst veralten die Referenzen nach jedem Merge
     branches: ['HIVE-*', dev]
-    paths: ['apps/web/**', 'packages/ui/**', 'design/**']
+    paths: ['apps/web/**', 'packages/ui/**', 'design/**', 'apps/local-agent/**']
 concurrency:
   group: screenshots-${{ inputs.branch || github.ref }}
   cancel-in-progress: true
@@ -80,6 +80,11 @@ jobs:
       - id: gen
         run: pnpm --filter @ab/web e2e:update --project=${{ matrix.theme }}
         continue-on-error: true
+      # HIVE-257: Fenster der Electron-App (Testmodus, xvfb); Bilder landen im selben Ordner (app-*.png)
+      - run: sudo apt-get install -y xvfb
+      - id: gen-app
+        run: xvfb-run -a pnpm --filter @ab/local-agent e2e:update --project=${{ matrix.theme }}
+        continue-on-error: true
       - name: Bilder hochladen
         uses: actions/upload-artifact@v4
         with:
@@ -91,6 +96,8 @@ jobs:
       - id: verify
         name: Verify tests
         run: pnpm --filter @ab/web e2e --project=${{ matrix.theme }}
+      - name: Verify App-Tests
+        run: xvfb-run -a pnpm --filter @ab/local-agent e2e --project=${{ matrix.theme }}
       # HIVE-154/224: Diagnose nur ins Protokoll und als Artefakt, nie in den Branch
       - name: Diff report
         if: failure() && steps.verify.conclusion == 'failure'

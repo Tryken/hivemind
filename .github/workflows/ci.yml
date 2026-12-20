@@ -50,11 +50,19 @@ jobs:
       - name: Screenshot-Tests
         if: ${{ hashFiles(format('apps/web/e2e/__screenshots__/linux/{0}', matrix.refs)) != '' }}
         run: pnpm --filter @ab/web e2e --project=${{ matrix.theme }}
+      # HIVE-257: Fenster der Electron-App unter xvfb, scharf sobald die app-*-Referenzen im Repo liegen
+      - name: Screenshot-Tests App
+        if: ${{ hashFiles(format('apps/web/e2e/__screenshots__/linux/app-{0}', matrix.refs)) != '' }}
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run -a pnpm --filter @ab/local-agent e2e --project=${{ matrix.theme }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: screenshot-diffs-${{ matrix.theme }}
-          path: apps/web/test-results
+          path: |
+            apps/web/test-results
+            apps/local-agent/test-results
 
   # The tray app runs on Windows: catch path and git quirks before a release does.
   windows-app:
