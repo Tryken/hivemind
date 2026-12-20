@@ -61,7 +61,7 @@ function Row({
       <input type="checkbox" aria-label={`${ticket.key} auswählen`} checked={selected} onChange={onToggle} />
       <span className="mono w-5 text-ink-muted">{index + 1}</span>
       <span className="mono text-ink-muted">{ticket.key}</span>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 basis-[12rem] flex-1 items-center gap-2 md:basis-auto">
         <button type="button" onClick={onOpen} title={ticket.title} className="min-w-0 truncate text-left text-ink">
           {ticket.title}
         </button>

@@ -7,6 +7,7 @@ import type { DesignDraft, DesignStand } from '@ab/shared';
 import { ApiError } from '../api/client';
 import { useDesignList, useDesignSyncNow,useDesignTokens, useDraftHtml, useUploadScreenshot } from '../api/design';
 import { Button, EmptyState, ErrorState, Skeleton } from '../ui/components';
+import { agoLong } from '../ui/time';
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Server nicht erreichbar');
 
@@ -234,12 +235,7 @@ function DesignSystemStack({ project }: { project: string }) {
 }
 
 /** HIVE-105: how many files the server holds, when it was last compared, or why that failed; plus a manual trigger. */
-function ago(iso: string): string {
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-  if (min < 1) return 'gerade eben';
-  if (min < 60) return `vor ${min} Min`;
-  return min < 1440 ? `vor ${Math.round(min / 60)} Std` : `vor ${Math.round(min / 1440)} Tg`;
-}
+const ago = (iso: string): string => agoLong(iso);
 
 /** HIVE-133: „Stand: dev · a1b2c3d · vor 3 Min · Quelle GitHub“; the machine fallback is flagged with its reason. */
 function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: number; syncError: string | null; stand: DesignStand | null; ticketRef: boolean }) {
@@ -264,8 +260,8 @@ function SyncStatus(p: { project: string; syncedAt: string | null; fileCount: nu
         ) : (
           <span>Noch nicht abgeglichen</span>
         )}
-        <span>
-          · {p.fileCount} {p.fileCount === 1 ? 'Datei' : 'Dateien'}
+        <span className="whitespace-nowrap">
+          {p.fileCount} {p.fileCount === 1 ? 'Datei' : 'Dateien'}
         </span>
       </p>
       {p.ticketRef && stand?.ref && (

@@ -484,6 +484,11 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
             <LogOut size={18} className="shrink-0" />
             <span className="truncate">Abmelden</span>
           </button>
+          {/* HIVE-264: unter 400 px sitzt der Umschalter hier statt in der Kopfzeile */}
+          <div data-testid="more-theme" className="hidden items-center justify-between gap-2 px-2 py-1 max-[399px]:flex">
+            <span className="text-[13px] text-ink-muted">Darstellung</span>
+            <ThemeToggle />
+          </div>
           <hr className="my-1 border-line" />
           <div className="flex items-center justify-between px-2 py-1">
             <span className="text-[12px] font-medium text-ink">Design</span>

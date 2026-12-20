@@ -144,7 +144,9 @@ export function CodeSection({ ticketKey }: { ticketKey: string }) {
                         className="flex min-h-[44px] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 text-[12px] text-ink no-underline hover:bg-surface-sunken"
                       >
                         <span className={`rounded-pill px-2 py-[2px] text-[11px] ${FILE_STATUS[f.status].tone}`}>{FILE_STATUS[f.status].label}</span>
-                        <span className="mono min-w-0 flex-1 break-all">{f.filename}</span>
+                        <span title={f.filename} className="mono min-w-0 flex-1 truncate text-left [direction:rtl]">
+                          <bdi>{f.filename}</bdi>
+                        </span>
                         <span className="text-done">+{f.additions}</span>
                         <span className="text-error">−{f.deletions}</span>
                       </a>

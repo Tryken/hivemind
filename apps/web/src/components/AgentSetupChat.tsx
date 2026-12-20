@@ -22,7 +22,7 @@ const MARK = { same: ' ', add: '+', del: '−' };
 
 export function DiffView({ diff }: { diff: FieldDiff[] }) {
   return (
-    <div className="mono overflow-x-auto small" aria-label="Diff">
+    <div className="mono small max-w-full overflow-x-auto" aria-label="Diff">
       {diff.map((f) => (
         <div key={f.field}>
           <div className="bg-surface-sunken px-3 py-1 font-semibold text-ink-muted">{f.field}</div>
@@ -52,7 +52,7 @@ function Proposal({ agent, msg }: { agent: LibraryAgent; msg: SetupMessage }) {
   const st = diffStats(diff);
   const open = p.status === 'open';
   return (
-    <div role="group" aria-label={`Vorschlag für Fassung ${p.version}`} className="overflow-hidden rounded-lg border border-line bg-surface-raised">
+    <div role="group" aria-label={`Vorschlag für Fassung ${p.version}`} className="min-w-0 max-w-full overflow-hidden rounded-lg border border-line bg-surface-raised">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <b>Vorschlag für Fassung {p.version}</b>
         <span className="small rounded-full bg-surface-sunken px-2 text-ink-muted">
@@ -127,7 +127,7 @@ function Chat({ agent }: { agent: LibraryAgent }) {
           />
         ) : (
           messages.map((m) => (
-            <div key={m.id} className={`flex max-w-[94%] flex-col gap-1 ${m.author === 'user' ? 'self-end items-end' : ''}`}>
+            <div key={m.id} className={`flex min-w-0 max-w-[94%] flex-col gap-1${m.author === 'user' ? 'self-end items-end' : ''}`}>
               <span className="small text-ink-muted">{m.author === 'user' ? 'Du' : 'Orchestrator'}</span>
               <div className={`rounded-lg border px-3 py-2 ${m.author === 'user' ? 'border-transparent bg-accent-soft' : 'border-line bg-surface'}`}>
                 {m.body}
