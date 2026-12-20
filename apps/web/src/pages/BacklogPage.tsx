@@ -157,7 +157,8 @@ export function BacklogPage() {
   };
 
   return (
-    <PageContainer width="wide" className="min-h-0 flex-1 gap-3 overflow-y-auto">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <PageContainer width="wide" className="gap-3">
       <div className="flex items-baseline gap-3">
         <h1 className="title m-0">Backlog</h1>
         <span className="mono text-ink-muted">{board.data.project.key}</span>
@@ -224,5 +225,6 @@ export function BacklogPage() {
         </DndContext>
       )}
     </PageContainer>
+    </div>
   );
 }
