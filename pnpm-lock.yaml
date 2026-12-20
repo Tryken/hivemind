@@ -66,6 +66,9 @@ importers:
       '@ab/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@playwright/test':
+        specifier: 1.49.1
+        version: 1.49.1
       '@types/node':
         specifier: 22.10.2
         version: 22.10.2

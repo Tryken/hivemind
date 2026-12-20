@@ -1,8 +1,10 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { coverage } from '../../vitest.shared';
 
 export default defineConfig({
   test: {
+    // HIVE-257: e2e/ gehört Playwright
+    exclude: [...configDefaults.exclude, 'e2e/**'],
     // echte git-Operationen (init/worktree) sind unter Last auf Windows langsam
     testTimeout: 30_000,
     hookTimeout: 60_000,
