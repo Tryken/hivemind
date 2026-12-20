@@ -115,7 +115,47 @@ describe('Sidebar', () => {
     expect(document.activeElement).toBe(docs);
     fireEvent.click(screen.getByRole('button', { name: 'Konto' }));
     expect(screen.getByRole('button', { name: 'Konto' }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('button', { name: 'Abmelden' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Sicherheit' })).toBeNull();
+    // footer stays visible
+    expect(screen.getByRole('button', { name: 'Abmelden' })).toBeTruthy();
+  });
+
+  it('never shows "undefined" for missing queue values (HIVE-260)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(await screen.findByText('–')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('undefined');
+  });
+
+  it('shows "Kein Projekt gewählt" without a project and no dimmed entries (HIVE-260)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(screen.getByText('Kein Projekt gewählt')).toBeTruthy();
+    expect(screen.queryByText('Backlog')).toBeNull();
+  });
+
+  it('keeps the same Arbeitsplatz entries on every route and labels both usage entries (HIVE-260)', async () => {
+    stubWidth(1200);
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    const names = () =>
+      Array.from(document.querySelectorAll('#nav-gruppe-arbeitsplatz a')).map((a) => a.textContent);
+    const { unmount } = renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    const first = names();
+    expect(first).toContain('Verbrauch gesamt');
+    unmount();
+    renderAt(<Sidebar onLogout={() => undefined} />, '/p/HIVE/usage', '/p/:projectKey/usage');
+    expect(names()).toEqual(first);
+    expect(screen.getByRole('link', { name: 'Verbrauch (Projekt)' })).toBeTruthy();
+  });
+
+  it('renders separators when collapsed (HIVE-260)', async () => {
+    stubWidth(1200);
+    useUi.setState({ sidebarCollapsed: true });
+    api(() => ({ pausedUntil: null, running: 0, queued: 0 }));
+    renderAt(<Sidebar onLogout={() => undefined} />, '/');
+    expect(document.querySelectorAll('nav hr').length).toBeGreaterThanOrEqual(3);
   });
 
   it('shows a retry button when the server is unreachable', async () => {
