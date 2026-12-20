@@ -914,6 +914,44 @@ describe('RunManager codegraph fallback', () => {
     expect(await s.finished).toMatchObject({ status: 'stopped' });
   });
 
+  it('ends a run without progress after 15 min and names the last step (HIVE-270)', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup(async function* () {
+        yield { type: 'result', subtype: 'success', usage: {} };
+      });
+      s.deps.ensureWorktree.mockImplementation(async (_r, _b, _base, note) => {
+        note?.('Cache aufgebaut in 5s');
+        return new Promise<string>(() => undefined); // hangs forever
+      });
+      s.mgr.start(start({ role: 'developer' }));
+      await vi.advanceTimersByTimeAsync(14 * 60_000);
+      expect(s.request).not.toHaveBeenCalledWith('run.finished', expect.anything());
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      const res = await s.finished;
+      expect(res).toMatchObject({ status: 'failed' });
+      expect(res.error).toMatch(/15 Min.*Cache aufgebaut in 5s/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('logs every merge step of the reviewer preparation (HIVE-270)', async () => {
+    const s = setup(async function* () {
+      yield { type: 'result', subtype: 'success', usage: {} };
+    });
+    const mergeBase = vi.fn(async (_d: string, _b: string, _base: string, _s?: AbortSignal, note?: (t: string) => void) => {
+      note?.('git fetch origin dev startet');
+      return { status: 'up-to-date' as const };
+    });
+    Object.assign(s.deps, { mergeBase });
+    s.mgr.start(start({ role: 'reviewer' }));
+    await s.finished;
+    const texts = JSON.stringify(s.request.mock.calls);
+    expect(texts).toContain('git fetch origin dev startet');
+    expect(texts).toContain('CodeGraph: prüft');
+  });
+
   it('offers no codegraph at all when the host provides none (server runs)', async () => {
     const s = setup(async function* () {
       yield { type: 'result', subtype: 'success', usage: {} };
