@@ -254,10 +254,15 @@ test('Rechner', async ({ page }) => {
 });
 
 // HIVE-129: Rechner-Zustand aufgeklappt (Desktop und Handy)
+// HIVE-266: „Zustand“ steckt im Aktionen-Menü der Zeile
+const openHealth = async (page: Page) => {
+  await page.getByRole('button', { name: 'Aktionen für Arbeitsrechner' }).click();
+  await page.getByRole('menuitem', { name: 'Zustand anzeigen' }).click();
+};
 test('Rechner Zustand', async ({ page }) => {
   await mockApi(page, { signedIn: true, machines: true });
   await page.goto('/machines');
-  await page.getByRole('button', { name: 'Zustand' }).click();
+  await openHealth(page);
   await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
   await shot(page, 'machines-zustand');
 });
@@ -267,7 +272,7 @@ test.describe('Rechner Zustand Handy', () => {
   test('aufgeklappt', async ({ page }) => {
     await mockApi(page, { signedIn: true, machines: true });
     await page.goto('/machines');
-    await page.getByRole('button', { name: 'Zustand' }).click();
+    await openHealth(page);
     await expect(page.getByText('Nur noch 8,0 GB frei')).toBeVisible();
     // HIVE-154: the click scrolls the wide table sideways to the button, by a few pixels more or less per run.
     // Scroll everything back to the left so the picture is the same every time.
