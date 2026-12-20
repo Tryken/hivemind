@@ -45,7 +45,7 @@ function Row({
     <li
       ref={s.setNodeRef}
       style={{ transform: CSS.Transform.toString(s.transform), transition: s.transition }}
-      className={`flex items-center gap-3 rounded-md border border-line bg-surface px-3 py-2 ${s.isDragging ? 'opacity-60' : ''}`}
+      className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface px-3 py-2 ${s.isDragging ? 'opacity-60' : ''}`}
     >
       <button
         type="button"
@@ -59,7 +59,7 @@ function Row({
       <input type="checkbox" aria-label={`${ticket.key} auswählen`} checked={selected} onChange={onToggle} />
       <span className="mono w-5 text-ink-muted">{index + 1}</span>
       <span className="mono text-ink-muted">{ticket.key}</span>
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 truncate text-left text-ink">
+      <button type="button" onClick={onOpen} className="min-w-0 basis-[12rem] flex-1 break-words text-left text-ink sm:truncate">
         {ticket.title}
       </button>
       {selected && missing && <span className="small text-wait">{missing}</span>}

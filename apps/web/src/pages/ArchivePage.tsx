@@ -15,10 +15,10 @@ export function ArchivePage() {
   const restore = useRestoreTicket(projectKey);
 
   return (
-    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 px-6 py-8">
+    <div className="mx-auto flex w-full min-w-0 max-w-[720px] flex-col gap-5 px-4 py-8 sm:px-6">
       <BackLink to={`/p/${projectKey}`}>Zurück zum Board</BackLink>
       <h1 className="title m-0">Archiv</h1>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center [&>input]:w-full">
         <Input
           aria-label="Tickets durchsuchen"
           placeholder="Titel, Beschreibung oder Nummer"

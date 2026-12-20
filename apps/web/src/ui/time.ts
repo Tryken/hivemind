@@ -7,7 +7,18 @@ export const ago = (iso: string, now = Date.now()): string => {
   return h < 24 ? `vor ${h} Std.` : new Date(iso).toLocaleDateString('de-DE');
 };
 
-/** "12 s", "4:05 min", "1:02:07 h" */
+/** HIVE-264: ausgeschrieben, z. B. "vor 352 Tagen", "vor 1 Stunde". */
+export const agoLong = (iso: string, now = Date.now()): string => {
+  const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return 'gerade eben';
+  const unit = (n: number, one: string, many: string) => `vor ${n} ${n === 1 ? one : many}`;
+  if (min < 60) return unit(min, 'Minute', 'Minuten');
+  const h = Math.round(min / 60);
+  if (min < 1440) return unit(h, 'Stunde', 'Stunden');
+  return unit(Math.round(min / 1440), 'Tag', 'Tagen');
+};
+
+/** "12 s","4:05 min", "1:02:07 h" */
 export const duration = (ms: number): string => {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
