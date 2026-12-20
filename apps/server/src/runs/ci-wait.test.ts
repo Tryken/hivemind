@@ -109,6 +109,8 @@ describe('CiWaitService checks', () => {
     expect(m.queue.tick).toHaveBeenCalledTimes(1);
     expect(m.board.setSystemTag).toHaveBeenCalledWith('HIVE-7', CI_WAIT_TAG, false);
     expect(m.board.addComment.mock.calls[0]![2]).toContain('grün');
+    // HIVE-159: the CI verdict resets the loop brake's last hand-over commit
+    expect(m.sets[0]).toMatchObject({ ciWaitStartedAt: null, lastHeadSha: null });
   });
 
   it('ignores events of other shas', async () => {

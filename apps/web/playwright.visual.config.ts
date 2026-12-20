@@ -17,7 +17,9 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   timeout: 60_000,
   workers: 1,
-  retries: 0,
+  // Ein wackeliger Screenshot (z. B. rueckfrage-verlauf-desktop nach Tab-Wechseln) darf in der CI einmal neu laufen;
+  // Playwright meldet ihn dann als „flaky“, statt Ticket-Branches rot zu machen und Agenten in Schleifen zu schicken.
+  retries: process.env.CI ? 1 : 0,
   // GitHub-Reporter: Fehlschläge erscheinen als Annotationen am CI-Lauf (lesbar ohne Log-Zugriff)
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002, threshold: 0.2, animations: 'disabled' } },

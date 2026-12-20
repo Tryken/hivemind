@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>HIVE-265: Handy klarer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-8)}
+h2.ab{margin:0 0 var(--space-3);font-size:14px;color:var(--ink-muted);font-weight:600}
+.note{max-width:1200px;color:var(--ink-muted);font-size:13px;line-height:1.5}
+.note b{color:var(--ink)}
+.note p{margin:var(--space-2) 0}
+.row{display:flex;gap:var(--space-5);flex-wrap:wrap;align-items:flex-start}
+.cap{font-size:12px;color:var(--ink-muted);margin:0 0 var(--space-2)}
+.mono{font-family:var(--font-mono)}
+.m{width:390px;max-width:100%;height:700px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--bg);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.m.bad{border-color:var(--error)}
+.status{height:32px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-5);font-size:12px;color:var(--ink-muted)}
+.ib{width:44px;height:44px;flex:none;display:inline-grid;place-items:center;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:20px;line-height:1}
+.ib.q{border:0;background:transparent}
+.btn{height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);font-size:14px;background:var(--surface);white-space:nowrap;color:var(--ink)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.q{border-color:transparent;background:transparent;color:var(--ink-muted)}
+.chip{border:1px solid var(--line);border-radius:var(--radius-sm,4px);padding:0 var(--space-2);font-size:12px;color:var(--ink-muted);white-space:nowrap}
+.chip.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
+/* Ticket-Kopf */
+.dh{display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-4);height:52px;flex:none;border-bottom:1px solid var(--line)}
+.dh .k{flex:1;min-width:0;font-size:14px;color:var(--ink-muted)}
+.dh.old{height:auto;flex-wrap:wrap;padding:var(--space-2) var(--space-4);gap:var(--space-2)}
+.advance{flex:none;height:44px;margin:var(--space-2) var(--space-4);display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-4);border-radius:var(--radius-md);background:var(--accent);color:var(--on-accent);font-size:14px;font-weight:600}
+.body{flex:1;min-height:0;overflow:hidden;padding:var(--space-2) var(--space-4) var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.body h1{margin:0;font-size:20px;line-height:1.3;font-weight:600}
+.body.indent h1{padding-left:var(--space-4)}
+.meta{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center;font-size:12px;color:var(--ink-muted)}
+.tabs{display:flex;gap:var(--space-1);overflow-x:auto;flex:none;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tab{flex:none;min-height:44px;display:inline-flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);font-size:14px;color:var(--ink-muted);white-space:nowrap;border-bottom:2px solid transparent}
+.tab .n{font-size:12px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--surface-sunken);display:inline-grid;place-items:center}
+.tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);background:var(--surface-hover)}
+.tab.on .n{background:var(--accent-soft);color:var(--accent-text)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.card .k{font-size:12px;color:var(--ink-muted)}
+.card .t{font-size:14px;line-height:1.4}
+.cmt{border-left:2px solid var(--line);padding-left:var(--space-3);font-size:13px;line-height:1.5;display:flex;flex-direction:column;gap:var(--space-1)}
+.cmt small{color:var(--ink-muted);font-size:12px}
+/* Board */
+.hd{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-4);flex:none}
+.hd .name{flex:1;min-width:0;display:flex;align-items:center;gap:var(--space-2);min-height:44px;font-size:18px;font-weight:600}
+.hd .name .kk{font-size:12px;font-weight:400;color:var(--ink-muted)}
+.col{flex:1;min-height:0;display:flex;flex-direction:column;padding:var(--space-2) var(--space-4) 0;gap:var(--space-2)}
+.colhd{display:flex;align-items:center;gap:var(--space-2);height:44px;flex:none}
+.colhd h3{margin:0;font-size:14px;font-weight:600;flex:1}
+.colhd .c{font-size:12px;color:var(--ink-muted)}
+.addrow{display:flex;justify-content:flex-end;height:44px;flex:none}
+.cards{display:flex;flex-direction:column;gap:var(--space-2)}
+.dup{background:var(--error-soft);border-radius:var(--radius-md)}
+.nav{flex:none;height:56px;border-top:1px solid var(--line);background:var(--surface);display:flex;justify-content:space-around;align-items:center;font-size:11px;color:var(--ink-muted);margin-top:auto}
+.nav .on{color:var(--accent-text)}
+/* Blatt */
+.scrim{position:absolute;inset:0;background:var(--scrim,rgba(0,0,0,.5))}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;background:var(--surface);border-top:1px solid var(--line);border-radius:var(--radius-lg) var(--radius-lg) 0 0;display:flex;flex-direction:column;padding-bottom:34px}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:var(--space-2) auto var(--space-1)}
+.sheet .sh{display:flex;align-items:center;padding:0 var(--space-4);min-height:44px;font-size:16px;font-weight:600}
+.sheet .sh span:first-child{flex:1}
+.sheet .sb{padding:0 var(--space-4) var(--space-4);display:flex;flex-direction:column;gap:var(--space-1)}
+.grp{font-size:12px;color:var(--ink-muted);margin:var(--space-3) 0 var(--space-1);font-weight:600}
+.opt{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-size:15px;border-bottom:1px solid var(--line)}
+.opt:last-child{border-bottom:0}
+.opt.danger{color:var(--error)}
+.opt .v{color:var(--ink-muted);font-size:13px}
+.seg{display:flex;gap:var(--space-1)}
+.seg span{flex:1;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--radius-md);font-size:14px;color:var(--ink-muted)}
+.seg span.on{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.sheet .confirm{margin:var(--space-2) 0;padding:var(--space-3);border-radius:var(--radius-md);background:var(--error-soft);color:var(--error);font-size:13px;display:flex;flex-direction:column;gap:var(--space-3)}
+.btn.d{background:var(--error);color:var(--on-accent);border-color:var(--error);font-weight:600}
+/* Lauf */
+.run{display:flex;flex-direction:column;gap:var(--space-2)}
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2)}
+.sep{border-top:1px solid var(--line);padding-top:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2)}
+.hint{font-size:12px;color:var(--ink-muted);line-height:1.4}
+.warn{font-size:13px;background:var(--wait-soft);color:var(--wait);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md)}
+/* Posteingang */
+.reply{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-3)}
+.ta{min-height:96px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-sunken);padding:var(--space-3);font-size:14px;color:var(--ink-muted)}
+.actions{display:flex;gap:var(--space-2);align-items:center}
+.actions .sp{flex:1}
+@media (prefers-reduced-motion:no-preference){.btn,.ib,.tab{transition:background var(--duration-fast,120ms)}}
+</style>
+</head>
+<body>
+
+<section class="note">
+<h2 class="ab" style="color:var(--ink)">HIVE-265: Handy klarer – Ticket-Detail, Board, Kopfleiste, Posteingang, Lauf-Tab (390 px)</h2>
+<p><b>Grundidee:</b> Jede Information steht nur einmal, jede Zeile hat eine Aufgabe, und Nebenaktionen wandern ins „…“-Menü oder Mehr-Blatt. Desktop bleibt unverändert, alles gilt nur unter dem Handy-Breakpoint. Alle Ziele mindestens 44 px, nur Tokens.</p>
+<p><b>1 · Ticket-Detail:</b> Kopf ist genau eine Zeile: Zurück (44 px), Nummer (Mono, kürzt nicht), „…“-Knopf. Das Menü ist ein Blatt mit <b>Verschieben nach …</b>, <b>Archivieren</b>, <b>Löschen</b> (rot, getrennt). Löschen fragt im Blatt nach („Wirklich löschen?“ mit rotem Knopf und „Abbrechen“); Fokus geht ins Blatt, Escape und Zurück schließen es, Knopf hat <span class="mono">aria-label="Weitere Aktionen"</span> und <span class="mono">aria-haspopup="dialog"</span>. Die Hauptaktion „Weiter nach …“ ist ein 44 px hoher, schmaler Balken direkt unter dem Kopf. Der Titel steht mit gleicher linker Kante wie Meta, Tabs und Inhalt (<span class="mono">--space-4</span>, kein Extra-Einzug). Gilt auch für Lauf-Tab und Kommentar-Ansichten.</p>
+<p><b>2 · Board:</b> Der Spaltenname steht nur im aktiven Tab (mit Anzahl-Badge). Darunter folgt nur eine Zeile mit „+ Ticket“ rechts, kein zweiter Name und keine zweite Zahl.</p>
+<p><b>3 · Kopfleiste:</b> Links Seitentitel (bzw. Projektname), rechts nur „Mehr“. Die drei Theme-Knöpfe (System/Hell/Dunkel) wandern als Segment in den Abschnitt „Darstellung“ im Mehr-Blatt. Das Mehr-Blatt bleibt über die untere Navigation auf jeder Seite erreichbar.</p>
+<p><b>4 · Posteingang-Antwort:</b> „Antworten“ ist der einzige Akzentknopf (orange). „Schließen“ wird beim Antworten zum einfachen Textknopf ohne Fläche bzw. ✕ oben rechts. Zustände: Senden läuft (Knopf deaktiviert, „Sende …“), Fehler mit „Erneut versuchen“.</p>
+<p><b>5 · Lauf-Tab:</b> Die Rollen-Startknöpfe stehen in einer eigenen Gruppe. „Trotzdem starten“ ist ein sekundärer Knopf in einem abgesetzten Bereich unter einer Trennlinie, mit Erklärtext „startet trotz offener Abhängigkeit“. Er erscheint nur, wenn eine Abhängigkeit offen ist.</p>
+</section>
+
+<div>
+<h2 class="ab">1 · Ticket-Detail: Vorher und Nachher</h2>
+<div class="row">
+  <div>
+    <p class="cap">Vorher: Kopf mehrzeilig, Titel eingerückt</p>
+    <div class="m bad">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="dh old"><span class="btn">← Zurück</span><span class="mono" style="font-size:14px;color:var(--ink-muted)">HIVE-12</span><span class="chip">Bereit</span><span class="btn">Verschieben</span><span class="btn">Archivieren</span><span class="btn">Löschen</span><span class="btn p" style="flex:1">Weiter nach Aktiv</span></div>
+      <div class="body" style="padding-left:var(--space-8)"><h1>Login prüfen</h1><div class="meta"><span class="chip">Story</span><span class="chip">ui</span></div><div class="cmt"><small>Beschreibung</small>Anmeldung mit Zwei-Faktor testen.</div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Nachher: eine Zeile, schmaler Balken, bündiger Titel</p>
+    <div class="m">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="dh"><span class="ib q" aria-label="Zurück">←</span><span class="k mono">HIVE-12</span><span class="ib" aria-label="Weitere Aktionen" aria-haspopup="dialog">⋯</span></div>
+      <div class="advance"><span>Weiter nach Aktiv</span><span>→</span></div>
+      <div class="tabs" style="padding:0 var(--space-4)"><span class="tab on">Details</span><span class="tab">Kommentare <span class="n">3</span></span><span class="tab">Lauf</span></div>
+      <div class="body"><h1>Login prüfen</h1><div class="meta"><span class="chip">Story</span><span class="chip">ui</span><span>Bereit</span></div><div class="cmt"><small>Beschreibung</small>Anmeldung mit Zwei-Faktor testen.</div></div>
+      <div class="nav"><span>Board</span><span>Posteingang</span><span>Design</span><span>Mehr</span></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">„…“-Menü geöffnet</p>
+    <div class="m">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="dh"><span class="ib q">←</span><span class="k mono">HIVE-12</span><span class="ib">⋯</span></div>
+      <div class="advance"><span>Weiter nach Aktiv</span><span>→</span></div>
+      <div class="body"><h1>Login prüfen</h1></div>
+      <div class="scrim"></div>
+      <div class="sheet" role="dialog" aria-label="Weitere Aktionen">
+        <div class="grab"></div>
+        <div class="sh"><span>Weitere Aktionen</span><span class="ib q" aria-label="Schließen">✕</span></div>
+        <div class="sb">
+          <div class="opt"><span>Verschieben nach …</span><span class="v">›</span></div>
+          <div class="opt"><span>Archivieren</span><span class="v">›</span></div>
+          <div class="opt danger"><span>Löschen</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Löschen: Bestätigung im Blatt</p>
+    <div class="m">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="dh"><span class="ib q">←</span><span class="k mono">HIVE-12</span><span class="ib">⋯</span></div>
+      <div class="body"><h1>Login prüfen</h1></div>
+      <div class="scrim"></div>
+      <div class="sheet" role="alertdialog" aria-label="Ticket löschen">
+        <div class="grab"></div>
+        <div class="sh"><span>Ticket löschen</span><span class="ib q">✕</span></div>
+        <div class="sb">
+          <div class="confirm" role="alert"><span>HIVE-12 „Login prüfen“ wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</span><span class="btn d">Endgültig löschen</span><span class="btn">Abbrechen</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">2 · Board: Spaltenname nur im Tab</h2>
+<div class="row">
+  <div>
+    <p class="cap">Vorher: „Bereit 1“ doppelt</p>
+    <div class="m bad" style="height:460px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="name">Hivemind</span><span class="ib">⋯</span></div>
+      <div class="tabs" style="padding:0 var(--space-4)"><span class="tab">Backlog <span class="n">4</span></span><span class="tab on">Bereit <span class="n">1</span></span><span class="tab">Aktiv <span class="n">3</span></span></div>
+      <div class="col"><div class="colhd dup"><h3>Bereit</h3><span class="c">1</span><span class="ib">+</span></div><div class="cards"><div class="card"><span class="k mono">HIVE-12</span><span class="t">Login prüfen</span></div></div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Nachher: Name im Tab, darunter nur „+“</p>
+    <div class="m" style="height:460px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="name">Hivemind</span><span class="ib" aria-label="Mehr">⋯</span></div>
+      <div class="tabs" style="padding:0 var(--space-4)"><span class="tab">Backlog <span class="n">4</span></span><span class="tab on">Bereit <span class="n">1</span></span><span class="tab">Aktiv <span class="n">3</span></span></div>
+      <div class="col"><div class="addrow"><span class="btn" aria-label="Ticket in Bereit anlegen">+ Ticket</span></div><div class="cards"><div class="card"><span class="k mono">HIVE-12</span><span class="t">Login prüfen</span></div></div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Leere Spalte</p>
+    <div class="m" style="height:460px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="name">Hivemind</span><span class="ib">⋯</span></div>
+      <div class="tabs" style="padding:0 var(--space-4)"><span class="tab">Aktiv <span class="n">3</span></span><span class="tab on">Fertig <span class="n">0</span></span></div>
+      <div class="col"><div class="addrow"><span class="btn">+ Ticket</span></div><div class="card" style="border-style:dashed;align-items:center;padding:var(--space-6);color:var(--ink-muted);font-size:14px">Noch nichts in Fertig</div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">3 · Kopfleiste und Mehr-Blatt mit Theme-Umschaltung</h2>
+<div class="row">
+  <div>
+    <p class="cap">Vorher: Titel plus drei Theme-Knöpfe in der Leiste</p>
+    <div class="m bad" style="height:300px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="ib">☼</span><span class="ib">☾</span><span class="ib">A</span><span class="name" style="font-size:14px">Posteingang</span><span class="ib">⋯</span></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Nachher: Titel links, nur „Mehr“ rechts</p>
+    <div class="m" style="height:300px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="name">Posteingang</span><span class="ib" aria-label="Mehr">⋯</span></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Mehr-Blatt mit „Darstellung“</p>
+    <div class="m">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="hd"><span class="name">Posteingang</span><span class="ib">⋯</span></div>
+      <div class="scrim"></div>
+      <div class="sheet" role="dialog" aria-label="Mehr">
+        <div class="grab"></div>
+        <div class="sh"><span>Mehr</span><span class="ib q">✕</span></div>
+        <div class="sb">
+          <div class="grp">Darstellung</div>
+          <div class="seg" role="radiogroup" aria-label="Farbschema"><span>System</span><span>Hell</span><span class="on" role="radio" aria-checked="true">Dunkel</span></div>
+          <div class="grp">Konto</div>
+          <div class="opt"><span>Einstellungen</span><span class="v">›</span></div>
+          <div class="opt"><span>Rechner</span><span class="v">›</span></div>
+          <div class="opt"><span>Abmelden</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">4 · Posteingang: Antworten</h2>
+<div class="row">
+  <div>
+    <p class="cap">Vorher: „Schließen“ und „Antworten“ beide orange</p>
+    <div class="m bad" style="height:420px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="body"><div class="reply"><div class="cmt"><small>Agent fragt · HIVE-12</small>Soll der Login auch mit Passkey getestet werden?</div><div class="ta">Deine Antwort …</div><div class="actions"><span class="btn p">Schließen</span><span class="sp"></span><span class="btn p">Antworten</span></div></div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Nachher: ✕ einfach, Orange nur für „Antworten“</p>
+    <div class="m" style="height:420px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="body"><div class="reply"><div style="display:flex;align-items:flex-start"><div class="cmt" style="flex:1"><small>Agent fragt · HIVE-12</small>Soll der Login auch mit Passkey getestet werden?</div><span class="ib q" aria-label="Schließen">✕</span></div><div class="ta">Deine Antwort …</div><div class="actions"><span class="btn q">Schließen</span><span class="sp"></span><span class="btn p">Antworten</span></div></div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Zustände: Sendet, Fehler</p>
+    <div class="m" style="height:420px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="body">
+        <div class="reply"><div class="ta" style="min-height:48px">Ja, bitte auch Passkey.</div><div class="actions"><span class="sp"></span><span class="btn p" style="opacity:.6">Sende …</span></div></div>
+        <div class="reply"><div class="warn" style="background:var(--error-soft);color:var(--error)">Antwort konnte nicht gesendet werden.</div><div class="actions"><span class="btn q">Schließen</span><span class="sp"></span><span class="btn p">Erneut versuchen</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<h2 class="ab">5 · Lauf-Tab: „Trotzdem starten“ abgesetzt</h2>
+<div class="row">
+  <div>
+    <p class="cap">Vorher: alle Startknöpfe in einer Reihe</p>
+    <div class="m bad" style="height:480px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="body"><div class="run"><div class="warn">Wartet auf HIVE-9</div><div class="roles"><span class="btn p">Entwickler</span><span class="btn p">Tester</span><span class="btn p">Designer</span><span class="btn p">Trotzdem starten</span></div></div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap">Nachher: eigene Gruppe mit Erklärtext</p>
+    <div class="m" style="height:480px">
+      <div class="status"><span>9:41</span><span>●●●</span></div>
+      <div class="dh"><span class="ib q">←</span><span class="k mono">HIVE-12</span><span class="ib">⋯</span></div>
+      <div class="tabs" style="padding:0 var(--space-4)"><span class="tab">Details</span><span class="tab">Kommentare <span class="n">3</span></span><span class="tab on">Lauf</span></div>
+      <div class="body">
+        <div class="warn">Wartet auf HIVE-9 (offene Abhängigkeit)</div>
+        <div class="run"><div class="grp" style="margin:0">Agent starten</div><div class="roles"><span class="btn" style="opacity:.5">Entwickler</span><span class="btn" style="opacity:.5">Tester</span><span class="btn" style="opacity:.5">Designer</span><span class="btn" style="opacity:.5">Reviewer</span></div></div>
+        <div class="sep"><span class="btn" style="align-self:flex-start">Trotzdem starten</span><span class="hint">startet trotz offener Abhängigkeit</span></div>
+      </div>
+      <div class="nav"><span>Board</span><span>Posteingang</span><span>Design</span><span>Mehr</span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+</body>
+</html>

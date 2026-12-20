@@ -58,6 +58,7 @@ function Form({ onClose }: { onClose: () => void }) {
     onError: (e) => setError(e instanceof Error ? e.message : 'Ticket konnte nicht angelegt werden'),
   });
 
+  const titleError = error !== null && /titel/i.test(error);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -102,7 +103,8 @@ function Form({ onClose }: { onClose: () => void }) {
             onChange={(e) => setTitle(e.target.value)}
             maxLength={200}
             placeholder="Was ist das Problem oder die Idee?"
-            className={`${field} h-[44px] md:h-[34px]`}
+            aria-invalid={titleError || undefined}
+            className={`${field} h-[44px] md:h-[34px] ${titleError ? 'border-error' : ''}`}
           />
         </label>
         <label className="flex flex-col gap-1 text-[13px] text-ink-muted">

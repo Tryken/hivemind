@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fehlerzustände (HIVE-263)</title>
+<link rel="stylesheet" href="ds/agentenboard/tokens.css">
+<link rel="stylesheet" href="ds/agentenboard/components/bundle.css">
+<style>
+body{margin:0;background:var(--surface-sunken);font-family:var(--font-sans);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:var(--space-6);padding:var(--space-6);align-items:flex-start}
+.cap{color:var(--ink-muted);font-size:12px;margin:0 0 var(--space-2)}
+.col{display:flex;flex-direction:column;min-width:0}
+.page{width:360px;max-width:100%;box-sizing:border-box;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-xl);overflow:hidden}
+.page.wide{width:520px}
+.top{display:flex;align-items:center;gap:var(--space-3);min-height:48px;padding:0 var(--space-4);border-bottom:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:600}
+.top .crumb{color:var(--ink-muted);font-weight:400}
+.body{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4)}
+.err{padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--danger);background:var(--danger-soft);display:flex;flex-direction:column;gap:var(--space-2);font-size:13px}
+.err b{font-size:14px}
+.err span{color:var(--ink-muted);font-size:12px}
+.btn{min-height:44px;padding:0 var(--space-4);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600;align-self:flex-start}
+.warn{padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);border:1px solid var(--warning);font-size:13px;color:var(--warning);display:flex;flex-direction:column;gap:var(--space-1)}
+.warn span{font-size:12px;color:var(--ink-muted)}
+.field{display:flex;flex-direction:column;gap:var(--space-1);font-size:13px}
+.field input{min-height:44px;padding:0 var(--space-3);border-radius:var(--radius-md);border:1px solid var(--control-border);background:var(--surface);color:var(--ink);font:inherit}
+.field.bad input{border-color:var(--danger)}
+.field .msg{font-size:12px;color:var(--danger)}
+.note{font-size:12px;color:var(--ink-muted);margin:0}
+</style>
+</head>
+<body>
+<!-- HIVE-263: Soll-Zustände der Fehler-Screenshots. Alle mit aktueller Shell und Kopfzeile; genau ein Fehlerblock; Validierung deutsch, Feld rot. -->
+<div class="row" data-theme="dark">
+
+  <div class="col">
+    <p class="cap">1 · archiv-ansicht-fehler: Kopf bleibt, Fehlerblock statt Ladebalken</p>
+    <div class="page">
+      <div class="top"><span class="crumb">Projekt</span> Archiv</div>
+      <div class="body">
+        <div class="err" role="alert"><b>Das hat nicht geklappt</b><span>Das Archiv konnte nicht geladen werden.</span><button class="btn">Erneut versuchen</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">2 · abnahme-fehler: genau ein Fehlerblock</p>
+    <div class="page">
+      <div class="top">Posteingang</div>
+      <div class="body">
+        <div class="err" role="alert"><b>Das hat nicht geklappt</b><span>Die Abnahmen konnten nicht geladen werden.</span><button class="btn">Erneut versuchen</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">3 · github-server-ablauf-handy: Ablauf-Warnung</p>
+    <div class="page">
+      <div class="top"><span class="crumb">Projekt</span> GitHub</div>
+      <div class="body">
+        <div class="warn" role="status"><b>Der Zugang läuft in 3 Tagen ab</b><span>Hinterlege einen neuen Token, damit die Anbindung weiter funktioniert.</span></div>
+        <button class="btn">Token erneuern</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">4 · neues-ticket-fehler-handy: deutsche Meldung, Feld rot</p>
+    <div class="page">
+      <div class="top">Neues Ticket</div>
+      <div class="body">
+        <label class="field bad">Titel<input aria-invalid="true" value=""><span class="msg">Gib einen Titel ein.</span></label>
+        <button class="btn">Ticket anlegen</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">5 · backlog-fehler / board-handy-fehler: Projektkopf bleibt</p>
+    <div class="page">
+      <div class="top"><span class="crumb">Projekt</span> Backlog</div>
+      <div class="body">
+        <div class="err" role="alert"><b>Das hat nicht geklappt</b><span>Die Tickets konnten nicht geladen werden.</span><button class="btn">Erneut versuchen</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <p class="cap">6 · Hinweis</p>
+    <div class="page">
+      <div class="body">
+        <p class="note">agenten-zeile-umbruch, kommentar-vorschau, rueckfrage-verlauf: nur aktuelle Shell und Kopfzeile, kein Breadcrumb „Hivemind · …“. Toasts folgen HIVE-221.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -572,7 +572,8 @@ test.describe('Abnahme (HIVE-125)', () => {
       test('Posteingang Fehler', async ({ page }) => {
         await mockApi(page, { signedIn: true, abnahme: true, state: 'fehler' });
         await page.goto('/posteingang');
-        await expect(page.getByRole('alert').first()).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole('alert')).toHaveCount(1, { timeout: 30_000 });
+        await expect(page.getByRole('heading', { name: 'Posteingang' })).toBeVisible();
         await shot(page, `abnahme-fehler-${v.name.toLowerCase()}`);
       });
 
@@ -878,7 +879,37 @@ test.describe('Archiv (HIVE-152)', () => {
           await expect(page.getByRole('heading', { name: 'Archiv' })).toBeVisible();
           if (zustand === 'liste') await expect(page.getByRole('button', { name: 'Wiederherstellen' }).first()).toBeVisible();
           if (zustand === 'leer') await expect(page.getByText('Noch nichts archiviert')).toBeVisible();
+          // HIVE-263: the error state appears only after the query retries; do not shoot the loading bar
+          if (zustand === 'fehler') await expect(page.getByRole('button', { name: /Erneut|Nochmal/ })).toBeVisible({ timeout: 30_000 });
           await shot(page, `archiv-ansicht-${zustand}-${s.name}`);
+        });
+      }
+    });
+  }
+});
+
+// HIVE-187: Epic-Verwaltung, Desktop und Handy
+test.describe('Epics (HIVE-187)', () => {
+  const sizes = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 } },
+    { name: 'handy', viewport: { width: 390, height: 844 } },
+  ];
+  for (const s of sizes) {
+    test.describe(s.name, () => {
+      test.use({ viewport: s.viewport });
+      for (const [zustand, opts] of [
+        ['liste', {}],
+        ['leer', { state: 'leer' as const }],
+        ['fehler', { state: 'fehler' as const }],
+        ['laden', { state: 'laden' as const }],
+      ] as const) {
+        test(`Epic-Ansicht ${zustand}`, async ({ page }) => {
+          await mockApi(page, { signedIn: true, ...opts });
+          await page.goto('/p/HIVE/epics');
+          await expect(page.getByRole('heading', { name: 'Epics' })).toBeVisible();
+          if (zustand === 'liste') await expect(page.getByRole('heading', { name: 'Board-Überarbeitung' })).toBeVisible();
+          if (zustand === 'leer') await expect(page.getByText('Noch keine Epics')).toBeVisible();
+          await shot(page, `epics-${zustand}-${s.name}`);
         });
       }
     });

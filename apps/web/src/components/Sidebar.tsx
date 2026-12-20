@@ -12,6 +12,7 @@ import {
   FolderKanban,
   Gauge,
   Inbox,
+  Layers,
   Library,
   LayoutDashboard,
   LogOut,
@@ -32,6 +33,7 @@ import { useQueue } from '../api/runs';
 import { AdminOnly } from '../auth/AdminOnly';
 import { NARROW_QUERY, useUi } from '../stores/ui';
 import { Skeleton } from '../ui/components';
+import { ThemeToggle } from './ThemeToggle';
 
 const SIDEBAR_ID = 'hauptnavigation';
 
@@ -129,6 +131,7 @@ const projectNav = (base: string): NavDef[] => [
     isActive: (p, b, has) => has && (p === b || p.startsWith(`${b}/t/`)),
   },
   { label: 'Backlog', to: `${base}/backlog`, icon: ic(ListTodo), isActive: (p, b) => p === `${b}/backlog` },
+  { label: 'Epics', to: `${base}/epics`, icon: ic(Layers), isActive: (p, b) => p === `${b}/epics` },
   { label: 'Chat', to: `${base}/chat`, icon: ic(MessageSquare), isActive: (p, b) => p === `${b}/chat` },
   { label: 'Docs', to: `${base}/docs`, icon: ic(BookOpen), isActive: (p, b) => p === `${b}/docs`, sub: docsSub },
   { label: 'Design', to: `${base}/design`, icon: ic(Palette), isActive: (p, b) => p === `${b}/design` },
@@ -483,6 +486,10 @@ function MobileNav({ onLogout }: { onLogout: () => void }) {
             <span className="truncate">Abmelden</span>
           </button>
           <hr className="my-1 border-line" />
+          <div className="flex items-center justify-between px-2 py-1">
+            <span className="text-[12px] font-medium text-ink">Design</span>
+            <ThemeToggle />
+          </div>
           <div aria-label="Token-Verbrauch" className="flex flex-col gap-2 py-1">
             <span className="px-2 text-[12px] font-medium text-ink">Token-Verbrauch</span>
             <TokenWindow collapsed={false} />

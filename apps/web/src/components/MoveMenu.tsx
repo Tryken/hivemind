@@ -9,11 +9,14 @@ export function MoveItems({
   columnId,
   onMove,
   onDone,
+  skipNext = false,
 }: {
   columns: Column[];
   columnId: string;
   onMove: (columnId: string) => void;
   onDone?: () => void;
+  /** HIVE-265: phone shows "Weiter nach …" as its own bar, so the menu omits it */
+  skipNext?: boolean;
 }) {
   const next = nextColumn(columns, columnId);
   const others = [...columns].sort((a, b) => a.position - b.position).filter((c) => c.id !== columnId);
@@ -25,7 +28,7 @@ export function MoveItems({
   };
   return (
     <>
-      {next && (
+      {next && !skipNext && (
         <button type="button" role="menuitem" className={item} onClick={() => pick(next.id)}>
           <ArrowRight size={14} />
           Weiter nach {next.name}
