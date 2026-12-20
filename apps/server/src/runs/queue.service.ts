@@ -697,7 +697,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     if (ticket.columnId !== col.id) await this.board.moveTicket(key, { columnId: col.id, position: 0 });
   }
 
-  /** HIVE-38: the app merges default < agents.yaml < project itself; it gets the raw project override and the prompt template. */
+  /** The app gets the raw project override and the prompt template. */
   private fileMerge(project: typeof projects.$inferSelect, role: RunRole, ticketBranchName?: string) {
     const projectConfig = AgentConfigOverrideSchema.safeParse(project.agentConfig ?? {});
     return {

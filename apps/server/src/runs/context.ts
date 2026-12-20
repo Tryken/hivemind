@@ -123,7 +123,7 @@ const PUSH_RULE = (branch: string) =>
 const BASH_RULE =
   '- Bash: exactly one plain command per call. No ";", "&&", "|", redirects or $(...); they are rejected. Run independent quick commands as parallel calls instead (but test, lint and typecheck one after another). Never create helper scripts (e.g. .tmp-*.py); edit files with Edit/Write. Never use run_in_background; run commands in the foreground and wait for them.';
 
-/** Role prompt without project rules; `{{BASE}}` stays, the app fills it after merging agents.yaml (HIVE-38). */
+/** Role prompt without project rules; `{{BASE}}` stays, the app fills it later. */
 export function systemPromptTemplate(role: RunRole, ticketBranch?: string): string {
   return role === 'orchestrator'
     ? ORCHESTRATOR_PROMPT

@@ -116,7 +116,7 @@ describe('agent runs, queue and board tools', () => {
     expect(start).toMatchObject({ role: 'consultant', ticketKey: 'HM-1', branch: 'HM-1-token-pro-story' });
     expect(start.prompt).toContain('# Hivemind');
     expect(start.systemPrompt).toContain('Consultant');
-    // HIVE-38: the app merges agents.yaml itself, so it gets the raw project override and the prompt template
+    // the app gets the raw project override and the prompt template
     expect(start.projectConfig).toEqual({});
     expect(start.systemPromptTemplate).toContain('Consultant');
     expect((await runs('HM-1'))[0]!.status).toBe('running');
@@ -680,7 +680,7 @@ describe('agent runs, queue and board tools', () => {
       expect((await req('POST', `/tickets/${t.key}/comments/${q.id}/answers`, { answers })).statusCode).toBe(201);
       await until(() => machine.starts.length === before + 1, 'run continues after the answer');
       expect((await runs(t.key))[0]!.status).toBe('running');
-      // HIVE-90: the new run gets the one-time approved command (also as separate field, it survives the agents.yaml merge)
+      // HIVE-90: the new run gets the one-time approved command (also as separate field)
       if (permission) {
         const start = machine.starts.at(-1) as { runId: string; config: { commands: string[] }; onceCommands?: string[] };
         expect(start.onceCommands).toEqual(['pnpm --filter @ab/web add mermaid']);

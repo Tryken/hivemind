@@ -1,6 +1,6 @@
 # Agenten-Konfiguration
 
-Modelle, Prompts, Werkzeuge, Befehle und den Basis-Branch der Agenten pflegst du nur noch auf dem Server: in der Agenten-Bibliothek und in den Projekteinstellungen von Hivemind. Eine Datei `agents.yaml` im Repo gibt es nicht mehr. Die App liest sie nicht und ein vorhandenes Exemplar hat keine Wirkung.
+Modelle, Prompts, Werkzeuge, Befehle und den Basis-Branch der Agenten pflegst du nur noch auf dem Server: in der Agenten-Bibliothek und in den Projekteinstellungen von Hivemind. Die frühere Konfigurationsdatei im Repo gibt es nicht mehr. Die App liest sie nicht und ein vorhandenes Exemplar hat keine Wirkung.
 
 ## Reihenfolge
 
@@ -33,13 +33,13 @@ Jeder Agent hat `slotReserve` (Plätze, die für ihn frei bleiben) und `slotMax`
 
 ## Migration
 
-Von `agents.yaml` auf die Serverkonfiguration (Datenübernahme aus HIVE-206, Abschaltung der Datei in HIVE-211):
+Von der alten Konfigurationsdatei im Repo auf die Serverkonfiguration (Datenübernahme aus HIVE-206, Abschaltung der Datei in HIVE-211):
 
 1. Beim Serverstart übernimmt HIVE-206 die bisherigen Rollen-Einstellungen der Projekte (`projects.agent_config`) in die Agenten-Bibliothek: Standard-Agenten, Verknüpfung je Projekt, Spaltenprompts und Orchestrator-Einstellungen. Der Schritt ist wiederholbar.
-2. Werte, die nur in einer `agents.yaml` standen, wurden nie auf dem Server gespeichert. Übertrage sie einmal von Hand: Modell, Prompt-Zusatz, Werkzeuge, Befehle, Limits und Basis-Branch in die Projekteinstellungen bzw. an den Agenten in der Bibliothek.
+2. Werte, die nur in der alten Konfigurationsdatei standen, wurden nie auf dem Server gespeichert. Übertrage sie einmal von Hand: Modell, Prompt-Zusatz, Werkzeuge, Befehle, Limits und Basis-Branch in die Projekteinstellungen bzw. an den Agenten in der Bibliothek.
 3. Prüfe unter **Projekteinstellungen > Agenten-Konfiguration**, dass die Badges „Projekteinstellungen“ zeigen und die Werte stimmen.
 4. Starte einen Lauf und prüfe die Wirkung (Modell und Befehle im Lauf-Protokoll).
-5. Lösche danach `agents.yaml` aus dem Repo. Die Datenbankspalte `projects.agents_file` ist ungenutzt und wird in einem eigenen Ticket entfernt.
+5. Lösche danach die alte Konfigurationsdatei aus dem Repo. Die Datenbankspalte `projects.agents_file` ist ungenutzt und wird in einem eigenen Ticket entfernt.
 
 ## UI-Tickets und der Designer
 
